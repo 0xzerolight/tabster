@@ -2,15 +2,29 @@ import { json } from '@sveltejs/kit';
 import { saveDraftAsRevision } from '#lib/server/drafts.js';
 import { apiError, hasContentType, parseId } from '#lib/server/http.js';
 import { getLibrary } from '#lib/server/library.js';
+import { listRevisions, restoreRevision } from '#lib/server/revisions.js';
 import { ScoreRejectedError } from '#lib/server/score.js';
 import { FIELD_MAX_LENGTH } from '#lib/server/tabs.js';
 import type { RequestHandler } from './$types';
 
+/** The tab's revisions, newest first. */
+export const GET: RequestHandler = ({ params }) => {
+	const id = parseId(params.id);
+	if (id === null) return apiError(400, 'The tab id must be a positive whole number.');
+	const library = getLibrary();
+	if (!library.db.prepare('SELECT 1 FROM tabs WHERE id = ?').get(id)) {
+		return apiError(404, 'No tab with this id.');
+	}
+	return json(listRevisions(library, id));
+};
+
 /**
- * Creates the tab's next revision. The body is JSON `{ "from": "draft",
- * "note"?: string }`: the draft becomes the new current revision (source
- * "edit") and is dropped. Answers 201 with the revision; 409 when the tab has
- * no draft.
+ * Creates the tab's next revision, which becomes current. The body is JSON:
+ * `{ "from": "draft", "note"?: string }` saves the draft (source "edit") and
+ * drops it, 409 when the tab has no draft; `{ "from": "revision", "revision":
+ * number, "note"?: string }` restores that revision as a copy (source
+ * "restore"), 404 when there is no such revision. Answers 201 with the
+ * revision.
  */
 export const POST: RequestHandler = async ({ params, request }) => {
 	const id = parseId(params.id);
@@ -27,14 +41,25 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) {
 		return apiError(400, 'The body must be a JSON object.');
 	}
-	const { from, note = '', ...rest } = body as Record<string, unknown>;
+	const { from, note = '', revision, ...rest } = body as Record<string, unknown>;
 	const unknown = Object.keys(rest)[0];
 	if (unknown !== undefined) return apiError(400, `Unknown field "${unknown}".`);
-	if (from !== 'draft') return apiError(400, 'from must be "draft".');
+	if (from !== 'draft' && from !== 'revision') {
+		return apiError(400, 'from must be "draft" or "revision".');
+	}
 	if (typeof note !== 'string') return apiError(400, 'note must be a string.');
 	if (note.trim().length > FIELD_MAX_LENGTH) {
 		return apiError(400, `note is longer than ${FIELD_MAX_LENGTH} characters.`);
 	}
+	if (from === 'revision') {
+		if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) {
+			return apiError(400, 'revision must be a revision number.');
+		}
+		const restored = restoreRevision(getLibrary(), id, revision, note);
+		if (!restored) return apiError(404, 'This tab has no revision with that number.');
+		return json(restored, { status: 201 });
+	}
+	if (revision !== undefined) return apiError(400, 'Unknown field "revision".');
 	let result;
 	try {
 		result = saveDraftAsRevision(getLibrary(), id, note);

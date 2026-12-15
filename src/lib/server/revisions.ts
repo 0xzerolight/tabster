@@ -1,5 +1,6 @@
 // Revisions: each is one stored file of a tab. A tab's current revision is the
-// one the player loads, and its tracks fill the `tracks` table.
+// one the player loads, and its tracks fill the `tracks` table. Revisions can
+// be restored (copied as the newest) and deleted, never the last one.
 
 import type { Revision, RevisionSource, ScoreFormat, Track } from '#lib/types.js';
 import { deleteBlob, hashBytes, readBlob, writeBlob } from './blobs';
@@ -141,9 +142,14 @@ export function insertRevision(
 	note: string,
 	createdAt = now()
 ): Revision {
-	const { next } = db
-		.prepare('SELECT coalesce(max(number), 0) + 1 AS next FROM revisions WHERE tab_id = ?')
-		.get(tabId) as { next: number };
+	// Numbers are never reused, even after the newest revision was deleted.
+	const next = db
+		.prepare(
+			`UPDATE tabs SET last_revision_number = last_revision_number + 1 WHERE id = ?
+			 RETURNING last_revision_number`
+		)
+		.pluck()
+		.get(tabId) as number;
 	const row = db
 		.prepare(
 			`INSERT INTO revisions (tab_id, number, hash, size, format, source, note, tempo, bar_count, created_at)
@@ -235,4 +241,91 @@ export function setCurrentRevision(
 		replaceTracks(library.db, tabId, tracks);
 	})();
 	return revision;
+}
+
+/** A tab's revision by its number, or null. */
+export function getRevisionByNumber(
+	library: Library,
+	tabId: number,
+	number: number
+): Revision | null {
+	const row = library.db
+		.prepare(`SELECT ${REVISION_COLUMNS} FROM revisions WHERE tab_id = ? AND number = ?`)
+		.get(tabId, number) as RevisionRow | undefined;
+	return row ? toRevision(row) : null;
+}
+
+/** The note a restored revision gets when none is given. */
+export const restoreNote = (number: number) => `Restored from revision ${number}`;
+
+/**
+ * Copies an earlier revision as the tab's newest one (source "restore"), which
+ * becomes current. The file is the same, so the blob is shared. Returns null
+ * when the tab has no revision with that number.
+ */
+export function restoreRevision(
+	library: Library,
+	tabId: number,
+	number: number,
+	note = ''
+): Revision | null {
+	const revision = getRevisionByNumber(library, tabId, number);
+	if (!revision) return null;
+	return addRevision(library, tabId, readBlob(library.blobDir, revision.hash), {
+		source: 'restore',
+		note: note.trim() || restoreNote(number)
+	});
+}
+
+export type DeleteRevisionResult =
+	{ status: 'deleted'; current: Revision } | { status: 'not-found' } | { status: 'only-revision' };
+
+/**
+ * Deletes one revision of a tab, never its only one. When it was the current
+ * revision, the newest one older than it becomes current (or, failing that,
+ * the oldest newer one) and the tracks follow. The blob goes when no other
+ * revision uses it. `current` is the tab's current revision afterwards.
+ */
+export function deleteRevision(
+	library: Library,
+	tabId: number,
+	number: number
+): DeleteRevisionResult {
+	const { db } = library;
+	const revision = getRevisionByNumber(library, tabId, number);
+	if (!revision) return { status: 'not-found' };
+	const count = db
+		.prepare('SELECT count(*) FROM revisions WHERE tab_id = ?')
+		.pluck()
+		.get(tabId) as number;
+	if (count === 1) return { status: 'only-revision' };
+	const currentId = db
+		.prepare('SELECT current_revision_id FROM tabs WHERE id = ?')
+		.pluck()
+		.get(tabId) as number;
+	let current = getRevision(library, currentId)!;
+	let tracks: Track[] | null = null;
+	if (currentId === revision.id) {
+		const row = db
+			.prepare(
+				`SELECT ${REVISION_COLUMNS} FROM revisions WHERE tab_id = ? AND id != ?
+				 ORDER BY number < ? DESC, abs(number - ?) LIMIT 1`
+			)
+			.get(tabId, revision.id, number, number) as RevisionRow;
+		current = toRevision(row);
+		tracks = readTracks(parseScore(readBlob(library.blobDir, current.hash)).score);
+	}
+	db.transaction(() => {
+		if (tracks) {
+			db.prepare('UPDATE tabs SET current_revision_id = ?, updated_at = ? WHERE id = ?').run(
+				current.id,
+				now(),
+				tabId
+			);
+			replaceTracks(db, tabId, tracks);
+		}
+		db.prepare('DELETE FROM revisions WHERE id = ?').run(revision.id);
+	})();
+	removeUnreferencedBlobs(library, [revision.hash]);
+	return { status: 'deleted', current };
 }

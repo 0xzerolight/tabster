@@ -315,6 +315,13 @@
 				>
 					Print
 				</button>
+				<a
+					class="button"
+					href={resolve('/tab/[id]/revisions', { id: String(tab.id) })}
+					title="Every revision of this tab: compare, restore, download, delete"
+				>
+					Revisions
+				</a>
 				<DownloadMenu
 					{player}
 					title={tab.title}
@@ -564,6 +571,10 @@
 
 	.transport .controls {
 		margin-left: auto;
+	}
+
+	.controls .button {
+		color: var(--text);
 	}
 
 	.segmented {

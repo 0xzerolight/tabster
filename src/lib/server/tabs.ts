@@ -10,6 +10,7 @@ import type { LibraryItem, LibraryPage, LibrarySort, Revision, Tab, TabPatch } f
 import { hashBytes, readBlob } from './blobs';
 import type { Library } from './library';
 import {
+	getRevisionByNumber,
 	insertRevision,
 	now,
 	parseFile,
@@ -204,6 +205,20 @@ export function getCurrentFile(library: Library, id: number): TabFile | null {
 		revision: tab.revision,
 		bytes: readBlob(library.blobDir, tab.revision.hash),
 		filename: downloadName(tab.title, tab.artist, format.extension),
+		contentType: format.contentType
+	};
+}
+
+/** One revision's file of a tab, by number; null when the tab has no such revision. */
+export function getRevisionFile(library: Library, id: number, number: number): TabFile | null {
+	const tab = getTab(library, id);
+	const revision = tab && getRevisionByNumber(library, id, number);
+	if (!tab || !revision) return null;
+	const format = FORMATS[revision.format];
+	return {
+		revision,
+		bytes: readBlob(library.blobDir, revision.hash),
+		filename: downloadName(`${tab.title} (revision ${number})`, tab.artist, format.extension),
 		contentType: format.contentType
 	};
 }

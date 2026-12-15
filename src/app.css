@@ -32,6 +32,9 @@
 	--paper-caret-string: rgb(47 111 237 / 0.22);
 	/* Bars whose beats do not add up to the time signature (Guitar Pro marks them too). */
 	--paper-bar-warning: rgb(185 52 38 / 0.09);
+	/* Bars that differ between two compared revisions. */
+	--paper-changed: rgb(184 90 8 / 0.16);
+	--paper-changed-edge: #b85a08;
 
 	--radius: 8px;
 	--gap: 0.75rem;

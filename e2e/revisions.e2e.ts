@@ -1,0 +1,136 @@
+import * as alphaTab from '@coderline/alphatab';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// The revisions screen against the production build. Each test uploads its
+// own copy of Ode to Joy and saves an edit of bar 3 as revision 2 through the
+// draft endpoints, then lists, compares, restores, downloads and deletes.
+
+let counter = 0;
+const unique = () => `rv${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+const fixture = () =>
+	readFileSync(new URL('./fixtures/ode-to-joy.alphatex', import.meta.url), 'utf8').replace(
+		/\\title "([^"]*)"/,
+		`\\title "$1 ${unique()}"`
+	);
+
+/** Uploads the tab and saves revision 2, whose lead guitar plays fret 12 on bar 3's first beat. */
+async function tabWithTwoRevisions(request: APIRequestContext): Promise<number> {
+	const text = fixture();
+	const uploaded = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'ode-to-joy.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(uploaded.status()).toBe(201);
+	const id = ((await uploaded.json()) as { id: number }).id;
+
+	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(text);
+	score.tracks[0].staves[0].bars[2].voices[0].beats[0].notes[0].fret = 12;
+	const bytes = new alphaTab.exporter.Gp7Exporter().export(score, null);
+	const draft = await request.put(`/api/tabs/${id}/draft`, {
+		headers: { 'content-type': 'application/x-guitar-pro' },
+		data: Buffer.from(bytes)
+	});
+	expect(draft.ok()).toBe(true);
+	const saved = await request.post(`/api/tabs/${id}/revisions`, {
+		data: { from: 'draft', note: 'Bar 3 up an octave' }
+	});
+	expect(saved.status()).toBe(201);
+	return id;
+}
+
+const row = (page: Page, number: number) => page.locator(`tr[data-revision="${number}"]`);
+const compare = (page: Page) => page.getByRole('region', { name: 'Compare revisions' });
+const pane = (page: Page, number: number) =>
+	compare(page).getByRole('figure', { name: `Revision ${number}`, exact: true });
+
+async function currentRevision(request: APIRequestContext, id: number) {
+	const response = await request.get(`/api/tabs/${id}`);
+	return ((await response.json()) as { revision: { number: number; source: string } }).revision;
+}
+
+test('lists the revisions and compares one with the one before', async ({ page, request }) => {
+	const id = await tabWithTwoRevisions(request);
+	await page.goto(`/tab/${id}`);
+	await page.getByRole('link', { name: 'Revisions' }).click();
+	await expect(page).toHaveURL(new RegExp(`/tab/${id}/revisions$`));
+
+	await expect(page.locator('tbody tr')).toHaveCount(2);
+	await expect(row(page, 2)).toHaveAttribute('data-current', 'yes');
+	await expect(row(page, 2)).toContainText('Editor');
+	await expect(row(page, 2)).toContainText('Bar 3 up an octave');
+	await expect(row(page, 1)).toContainText('Upload');
+	await expect(row(page, 1).getByRole('button', { name: 'Compare' })).toBeDisabled();
+
+	await row(page, 2).getByRole('button', { name: 'Compare' }).click();
+	await expect(compare(page)).toHaveAttribute('data-status', 'ready');
+	await expect(compare(page)).toHaveAttribute('data-changed-older', '3');
+	await expect(compare(page)).toHaveAttribute('data-changed-newer', '3');
+	await expect(compare(page).getByRole('status')).toHaveText(
+		'Changed in revision 1: bars 3; revision 2: bars 3.'
+	);
+	// Side by side, each with its changed bar marked once drawn.
+	for (const number of [1, 2]) {
+		await expect(pane(page, number)).toHaveAttribute('data-changed-bars', '3');
+		await expect(pane(page, number).locator('.changed')).toHaveCount(1);
+	}
+	// The bass did not change.
+	await compare(page).getByRole('combobox', { name: 'Track' }).selectOption('1');
+	await expect(compare(page).getByRole('status')).toHaveText('No bars changed.');
+	await expect(pane(page, 2).locator('.changed')).toHaveCount(0);
+
+	// A narrow screen shows one revision at a time.
+	await page.setViewportSize({ width: 600, height: 800 });
+	await compare(page).getByRole('combobox', { name: 'Track' }).selectOption('0');
+	await expect(pane(page, 2)).toBeVisible();
+	await expect(pane(page, 1)).toHaveCount(0);
+	await compare(page).getByRole('button', { name: 'Revision 1' }).click();
+	await expect(pane(page, 1).locator('.changed')).toHaveCount(1);
+	await expect(pane(page, 2)).toHaveCount(0);
+
+	await compare(page).getByRole('button', { name: 'Close' }).click();
+	await expect(compare(page)).toHaveCount(0);
+});
+
+test('restores, downloads and deletes revisions, never the last one', async ({ page, request }) => {
+	const id = await tabWithTwoRevisions(request);
+	await page.goto(`/tab/${id}/revisions`);
+
+	await row(page, 1).getByRole('button', { name: 'Restore' }).click();
+	await expect(page.getByRole('status')).toHaveText('Revision 1 is restored as revision 3.');
+	await expect(row(page, 3)).toHaveAttribute('data-current', 'yes');
+	await expect(row(page, 3)).toContainText('Restored from revision 1');
+	await expect(row(page, 3).getByRole('button', { name: 'Restore' })).toBeDisabled();
+	expect(await currentRevision(request, id)).toMatchObject({ number: 3, source: 'restore' });
+
+	const href = await row(page, 2).getByRole('link', { name: 'Download' }).getAttribute('href');
+	expect(href).toBe(`/api/tabs/${id}/revisions/2/file`);
+	const file = await request.get(href!);
+	expect(file.status()).toBe(200);
+	const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await file.body()));
+	expect(score.tracks[0].staves[0].bars[2].voices[0].beats[0].notes[0].fret).toBe(12);
+
+	// Deleting the current revision makes the one before it current.
+	await row(page, 3).getByRole('button', { name: 'Delete' }).click();
+	const confirm = page.getByRole('dialog', { name: 'Delete revision 3?' });
+	await expect(confirm).toContainText('revision 2 becomes current');
+	await confirm.getByRole('button', { name: 'Delete revision 3' }).click();
+	await expect(page.getByRole('status')).toHaveText(
+		'Revision 3 is deleted; revision 2 is current now.'
+	);
+	await expect(row(page, 3)).toHaveCount(0);
+	await expect(row(page, 2)).toHaveAttribute('data-current', 'yes');
+	expect(await currentRevision(request, id)).toMatchObject({ number: 2 });
+
+	await row(page, 1).getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('dialog', { name: 'Delete revision 1?' }).getByRole('button').last().click();
+	await expect(page.getByRole('status')).toHaveText('Revision 1 is deleted.');
+	await expect(page.locator('tbody tr')).toHaveCount(1);
+	await expect(row(page, 2).getByRole('button', { name: 'Delete' })).toBeDisabled();
+
+	// The player plays what is current now.
+	await page.getByRole('link', { name: 'Back to the tab' }).click();
+	await expect(page.locator('.player')).toHaveAttribute('data-revision', '2');
+});

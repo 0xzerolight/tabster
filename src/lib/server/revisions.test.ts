@@ -5,11 +5,15 @@ import { hashBytes } from './blobs';
 import type { Library } from './library';
 import {
 	addRevision,
+	deleteRevision,
 	getRevision,
+	getRevisionByNumber,
 	listRevisions,
 	readRevision,
+	restoreRevision,
 	setCurrentRevision
 } from './revisions';
+import { getDraft, saveDraft } from './drafts';
 import { ScoreRejectedError } from './score';
 import { getTab, importFile } from './tabs';
 import { createTestLibrary, fixtureBytes, fixtureGp7, variant, type TestLibrary } from './testing';
@@ -116,5 +120,90 @@ describe('setCurrentRevision', () => {
 		expect(setCurrentRevision(library, tab.id, other.tab.revision.id)).toBeNull();
 		expect(setCurrentRevision(library, tab.id, 9999)).toBeNull();
 		expect(getTab(library, tab.id)!.revision.id).toBe(tab.revision.id);
+	});
+});
+
+describe('restoreRevision', () => {
+	it('copies an earlier revision as the newest, current one', () => {
+		addRevision(library, tab.id, fixtureBytes('scarborough-fair'), { source: 'edit' });
+		const restored = restoreRevision(library, tab.id, 1)!;
+		expect(restored).toMatchObject({
+			number: 3,
+			source: 'restore',
+			note: 'Restored from revision 1',
+			hash: tab.revision.hash
+		});
+		const current = getTab(library, tab.id)!;
+		expect(current.revision).toEqual(restored);
+		expect(current.tracks).toEqual(tab.tracks);
+		expect(readdirSync(library.blobDir)).toHaveLength(2);
+		expect(restoreRevision(library, tab.id, 2, ' back again ')).toMatchObject({
+			number: 4,
+			note: 'back again'
+		});
+	});
+
+	it('returns null for a revision or tab that does not exist', () => {
+		expect(restoreRevision(library, tab.id, 7)).toBeNull();
+		expect(restoreRevision(library, 9999, 1)).toBeNull();
+		expect(listRevisions(library, tab.id)).toHaveLength(1);
+	});
+});
+
+describe('deleteRevision', () => {
+	it('never deletes the only revision', () => {
+		expect(deleteRevision(library, tab.id, 1)).toEqual({ status: 'only-revision' });
+		expect(deleteRevision(library, tab.id, 2)).toEqual({ status: 'not-found' });
+		expect(deleteRevision(library, 9999, 1)).toEqual({ status: 'not-found' });
+		expect(getTab(library, tab.id)!.revision).toEqual(tab.revision);
+	});
+
+	it('deletes an older revision and its blob, keeping the current one', () => {
+		const second = addRevision(library, tab.id, fixtureBytes('scarborough-fair'), {
+			source: 'edit'
+		})!;
+		expect(deleteRevision(library, tab.id, 1)).toEqual({ status: 'deleted', current: second });
+		expect(listRevisions(library, tab.id).map((revision) => revision.number)).toEqual([2]);
+		expect(readdirSync(library.blobDir)).toEqual([`${second.hash}`]);
+		expect(getTab(library, tab.id)!.revision).toEqual(second);
+	});
+
+	it('makes the previous revision current when the current one goes', () => {
+		addRevision(library, tab.id, fixtureBytes('scarborough-fair'), { source: 'edit' });
+		const result = deleteRevision(library, tab.id, 2);
+		expect(result).toEqual({ status: 'deleted', current: tab.revision });
+		const current = getTab(library, tab.id)!;
+		expect(current.revision).toEqual(tab.revision);
+		expect(current.tracks).toEqual(tab.tracks);
+		expect(current.revisionCount).toBe(1);
+		expect(readdirSync(library.blobDir)).toEqual([tab.revision.hash]);
+	});
+
+	it('falls back to the next newer revision when the oldest current one goes', () => {
+		addRevision(library, tab.id, fixtureBytes('scarborough-fair'), { source: 'edit' });
+		addRevision(library, tab.id, fixtureBytes('greensleeves'), { source: 'edit' });
+		setCurrentRevision(library, tab.id, tab.revision.id);
+		const result = deleteRevision(library, tab.id, 1);
+		expect(result).toMatchObject({ status: 'deleted', current: { number: 2 } });
+		expect(getTab(library, tab.id)!.tracks.map((track) => track.name)).toEqual(['Guitar', 'Flute']);
+	});
+
+	it('keeps a blob that a restored copy still uses, and never reuses a number', () => {
+		addRevision(library, tab.id, fixtureBytes('scarborough-fair'), { source: 'edit' });
+		restoreRevision(library, tab.id, 1);
+		deleteRevision(library, tab.id, 1);
+		expect(readdirSync(library.blobDir)).toContain(tab.revision.hash);
+		deleteRevision(library, tab.id, 3);
+		const next = addRevision(library, tab.id, fixtureBytes('greensleeves'), { source: 'edit' })!;
+		expect(next.number).toBe(4);
+		expect(getRevisionByNumber(library, tab.id, 3)).toBeNull();
+		expect(getRevisionByNumber(library, tab.id, 4)).toEqual(next);
+	});
+
+	it('leaves a draft whose base revision is deleted without a base', () => {
+		addRevision(library, tab.id, fixtureBytes('scarborough-fair'), { source: 'edit' });
+		saveDraft(library, tab.id, fixtureGp7('ode-to-joy'));
+		deleteRevision(library, tab.id, 2);
+		expect(getDraft(library, tab.id)).toMatchObject({ baseRevisionId: null });
 	});
 });
