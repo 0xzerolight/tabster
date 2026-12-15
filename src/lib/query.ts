@@ -53,9 +53,12 @@ export function listQueryFromParams(params: URLSearchParams): ListQuery {
 }
 
 /** `?q=...&sort=...` for a query, leaving out what equals the defaults; "" when all do. */
-export function searchString(query: Pick<ListQuery, 'q' | 'sort' | 'dir' | 'page'>): string {
+export function searchString(
+	query: Pick<ListQuery, 'q' | 'sort' | 'dir' | 'page'>
+): '' | `?${string}` {
 	const params = new URLSearchParams();
-	if (query.q.trim()) params.set('q', query.q.trim());
+	// Kept as typed, spaces included, so the search box and the URL agree.
+	if (query.q.trim()) params.set('q', query.q);
 	if (query.sort !== DEFAULT_QUERY.sort) params.set('sort', query.sort);
 	if (query.dir !== DEFAULT_DIRECTION[query.sort]) params.set('dir', query.dir);
 	if (query.page > 1) params.set('page', String(query.page));

@@ -28,9 +28,10 @@ describe('listQueryFromParams', () => {
 describe('searchString', () => {
 	it('leaves out defaults', () => {
 		expect(searchString(DEFAULT_QUERY)).toBe('');
-		expect(searchString({ q: ' ode ', sort: 'title', dir: 'asc', page: 1 })).toBe(
+		expect(searchString({ q: 'ode', sort: 'title', dir: 'asc', page: 1 })).toBe(
 			'?q=ode&sort=title'
 		);
+		expect(searchString({ q: '  ', sort: 'added', dir: 'desc', page: 1 })).toBe('');
 		expect(searchString({ q: '', sort: 'added', dir: 'asc', page: 2 })).toBe('?dir=asc&page=2');
 	});
 

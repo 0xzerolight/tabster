@@ -1,14 +1,251 @@
+<script lang="ts">
+	import { invalidate } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import DeleteTabDialog from '#lib/components/DeleteTabDialog.svelte';
+	import EditTabDialog from '#lib/components/EditTabDialog.svelte';
+	import LibraryTable from '#lib/components/LibraryTable.svelte';
+	import Pager from '#lib/components/Pager.svelte';
+	import SearchBox from '#lib/components/SearchBox.svelte';
+	import UploadList from '#lib/components/UploadList.svelte';
+	import { searchString } from '#lib/query.js';
+	import type { LibraryItem } from '#lib/types.js';
+	import { ACCEPTED_FILES, uploadTab, type UploadEntry } from '#lib/upload.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	let uploads = $state<UploadEntry[]>([]);
+	let editing = $state<LibraryItem | null>(null);
+	let deleting = $state<LibraryItem | null>(null);
+	let fileInput: HTMLInputElement;
+
+	// Uploads run one file at a time, in the order they were added.
+	let queue = Promise.resolve();
+	let nextKey = 0;
+
+	const refresh = () => invalidate('app:library');
+
+	function upload(files: Iterable<File>) {
+		for (const file of files) {
+			const key = nextKey++;
+			uploads.push({ key, name: file.name, state: 'waiting' });
+			queue = queue.then(async () => {
+				const entry = uploads.find((candidate) => candidate.key === key);
+				if (!entry) return;
+				entry.state = 'uploading';
+				const result = await uploadTab(resolve('/api/tabs'), file);
+				entry.state = result.status;
+				if (result.status !== 'rejected') entry.id = result.id;
+				if (result.status !== 'imported') entry.reason = result.reason;
+				if (!uploads.some((other) => other.state === 'waiting')) await refresh();
+			});
+		}
+	}
+
+	function onpick() {
+		if (fileInput.files?.length) upload([...fileInput.files]);
+		fileInput.value = '';
+	}
+
+	// Drop anywhere on the page. The counter keeps the overlay steady while the
+	// pointer moves between child elements, which fire their own enter and leave.
+	let dragDepth = $state(0);
+	const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+
+	function ondragenter(event: DragEvent) {
+		if (!carriesFiles(event)) return;
+		event.preventDefault();
+		dragDepth++;
+	}
+
+	function ondragover(event: DragEvent) {
+		if (!carriesFiles(event)) return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+	}
+
+	function ondragleave(event: DragEvent) {
+		if (!carriesFiles(event)) return;
+		dragDepth = Math.max(0, dragDepth - 1);
+	}
+
+	function ondrop(event: DragEvent) {
+		if (!carriesFiles(event)) return;
+		event.preventDefault();
+		dragDepth = 0;
+		if (event.dataTransfer?.files.length) upload([...event.dataTransfer.files]);
+	}
+</script>
+
+<svelte:window {ondragenter} {ondragover} {ondragleave} {ondrop} />
+
 <svelte:head>
 	<title>Library · tabster</title>
 </svelte:head>
 
-<section>
-	<h1>Library</h1>
-	<p class="muted">No tabs yet.</p>
+<section class="library">
+	<div class="toolbar">
+		<h1>Library</h1>
+		{#if !data.libraryEmpty}
+			<span class="muted total">{data.page.total} {data.page.total === 1 ? 'tab' : 'tabs'}</span>
+			<div class="search">
+				<SearchBox query={data.query} />
+			</div>
+		{/if}
+		<div class="upload">
+			<button type="button" class="primary" onclick={() => fileInput.click()}>Upload</button>
+			<span class="muted hint">or drop files here</span>
+		</div>
+		<input
+			class="visually-hidden"
+			type="file"
+			multiple
+			accept={ACCEPTED_FILES}
+			aria-label="Upload tab files"
+			tabindex="-1"
+			bind:this={fileInput}
+			onchange={onpick}
+		/>
+	</div>
+
+	{#if uploads.length}
+		<UploadList entries={uploads} onclear={() => (uploads = [])} />
+	{/if}
+
+	{#if data.libraryEmpty}
+		<div class="empty">
+			<h2>Your library is empty</h2>
+			<p class="muted">
+				Upload Guitar Pro (.gp, .gp3–.gp5, .gpx), MusicXML, Capella or alphaTex files with the
+				Upload button, or drop them anywhere on this page.
+			</p>
+		</div>
+	{:else if data.page.total === 0}
+		<div class="empty">
+			<p>No tabs match “{data.query.q}”.</p>
+			<a href={resolve(`/${searchString({ ...data.query, q: '', page: 1 })}`)}>Clear the search</a>
+		</div>
+	{:else}
+		<LibraryTable
+			items={data.page.items}
+			query={data.query}
+			onedit={(item: LibraryItem) => {
+				editing = item;
+			}}
+			ondelete={(item: LibraryItem) => {
+				deleting = item;
+			}}
+		/>
+		<Pager query={data.query} page={data.page} />
+	{/if}
 </section>
 
+{#if dragDepth > 0}
+	<div class="drop" aria-hidden="true">
+		<p>Drop tab files to upload them</p>
+	</div>
+{/if}
+
+{#if editing}
+	<EditTabDialog
+		item={editing}
+		onclose={() => (editing = null)}
+		onsaved={async () => {
+			editing = null;
+			await refresh();
+		}}
+	/>
+{/if}
+
+{#if deleting}
+	<DeleteTabDialog
+		item={deleting}
+		onclose={() => (deleting = null)}
+		ondeleted={async () => {
+			deleting = null;
+			await refresh();
+		}}
+	/>
+{/if}
+
 <style>
-	section {
+	.library {
+		display: flex;
+		flex-direction: column;
+		gap: var(--gap);
+		max-width: 72rem;
+		margin: 0 auto;
 		padding: 1rem;
+	}
+
+	.toolbar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--gap);
+	}
+
+	.total {
+		font-size: 0.9rem;
+	}
+
+	.search {
+		flex: 1;
+		min-width: 12rem;
+		max-width: 28rem;
+	}
+
+	.upload {
+		display: flex;
+		align-items: center;
+		gap: var(--gap);
+		margin-left: auto;
+	}
+
+	.hint {
+		font-size: 0.85rem;
+	}
+
+	.empty {
+		padding: 3rem 1rem;
+		text-align: center;
+	}
+
+	.empty h2 {
+		margin-bottom: 0.5rem;
+	}
+
+	.empty p {
+		max-width: 32rem;
+		margin: 0 auto 0.5rem;
+	}
+
+	.drop {
+		position: fixed;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		background: color-mix(in srgb, var(--bg) 85%, transparent);
+		border: 3px dashed var(--accent);
+		pointer-events: none;
+		z-index: 10;
+	}
+
+	.drop p {
+		font-size: 1.3rem;
+		font-weight: 650;
+		color: var(--accent);
+	}
+
+	@media (max-width: 700px) {
+		.hint {
+			display: none;
+		}
+
+		.search {
+			order: 1;
+			flex-basis: 100%;
+			max-width: none;
+		}
 	}
 </style>
