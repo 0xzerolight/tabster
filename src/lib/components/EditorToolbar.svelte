@@ -1,0 +1,368 @@
+<script lang="ts">
+	import Dialog from '#lib/components/Dialog.svelte';
+	import Popover from '#lib/components/Popover.svelte';
+	import { EDITOR_ACTIONS, type EditorAction } from '#lib/editor/actions.js';
+	import { editorKeyLabel } from '#lib/editor/keys.js';
+	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
+	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
+
+	// The tab editor's bar, shown under the header while the editor is open:
+	// the caret, rhythm buttons, undo, the draft's state, saving a revision,
+	// discarding the draft and the list of editor keys.
+
+	interface Props {
+		session: EditorSession;
+		/** Which of the bar's panels is open (the page owns it, so Escape closes it). */
+		panel: EditorPanel | null;
+		ontoggle: (panel: EditorPanel) => void;
+		onclose: () => void;
+		/** Called after a revision was saved or the draft discarded. */
+		onsaved: () => void;
+	}
+
+	let { session, panel, ontoggle, onclose, onsaved }: Props = $props();
+
+	let note = $state('');
+	let discarding = $state(false);
+
+	const DURATION_SYMBOLS: Record<number, string> = {
+		1: '1',
+		2: '½',
+		4: '¼',
+		8: '⅛',
+		16: '1/16',
+		32: '1/32',
+		64: '1/64'
+	};
+
+	const DRAFT_TEXT = {
+		none: 'No changes',
+		pending: 'Saving…',
+		saved: 'Draft saved',
+		error: 'Not saved, retrying…'
+	} as const;
+
+	/** A tooltip: what the button does, and its keys if it has any. */
+	function hint(action: EditorAction, text: string = EDITOR_ACTIONS[action].label): string {
+		const keys = editorKeyLabel(action);
+		return keys ? `${text} (${keys})` : text;
+	}
+
+	function run(action: EditorAction, value?: number) {
+		session.perform(action, { value });
+	}
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		if (await session.saveRevision(note.trim())) {
+			note = '';
+			onclose();
+			onsaved();
+		}
+	}
+
+	async function discard() {
+		if (await session.discardDraft()) {
+			discarding = false;
+			onsaved();
+		}
+	}
+
+	/** Editor keys for the help panel: one row per action that has keys. */
+	const KEY_ROWS = (Object.keys(EDITOR_ACTIONS) as EditorAction[])
+		.map((action) => ({ keys: editorKeyLabel(action), label: EDITOR_ACTIONS[action].label }))
+		.filter((row) => row.keys !== '');
+
+	let caret = $derived(session.caret);
+	let fillText = $derived(
+		caret?.fill === 'short' ? 'Bar not full' : caret?.fill === 'long' ? 'Bar too full' : ''
+	);
+</script>
+
+<section class="editor" aria-label="Tab editor">
+	<div class="status">
+		{#if session.loading}
+			<p class="muted" role="status">Loading…</p>
+		{:else if !session.editable}
+			<p class="muted" role="status">
+				The editor cannot edit this track yet: only fretted instruments (guitar, bass, ukulele…) can
+				be edited. Pick another track.
+			</p>
+		{:else if caret}
+			<output class="caret" aria-label="Caret">
+				Bar {caret.bar} · Beat {caret.beat} · String {caret.string} · {caret.fret === null
+					? 'No note'
+					: `Fret ${caret.fret}${caret.tied ? ' (tied)' : ''}`}
+				{#if fillText}<span class="warning">· {fillText}</span>{/if}
+			</output>
+		{/if}
+		<div class="draft">
+			<span
+				class="state"
+				class:failure={session.draftState === 'error'}
+				role="status"
+				title={`Revision ${session.revision.number} is the saved one; edits go to a draft first.`}
+			>
+				{session.hasDraft ? DRAFT_TEXT[session.draftState] : `Revision ${session.revision.number}`}
+			</span>
+			<Popover
+				title="Save revision"
+				open={panel === 'save'}
+				ontoggle={() => ontoggle('save')}
+				{onclose}
+				align="end"
+				hint="Save the draft as the tab's next revision"
+				disabled={!session.hasDraft || session.busy}
+			>
+				{#snippet button()}Save revision{/snippet}
+				<form onsubmit={save}>
+					<label>
+						Note <span class="muted">(optional)</span>
+						<input type="text" bind:value={note} maxlength="500" placeholder="What changed" />
+					</label>
+					<button type="submit" class="primary" disabled={session.busy}>
+						Save as revision {session.revision.number + 1}
+					</button>
+				</form>
+			</Popover>
+			<button
+				type="button"
+				class="danger"
+				disabled={!session.hasDraft || session.busy}
+				onclick={() => (discarding = true)}
+			>
+				Discard draft
+			</button>
+			<Popover
+				title="Editor keys"
+				open={panel === 'keys'}
+				ontoggle={() => ontoggle('keys')}
+				{onclose}
+				align="end"
+				label="Editor keys"
+				hint="Editor keys"
+			>
+				{#snippet button()}?{/snippet}
+				<dl>
+					<dt>E</dt>
+					<dd>Open or close the editor</dd>
+					<dt>Click</dt>
+					<dd>Put the caret on a beat or a note</dd>
+					{#each KEY_ROWS as row (row.label)}
+						<dt>{row.keys}</dt>
+						<dd>{row.label}</dd>
+					{/each}
+					<dt>Space</dt>
+					<dd>Play or pause</dd>
+				</dl>
+			</Popover>
+		</div>
+	</div>
+	{#if caret && session.editable && !session.loading}
+		<div class="tools">
+			<div class="segmented" role="group" aria-label="Duration">
+				{#each DURATIONS as duration (duration)}
+					<button
+						type="button"
+						aria-label={DURATION_NAMES[duration]}
+						aria-pressed={caret.duration === duration}
+						title={`${DURATION_NAMES[duration]} (${editorKeyLabel('shorter')} shorter, ${editorKeyLabel('longer')} longer)`}
+						onclick={() => run('duration', duration)}
+					>
+						{DURATION_SYMBOLS[duration]}
+					</button>
+				{/each}
+			</div>
+			<button
+				type="button"
+				aria-pressed={caret.dotted}
+				title={hint('dot')}
+				onclick={() => run('dot')}
+			>
+				Dotted
+			</button>
+			<button
+				type="button"
+				aria-pressed={caret.triplet}
+				title={hint('triplet')}
+				onclick={() => run('triplet')}
+			>
+				Triplet
+			</button>
+			<button
+				type="button"
+				aria-pressed={caret.rest}
+				title={hint('rest', 'Make the beat a rest')}
+				onclick={() => run('rest')}
+			>
+				Rest
+			</button>
+			<button
+				type="button"
+				aria-pressed={caret.tied}
+				title={hint('tie')}
+				onclick={() => run('tie')}
+			>
+				Tie
+			</button>
+			<button type="button" title={hint('insertBeat')} onclick={() => run('insertBeat')}>
+				Insert beat
+			</button>
+			<button type="button" title={hint('deleteBeat')} onclick={() => run('deleteBeat')}>
+				Delete beat
+			</button>
+			<button
+				type="button"
+				title={hint('undo')}
+				disabled={!session.canUndo}
+				onclick={() => run('undo')}
+			>
+				Undo
+			</button>
+			<button
+				type="button"
+				title={hint('redo')}
+				disabled={!session.canRedo}
+				onclick={() => run('redo')}
+			>
+				Redo
+			</button>
+		</div>
+	{/if}
+	{#if session.error}
+		<p class="failure problem" role="alert">{session.error}</p>
+	{/if}
+</section>
+
+{#if discarding}
+	<Dialog title="Discard the draft?" onclose={() => (discarding = false)}>
+		<p class="discard">
+			Every edit since revision {session.revision.number} will be lost. The tab stays as revision
+			{session.revision.number}.
+		</p>
+		<div class="buttons">
+			<button type="button" onclick={() => (discarding = false)}>Cancel</button>
+			<button type="button" class="danger" disabled={session.busy} onclick={discard}>
+				Discard
+			</button>
+		</div>
+	</Dialog>
+{/if}
+
+<style>
+	.editor {
+		display: flex;
+		flex-direction: column;
+		gap: 0.4rem;
+		padding: 0.4rem 1rem 0.5rem;
+		border-bottom: 1px solid var(--border);
+		background: var(--surface);
+	}
+
+	.status,
+	.tools,
+	.draft {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	.status {
+		gap: 0.4rem var(--gap);
+	}
+
+	.status p,
+	.problem {
+		margin: 0;
+	}
+
+	.caret {
+		font-family: var(--mono);
+		font-size: 0.9rem;
+		white-space: nowrap;
+	}
+
+	.warning,
+	.failure {
+		color: var(--danger);
+	}
+
+	.draft {
+		margin-left: auto;
+	}
+
+	.tools button {
+		padding: 0.3rem 0.65rem;
+	}
+
+	.state {
+		font-size: 0.85rem;
+		white-space: nowrap;
+	}
+
+	.problem {
+		font-size: 0.9rem;
+	}
+
+	.segmented {
+		display: inline-flex;
+	}
+
+	.tools .segmented button {
+		min-width: 2.4rem;
+		padding-inline: 0.5rem;
+		border-radius: 0;
+	}
+
+	.segmented button:first-child {
+		border-radius: var(--radius) 0 0 var(--radius);
+	}
+
+	.segmented button:last-child {
+		border-radius: 0 var(--radius) var(--radius) 0;
+	}
+
+	.segmented button + button {
+		margin-left: -1px;
+	}
+
+	form,
+	label {
+		display: flex;
+		flex-direction: column;
+		gap: 0.4rem;
+	}
+
+	label {
+		font-size: 0.9rem;
+	}
+
+	dl {
+		display: grid;
+		width: min(26rem, calc(100vw - 3rem));
+		grid-template-columns: max-content 1fr;
+		gap: 0.3rem 0.8rem;
+		margin: 0;
+		font-size: 0.9rem;
+	}
+
+	dt {
+		font-family: var(--mono);
+		white-space: nowrap;
+	}
+
+	dd {
+		margin: 0;
+	}
+
+	.discard {
+		margin: 0 0 var(--gap);
+	}
+
+	.buttons {
+		display: flex;
+		justify-content: flex-end;
+		gap: 0.5rem;
+	}
+</style>

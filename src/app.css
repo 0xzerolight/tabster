@@ -20,13 +20,18 @@
 
 	/*
 	 * The notation's paper: black on white in both themes for now, with the
-	 * playback cursor and the loop selection drawn on it.
+	 * playback cursor, the loop selection and the editor's caret drawn on it.
 	 */
 	--paper: #ffffff;
 	--paper-ink: #000000;
 	--paper-cursor: #b85a08;
 	--paper-cursor-bar: rgb(184 90 8 / 0.12);
 	--paper-selection: rgb(47 111 237 / 0.16);
+	--paper-caret: #2f6fed;
+	--paper-caret-beat: rgb(47 111 237 / 0.1);
+	--paper-caret-string: rgb(47 111 237 / 0.22);
+	/* Bars whose beats do not add up to the time signature (Guitar Pro marks them too). */
+	--paper-bar-warning: rgb(185 52 38 / 0.09);
 
 	--radius: 8px;
 	--gap: 0.75rem;

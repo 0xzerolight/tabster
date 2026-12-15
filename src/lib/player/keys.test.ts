@@ -36,6 +36,7 @@ describe('bindingFor', () => {
 		expect(action('n')).toBe('metronome');
 		expect(action('N', { shiftKey: true })).toBe('notation');
 		expect(action('p')).toBe('print');
+		expect(action('e')).toBe('editor');
 		expect(action('Escape')).toBe('close');
 	});
 
@@ -50,8 +51,7 @@ describe('bindingFor', () => {
 		expect(action(' ', { ctrlKey: true })).toBeUndefined();
 	});
 
-	it('leaves E, Alt+L, Up and Down free for the editor and later tools', () => {
-		expect(action('e')).toBeUndefined();
+	it('leaves Alt+L, Up and Down free for the editor and later tools', () => {
 		expect(action('l', { altKey: true })).toBeUndefined();
 		expect(action('ArrowUp')).toBeUndefined();
 		expect(action('ArrowDown')).toBeUndefined();

@@ -1,7 +1,8 @@
 // The player's keyboard shortcuts, as Songsterr has them. A binding maps a key
 // (plus exact Shift/Alt) to an action name; the page maps action names to what
 // they do. To add a key, add a binding here and handle its action on the page.
-// Kept free for later stages: E (editor), Alt+L, ArrowUp and ArrowDown.
+// E opens the tab editor, whose own keys (#lib/editor/keys.ts) take precedence
+// while it is open. Kept free for later stages: Alt+L.
 
 export type PlayerAction =
 	| 'playPause'
@@ -19,6 +20,7 @@ export type PlayerAction =
 	| 'metronome'
 	| 'print'
 	| 'notation'
+	| 'editor'
 	| 'close';
 
 export interface KeyBinding {
@@ -51,6 +53,7 @@ export const PLAYER_KEYS: readonly KeyBinding[] = [
 	{ key: 'n', action: 'metronome', label: 'N' },
 	{ key: 'n', shift: true, action: 'notation', label: 'Shift+N' },
 	{ key: 'p', action: 'print', label: 'P' },
+	{ key: 'e', action: 'editor', label: 'E' },
 	{ key: 'Escape', inFields: true, action: 'close', label: 'Esc' }
 ];
 

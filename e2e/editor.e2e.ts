@@ -1,0 +1,205 @@
+import * as alphaTab from '@coderline/alphatab';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// The tab editor against the production build. Each test uploads its own copy
+// of Ode to Joy (title tagged with a token); its lead guitar's first bar is
+// 0 0 1 3 on the top string, so the first "3" drawn is bar 1, beat 4.
+
+let counter = 0;
+const unique = () => `ed${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+async function upload(request: APIRequestContext): Promise<number> {
+	const text = readFileSync(
+		new URL('./fixtures/ode-to-joy.alphatex', import.meta.url),
+		'utf8'
+	).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'ode-to-joy.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	return ((await response.json()) as { id: number }).id;
+}
+
+const player = (page: Page) => page.locator('.player');
+const notation = (page: Page) => page.locator('.alphatab .at-surface');
+/** A fret number drawn on the tab. */
+const fret = (page: Page, value: number) =>
+	notation(page).locator('text', { hasText: new RegExp(`^${value}$`) });
+const editorBar = (page: Page) => page.getByRole('region', { name: 'Tab editor' });
+
+/** Opens a tab and waits until it is drawn and the synthesizer is ready. */
+async function open(page: Page, id: number) {
+	await page.goto(`/tab/${id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+}
+
+/** Waits for the next finished render after `action`. */
+async function redraw(page: Page, action: () => Promise<unknown>) {
+	const before = Number(await player(page).getAttribute('data-render-count'));
+	await action();
+	await expect
+		.poll(async () => Number(await player(page).getAttribute('data-render-count')))
+		.toBeGreaterThan(before);
+}
+
+/** Opens the editor and waits for the redraw that lets clicks find notes. */
+async function enterEditor(page: Page) {
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+}
+
+/** Bar 1, beat 4, top string (fret 3) becomes 12. */
+async function editFirstBar(page: Page) {
+	await fret(page, 3).first().click();
+	await expect(player(page)).toHaveAttribute('data-caret', '1:4:1');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+	await redraw(page, async () => {
+		await page.keyboard.press('1');
+		await page.keyboard.press('2');
+	});
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '12');
+	await expect(fret(page, 12)).toHaveCount(1);
+}
+
+async function revisionOf(request: APIRequestContext, id: number) {
+	const response = await request.get(`/api/tabs/${id}`);
+	expect(response.status()).toBe(200);
+	return ((await response.json()) as { revision: { number: number; source: string; note: string } })
+		.revision;
+}
+
+test('edits a note, undoes and redoes it, and keeps the draft over a reload', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await expect(editorBar(page).getByRole('status').first()).toBeVisible();
+	await editFirstBar(page);
+
+	// Both digits are one edit: one undo brings back the 3.
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+	await expect(fret(page, 12)).toHaveCount(0);
+	await expect(editorBar(page).getByRole('button', { name: 'Redo' })).toBeEnabled();
+	await redraw(page, () => page.keyboard.press('Control+Shift+z'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '12');
+	await expect(fret(page, 12)).toHaveCount(1);
+
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await expect(editorBar(page).getByText('Draft saved')).toBeVisible();
+	const draft = await request.get(`/api/tabs/${id}/draft`);
+	expect(draft.status()).toBe(200);
+
+	// After a reload the page says there is a draft, and plays the saved revision.
+	await open(page, id);
+	await expect(page.getByText('This tab has an unsaved draft')).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await expect(fret(page, 12)).toHaveCount(0);
+
+	// The editor opens the draft.
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-source', 'draft');
+	await expect(fret(page, 12)).toHaveCount(1);
+	await expect(player(page)).toHaveAttribute('data-revision', '1');
+
+	// Outside the editor the saved revision is back, and it plays.
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await expect(fret(page, 12)).toHaveCount(0);
+	await expect(fret(page, 3).first()).toBeVisible();
+	await page.getByRole('button', { name: 'Play' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect
+		.poll(async () => Number(await player(page).getAttribute('data-time')))
+		.toBeGreaterThan(0);
+	await page.getByRole('button', { name: 'Stop' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+});
+
+test('saves the draft as the next revision', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+
+	// Keys alone: Right to beat 4, then a fret.
+	for (let beat = 1; beat < 4; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:4:1');
+	await redraw(page, () => page.keyboard.press('5'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '5');
+
+	await editorBar(page).getByRole('button', { name: 'Save revision' }).click();
+	const form = page.getByRole('dialog', { name: 'Save revision' });
+	await form.getByRole('textbox').fill('Fifth fret');
+	await form.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+	await expect(editorBar(page).getByText('Revision 2')).toBeVisible();
+
+	const revision = await revisionOf(request, id);
+	expect(revision).toMatchObject({ number: 2, source: 'edit', note: 'Fifth fret' });
+	expect((await request.get(`/api/tabs/${id}/draft`)).status()).toBe(404);
+	const file = await request.get(`/api/tabs/${id}/file`);
+	expect(file.status()).toBe(200);
+	const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await file.body()));
+	const beats = score.tracks[0].staves[0].bars[0].voices[0].beats;
+	expect(beats.map((beat) => beat.notes.map((note) => note.fret))).toEqual([[0], [0], [1], [5]]);
+
+	// The saved revision is what the player has now, in and out of the editor.
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await open(page, id);
+	await expect(page.getByText('This tab has an unsaved draft')).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(fret(page, 5)).toHaveCount(1);
+});
+
+test('discards a draft', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await editFirstBar(page);
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	await editorBar(page).getByRole('button', { name: 'Discard draft' }).click();
+	const confirm = page.getByRole('dialog', { name: 'Discard the draft?' });
+	await redraw(page, () => confirm.getByRole('button', { name: 'Discard' }).click());
+	await expect(confirm).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await expect(player(page)).toHaveAttribute('data-revision', '1');
+	await expect(fret(page, 12)).toHaveCount(0);
+	expect((await request.get(`/api/tabs/${id}/draft`)).status()).toBe(404);
+	expect((await revisionOf(request, id)).number).toBe(1);
+
+	// Still in the editor, on the saved revision.
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await fret(page, 3).first().click();
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+});
+
+test('says it cannot edit a drum track yet', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await page.getByRole('button', { name: /Track:/ }).click();
+	await redraw(page, () =>
+		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Drums/ }).click()
+	);
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-editable', 'no');
+	await expect(editorBar(page).getByText('cannot edit this track yet')).toBeVisible();
+	await page.keyboard.press('5');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+});

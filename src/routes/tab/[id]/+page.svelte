@@ -1,10 +1,14 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { beforeNavigate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
+	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
 	import Mixer from '#lib/components/Mixer.svelte';
 	import SpeedControl from '#lib/components/SpeedControl.svelte';
 	import TrackPicker from '#lib/components/TrackPicker.svelte';
+	import { editorBindingFor } from '#lib/editor/keys.js';
+	import { EditorSession, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
 	import { createSaver, type SaveState } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
@@ -24,10 +28,12 @@
 	// The player exists once mounted (alphaTab needs the DOM). $state.raw holds
 	// the reference only: the instance and its AlphaTabApi are never proxied.
 	let player = $state.raw<TabPlayer | null>(null);
+	/** The tab editor (E), on the same player; it exists once the player does. */
+	let session = $state.raw<EditorSession | null>(null);
 	let element: HTMLDivElement;
 	let viewport: HTMLDivElement;
 
-	type Panel = 'tracks' | 'speed' | 'mixer' | 'download';
+	type Panel = 'tracks' | 'speed' | 'mixer' | 'download' | EditorPanel;
 	let panel = $state<Panel | null>(null);
 	const toggle = (name: Panel) => (panel = panel === name ? null : name);
 	const close = () => (panel = null);
@@ -63,6 +69,13 @@
 			savePreferences: (patch) => preferences.save(patch)
 		});
 		player = instance;
+		const editor = new EditorSession({
+			player: instance,
+			tabId: data.tab.id,
+			revision: data.tab.revision,
+			draft: data.draft
+		});
+		session = editor;
 
 		const format = data.tab.revision.format;
 		fetch(resolve('/api/tabs/[id]/file', { id }))
@@ -85,9 +98,28 @@
 			window.removeEventListener('pagehide', onpagehide);
 			void states.flush(true);
 			void preferences.flush(true);
+			editor.destroy();
+			session = null;
 			instance.destroy();
 			player = null;
 		};
+	});
+
+	// The editor's caret follows the shown track.
+	$effect(() => {
+		const track = player?.state.track;
+		const current = session;
+		if (current && track !== undefined) untrack(() => current.setTrack(track));
+	});
+
+	// Edits not on the server yet would be lost: the browser asks before the
+	// page closes or reloads, and a link inside the app asks here.
+	beforeNavigate((navigation) => {
+		if (!session?.unsaved) return;
+		if (navigation.type === 'leave') navigation.cancel();
+		else if (!confirm('Some edits are not saved to the draft yet. Leave anyway?')) {
+			navigation.cancel();
+		}
 	});
 
 	function run(action: PlayerAction, current: TabPlayer) {
@@ -123,6 +155,8 @@
 				return current.toggleNotation();
 			case 'print':
 				return current.print();
+			case 'editor':
+				return void session?.toggle();
 			case 'close':
 				if (panel) return close();
 				return current.select(null);
@@ -131,6 +165,15 @@
 
 	function onkeydown(event: KeyboardEvent) {
 		if (event.defaultPrevented || !player) return;
+		// A modal dialog keeps its keys.
+		if (event.target instanceof Element && event.target.closest('dialog')) return;
+		// In the editor its keys come first; the others (Space, E…) stay the player's.
+		const edit = session?.open ? editorBindingFor(event) : null;
+		if (edit && session) {
+			event.preventDefault();
+			session.perform(edit.action, { value: edit.value, time: event.timeStamp });
+			return;
+		}
 		const binding = bindingFor(event);
 		if (!binding) return;
 		// Escape with focus inside a panel returns focus to the page.
@@ -173,6 +216,16 @@
 		: ''}
 	data-render-count={player?.status.renderCount ?? 0}
 	data-save={saving}
+	data-editor={session?.open ? 'on' : 'off'}
+	data-editable={session?.editable ? 'yes' : 'no'}
+	data-caret={session?.caret
+		? `${session.caret.bar}:${session.caret.beat}:${session.caret.string}`
+		: ''}
+	data-caret-fret={session?.caret?.fret ?? ''}
+	data-caret-duration={session?.caret?.duration ?? ''}
+	data-draft={session?.draftState ?? (data.draft ? 'saved' : 'none')}
+	data-source={session?.source ?? 'revision'}
+	data-revision={session?.revision.number ?? tab.revision.number}
 >
 	<header class="bar top">
 		<a class="back" href={resolve('/')} aria-label="Library">←</a>
@@ -223,6 +276,15 @@
 				</select>
 				<button
 					type="button"
+					aria-pressed={session?.open ?? false}
+					title={`Tab editor (${keyLabel('editor')})`}
+					disabled={!session || player.status.phase !== 'ready' || session.loading}
+					onclick={() => session?.toggle()}
+				>
+					Edit
+				</button>
+				<button
+					type="button"
 					title={`Print (${keyLabel('print')})`}
 					disabled={player.status.phase !== 'ready'}
 					onclick={() => player?.print()}
@@ -243,6 +305,26 @@
 		{/if}
 	</header>
 
+	{#if session?.open}
+		<EditorToolbar
+			{session}
+			panel={panel === 'save' || panel === 'keys' ? panel : null}
+			ontoggle={toggle}
+			onclose={close}
+			onsaved={() => void invalidateAll()}
+		/>
+	{:else if session?.hasDraft || session?.error}
+		<p class="draft-notice" role="status">
+			{#if session.hasDraft}
+				This tab has an unsaved draft. The player plays revision {session.revision.number}.
+				<button type="button" disabled={session.loading} onclick={() => session?.enter()}>
+					Open the draft
+				</button>
+			{/if}
+			{#if session.error}<span class="failure">{session.error}</span>{/if}
+		</p>
+	{/if}
+
 	<div class="viewport" bind:this={viewport}>
 		<div class="sheet">
 			<div class="selection" aria-hidden="true">
@@ -255,6 +337,38 @@
 					></div>
 				{/each}
 			</div>
+			{#if session?.open}
+				<div class="editing" aria-hidden="true">
+					{#each session.marks as rect, index (index)}
+						<div
+							class="mark"
+							style:left="{rect.x}px"
+							style:top="{rect.y}px"
+							style:width="{rect.w}px"
+							style:height="{rect.h}px"
+						></div>
+					{/each}
+					{#if session.caretRects}
+						{@const { column, string } = session.caretRects}
+						<div
+							class="caret-beat"
+							style:left="{column.x}px"
+							style:top="{column.y}px"
+							style:width="{column.w}px"
+							style:height="{column.h}px"
+						></div>
+						{#if string}
+							<div
+								class="caret-string"
+								style:left="{string.x}px"
+								style:top="{string.y}px"
+								style:width="{string.w}px"
+								style:height="{string.h}px"
+							></div>
+						{/if}
+					{/if}
+				</div>
+			{/if}
 			<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
 		</div>
 		{#if player?.status.phase === 'error'}
@@ -466,6 +580,41 @@
 	.selection > div {
 		position: absolute;
 		background: var(--paper-selection);
+	}
+
+	.editing > div {
+		position: absolute;
+	}
+
+	.mark {
+		background: var(--paper-bar-warning);
+	}
+
+	.caret-beat {
+		border-radius: 3px;
+		background: var(--paper-caret-beat);
+	}
+
+	.caret-string {
+		border: 2px solid var(--paper-caret);
+		border-radius: 3px;
+		background: var(--paper-caret-string);
+	}
+
+	.draft-notice {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem var(--gap);
+		margin: 0;
+		padding: 0.4rem 1rem;
+		border-bottom: 1px solid var(--border);
+		background: var(--surface-2);
+		font-size: 0.9rem;
+	}
+
+	.draft-notice button {
+		padding: 0.2rem 0.6rem;
 	}
 
 	.notice {

@@ -439,9 +439,11 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await redraw(page, () => page.keyboard.press('Shift+N'));
 	await expect(player(page)).toHaveAttribute('data-notation', 'score');
 
-	// E belongs to the editor (a later stage): nothing happens yet.
+	// E opens and closes the tab editor (e2e/editor.e2e.ts).
 	await page.keyboard.press('e');
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
 
 	const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('p')]);
 	await expect(popup.locator('.at-surface svg').first()).toBeAttached();

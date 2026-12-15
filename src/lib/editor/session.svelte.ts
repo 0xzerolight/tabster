@@ -1,0 +1,419 @@
+// The tab editor on the player page: opens and closes the editor (E), runs
+// editor actions and applies their changes to the notation and the
+// synthesizer, draws the caret and the marks on bars that do not add up, and
+// keeps the draft: autosaved while editing, saved as a revision or discarded.
+//
+// A change is applied by `player.refresh` with the first changed bar as a
+// render hint (alphaTab redraws from that bar's line) and a MIDI reload, so
+// playback plays the edited notes at once. The scroll position stays: while
+// the editor is open and nothing plays, alphaTab's scrolling to the cursor
+// after each render is switched off.
+//
+// The player plays the saved revision outside the editor: opening the editor
+// loads the draft if there is one, and closing it after any change loads the
+// current revision again.
+
+import * as alphaTab from '@coderline/alphatab';
+import { resolve } from '$app/paths';
+import { withFileNotation } from '#lib/player/notation.js';
+import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
+import type { Draft, Revision } from '#lib/types.js';
+import { performAction, type ActionInput, type EditorAction } from './actions';
+import { beatAt, displayString } from './caret';
+import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
+import { Editor, type EditorChange } from './editor';
+import { barFill, stringCount, type BarFill, type Beat, type Duration } from './model';
+
+/** What the page shows about the caret. Bar, beat and string count from 1; string 1 is the highest. */
+export interface CaretView {
+	bar: number;
+	beat: number;
+	string: number;
+	/** The fret of the note on the caret's string; null when there is none. */
+	fret: number | null;
+	tied: boolean;
+	duration: Duration;
+	dotted: boolean;
+	triplet: boolean;
+	rest: boolean;
+	/** Whether the caret's bar adds up (Guitar Pro marks the others). */
+	fill: BarFill;
+}
+
+export interface CaretRects {
+	/** The caret's beat, across the staff. */
+	column: Rect;
+	/** The caret's string on the tab staff; null when no tab is shown. */
+	string: Rect | null;
+}
+
+/** The editor bar's panels. */
+export type EditorPanel = 'save' | 'keys';
+
+export interface EditorSessionOptions {
+	player: TabPlayer;
+	tabId: number;
+	/** The tab's current revision. */
+	revision: Revision;
+	/** The tab's draft, if it has one. */
+	draft: Draft | null;
+}
+
+/** A scroll handler that never scrolls. */
+const STILL: alphaTab.IScrollHandler = {
+	forceScrollTo() {},
+	onBeatCursorUpdating() {},
+	[Symbol.dispose]() {}
+};
+
+async function fetchBytes(url: string): Promise<Uint8Array> {
+	const response = await fetch(url);
+	if (!response.ok) throw new Error(`the server answered ${response.status}`);
+	return new Uint8Array(await response.arrayBuffer());
+}
+
+async function failure(response: Response): Promise<string> {
+	try {
+		const body = (await response.json()) as { message?: unknown };
+		if (typeof body.message === 'string') return body.message;
+	} catch {
+		// Not JSON: say what the status was.
+	}
+	return `The server answered ${response.status}.`;
+}
+
+export class EditorSession {
+	/** Whether the editor is open. */
+	open = $state(false);
+	/** Loading the draft or the saved revision into the player. */
+	loading = $state(false);
+	/** Saving a revision or discarding the draft. */
+	busy = $state(false);
+	/** Whether the shown track can be edited (fretted tracks only). */
+	editable = $state(false);
+	caret = $state.raw<CaretView | null>(null);
+	caretRects = $state.raw<CaretRects | null>(null);
+	/** Bars that are too short or too long, where to draw them. */
+	marks = $state.raw<Rect[]>([]);
+	canUndo = $state(false);
+	canRedo = $state(false);
+	/** The autosave: none (no draft), pending, saved, or error. */
+	draftState = $state<DraftState>('none');
+	/** Whether the tab has a draft (on the server or about to be). */
+	hasDraft = $state(false);
+	/** What the player has: the saved revision, or the draft (loaded, or made by editing). */
+	source = $state<'revision' | 'draft'>('revision');
+	/** The tab's current revision. */
+	revision = $state.raw<Revision>(null as unknown as Revision);
+	/** The last thing that went wrong, for the page to show. */
+	error = $state<string | null>(null);
+
+	#player: TabPlayer;
+	#tabId: string;
+	#editor: Editor | null = null;
+	#saver: DraftSaver;
+	#unsubscribe: (() => void)[] = [];
+
+	constructor(options: EditorSessionOptions) {
+		this.#player = options.player;
+		this.#tabId = String(options.tabId);
+		this.revision = options.revision;
+		this.hasDraft = options.draft !== null;
+		this.draftState = options.draft ? 'saved' : 'none';
+		this.#saver = createDraftSaver({
+			url: resolve('/api/tabs/[id]/draft', { id: this.#tabId }),
+			build: () => this.#exportScore(),
+			initial: options.draft ? 'saved' : 'none',
+			onstate: (state) => (this.draftState = state)
+		});
+		const api = this.#player.api;
+		this.#unsubscribe.push(
+			api.postRenderFinished.on(() => this.#measure()),
+			api.playerStateChanged.on(() => this.#holdScroll()),
+			api.beatMouseDown.on((beat) => this.#click(beat)),
+			api.noteMouseDown.on((note) => this.#click(note.beat, note.string))
+		);
+	}
+
+	/** Whether some edit is not on the server yet: leaving now would lose it. */
+	get unsaved(): boolean {
+		return this.#saver.unsaved;
+	}
+
+	destroy(): void {
+		for (const unsubscribe of this.#unsubscribe) unsubscribe();
+		this.#unsubscribe = [];
+		this.#saver.destroy();
+		this.#player.api.customScrollHandler = undefined;
+	}
+
+	toggle(): Promise<void> {
+		return this.open ? this.close() : this.enter();
+	}
+
+	/** Opens the editor, on the draft if the tab has one. */
+	async enter(): Promise<void> {
+		if (this.open || this.loading || !this.#player.score) return;
+		this.error = null;
+		const api = this.#player.api;
+		const noteBounds = !api.settings.core.includeNoteBounds;
+		if (noteBounds) {
+			// Clicks on notes need alphaTab's note positions.
+			api.settings.core.includeNoteBounds = true;
+			api.updateSettings();
+		}
+		if (this.hasDraft && this.source !== 'draft') {
+			this.loading = true;
+			try {
+				const url = resolve('/api/tabs/[id]/draft', { id: this.#tabId });
+				this.#player.load(await fetchBytes(url), 'gp');
+				this.source = 'draft';
+			} catch (error) {
+				this.error = `The draft could not be loaded: ${(error as Error).message}.`;
+				return;
+			} finally {
+				this.loading = false;
+			}
+		} else if (noteBounds) {
+			api.render();
+		}
+		this.#attach();
+		this.open = true;
+		this.#holdScroll();
+		this.#update();
+	}
+
+	/**
+	 * Closes the editor; with a draft in the player, the saved revision is
+	 * loaded again. The draft is saved first, since it is exported from the
+	 * player's score.
+	 */
+	async close(): Promise<void> {
+		if (!this.open || this.busy) return;
+		if (this.#saver.unsaved) {
+			this.busy = true;
+			const saved = await this.#saver.flush();
+			this.busy = false;
+			if (!saved) {
+				this.error = 'The draft could not be saved, so the editor stays open. Try again.';
+				return;
+			}
+		}
+		this.open = false;
+		this.#editor = null;
+		this.#holdScroll();
+		this.#update();
+		if (this.source === 'draft') await this.#loadRevision();
+	}
+
+	/** The shown track changed: the caret follows it. */
+	setTrack(track: number): void {
+		if (!this.#editor || this.#editor.caret.track === track) return;
+		this.#editor.setTrack(track);
+		this.#update();
+	}
+
+	/** Runs an editor action (a key or a toolbar button) and applies what it changed. */
+	perform(action: EditorAction, input: ActionInput = {}): void {
+		const editor = this.#editor;
+		if (!editor || !this.open || this.busy || this.loading) return;
+		this.#apply(performAction(editor, action, { ...input, time: input.time ?? performance.now() }));
+	}
+
+	/** Stores the draft as the tab's next revision, with an optional note. */
+	async saveRevision(note = ''): Promise<boolean> {
+		if (!this.hasDraft || this.busy) return false;
+		this.busy = true;
+		this.error = null;
+		try {
+			if (!(await this.#saver.flush())) {
+				this.error = 'The draft could not be saved, so no revision was made. Try again.';
+				return false;
+			}
+			const response = await fetch(resolve('/api/tabs/[id]/revisions', { id: this.#tabId }), {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ from: 'draft', note })
+			});
+			if (!response.ok) {
+				this.error = `The revision could not be saved: ${await failure(response)}`;
+				return false;
+			}
+			this.revision = (await response.json()) as Revision;
+			await this.#saver.settle('none');
+			this.hasDraft = false;
+			// The score in the player is what the new revision holds.
+			this.source = 'revision';
+			return true;
+		} catch (error) {
+			this.error = `The revision could not be saved: ${(error as Error).message}.`;
+			return false;
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	/** Drops the draft and goes back to the saved revision. */
+	async discardDraft(): Promise<boolean> {
+		if (!this.hasDraft || this.busy) return false;
+		this.busy = true;
+		this.error = null;
+		try {
+			await this.#saver.settle('none');
+			const response = await fetch(resolve('/api/tabs/[id]/draft', { id: this.#tabId }), {
+				method: 'DELETE'
+			});
+			if (!response.ok && response.status !== 404) {
+				this.error = `The draft could not be discarded: ${await failure(response)}`;
+				return false;
+			}
+			this.hasDraft = false;
+			await this.#loadRevision();
+			if (this.open) this.#attach();
+			this.#update();
+			return true;
+		} catch (error) {
+			this.error = `The draft could not be discarded: ${(error as Error).message}.`;
+			return false;
+		} finally {
+			this.busy = false;
+		}
+	}
+
+	// Internals
+
+	/** A new editor on the player's score, the caret on the shown track. */
+	#attach(): void {
+		const score = this.#player.score;
+		this.#editor = score
+			? new Editor(score, this.#player.api.settings, this.#player.state.track)
+			: null;
+	}
+
+	async #loadRevision(): Promise<void> {
+		this.loading = true;
+		try {
+			const bytes = await fetchBytes(resolve('/api/tabs/[id]/file', { id: this.#tabId }));
+			this.#player.load(bytes, this.revision.format);
+			this.source = 'revision';
+		} catch (error) {
+			this.error = `The saved revision could not be loaded: ${(error as Error).message}.`;
+		} finally {
+			this.loading = false;
+		}
+	}
+
+	#exportScore(): Uint8Array<ArrayBuffer> {
+		const score = this.#player.score;
+		if (!score) throw new Error('No tab is loaded.');
+		const settings = this.#player.api.settings;
+		const bytes = withFileNotation(score, () =>
+			new alphaTab.exporter.Gp7Exporter().export(score, settings)
+		);
+		return new Uint8Array(bytes);
+	}
+
+	#apply(change: EditorChange | null): void {
+		const editor = this.#editor;
+		if (change && editor) {
+			if (change.firstBar !== null) {
+				this.source = 'draft';
+				this.hasDraft = true;
+				this.#player.refresh({ firstChangedMasterBar: change.firstBar, reuseViewport: true });
+				this.#saver.changed();
+			} else if (this.#player.status.playback !== 'playing') {
+				// The playback cursor follows the caret, as in Guitar Pro.
+				const staff = editor.staff;
+				if (staff) this.#player.seekToBeat(beatAt(staff, editor.caret));
+			}
+		}
+		this.#update();
+	}
+
+	/**
+	 * alphaTab scrolls to the playback cursor after every render; edits must
+	 * keep the scroll position. Playback in the editor scrolls as usual.
+	 */
+	#holdScroll(): void {
+		const still = this.open && this.#player.api.playerState !== alphaTab.synth.PlayerState.Playing;
+		this.#player.api.customScrollHandler = still ? STILL : undefined;
+	}
+
+	#click(beat: Beat, string?: number): void {
+		if (!this.open || !this.#editor || this.busy || this.loading) return;
+		if (this.#editor.place(beat, string)) this.#update();
+	}
+
+	/** Refreshes what the page shows from the editor. */
+	#update(): void {
+		const editor = this.#editor;
+		const staff = editor?.staff ?? null;
+		this.editable = staff !== null;
+		this.canUndo = editor?.history.canUndo ?? false;
+		this.canRedo = editor?.history.canRedo ?? false;
+		if (!editor || !staff || !this.open) {
+			this.caret = null;
+		} else {
+			const { caret } = editor;
+			const beat = beatAt(staff, caret);
+			const note = beat.notes.find((each) => each.string === caret.string) ?? null;
+			this.caret = {
+				bar: caret.bar + 1,
+				beat: caret.beat + 1,
+				string: displayString(staff, caret.string),
+				fret: note ? note.fret : null,
+				tied: note?.isTieDestination ?? false,
+				duration: beat.duration,
+				dotted: beat.dots > 0,
+				triplet: beat.hasTuplet,
+				rest: !beat.isEmpty && beat.notes.length === 0,
+				fill: barFill(staff.bars[caret.bar])
+			};
+		}
+		this.#measure();
+	}
+
+	/** Where to draw the caret and the bar marks, from alphaTab's last layout. */
+	#measure(): void {
+		const editor = this.#editor;
+		const staff = editor?.staff ?? null;
+		const lookup = this.#player.api.boundsLookup;
+		if (!this.open || !editor || !staff || !lookup) {
+			this.caretRects = null;
+			this.marks = [];
+			return;
+		}
+		const marks: Rect[] = [];
+		for (const bar of staff.bars) {
+			if (barFill(bar) === 'full') continue;
+			const bounds = lookup.findMasterBarByIndex(bar.index)?.lineAlignedBounds;
+			if (bounds) marks.push({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
+		}
+		this.marks = marks;
+
+		const caret = editor.caret;
+		const beats = lookup.findBeats(beatAt(staff, caret));
+		const line = lookup.findMasterBarByIndex(caret.bar)?.lineAlignedBounds;
+		if (!beats?.length || !line) {
+			this.caretRects = null;
+			return;
+		}
+		const beat = beats[0].visualBounds;
+		const width = Math.max(beat.w, 10) + 6;
+		const x = beat.x - 3;
+		const column = { x, y: line.y - 8, w: width, h: line.h + 16 };
+		let string: Rect | null = null;
+		if (this.#player.state.notation !== 'score') {
+			// The tab staff is drawn below the standard one; its bar spans exactly its string lines.
+			const tab = beats.reduce((lowest, each) =>
+				each.barBounds.visualBounds.y > lowest.barBounds.visualBounds.y ? each : lowest
+			).barBounds.visualBounds;
+			const count = stringCount(staff);
+			const spacing = count > 1 ? tab.h / (count - 1) : tab.h;
+			const size = Math.max(spacing, 8);
+			const y = tab.y + (count - caret.string) * spacing;
+			string = { x, y: y - size / 2, w: width, h: size };
+		}
+		this.caretRects = { column, string };
+	}
+}

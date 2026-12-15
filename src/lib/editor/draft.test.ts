@@ -1,0 +1,108 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDraftSaver, type DraftState } from './draft';
+
+function fakeServer() {
+	const bodies: number[] = [];
+	let fail = false;
+	let release: (() => void) | null = null;
+	let hold = false;
+	const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+		bodies.push((init?.body as Uint8Array)[0]);
+		if (hold) await new Promise<void>((resolve) => (release = resolve));
+		return new Response(null, { status: fail ? 500 : 200 });
+	});
+	return {
+		bodies,
+		fetch: fetch as unknown as typeof globalThis.fetch,
+		failing: (value: boolean) => (fail = value),
+		holding: (value: boolean) => (hold = value),
+		release: () => release?.()
+	};
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+function saver(server: ReturnType<typeof fakeServer>, initial: 'none' | 'saved' = 'none') {
+	let version = 0;
+	const states: DraftState[] = [];
+	const instance = createDraftSaver({
+		url: '/api/tabs/1/draft',
+		build: () => new Uint8Array([version]),
+		delay: 500,
+		retry: 2000,
+		initial,
+		fetch: server.fetch,
+		onstate: (state) => states.push(state)
+	});
+	return { instance, states, edit: () => (version++, instance.changed()) };
+}
+
+describe('createDraftSaver', () => {
+	it('saves the latest score once the changes stop', async () => {
+		const server = fakeServer();
+		const { instance, states, edit } = saver(server);
+		edit();
+		await vi.advanceTimersByTimeAsync(300);
+		edit();
+		edit();
+		expect(instance.unsaved).toBe(true);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(server.bodies).toEqual([3]);
+		expect(instance.state).toBe('saved');
+		expect(instance.unsaved).toBe(false);
+		expect(states.at(-1)).toBe('saved');
+	});
+
+	it('sends a change made during a save after it', async () => {
+		const server = fakeServer();
+		const { instance, edit } = saver(server);
+		server.holding(true);
+		edit();
+		await vi.advanceTimersByTimeAsync(500);
+		edit();
+		server.holding(false);
+		server.release();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(instance.state).toBe('pending');
+		await vi.advanceTimersByTimeAsync(500);
+		expect(server.bodies).toEqual([1, 2]);
+		expect(instance.state).toBe('saved');
+	});
+
+	it('flushes at once and reports whether the server has everything', async () => {
+		const server = fakeServer();
+		const { instance, edit } = saver(server);
+		edit();
+		expect(await instance.flush()).toBe(true);
+		expect(server.bodies).toEqual([1]);
+		expect(await instance.flush()).toBe(true);
+		expect(server.bodies).toEqual([1]);
+	});
+
+	it('retries a failed save', async () => {
+		const server = fakeServer();
+		const { instance, edit } = saver(server);
+		server.failing(true);
+		edit();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(instance.state).toBe('error');
+		expect(instance.unsaved).toBe(true);
+		server.failing(false);
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(server.bodies).toEqual([1, 1]);
+		expect(instance.state).toBe('saved');
+	});
+
+	it('settles: drops a waiting change and reports the new state', async () => {
+		const server = fakeServer();
+		const { instance, edit } = saver(server, 'saved');
+		expect(instance.state).toBe('saved');
+		edit();
+		await instance.settle('none');
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(server.bodies).toEqual([]);
+		expect(instance.state).toBe('none');
+		expect(instance.unsaved).toBe(false);
+	});
+});
