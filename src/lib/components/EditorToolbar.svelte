@@ -5,6 +5,7 @@
 	import { editorKeyLabel } from '#lib/editor/keys.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
 	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
+	import { BEND_AMOUNTS, BEND_SHAPES, HARMONICS, SLIDES } from '#lib/editor/techniques.js';
 
 	// The tab editor's bar, shown under the header while the editor is open:
 	// the caret, rhythm buttons, undo, the draft's state, saving a revision,
@@ -51,6 +52,16 @@
 	function run(action: EditorAction, value?: number) {
 		session.perform(action, { value });
 	}
+
+	/** A menu's choice: runs the action with the variant and closes the menu. */
+	function choose(action: EditorAction, variant: unknown) {
+		session.perform(action, { variant });
+		onclose();
+	}
+
+	const has = (name: string) => caret?.techniques.includes(name) ?? false;
+	const hasAny = (prefix: string) =>
+		caret?.techniques.some((name) => name.startsWith(prefix)) ?? false;
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
@@ -160,73 +171,260 @@
 	</div>
 	{#if caret && session.editable && !session.loading}
 		<div class="tools">
-			<div class="segmented" role="group" aria-label="Duration">
-				{#each DURATIONS as duration (duration)}
-					<button
-						type="button"
-						aria-label={DURATION_NAMES[duration]}
-						aria-pressed={caret.duration === duration}
-						title={`${DURATION_NAMES[duration]} (${editorKeyLabel('shorter')} shorter, ${editorKeyLabel('longer')} longer)`}
-						onclick={() => run('duration', duration)}
-					>
-						{DURATION_SYMBOLS[duration]}
-					</button>
-				{/each}
+			<div class="group" role="group" aria-label="Rhythm">
+				<div class="segmented" role="group" aria-label="Duration">
+					{#each DURATIONS as duration (duration)}
+						<button
+							type="button"
+							aria-label={DURATION_NAMES[duration]}
+							aria-pressed={caret.duration === duration}
+							title={`${DURATION_NAMES[duration]} (${editorKeyLabel('shorter')} shorter, ${editorKeyLabel('longer')} longer)`}
+							onclick={() => run('duration', duration)}
+						>
+							{DURATION_SYMBOLS[duration]}
+						</button>
+					{/each}
+				</div>
+				<button
+					type="button"
+					aria-pressed={caret.dotted}
+					title={hint('dot')}
+					onclick={() => run('dot')}
+				>
+					Dotted
+				</button>
+				<button
+					type="button"
+					aria-pressed={caret.triplet}
+					title={hint('triplet')}
+					onclick={() => run('triplet')}
+				>
+					Triplet
+				</button>
+				<button
+					type="button"
+					aria-pressed={caret.rest}
+					title={hint('rest', 'Make the beat a rest')}
+					onclick={() => run('rest')}
+				>
+					Rest
+				</button>
+				<button
+					type="button"
+					aria-pressed={caret.tied}
+					title={hint('tie')}
+					onclick={() => run('tie')}
+				>
+					Tie
+				</button>
 			</div>
-			<button
-				type="button"
-				aria-pressed={caret.dotted}
-				title={hint('dot')}
-				onclick={() => run('dot')}
-			>
-				Dotted
-			</button>
-			<button
-				type="button"
-				aria-pressed={caret.triplet}
-				title={hint('triplet')}
-				onclick={() => run('triplet')}
-			>
-				Triplet
-			</button>
-			<button
-				type="button"
-				aria-pressed={caret.rest}
-				title={hint('rest', 'Make the beat a rest')}
-				onclick={() => run('rest')}
-			>
-				Rest
-			</button>
-			<button
-				type="button"
-				aria-pressed={caret.tied}
-				title={hint('tie')}
-				onclick={() => run('tie')}
-			>
-				Tie
-			</button>
-			<button type="button" title={hint('insertBeat')} onclick={() => run('insertBeat')}>
-				Insert beat
-			</button>
-			<button type="button" title={hint('deleteBeat')} onclick={() => run('deleteBeat')}>
-				Delete beat
-			</button>
-			<button
-				type="button"
-				title={hint('undo')}
-				disabled={!session.canUndo}
-				onclick={() => run('undo')}
-			>
-				Undo
-			</button>
-			<button
-				type="button"
-				title={hint('redo')}
-				disabled={!session.canRedo}
-				onclick={() => run('redo')}
-			>
-				Redo
-			</button>
+			<div class="group" role="group" aria-label="Techniques">
+				<button
+					type="button"
+					aria-pressed={has('hammer')}
+					title={hint('hammer')}
+					onclick={() => run('hammer')}
+				>
+					H/P
+				</button>
+				<Popover
+					title="Slide"
+					open={panel === 'slide'}
+					ontoggle={() => ontoggle('slide')}
+					{onclose}
+					label="Slide"
+					hint={`Slides (${editorKeyLabel('slide')} shift, ${editorKeyLabel('legatoSlide')} legato)`}
+				>
+					{#snippet button()}<span class:on={hasAny('slide:')}>Slide ▾</span>{/snippet}
+					<div class="menu">
+						{#each SLIDES as slide (slide.kind)}
+							<button
+								type="button"
+								aria-pressed={has(`slide:${slide.kind}`)}
+								onclick={() => choose('slide', slide.kind)}
+							>
+								{slide.label}
+							</button>
+						{/each}
+					</div>
+				</Popover>
+				<Popover
+					title="Bend"
+					open={panel === 'bend'}
+					ontoggle={() => ontoggle('bend')}
+					{onclose}
+					label="Bend"
+					hint={hint('bend')}
+				>
+					{#snippet button()}<span class:on={hasAny('bend:')}>Bend ▾</span>{/snippet}
+					<table class="bends">
+						<tbody>
+							{#each BEND_SHAPES as shape (shape.shape)}
+								<tr>
+									<th scope="row">{shape.label}</th>
+									{#each BEND_AMOUNTS as amount (amount.amount)}
+										<td>
+											<button
+												type="button"
+												aria-label={`${shape.label}, ${amount.label === 'Full' ? 'full' : `${amount.label} tone`}`}
+												aria-pressed={has(`bend:${shape.shape}:${amount.amount}`)}
+												onclick={() =>
+													choose('bend', { shape: shape.shape, amount: amount.amount })}
+											>
+												{amount.label}
+											</button>
+										</td>
+									{/each}
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+					<button type="button" disabled={!hasAny('bend:')} onclick={() => choose('bend', null)}>
+						No bend
+					</button>
+				</Popover>
+				<Popover
+					title="Vibrato"
+					open={panel === 'vibrato'}
+					ontoggle={() => ontoggle('vibrato')}
+					{onclose}
+					label="Vibrato"
+					hint={`Vibrato (${editorKeyLabel('vibrato')}; wide ${editorKeyLabel('wideVibrato')})`}
+				>
+					{#snippet button()}<span class:on={hasAny('vibrato:')}>Vibrato ▾</span>{/snippet}
+					<div class="menu">
+						<button
+							type="button"
+							aria-pressed={has('vibrato:slight')}
+							onclick={() => choose('vibrato', 'slight')}
+						>
+							Vibrato
+						</button>
+						<button
+							type="button"
+							aria-pressed={has('vibrato:wide')}
+							onclick={() => choose('vibrato', 'wide')}
+						>
+							Wide vibrato
+						</button>
+					</div>
+				</Popover>
+				<button
+					type="button"
+					aria-pressed={has('palmMute')}
+					title={hint('palmMute')}
+					onclick={() => run('palmMute')}
+				>
+					P.M.
+				</button>
+				<Popover
+					title="Harmonic"
+					open={panel === 'harmonic'}
+					ontoggle={() => ontoggle('harmonic')}
+					{onclose}
+					label="Harmonic"
+					hint={`Harmonics (${editorKeyLabel('harmonic')} natural)`}
+				>
+					{#snippet button()}<span class:on={hasAny('harmonic:')}>Harm. ▾</span>{/snippet}
+					<div class="menu">
+						{#each HARMONICS as harmonic (harmonic.kind)}
+							<button
+								type="button"
+								aria-pressed={has(`harmonic:${harmonic.kind}`)}
+								onclick={() => choose('harmonic', harmonic.kind)}
+							>
+								{harmonic.label}
+							</button>
+						{/each}
+					</div>
+				</Popover>
+				<button
+					type="button"
+					aria-pressed={has('tap')}
+					title={hint('tap')}
+					onclick={() => run('tap')}
+				>
+					Tap
+				</button>
+				<button
+					type="button"
+					aria-pressed={has('dead')}
+					title={hint('deadNote')}
+					aria-label="Dead note"
+					onclick={() => run('deadNote')}
+				>
+					X
+				</button>
+				<button
+					type="button"
+					aria-pressed={has('ghost')}
+					title={hint('ghostNote')}
+					aria-label="Ghost note"
+					onclick={() => run('ghostNote')}
+				>
+					( )
+				</button>
+				<button
+					type="button"
+					aria-pressed={has('letRing')}
+					title={hint('letRing')}
+					onclick={() => run('letRing')}
+				>
+					Let ring
+				</button>
+				<Popover
+					title="Accent"
+					open={panel === 'accent'}
+					ontoggle={() => ontoggle('accent')}
+					{onclose}
+					label="Accent"
+					hint={hint('accent')}
+				>
+					{#snippet button()}<span class:on={hasAny('accent:')}>&gt; ▾</span>{/snippet}
+					<div class="menu">
+						<button
+							type="button"
+							aria-pressed={has('accent:normal')}
+							onclick={() => choose('accent', 'normal')}
+						>
+							Accent
+						</button>
+						<button
+							type="button"
+							aria-pressed={has('accent:heavy')}
+							onclick={() => choose('accent', 'heavy')}
+						>
+							Heavy accent
+						</button>
+					</div>
+				</Popover>
+			</div>
+			<div class="group" role="group" aria-label="Beats">
+				<button type="button" title={hint('insertBeat')} onclick={() => run('insertBeat')}>
+					Insert beat
+				</button>
+				<button type="button" title={hint('deleteBeat')} onclick={() => run('deleteBeat')}>
+					Delete beat
+				</button>
+			</div>
+			<div class="group" role="group" aria-label="History">
+				<button
+					type="button"
+					title={hint('undo')}
+					disabled={!session.canUndo}
+					onclick={() => run('undo')}
+				>
+					Undo
+				</button>
+				<button
+					type="button"
+					title={hint('redo')}
+					disabled={!session.canRedo}
+					onclick={() => run('redo')}
+				>
+					Redo
+				</button>
+			</div>
 		</div>
 	{/if}
 	{#if session.error}
@@ -294,6 +492,52 @@
 
 	.tools button {
 		padding: 0.3rem 0.65rem;
+	}
+
+	/* Related controls together, a rule between groups. */
+	.group {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.3rem;
+		padding-right: 0.5rem;
+		border-right: 1px solid var(--border);
+	}
+
+	.group:last-child {
+		border-right: 0;
+	}
+
+	/* A menu button whose variant the caret's note has. */
+	.on {
+		text-decoration: underline 2px var(--accent);
+		text-underline-offset: 3px;
+	}
+
+	.menu {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.menu button {
+		justify-content: flex-start;
+	}
+
+	.bends {
+		width: auto;
+	}
+
+	.bends th,
+	.bends td {
+		padding: 0.15rem 0.2rem;
+		border: 0;
+		white-space: nowrap;
+	}
+
+	.tools .bends button {
+		min-width: 2.6rem;
+		padding: 0.2rem 0.4rem;
 	}
 
 	.state {

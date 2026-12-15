@@ -203,3 +203,42 @@ test('says it cannot edit a drum track yet', async ({ page, request }) => {
 	await page.keyboard.press('5');
 	await expect(player(page)).toHaveAttribute('data-draft', 'none');
 });
+
+test('adds techniques with keys and from the menus, and undoes them', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await fret(page, 3).first().click();
+	await expect(player(page)).toHaveAttribute('data-caret', '1:4:1');
+	await expect(player(page)).toHaveAttribute('data-caret-techniques', '');
+
+	// P: palm mute, drawn as "P.M." over the tab.
+	await redraw(page, () => page.keyboard.press('p'));
+	await expect(player(page)).toHaveAttribute('data-caret-techniques', 'palmMute');
+	await expect(notation(page).locator('text', { hasText: /^P\.M\.$/ })).toHaveCount(1);
+
+	// A full bend from the Bend menu, drawn with its amount.
+	await editorBar(page).getByRole('button', { name: 'Bend', exact: true }).click();
+	const menu = page.getByRole('dialog', { name: 'Bend' });
+	await redraw(page, () => menu.getByRole('button', { name: 'Bend, full', exact: true }).click());
+	await expect(menu).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-caret-techniques', 'bend:bend:4 palmMute');
+	await expect(notation(page).locator('text', { hasText: /^full$/ })).toHaveCount(1);
+	await expect(editorBar(page).getByRole('button', { name: 'P.M.' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+
+	// H needs a following note on the string: bar 2 starts with one.
+	await redraw(page, () => page.keyboard.press('h'));
+	await expect(player(page)).toHaveAttribute(
+		'data-caret-techniques',
+		'hammer bend:bend:4 palmMute'
+	);
+
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-caret-techniques', 'palmMute');
+	await expect(notation(page).locator('text', { hasText: /^full$/ })).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+});

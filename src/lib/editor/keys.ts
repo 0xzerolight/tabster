@@ -1,8 +1,9 @@
 // The editor's keys. Songsterr documents none besides E, so these are Guitar
 // Pro 8's (Windows names; Ctrl is Cmd on a Mac). In the editor they take
-// precedence over the player's keys (#lib/player/keys.ts); keys the editor
-// does not bind, Space among them, still reach the player. To add a key,
-// add a binding here for an action of actions.ts.
+// precedence over the player's keys (#lib/player/keys.ts), so T, S, P and L
+// are techniques there, not the player's panels; keys the editor does not
+// bind, Space among them, still reach the player. To add a key, add a binding
+// here for an action of actions.ts.
 
 import { isTypingTarget, normaliseKey, type KeyPress } from '#lib/player/keys.js';
 import type { EditorAction } from './actions';
@@ -44,6 +45,19 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: '/', shift: 'any', action: 'triplet', label: '/' },
 	{ key: 'Insert', ctrl: true, action: 'insertBeat', label: 'Ctrl+Insert' },
 	{ key: 'Delete', shift: true, action: 'deleteBeat', label: 'Shift+Delete' },
+	{ key: 'h', action: 'hammer', label: 'H' },
+	{ key: 's', action: 'slide', label: 'S' },
+	{ key: 's', shift: true, action: 'legatoSlide', label: 'Shift+S' },
+	{ key: 'b', action: 'bend', label: 'B' },
+	{ key: 'v', action: 'vibrato', label: 'V' },
+	{ key: 'w', action: 'wideVibrato', label: 'W' },
+	{ key: 'p', action: 'palmMute', label: 'P' },
+	{ key: '*', shift: 'any', action: 'harmonic', label: '*' },
+	{ key: 't', action: 'tap', label: 'T' },
+	{ key: 'x', action: 'deadNote', label: 'X' },
+	{ key: 'o', action: 'ghostNote', label: 'O' },
+	{ key: 'i', action: 'letRing', label: 'I' },
+	{ key: '>', shift: 'any', action: 'accent', label: '>' },
 	{ key: 'z', ctrl: true, repeat: true, action: 'undo', label: 'Ctrl+Z' },
 	{ key: 'z', ctrl: true, shift: true, repeat: true, action: 'redo', label: 'Ctrl+Shift+Z' },
 	{ key: 'y', ctrl: true, repeat: true, action: 'redo', label: 'Ctrl+Y' },

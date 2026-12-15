@@ -4,12 +4,15 @@
 
 import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
+import type { AccentKind, BendSpec, HarmonicKind, SlideKind, VibratoKind } from './techniques';
 
 export interface ActionInput {
 	/** The digit of `fret`, the duration of `duration`. */
 	value?: number;
 	/** When the key was pressed, in milliseconds (two-digit frets). */
 	time?: number;
+	/** A toolbar menu's choice: a slide kind, a bend preset... (the key's default otherwise). */
+	variant?: unknown;
 }
 
 export interface EditorActionInfo {
@@ -36,6 +39,34 @@ export const EDITOR_ACTIONS = {
 	triplet: { label: 'Triplet', run: (editor) => editor.run('triplet') },
 	insertBeat: { label: 'Insert a beat', run: (editor) => editor.run('insertBeat') },
 	deleteBeat: { label: 'Delete the beat', run: (editor) => editor.run('deleteBeat') },
+	hammer: { label: 'Hammer-on or pull-off', run: (editor) => editor.run('hammer') },
+	slide: {
+		label: 'Shift slide',
+		run: (editor, { variant }) => editor.run('slide', (variant as SlideKind) ?? 'shift')
+	},
+	legatoSlide: { label: 'Legato slide', run: (editor) => editor.run('slide', 'legato') },
+	bend: {
+		label: 'Bend (a full bend; presets in the menu)',
+		run: (editor, { variant }) => editor.run('bend', variant as BendSpec | null | undefined)
+	},
+	vibrato: {
+		label: 'Vibrato',
+		run: (editor, { variant }) => editor.run('vibrato', (variant as VibratoKind) ?? 'slight')
+	},
+	wideVibrato: { label: 'Wide vibrato', run: (editor) => editor.run('vibrato', 'wide') },
+	palmMute: { label: 'Palm mute', run: (editor) => editor.run('palmMute') },
+	harmonic: {
+		label: 'Natural harmonic (others in the menu)',
+		run: (editor, { variant }) => editor.run('harmonic', (variant as HarmonicKind) ?? 'natural')
+	},
+	tap: { label: 'Tapping', run: (editor) => editor.run('tap') },
+	deadNote: { label: 'Dead note', run: (editor) => editor.run('deadNote') },
+	ghostNote: { label: 'Ghost note', run: (editor) => editor.run('ghostNote') },
+	letRing: { label: 'Let ring', run: (editor) => editor.run('letRing') },
+	accent: {
+		label: 'Accent',
+		run: (editor, { variant }) => editor.run('accent', (variant as AccentKind) ?? 'normal')
+	},
 	undo: { label: 'Undo', run: (editor) => editor.undo() },
 	redo: { label: 'Redo', run: (editor) => editor.redo() },
 	left: { label: 'Previous beat', run: (editor) => editor.move('left') },

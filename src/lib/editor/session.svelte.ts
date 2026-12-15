@@ -23,6 +23,7 @@ import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
 import { Editor, type EditorChange } from './editor';
 import { barFill, stringCount, type BarFill, type Beat, type Duration } from './model';
+import { techniquesOf } from './techniques';
 
 /** What the page shows about the caret. Bar, beat and string count from 1; string 1 is the highest. */
 export interface CaretView {
@@ -38,6 +39,8 @@ export interface CaretView {
 	rest: boolean;
 	/** Whether the caret's bar adds up (Guitar Pro marks the others). */
 	fill: BarFill;
+	/** The techniques on the caret's note and beat ("hammer", "slide:shift"...; see techniques.ts). */
+	techniques: string[];
 }
 
 export interface CaretRects {
@@ -47,8 +50,21 @@ export interface CaretRects {
 	string: Rect | null;
 }
 
-/** The editor bar's panels. */
-export type EditorPanel = 'save' | 'keys';
+/** The editor bar's panels and menus. */
+export const EDITOR_PANELS = [
+	'save',
+	'keys',
+	'slide',
+	'bend',
+	'vibrato',
+	'harmonic',
+	'accent'
+] as const;
+export type EditorPanel = (typeof EDITOR_PANELS)[number];
+
+export function isEditorPanel(panel: string | null): panel is EditorPanel {
+	return (EDITOR_PANELS as readonly string[]).includes(panel ?? '');
+}
 
 export interface EditorSessionOptions {
 	player: TabPlayer;
@@ -369,7 +385,8 @@ export class EditorSession {
 				dotted: beat.dots > 0,
 				triplet: beat.hasTuplet,
 				rest: !beat.isEmpty && beat.notes.length === 0,
-				fill: barFill(staff.bars[caret.bar])
+				fill: barFill(staff.bars[caret.bar]),
+				techniques: techniquesOf(beat, note)
 			};
 		}
 		this.#measure();

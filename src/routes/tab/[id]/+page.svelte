@@ -8,7 +8,7 @@
 	import SpeedControl from '#lib/components/SpeedControl.svelte';
 	import TrackPicker from '#lib/components/TrackPicker.svelte';
 	import { editorBindingFor } from '#lib/editor/keys.js';
-	import { EditorSession, type EditorPanel } from '#lib/editor/session.svelte.js';
+	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
 	import { createSaver, type SaveState } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
@@ -223,6 +223,7 @@
 		: ''}
 	data-caret-fret={session?.caret?.fret ?? ''}
 	data-caret-duration={session?.caret?.duration ?? ''}
+	data-caret-techniques={session?.caret?.techniques.join(' ') ?? ''}
 	data-draft={session?.draftState ?? (data.draft ? 'saved' : 'none')}
 	data-source={session?.source ?? 'revision'}
 	data-revision={session?.revision.number ?? tab.revision.number}
@@ -308,7 +309,7 @@
 	{#if session?.open}
 		<EditorToolbar
 			{session}
-			panel={panel === 'save' || panel === 'keys' ? panel : null}
+			panel={isEditorPanel(panel) ? panel : null}
 			ontoggle={toggle}
 			onclose={close}
 			onsaved={() => void invalidateAll()}

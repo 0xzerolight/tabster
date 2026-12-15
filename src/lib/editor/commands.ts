@@ -8,8 +8,10 @@
 // staff (`refinish`) and records the before and after copies as one undo step.
 //
 // To add a command: write it here, add it to COMMANDS, then give it an action
-// (actions.ts), a key (keys.ts) and, if it needs one, a toolbar button.
+// (actions.ts), a key (keys.ts) and, if it needs one, a toolbar button. The
+// playing techniques live in techniques.ts and are spread into COMMANDS.
 
+import * as alphaTab from '@coderline/alphatab';
 import { beatAt, type Caret } from './caret';
 import {
 	DURATIONS,
@@ -31,6 +33,7 @@ import {
 	type Staff,
 	type Voice
 } from './model';
+import { naturalHarmonicValue, TECHNIQUE_COMMANDS } from './techniques';
 
 /** What a command works on: the caret and the parts of the score under it. */
 export interface Target {
@@ -109,6 +112,10 @@ export const COMMANDS = {
 				if (note.fret === fret && !note.isTieDestination) return false;
 				note.isTieDestination = false;
 				note.fret = fret;
+				// A natural harmonic is drawn and played at its node, which follows the fret.
+				if (note.harmonicType === alphaTab.model.HarmonicType.Natural) {
+					note.harmonicValue = naturalHarmonicValue(fret);
+				}
 			} else {
 				beat.addNote(newNote(caret.string, fret));
 			}
@@ -230,7 +237,9 @@ export const COMMANDS = {
 			voice.addBeat(restBeat(duration));
 			return { caret: { ...caret, beat: voice.beats.length - 1 } };
 		}
-	} satisfies Command
+	} satisfies Command,
+
+	...TECHNIQUE_COMMANDS
 };
 
 export type CommandName = keyof typeof COMMANDS;

@@ -42,6 +42,34 @@ describe('editor keys', () => {
 		expect(action('y', { ctrl: true })).toBe('redo');
 	});
 
+	it("binds Guitar Pro's technique keys", () => {
+		expect(action('h')).toBe('hammer');
+		expect(action('s')).toBe('slide');
+		expect(action('S', { shift: true })).toBe('legatoSlide');
+		expect(action('b')).toBe('bend');
+		expect(action('v')).toBe('vibrato');
+		expect(action('w')).toBe('wideVibrato');
+		expect(action('p')).toBe('palmMute');
+		expect(action('*', { shift: true })).toBe('harmonic');
+		expect(action('t')).toBe('tap');
+		expect(action('x')).toBe('deadNote');
+		expect(action('o')).toBe('ghostNote');
+		expect(action('i')).toBe('letRing');
+		expect(action('>', { shift: true })).toBe('accent');
+	});
+
+	it('runs a technique key, and a menu variant of it', () => {
+		const editor = editorFor(guitarTex(':4 0.1 1.1 3.1 5.2'));
+		performAction(editor, 'slide');
+		expect(editor.target()?.note?.slideOutType).toBe(1);
+		performAction(editor, 'slide', { variant: 'outUp' });
+		expect(editor.target()?.note?.slideOutType).toBe(3);
+		performAction(editor, 'bend', { variant: { shape: 'prebend', amount: 2 } });
+		expect(editor.target()?.note?.bendType).toBe(6);
+		performAction(editor, 'bend');
+		expect(editor.target()?.note?.hasBend).toBe(false);
+	});
+
 	it('leaves other combinations to the player and the browser', () => {
 		expect(action(' ')).toBeNull();
 		expect(action('e')).toBeNull();
