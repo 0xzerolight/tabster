@@ -259,7 +259,8 @@ export class EditorSession {
 		this.busy = true;
 		this.error = null;
 		try {
-			await this.#saver.settle('none');
+			// Waiting edits are dropped; until the server confirms, the draft it has is still there.
+			await this.#saver.settle('saved');
 			const response = await fetch(resolve('/api/tabs/[id]/draft', { id: this.#tabId }), {
 				method: 'DELETE'
 			});
@@ -267,6 +268,7 @@ export class EditorSession {
 				this.error = `The draft could not be discarded: ${await failure(response)}`;
 				return false;
 			}
+			await this.#saver.settle('none');
 			this.hasDraft = false;
 			await this.#loadRevision();
 			if (this.open) this.#attach();
