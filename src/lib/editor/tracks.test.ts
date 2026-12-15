@@ -1,0 +1,233 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
+import { standardTuning } from '#lib/tunings.js';
+import type { Editor } from './editor';
+import type { Score } from './model';
+import { describeScore, describeStaff, editorFor, guitarTex } from './testing';
+import { checkTrackSpec, instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
+
+const ode = () => editorFor(fixtureText('ode-to-joy'));
+
+function roundTrip(score: Score): Score {
+	const bytes = new alphaTab.exporter.Gp7Exporter().export(score, null);
+	return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
+}
+
+const names = (score: Score) => score.tracks.map((track) => track.name);
+
+/** Every track's bars, so a change in another track shows. */
+const everything = (score: Score) =>
+	score.tracks.map((track) => `${track.staves[0].bars.length}: ${describeStaff(track.staves[0])}`);
+
+const DISTORTION: TrackSpec = {
+	name: '',
+	instrument: 30,
+	tuning: [38, 45, 50, 55, 59, 64],
+	capo: 2
+};
+
+function at(editor: Editor, track: number, bar = 0): Editor {
+	editor.setTrack(track);
+	editor.caret = { ...editor.caret, bar };
+	return editor;
+}
+
+describe('checkTrackSpec', () => {
+	it('trims the name and refuses what a track cannot have', () => {
+		expect(checkTrackSpec({ ...DISTORTION, name: '  Rhythm   guitar ' })).toEqual({
+			spec: { ...DISTORTION, name: 'Rhythm guitar' }
+		});
+		expect(checkTrackSpec({ ...DISTORTION, tuning: [40, 45, 50] })).toHaveProperty('error');
+		expect(checkTrackSpec({ ...DISTORTION, tuning: standardTuning(10).concat(70) })).toHaveProperty(
+			'error'
+		);
+		expect(checkTrackSpec({ ...DISTORTION, capo: 25 })).toHaveProperty('error');
+		expect(checkTrackSpec({ ...DISTORTION, instrument: 128 })).toHaveProperty('error');
+		expect(checkTrackSpec({ ...DISTORTION, tuning: [11, 45, 50, 55] })).toHaveProperty('error');
+	});
+});
+
+describe('add a track', () => {
+	it('adds an empty fretted track to every bar, the caret on it, and undoes it', () => {
+		const editor = ode();
+		const before = everything(editor.score);
+		const change = editor.addTrack(DISTORTION)!;
+		expect(change).toMatchObject({ tracks: true, firstBar: 0 });
+		expect(change.caret).toEqual({ track: 3, bar: 0, beat: 0, string: 6 });
+		expect(names(editor.score)).toEqual(['Lead Guitar', 'Bass', 'Drums', 'Distortion Guitar']);
+		const added = editor.score.tracks[3];
+		expect(trackSpecOf(added)).toEqual({ ...DISTORTION, name: 'Distortion Guitar' });
+		expect(added.playbackInfo.primaryChannel).not.toBe(9);
+		expect(describeScore(editor.score, 3)).toBe(Array(8).fill('1:e').join(' | '));
+
+		// The new track takes notes like any other.
+		editor.typeDigit(5, 0);
+		expect(describeScore(editor.score, 3).split(' | ')[0]).toBe('1:5.1');
+
+		editor.undo();
+		editor.undo();
+		expect(everything(editor.score)).toEqual(before);
+		expect(editor.caret.track).toBe(0);
+		editor.redo();
+		expect(editor.score.tracks[3]).toBe(added);
+		expect(editor.score.tracks[3].index).toBe(3);
+	});
+
+	it('survives a Guitar Pro 7 round trip with instrument, tuning and capo', () => {
+		const editor = ode();
+		editor.addTrack({ ...DISTORTION, name: 'Rhythm', instrument: 33, tuning: standardTuning(5) });
+		const back = roundTrip(editor.score);
+		expect(back.tracks).toHaveLength(4);
+		expect(trackSpecOf(back.tracks[3])).toEqual({
+			name: 'Rhythm',
+			instrument: 33,
+			tuning: standardTuning(5),
+			capo: 2
+		});
+	});
+});
+
+describe('edit a track', () => {
+	it('changes name, instrument and capo, and undoes it', () => {
+		const editor = ode();
+		const lead = editor.score.tracks[0];
+		const spec = trackSpecOf(lead);
+		expect(editor.editTrack(spec)).toBeNull();
+		const change = editor.editTrack({ ...spec, name: 'Melody', instrument: 25, capo: 3 });
+		expect(change?.tracks).toBe(true);
+		expect(trackSpecOf(lead)).toEqual({ ...spec, name: 'Melody', instrument: 25, capo: 3 });
+		editor.undo();
+		expect(trackSpecOf(lead)).toEqual(spec);
+		editor.redo();
+		expect(lead.name).toBe('Melody');
+	});
+
+	it('keeps notes on their string counted from the top with more or fewer strings', () => {
+		const editor = editorFor(guitarTex(':4 0.6 2.5 2.4 1.3 | :1 3.1'));
+		const before = describeScore(editor.score);
+		const staff = editor.score.tracks[0].staves[0];
+		editor.caret = { ...editor.caret, string: 4 };
+
+		// A seventh string below: every note keeps its string from the top.
+		const seven = editor.editTrack({
+			...trackSpecOf(editor.score.tracks[0]),
+			tuning: [35, 40, 45, 50, 55, 59, 64]
+		})!;
+		expect(staff.tuning).toHaveLength(7);
+		expect(describeScore(editor.score)).toBe(before);
+		expect(seven.caret.string).toBe(5);
+		editor.undo();
+
+		// Four strings: the notes on strings 5 and 6 are gone, the rest stay.
+		const notes = staff.bars[0].voices[0].beats.map((beat) => beat.notes[0]);
+		editor.editTrack({ name: '', instrument: 24, tuning: [50, 55, 59, 64], capo: 0 });
+		expect(describeScore(editor.score)).toBe('4:r, 4:r, 4:2.4, 4:1.3 | 1:3.1');
+		editor.undo();
+		expect(describeScore(editor.score)).toBe(before);
+		expect(staff.tuning).toEqual([64, 59, 55, 50, 45, 40]);
+		expect(staff.bars[0].voices[0].beats.map((beat) => beat.notes[0])).toEqual(notes);
+	});
+
+	it('renames a drum track without touching its kit', () => {
+		const editor = at(ode(), 2);
+		const drums = editor.score.tracks[2];
+		const program = drums.playbackInfo.program;
+		editor.editTrack({ name: 'Kit', instrument: 30, tuning: standardTuning(6), capo: 4 });
+		expect(drums.name).toBe('Kit');
+		expect(drums.playbackInfo.program).toBe(program);
+		expect(drums.staves[0].isPercussion).toBe(true);
+		expect(drums.staves[0].tuning).toEqual([0, 0, 0, 0, 0, 0]);
+	});
+});
+
+describe('delete a track', () => {
+	it('deletes the caret track in every bar, never the only one, and undoes it', () => {
+		const editor = at(ode(), 1);
+		const bass = editor.score.tracks[1];
+		const before = everything(editor.score);
+		const change = editor.deleteTrack()!;
+		expect(change.tracks).toBe(true);
+		expect(change.caret.track).toBe(0);
+		expect(names(editor.score)).toEqual(['Lead Guitar', 'Drums']);
+		expect(editor.score.tracks[1].index).toBe(1);
+		editor.undo();
+		expect(editor.score.tracks[1]).toBe(bass);
+		expect(everything(editor.score)).toEqual(before);
+		expect(editor.caret.track).toBe(1);
+
+		const single = editorFor(guitarTex(':1 0.1'));
+		expect(single.deleteTrack()).toBeNull();
+	});
+
+	it('round-trips without the deleted track', () => {
+		const editor = at(ode(), 0);
+		editor.deleteTrack();
+		expect(names(roundTrip(editor.score))).toEqual(['Bass', 'Drums']);
+	});
+});
+
+describe('instrument change', () => {
+	/** [tick, program] of the program changes on the first track's channel. */
+	function programChanges(score: Score) {
+		const midi = new alphaTab.midi.MidiFile();
+		const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(midi);
+		new alphaTab.midi.MidiFileGenerator(score, null, handler).generate();
+		const channel = score.tracks[0].playbackInfo.primaryChannel;
+		return midi.events
+			.filter((event) => event.type === alphaTab.midi.MidiEventType.ProgramChange)
+			.map((event) => event as alphaTab.midi.ProgramChangeEvent)
+			.filter((event) => event.channel === channel)
+			.map((event) => [event.tick, event.program]);
+	}
+
+	it('reads an opening automation of the track’s own instrument as no change', () => {
+		const editor = at(ode(), 0);
+		const lead = editor.score.tracks[0];
+		expect(lead.staves[0].bars[0].voices[0].beats[0].automations).toHaveLength(1);
+		expect(instrumentChangeAt(lead, 0)).toBeNull();
+		expect(editor.setInstrumentChange(lead.playbackInfo.program)).toBeNull();
+		expect(editor.setInstrumentChange(null)).toBeNull();
+	});
+
+	it('plays the new instrument after a track’s instrument is changed', () => {
+		const editor = at(ode(), 0);
+		const spec = trackSpecOf(editor.score.tracks[0]);
+		editor.editTrack({ ...spec, instrument: 25 });
+		const opening = programChanges(editor.score).filter(([tick]) => tick === 0);
+		expect(opening).toContainEqual([0, 25]);
+		expect(opening).not.toContainEqual([0, 29]);
+		editor.undo();
+		expect(programChanges(editor.score)).toContainEqual([0, 29]);
+		expect(programChanges(editor.score)).not.toContainEqual([0, 25]);
+	});
+
+	it('plays another instrument from the caret bar on, and undoes it', () => {
+		const editor = at(ode(), 0, 2);
+		editor.caret = { ...editor.caret, beat: 2 };
+		expect(editor.setInstrumentChange(null)).toBeNull();
+		const change = editor.setInstrumentChange(30)!;
+		expect(change.firstBar).toBe(2);
+		const lead = editor.score.tracks[0];
+		expect(instrumentChangeAt(lead, 2)).toBe(30);
+		expect(programChanges(editor.score)).toContainEqual([2 * 3840, 30]);
+
+		expect(editor.setInstrumentChange(30)).toBeNull();
+		editor.setInstrumentChange(26);
+		expect(instrumentChangeAt(lead, 2)).toBe(26);
+		editor.undo();
+		expect(instrumentChangeAt(lead, 2)).toBe(30);
+		editor.undo();
+		expect(instrumentChangeAt(lead, 2)).toBeNull();
+		expect(programChanges(editor.score)).not.toContainEqual([2 * 3840, 30]);
+
+		editor.redo();
+		expect(
+			roundTrip(editor.score).tracks[0].staves[0].bars[2].voices[0].beats[0].automations
+		).toContainEqual(
+			expect.objectContaining({ type: alphaTab.model.AutomationType.Instrument, value: 30 })
+		);
+		editor.setInstrumentChange(null);
+		expect(instrumentChangeAt(lead, 2)).toBeNull();
+	});
+});

@@ -8,6 +8,10 @@
 	import { MAX_REPEAT_COUNT } from '#lib/editor/structure.js';
 	import { DENOMINATORS, MAX_NUMERATOR, TEMPO_LIMITS } from '#lib/music.js';
 	import { BEND_AMOUNTS, BEND_SHAPES, HARMONICS, SLIDES } from '#lib/editor/techniques.js';
+	import { checkTrackSpec, type TrackSpec } from '#lib/editor/tracks.js';
+	import { GM_PROGRAMS } from '#lib/music.js';
+	import { standardTuning } from '#lib/tunings.js';
+	import TrackFields from './TrackFields.svelte';
 
 	// The tab editor's bar, shown under the header while the editor is open:
 	// the caret, rhythm buttons, undo, the draft's state, saving a revision,
@@ -33,6 +37,52 @@
 	let denominator = $state(4);
 	let tempo = $state(120);
 	let repeatCount = $state(2);
+	/** The track dialog that is open: add, settings, instrument change or delete. */
+	let trackDialog = $state<'add' | 'edit' | 'instrument' | 'delete' | null>(null);
+	let trackForm = $state<TrackSpec>({ name: '', instrument: 25, tuning: [], capo: 0 });
+	/** -1: no change at this bar. */
+	let instrumentForm = $state(-1);
+	let trackProblem = $state('');
+
+	/** Opens a track dialog from the Track menu, filled in from the caret's track. */
+	function openTrackDialog(which: 'add' | 'edit' | 'instrument' | 'delete') {
+		onclose();
+		const track = session.track;
+		if (!track) return;
+		trackProblem = '';
+		if (which === 'add') {
+			trackForm = { name: '', instrument: 25, tuning: standardTuning(6), capo: 0 };
+		} else if (which === 'edit') {
+			trackForm = { ...track.spec, tuning: [...track.spec.tuning] };
+		} else if (which === 'instrument') {
+			instrumentForm = track.instrumentChange ?? -1;
+		}
+		trackDialog = which;
+	}
+
+	function submitTrack(event: SubmitEvent) {
+		event.preventDefault();
+		const track = session.track;
+		if (!track) return;
+		if (trackDialog === 'instrument') {
+			session.perform('instrumentChange', { variant: instrumentForm < 0 ? null : instrumentForm });
+		} else if (trackDialog === 'delete') {
+			session.perform('deleteTrack');
+		} else {
+			const form = $state.snapshot(trackForm);
+			// A track without strings keeps none; the check wants a tuning.
+			const checked = checkTrackSpec(
+				track.fretted || trackDialog === 'add' ? form : { ...form, tuning: standardTuning(6) }
+			);
+			if ('error' in checked) {
+				trackProblem = checked.error;
+				return;
+			}
+			const spec = track.fretted || trackDialog === 'add' ? checked.spec : form;
+			session.perform(trackDialog === 'add' ? 'addTrack' : 'editTrack', { variant: spec });
+		}
+		trackDialog = null;
+	}
 
 	/** Opens a bar dialog from the Bar menu, filled in from the caret's bar. */
 	function openBarDialog(which: 'time' | 'tempo' | 'repeat') {
@@ -145,6 +195,9 @@
 				{caret.barInfo.numerator}/{caret.barInfo.denominator} · {Math.round(caret.barInfo.tempo)} BPM
 				{#if caret.barInfo.repeatStart}· Repeat start{/if}
 				{#if caret.barInfo.repeatCount}· Repeat ×{caret.barInfo.repeatCount}{/if}
+				{#if session.track?.instrumentChange != null}
+					· {GM_PROGRAMS[session.track.instrumentChange]} from here
+				{/if}
 			</output>
 		{/if}
 		<div class="draft">
@@ -209,290 +262,325 @@
 			</Popover>
 		</div>
 	</div>
-	{#if caret && session.editable && !session.loading}
+	{#if session.track && !session.loading}
 		<div class="tools">
-			<div class="group" role="group" aria-label="Rhythm">
-				<div class="segmented" role="group" aria-label="Duration">
-					{#each DURATIONS as duration (duration)}
-						<button
-							type="button"
-							aria-label={DURATION_NAMES[duration]}
-							aria-pressed={caret.duration === duration}
-							title={`${DURATION_NAMES[duration]} (${editorKeyLabel('shorter')} shorter, ${editorKeyLabel('longer')} longer)`}
-							onclick={() => run('duration', duration)}
-						>
-							{DURATION_SYMBOLS[duration]}
-						</button>
-					{/each}
-				</div>
-				<button
-					type="button"
-					aria-pressed={caret.dotted}
-					title={hint('dot')}
-					onclick={() => run('dot')}
-				>
-					Dotted
-				</button>
-				<button
-					type="button"
-					aria-pressed={caret.triplet}
-					title={hint('triplet')}
-					onclick={() => run('triplet')}
-				>
-					Triplet
-				</button>
-				<button
-					type="button"
-					aria-pressed={caret.rest}
-					title={hint('rest', 'Make the beat a rest')}
-					onclick={() => run('rest')}
-				>
-					Rest
-				</button>
-				<button
-					type="button"
-					aria-pressed={caret.tied}
-					title={hint('tie')}
-					onclick={() => run('tie')}
-				>
-					Tie
-				</button>
-			</div>
-			<div class="group" role="group" aria-label="Techniques">
-				<button
-					type="button"
-					aria-pressed={has('hammer')}
-					title={hint('hammer')}
-					onclick={() => run('hammer')}
-				>
-					H/P
-				</button>
-				<Popover
-					title="Slide"
-					open={panel === 'slide'}
-					ontoggle={() => ontoggle('slide')}
-					{onclose}
-					label="Slide"
-					hint={`Slides (${editorKeyLabel('slide')} shift, ${editorKeyLabel('legatoSlide')} legato)`}
-				>
-					{#snippet button()}<span class:on={hasAny('slide:')}>Slide ▾</span>{/snippet}
-					<div class="menu">
-						{#each SLIDES as slide (slide.kind)}
+			{#if caret && session.editable}
+				<div class="group" role="group" aria-label="Rhythm">
+					<div class="segmented" role="group" aria-label="Duration">
+						{#each DURATIONS as duration (duration)}
 							<button
 								type="button"
-								aria-pressed={has(`slide:${slide.kind}`)}
-								onclick={() => choose('slide', slide.kind)}
+								aria-label={DURATION_NAMES[duration]}
+								aria-pressed={caret.duration === duration}
+								title={`${DURATION_NAMES[duration]} (${editorKeyLabel('shorter')} shorter, ${editorKeyLabel('longer')} longer)`}
+								onclick={() => run('duration', duration)}
 							>
-								{slide.label}
+								{DURATION_SYMBOLS[duration]}
 							</button>
 						{/each}
 					</div>
-				</Popover>
-				<Popover
-					title="Bend"
-					open={panel === 'bend'}
-					ontoggle={() => ontoggle('bend')}
-					{onclose}
-					label="Bend"
-					hint={hint('bend')}
-				>
-					{#snippet button()}<span class:on={hasAny('bend:')}>Bend ▾</span>{/snippet}
-					<table class="bends">
-						<tbody>
-							{#each BEND_SHAPES as shape (shape.shape)}
-								<tr>
-									<th scope="row">{shape.label}</th>
-									{#each BEND_AMOUNTS as amount (amount.amount)}
-										<td>
-											<button
-												type="button"
-												aria-label={`${shape.label}, ${amount.label === 'Full' ? 'full' : `${amount.label} tone`}`}
-												aria-pressed={has(`bend:${shape.shape}:${amount.amount}`)}
-												onclick={() =>
-													choose('bend', { shape: shape.shape, amount: amount.amount })}
-											>
-												{amount.label}
-											</button>
-										</td>
-									{/each}
-								</tr>
-							{/each}
-						</tbody>
-					</table>
-					<button type="button" disabled={!hasAny('bend:')} onclick={() => choose('bend', null)}>
-						No bend
+					<button
+						type="button"
+						aria-pressed={caret.dotted}
+						title={hint('dot')}
+						onclick={() => run('dot')}
+					>
+						Dotted
 					</button>
-				</Popover>
-				<Popover
-					title="Vibrato"
-					open={panel === 'vibrato'}
-					ontoggle={() => ontoggle('vibrato')}
-					{onclose}
-					label="Vibrato"
-					hint={`Vibrato (${editorKeyLabel('vibrato')}; wide ${editorKeyLabel('wideVibrato')})`}
-				>
-					{#snippet button()}<span class:on={hasAny('vibrato:')}>Vibrato ▾</span>{/snippet}
-					<div class="menu">
-						<button
-							type="button"
-							aria-pressed={has('vibrato:slight')}
-							onclick={() => choose('vibrato', 'slight')}
-						>
-							Vibrato
+					<button
+						type="button"
+						aria-pressed={caret.triplet}
+						title={hint('triplet')}
+						onclick={() => run('triplet')}
+					>
+						Triplet
+					</button>
+					<button
+						type="button"
+						aria-pressed={caret.rest}
+						title={hint('rest', 'Make the beat a rest')}
+						onclick={() => run('rest')}
+					>
+						Rest
+					</button>
+					<button
+						type="button"
+						aria-pressed={caret.tied}
+						title={hint('tie')}
+						onclick={() => run('tie')}
+					>
+						Tie
+					</button>
+				</div>
+				<div class="group" role="group" aria-label="Techniques">
+					<button
+						type="button"
+						aria-pressed={has('hammer')}
+						title={hint('hammer')}
+						onclick={() => run('hammer')}
+					>
+						H/P
+					</button>
+					<Popover
+						title="Slide"
+						open={panel === 'slide'}
+						ontoggle={() => ontoggle('slide')}
+						{onclose}
+						label="Slide"
+						hint={`Slides (${editorKeyLabel('slide')} shift, ${editorKeyLabel('legatoSlide')} legato)`}
+					>
+						{#snippet button()}<span class:on={hasAny('slide:')}>Slide ▾</span>{/snippet}
+						<div class="menu">
+							{#each SLIDES as slide (slide.kind)}
+								<button
+									type="button"
+									aria-pressed={has(`slide:${slide.kind}`)}
+									onclick={() => choose('slide', slide.kind)}
+								>
+									{slide.label}
+								</button>
+							{/each}
+						</div>
+					</Popover>
+					<Popover
+						title="Bend"
+						open={panel === 'bend'}
+						ontoggle={() => ontoggle('bend')}
+						{onclose}
+						label="Bend"
+						hint={hint('bend')}
+					>
+						{#snippet button()}<span class:on={hasAny('bend:')}>Bend ▾</span>{/snippet}
+						<table class="bends">
+							<tbody>
+								{#each BEND_SHAPES as shape (shape.shape)}
+									<tr>
+										<th scope="row">{shape.label}</th>
+										{#each BEND_AMOUNTS as amount (amount.amount)}
+											<td>
+												<button
+													type="button"
+													aria-label={`${shape.label}, ${amount.label === 'Full' ? 'full' : `${amount.label} tone`}`}
+													aria-pressed={has(`bend:${shape.shape}:${amount.amount}`)}
+													onclick={() =>
+														choose('bend', { shape: shape.shape, amount: amount.amount })}
+												>
+													{amount.label}
+												</button>
+											</td>
+										{/each}
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+						<button type="button" disabled={!hasAny('bend:')} onclick={() => choose('bend', null)}>
+							No bend
 						</button>
-						<button
-							type="button"
-							aria-pressed={has('vibrato:wide')}
-							onclick={() => choose('vibrato', 'wide')}
-						>
-							Wide vibrato
-						</button>
-					</div>
-				</Popover>
-				<button
-					type="button"
-					aria-pressed={has('palmMute')}
-					title={hint('palmMute')}
-					onclick={() => run('palmMute')}
-				>
-					P.M.
-				</button>
-				<Popover
-					title="Harmonic"
-					open={panel === 'harmonic'}
-					ontoggle={() => ontoggle('harmonic')}
-					{onclose}
-					label="Harmonic"
-					hint={`Harmonics (${editorKeyLabel('harmonic')} natural)`}
-				>
-					{#snippet button()}<span class:on={hasAny('harmonic:')}>Harm. ▾</span>{/snippet}
-					<div class="menu">
-						{#each HARMONICS as harmonic (harmonic.kind)}
+					</Popover>
+					<Popover
+						title="Vibrato"
+						open={panel === 'vibrato'}
+						ontoggle={() => ontoggle('vibrato')}
+						{onclose}
+						label="Vibrato"
+						hint={`Vibrato (${editorKeyLabel('vibrato')}; wide ${editorKeyLabel('wideVibrato')})`}
+					>
+						{#snippet button()}<span class:on={hasAny('vibrato:')}>Vibrato ▾</span>{/snippet}
+						<div class="menu">
 							<button
 								type="button"
-								aria-pressed={has(`harmonic:${harmonic.kind}`)}
-								onclick={() => choose('harmonic', harmonic.kind)}
+								aria-pressed={has('vibrato:slight')}
+								onclick={() => choose('vibrato', 'slight')}
 							>
-								{harmonic.label}
+								Vibrato
 							</button>
-						{/each}
-					</div>
-				</Popover>
-				<button
-					type="button"
-					aria-pressed={has('tap')}
-					title={hint('tap')}
-					onclick={() => run('tap')}
-				>
-					Tap
-				</button>
-				<button
-					type="button"
-					aria-pressed={has('dead')}
-					title={hint('deadNote')}
-					aria-label="Dead note"
-					onclick={() => run('deadNote')}
-				>
-					X
-				</button>
-				<button
-					type="button"
-					aria-pressed={has('ghost')}
-					title={hint('ghostNote')}
-					aria-label="Ghost note"
-					onclick={() => run('ghostNote')}
-				>
-					( )
-				</button>
-				<button
-					type="button"
-					aria-pressed={has('letRing')}
-					title={hint('letRing')}
-					onclick={() => run('letRing')}
-				>
-					Let ring
-				</button>
+							<button
+								type="button"
+								aria-pressed={has('vibrato:wide')}
+								onclick={() => choose('vibrato', 'wide')}
+							>
+								Wide vibrato
+							</button>
+						</div>
+					</Popover>
+					<button
+						type="button"
+						aria-pressed={has('palmMute')}
+						title={hint('palmMute')}
+						onclick={() => run('palmMute')}
+					>
+						P.M.
+					</button>
+					<Popover
+						title="Harmonic"
+						open={panel === 'harmonic'}
+						ontoggle={() => ontoggle('harmonic')}
+						{onclose}
+						label="Harmonic"
+						hint={`Harmonics (${editorKeyLabel('harmonic')} natural)`}
+					>
+						{#snippet button()}<span class:on={hasAny('harmonic:')}>Harm. ▾</span>{/snippet}
+						<div class="menu">
+							{#each HARMONICS as harmonic (harmonic.kind)}
+								<button
+									type="button"
+									aria-pressed={has(`harmonic:${harmonic.kind}`)}
+									onclick={() => choose('harmonic', harmonic.kind)}
+								>
+									{harmonic.label}
+								</button>
+							{/each}
+						</div>
+					</Popover>
+					<button
+						type="button"
+						aria-pressed={has('tap')}
+						title={hint('tap')}
+						onclick={() => run('tap')}
+					>
+						Tap
+					</button>
+					<button
+						type="button"
+						aria-pressed={has('dead')}
+						title={hint('deadNote')}
+						aria-label="Dead note"
+						onclick={() => run('deadNote')}
+					>
+						X
+					</button>
+					<button
+						type="button"
+						aria-pressed={has('ghost')}
+						title={hint('ghostNote')}
+						aria-label="Ghost note"
+						onclick={() => run('ghostNote')}
+					>
+						( )
+					</button>
+					<button
+						type="button"
+						aria-pressed={has('letRing')}
+						title={hint('letRing')}
+						onclick={() => run('letRing')}
+					>
+						Let ring
+					</button>
+					<Popover
+						title="Accent"
+						open={panel === 'accent'}
+						ontoggle={() => ontoggle('accent')}
+						{onclose}
+						label="Accent"
+						hint={hint('accent')}
+					>
+						{#snippet button()}<span class:on={hasAny('accent:')}>&gt; ▾</span>{/snippet}
+						<div class="menu">
+							<button
+								type="button"
+								aria-pressed={has('accent:normal')}
+								onclick={() => choose('accent', 'normal')}
+							>
+								Accent
+							</button>
+							<button
+								type="button"
+								aria-pressed={has('accent:heavy')}
+								onclick={() => choose('accent', 'heavy')}
+							>
+								Heavy accent
+							</button>
+						</div>
+					</Popover>
+				</div>
+				<div class="group" role="group" aria-label="Beats">
+					<button type="button" title={hint('insertBeat')} onclick={() => run('insertBeat')}>
+						Insert beat
+					</button>
+					<button type="button" title={hint('deleteBeat')} onclick={() => run('deleteBeat')}>
+						Delete beat
+					</button>
+				</div>
+				<div class="group" role="group" aria-label="Bars">
+					<Popover
+						title="Bar"
+						open={panel === 'bar'}
+						ontoggle={() => ontoggle('bar')}
+						{onclose}
+						label="Bar"
+						hint="Bars: insert, delete, time signature, tempo, repeats"
+					>
+						{#snippet button()}Bar ▾{/snippet}
+						<div class="menu">
+							<button
+								type="button"
+								title={hint('insertBarBefore')}
+								onclick={() => choose('insertBarBefore', undefined)}
+							>
+								Insert bar before
+							</button>
+							<button type="button" onclick={() => choose('insertBarAfter', undefined)}>
+								Insert bar after
+							</button>
+							<button
+								type="button"
+								class="danger"
+								title={hint('deleteBar')}
+								onclick={() => choose('deleteBar', undefined)}
+							>
+								Delete bar
+							</button>
+							<hr />
+							<button type="button" onclick={() => openBarDialog('time')}>Time signature…</button>
+							<button type="button" onclick={() => openBarDialog('tempo')}>Tempo…</button>
+							<hr />
+							<button
+								type="button"
+								aria-pressed={caret.barInfo.repeatStart}
+								onclick={() => choose('repeatStart', undefined)}
+							>
+								Repeat start
+							</button>
+							<button
+								type="button"
+								aria-pressed={caret.barInfo.repeatCount > 0}
+								onclick={() => openBarDialog('repeat')}
+							>
+								Repeat end…
+							</button>
+						</div>
+					</Popover>
+				</div>
+			{/if}
+			<div class="group" role="group" aria-label="Track">
 				<Popover
-					title="Accent"
-					open={panel === 'accent'}
-					ontoggle={() => ontoggle('accent')}
+					title="Track"
+					open={panel === 'track'}
+					ontoggle={() => ontoggle('track')}
 					{onclose}
-					label="Accent"
-					hint={hint('accent')}
+					label="Track"
+					hint="Tracks: add one, its settings, an instrument change, delete it"
 				>
-					{#snippet button()}<span class:on={hasAny('accent:')}>&gt; ▾</span>{/snippet}
+					{#snippet button()}Track ▾{/snippet}
 					<div class="menu">
+						<button type="button" onclick={() => openTrackDialog('add')}>Add track…</button>
+						<button type="button" onclick={() => openTrackDialog('edit')}> Track settings… </button>
 						<button
 							type="button"
-							aria-pressed={has('accent:normal')}
-							onclick={() => choose('accent', 'normal')}
+							disabled={session.track?.percussion}
+							aria-pressed={session.track?.instrumentChange != null}
+							onclick={() => openTrackDialog('instrument')}
 						>
-							Accent
+							Instrument change…
 						</button>
-						<button
-							type="button"
-							aria-pressed={has('accent:heavy')}
-							onclick={() => choose('accent', 'heavy')}
-						>
-							Heavy accent
-						</button>
-					</div>
-				</Popover>
-			</div>
-			<div class="group" role="group" aria-label="Beats">
-				<button type="button" title={hint('insertBeat')} onclick={() => run('insertBeat')}>
-					Insert beat
-				</button>
-				<button type="button" title={hint('deleteBeat')} onclick={() => run('deleteBeat')}>
-					Delete beat
-				</button>
-			</div>
-			<div class="group" role="group" aria-label="Bars">
-				<Popover
-					title="Bar"
-					open={panel === 'bar'}
-					ontoggle={() => ontoggle('bar')}
-					{onclose}
-					label="Bar"
-					hint="Bars: insert, delete, time signature, tempo, repeats"
-				>
-					{#snippet button()}Bar ▾{/snippet}
-					<div class="menu">
-						<button
-							type="button"
-							title={hint('insertBarBefore')}
-							onclick={() => choose('insertBarBefore', undefined)}
-						>
-							Insert bar before
-						</button>
-						<button type="button" onclick={() => choose('insertBarAfter', undefined)}>
-							Insert bar after
-						</button>
+						<hr />
 						<button
 							type="button"
 							class="danger"
-							title={hint('deleteBar')}
-							onclick={() => choose('deleteBar', undefined)}
+							disabled={(session.track?.count ?? 1) < 2}
+							onclick={() => openTrackDialog('delete')}
 						>
-							Delete bar
-						</button>
-						<hr />
-						<button type="button" onclick={() => openBarDialog('time')}>Time signature…</button>
-						<button type="button" onclick={() => openBarDialog('tempo')}>Tempo…</button>
-						<hr />
-						<button
-							type="button"
-							aria-pressed={caret.barInfo.repeatStart}
-							onclick={() => choose('repeatStart', undefined)}
-						>
-							Repeat start
-						</button>
-						<button
-							type="button"
-							aria-pressed={caret.barInfo.repeatCount > 0}
-							onclick={() => openBarDialog('repeat')}
-						>
-							Repeat end…
+							Delete track
 						</button>
 					</div>
 				</Popover>
@@ -569,6 +657,63 @@
 			<div class="buttons">
 				<button type="button" onclick={() => (barDialog = null)}>Cancel</button>
 				<button type="submit" class="primary">Apply</button>
+			</div>
+		</form>
+	</Dialog>
+{/if}
+
+{#if trackDialog && session.track}
+	{@const track = session.track}
+	<Dialog
+		title={trackDialog === 'add'
+			? 'Add track'
+			: trackDialog === 'edit'
+				? 'Track settings'
+				: trackDialog === 'instrument'
+					? 'Instrument change'
+					: 'Delete track?'}
+		onclose={() => (trackDialog = null)}
+	>
+		<form class="bar-form" onsubmit={submitTrack}>
+			{#if trackDialog === 'add'}
+				<TrackFields bind:spec={trackForm} />
+			{:else if trackDialog === 'edit'}
+				<TrackFields
+					bind:spec={trackForm}
+					stringed={track.fretted}
+					instrumentShown={!track.percussion}
+				/>
+				{#if track.fretted && trackForm.tuning.length < track.spec.tuning.length}
+					<p class="muted">
+						Notes on the strings taken away (the lowest) are deleted; frets stay as they are.
+					</p>
+				{/if}
+			{:else if trackDialog === 'instrument'}
+				<label>
+					Instrument from bar {track.bar} on
+					<select bind:value={instrumentForm}>
+						<option value={-1}>No change at this bar</option>
+						{#each GM_PROGRAMS as name, program (program)}
+							<option value={program}>{name}</option>
+						{/each}
+					</select>
+				</label>
+			{:else}
+				<p>
+					“{track.spec.name}” and its notes in every bar are removed from the draft. Undo brings it
+					back.
+				</p>
+			{/if}
+			{#if trackProblem}<p class="failure" role="alert">{trackProblem}</p>{/if}
+			<div class="buttons">
+				<button type="button" onclick={() => (trackDialog = null)}>Cancel</button>
+				<button type="submit" class={trackDialog === 'delete' ? 'danger' : 'primary'}>
+					{trackDialog === 'add'
+						? 'Add track'
+						: trackDialog === 'delete'
+							? 'Delete track'
+							: 'Apply'}
+				</button>
 			</div>
 		</form>
 	</Dialog>

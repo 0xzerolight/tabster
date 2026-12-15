@@ -361,3 +361,78 @@ test('creates a new blank tab, types notes into it and saves a revision', async 
 		[[5, 7]]
 	]);
 });
+
+test('adds a track, changes its settings and instrument, deletes tracks, and undoes it', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-track-count', '3');
+	const trackMenu = async (item: string) => {
+		await editorBar(page).getByRole('button', { name: 'Track', exact: true }).click();
+		await page.getByRole('dialog', { name: 'Track' }).getByRole('button', { name: item }).click();
+	};
+
+	await trackMenu('Add track…');
+	const add = page.getByRole('dialog', { name: 'Add track' });
+	await add.getByRole('textbox', { name: 'Track name' }).fill('Rhythm');
+	await add.getByRole('combobox', { name: 'Strings' }).selectOption('7');
+	await expect(add.getByRole('combobox', { name: 'Tuning' })).toHaveValue('B standard');
+	await redraw(page, () => add.getByRole('button', { name: 'Add track' }).click());
+	await expect(player(page)).toHaveAttribute('data-track-count', '4');
+	await expect(player(page)).toHaveAttribute('data-track', '3');
+	await expect(player(page)).toHaveAttribute('data-editable', 'yes');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await expect(page.getByRole('button', { name: /Track:/ })).toContainText('Rhythm');
+	await redraw(page, () => page.keyboard.press('5'));
+	await expect(fret(page, 5)).toHaveCount(1);
+
+	await trackMenu('Track settings…');
+	const settings = page.getByRole('dialog', { name: 'Track settings' });
+	await expect(settings.getByRole('textbox', { name: 'Track name' })).toHaveValue('Rhythm');
+	await settings.getByRole('spinbutton', { name: 'Capo' }).fill('2');
+	await redraw(page, () => settings.getByRole('button', { name: 'Apply' }).click());
+	await page.getByRole('button', { name: /Track:/ }).click();
+	// The library names a 7-string standard tuning after its E string.
+	await expect(
+		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Rhythm/ })
+	).toContainText('E Standard, capo 2');
+	await page.keyboard.press('Escape');
+
+	await trackMenu('Instrument change…');
+	const instrument = page.getByRole('dialog', { name: 'Instrument change' });
+	await instrument.getByRole('combobox').selectOption({ label: 'Distortion Guitar' });
+	await redraw(page, () => instrument.getByRole('button', { name: 'Apply' }).click());
+	await expect(player(page)).toHaveAttribute('data-caret-instrument', '30');
+	await expect(editorBar(page)).toContainText('Distortion Guitar from here');
+
+	// Undo walks back through the instrument change, the settings, the note and the track.
+	for (let step = 0; step < 4; step++) {
+		await redraw(page, () => page.keyboard.press('Control+z'));
+	}
+	await expect(player(page)).toHaveAttribute('data-track-count', '3');
+	await expect(player(page)).toHaveAttribute('data-track', '0');
+
+	// A drum track cannot be edited, but it can be deleted.
+	await page.getByRole('button', { name: /Track:/ }).click();
+	await redraw(page, () =>
+		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Drums/ }).click()
+	);
+	await expect(player(page)).toHaveAttribute('data-editable', 'no');
+	await trackMenu('Delete track');
+	const confirm = page.getByRole('dialog', { name: 'Delete track?' });
+	await expect(confirm).toContainText('“Drums”');
+	await redraw(page, () => confirm.getByRole('button', { name: 'Delete track' }).click());
+	await expect(player(page)).toHaveAttribute('data-track-count', '2');
+	await expect(player(page)).toHaveAttribute('data-track', '1');
+	await expect(page.getByRole('button', { name: /Track:/ })).toContainText('Bass');
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	const draft = await request.get(`/api/tabs/${id}/draft`);
+	const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+		new Uint8Array(await draft.body())
+	);
+	expect(score.tracks.map((track) => track.name)).toEqual(['Lead Guitar', 'Bass']);
+});

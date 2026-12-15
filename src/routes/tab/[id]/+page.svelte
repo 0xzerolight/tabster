@@ -247,6 +247,8 @@
 	data-caret-tempo={session?.caret?.barInfo.tempo ?? ''}
 	data-caret-repeat={session?.caret ? repeatText(session.caret.barInfo) : ''}
 	data-bar-count={player?.status.barCount ?? 0}
+	data-track-count={player?.tracks.length ?? 0}
+	data-caret-instrument={session?.track?.instrumentChange ?? ''}
 	data-draft={session?.draftState ?? (data.draft ? 'saved' : 'none')}
 	data-source={session?.source ?? 'revision'}
 	data-revision={session?.revision.number ?? tab.revision.number}
@@ -261,7 +263,6 @@
 			<div class="controls">
 				<TrackPicker
 					{player}
-					details={tab.tracks}
 					open={panel === 'tracks'}
 					ontoggle={() => toggle('tracks')}
 					onclose={close}

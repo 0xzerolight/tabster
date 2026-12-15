@@ -29,6 +29,13 @@ import {
 	type Staff
 } from './model';
 import { captureBars, restoreBars, type BarsSnapshot } from './snapshot';
+import {
+	addTrackStep,
+	deleteTrackStep,
+	editTrackStep,
+	instrumentChangeStep,
+	type TrackSpec
+} from './tracks';
 import type { TimeSignature } from '#lib/music.js';
 import {
 	deleteBarStep,
@@ -277,6 +284,26 @@ export class Editor {
 	/** Ends a repeat at the caret's bar, played `count` times; 0 removes it. */
 	setRepeatEnd(count: number): Change | null {
 		return this.change(repeatEndStep(this.score, this.caret.bar, count));
+	}
+
+	/** Adds a fretted track after the others, the caret on it. */
+	addTrack(spec: TrackSpec): Change | null {
+		return this.change(addTrackStep(this.score, spec));
+	}
+
+	/** Changes the caret's track: name, instrument, tuning, capo. */
+	editTrack(spec: TrackSpec): Change | null {
+		return this.change(editTrackStep(this.score, this.caret, spec));
+	}
+
+	/** Deletes the caret's track (never the only one). */
+	deleteTrack(): Change | null {
+		return this.change(deleteTrackStep(this.score, this.caret));
+	}
+
+	/** Another instrument from the caret's bar on; null removes the change there. */
+	setInstrumentChange(program: number | null): Change | null {
+		return this.change(instrumentChangeStep(this.score, this.caret, program));
 	}
 
 	undo(): Change | null {

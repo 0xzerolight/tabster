@@ -12,6 +12,7 @@
 // what is remembered on the server.
 
 import * as alphaTab from '@coderline/alphatab';
+import { noteName, tuningName } from '#lib/music.js';
 import type { ScoreFormat } from '#lib/types.js';
 import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
 import { applyNotation, nextNotation } from './notation';
@@ -63,6 +64,8 @@ export interface TrackInfo {
 	index: number;
 	name: string;
 	isPercussion: boolean;
+	/** "Drums", or the tuning and capo: "Drop D, capo 2". */
+	detail: string;
 }
 
 /** One track's mixer channel; volume in percent. */
@@ -94,6 +97,17 @@ export interface PlayerOptions {
 
 const isPercussion = (track: alphaTab.model.Track) =>
 	track.staves.some((staff) => staff.isPercussion);
+
+/** What the track picker says under a track's name. */
+function trackDetail(track: alphaTab.model.Track): string {
+	if (isPercussion(track)) return 'Drums';
+	const staff = track.staves[0];
+	// alphaTab lists strings from the highest; names read them from the lowest.
+	const strings = [...(staff?.tuning ?? [])].reverse();
+	const tuning = strings.length ? (tuningName(strings) ?? strings.map(noteName).join(' ')) : '';
+	const capo = staff?.capo ? `capo ${staff.capo}` : '';
+	return [tuning, capo].filter(Boolean).join(', ');
+}
 
 /** The shown track, as alphaTab's tick lookup takes it. */
 function trackLookup(index: number): Set<number> {
@@ -139,6 +153,8 @@ export class TabPlayer {
 	#options: PlayerOptions;
 	#unsubscribe: (() => void)[] = [];
 	#trackLookup = trackLookup(0);
+	/** The tracks `mixer` was last read for, in its order. */
+	#mixed: alphaTab.model.Track[] = [];
 	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
 
 	constructor(options: PlayerOptions) {
@@ -251,16 +267,24 @@ export class TabPlayer {
 	/**
 	 * Redraws after the score was changed in place and regenerates the audio;
 	 * the mixer, pitch and selection are applied again once the audio is ready.
-	 * `hints` lets alphaTab redraw only from the first changed bar.
+	 * `hints` lets alphaTab redraw only from the first changed bar. After tracks
+	 * were added, removed or changed, `track` is the one to show: the whole
+	 * score is drawn again and each track keeps its own mixer settings.
 	 */
-	refresh(hints?: alphaTab.rendering.RenderHints): void {
+	refresh(hints?: alphaTab.rendering.RenderHints, track?: number): void {
 		const score = this.score;
 		if (!score) return;
-		const shown = this.state.track;
+		const shown = this.api.tracks[0] ?? null;
 		this.#readScore(score);
+		if (track !== undefined && score.tracks[track] && track !== this.state.track) {
+			this.state.track = track;
+			this.#trackLookup = trackLookup(track);
+			this.#options.saveState({ track });
+		}
 		if (this.selection && this.selection.end >= this.status.barCount) this.select(null);
 		applyNotation(score, this.state.notation);
-		if (this.state.track !== shown) this.api.renderTracks([score.tracks[this.state.track]]);
+		const target = score.tracks[this.state.track];
+		if (track !== undefined || target !== shown) this.api.renderTracks([target]);
 		else this.api.render(hints);
 		this.api.loadMidiForScore();
 	}
@@ -491,11 +515,19 @@ export class TabPlayer {
 		this.tracks = score.tracks.map((track) => ({
 			index: track.index,
 			name: track.name.trim() || `Track ${track.index + 1}`,
-			isPercussion: isPercussion(track)
+			isPercussion: isPercussion(track),
+			detail: trackDetail(track)
 		}));
+		// In the same score (edited), a track keeps its mixer settings when
+		// tracks before it come or go; a newly loaded score keeps them by position.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, not state
+		const mixes = new Map(this.#mixed.map((track, index) => [track, this.mixer[index]]));
+		const edited = score.tracks.some((track) => mixes.has(track));
 		this.mixer = score.tracks.map(
-			(_, index) => this.mixer[index] ?? { volume: 100, mute: false, solo: false }
+			(track, index) =>
+				(edited ? mixes.get(track) : this.mixer[index]) ?? { volume: 100, mute: false, solo: false }
 		);
+		this.#mixed = [...score.tracks];
 		this.status.barCount = score.masterBars.length;
 		if (this.state.track >= score.tracks.length) this.state.track = 0;
 		this.#trackLookup = trackLookup(this.state.track);

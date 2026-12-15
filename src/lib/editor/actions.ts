@@ -6,6 +6,7 @@ import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
 import type { TimeSignature } from '#lib/music.js';
 import type { AccentKind, BendSpec, HarmonicKind, SlideKind, VibratoKind } from './techniques';
+import type { TrackSpec } from './tracks';
 
 export interface ActionInput {
 	/** The digit of `fret`, the duration of `duration`. */
@@ -84,6 +85,19 @@ export const EDITOR_ACTIONS = {
 	tempo: { label: 'Tempo', run: (editor, { value = 0 }) => editor.setTempo(value) },
 	repeatStart: { label: 'Repeat start', run: (editor) => editor.toggleRepeatStart() },
 	repeatEnd: { label: 'Repeat end', run: (editor, { value = 0 }) => editor.setRepeatEnd(value) },
+	addTrack: {
+		label: 'Add a track',
+		run: (editor, { variant }) => editor.addTrack(variant as TrackSpec)
+	},
+	editTrack: {
+		label: 'Track settings',
+		run: (editor, { variant }) => editor.editTrack(variant as TrackSpec)
+	},
+	deleteTrack: { label: 'Delete the track', run: (editor) => editor.deleteTrack() },
+	instrumentChange: {
+		label: 'Change the instrument from this bar',
+		run: (editor, { variant }) => editor.setInstrumentChange(variant as number | null)
+	},
 	undo: { label: 'Undo', run: (editor) => editor.undo() },
 	redo: { label: 'Redo', run: (editor) => editor.redo() },
 	left: { label: 'Previous beat', run: (editor) => editor.move('left') },

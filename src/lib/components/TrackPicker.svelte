@@ -2,31 +2,19 @@
 	import Popover from '#lib/components/Popover.svelte';
 	import { keyLabel } from '#lib/player/keys.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
-	import type { Track } from '#lib/types.js';
 
 	// The shown track and the list to switch it (one track at a time, as on Songsterr).
 
 	interface Props {
 		player: TabPlayer;
-		/** The library's description of the tracks, for instrument and tuning. */
-		details: Track[];
 		open: boolean;
 		ontoggle: () => void;
 		onclose: () => void;
 	}
 
-	let { player, details, open, ontoggle, onclose }: Props = $props();
+	let { player, open, ontoggle, onclose }: Props = $props();
 
 	let current = $derived(player.tracks[player.state.track]);
-
-	function describe(index: number): string {
-		const track = details[index];
-		if (!track) return '';
-		if (track.isPercussion) return 'Drums';
-		const tuning = track.stringCount > 0 ? (track.tuningName ?? track.tuning.join(' ')) : '';
-		const capo = track.capo > 0 ? `capo ${track.capo}` : '';
-		return [tuning, capo].filter(Boolean).join(', ');
-	}
 
 	function focus(node: HTMLElement) {
 		node.focus();
@@ -53,7 +41,7 @@
 				{#if selected}
 					<button type="button" aria-current="true" use:focus onclick={onclose}>
 						<span class="name">{track.name}</span>
-						<span class="muted detail">{describe(track.index)}</span>
+						<span class="muted detail">{track.detail}</span>
 					</button>
 				{:else}
 					<button
@@ -64,7 +52,7 @@
 						}}
 					>
 						<span class="name">{track.name}</span>
-						<span class="muted detail">{describe(track.index)}</span>
+						<span class="muted detail">{track.detail}</span>
 					</button>
 				{/if}
 			</li>

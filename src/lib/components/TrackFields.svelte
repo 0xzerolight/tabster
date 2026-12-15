@@ -21,9 +21,18 @@
 		spec: TrackSpec;
 		/** Whether the name field is shown (a new tab names its track after the instrument). */
 		named?: boolean;
+		/** False for a track without strings (drums, piano): no strings, tuning or capo. */
+		stringed?: boolean;
+		/** False for drums, whose kit is not a General MIDI program. */
+		instrumentShown?: boolean;
 	}
 
-	let { spec = $bindable(), named = true }: Props = $props();
+	let {
+		spec = $bindable(),
+		named = true,
+		stringed = true,
+		instrumentShown = true
+	}: Props = $props();
 
 	const STRING_COUNTS = Array.from(
 		{ length: MAX_STRINGS - MIN_STRINGS + 1 },
@@ -87,65 +96,69 @@
 			/>
 		</label>
 	{/if}
-	<label>
-		Instrument
-		<select
-			value={spec.instrument}
-			onchange={(event) => setInstrument(Number(event.currentTarget.value))}
-		>
-			{#each GM_PROGRAMS as name, program (program)}
-				<option value={program}>{name}</option>
-			{/each}
-		</select>
-	</label>
-	<div class="row">
+	{#if instrumentShown}
 		<label>
-			Strings
+			Instrument
 			<select
-				value={spec.tuning.length}
-				onchange={(event) => setStrings(Number(event.currentTarget.value))}
+				value={spec.instrument}
+				onchange={(event) => setInstrument(Number(event.currentTarget.value))}
 			>
-				{#each STRING_COUNTS as count (count)}
-					<option value={count}>{count}</option>
+				{#each GM_PROGRAMS as name, program (program)}
+					<option value={program}>{name}</option>
 				{/each}
 			</select>
 		</label>
-		<label class="wide">
-			Tuning
-			<select value={preset} onchange={(event) => setPreset(event.currentTarget.value)}>
-				{#each TUNING_PRESETS[spec.tuning.length] ?? [] as each (each.name)}
-					<option value={each.name}>{each.name}</option>
-				{/each}
-				<option value="custom">Custom…</option>
-			</select>
-		</label>
-		<label>
-			Capo
-			<input type="number" min="0" max={MAX_CAPO} required bind:value={spec.capo} />
-		</label>
-	</div>
-	{#if custom}
-		<fieldset>
-			<legend>Strings, highest first</legend>
-			<div class="strings">
-				{#each [...spec.tuning.keys()].reverse() as index (index)}
-					<label>
-						<span class="muted">{spec.tuning.length - index}</span>
-						<select
-							aria-label={`String ${spec.tuning.length - index}`}
-							value={spec.tuning[index]}
-							onchange={(event) => setString(index, Number(event.currentTarget.value))}
-						>
-							{#each NOTES as note (note)}
-								<option value={note}>{noteName(note)}</option>
-							{/each}
-						</select>
-					</label>
-				{/each}
-			</div>
-		</fieldset>
-	{:else}
-		<p class="muted notes">{spec.tuning.map(noteName).join(' ')}</p>
+	{/if}
+	{#if stringed}
+		<div class="row">
+			<label>
+				Strings
+				<select
+					value={spec.tuning.length}
+					onchange={(event) => setStrings(Number(event.currentTarget.value))}
+				>
+					{#each STRING_COUNTS as count (count)}
+						<option value={count}>{count}</option>
+					{/each}
+				</select>
+			</label>
+			<label class="wide">
+				Tuning
+				<select value={preset} onchange={(event) => setPreset(event.currentTarget.value)}>
+					{#each TUNING_PRESETS[spec.tuning.length] ?? [] as each (each.name)}
+						<option value={each.name}>{each.name}</option>
+					{/each}
+					<option value="custom">Custom…</option>
+				</select>
+			</label>
+			<label>
+				Capo
+				<input type="number" min="0" max={MAX_CAPO} required bind:value={spec.capo} />
+			</label>
+		</div>
+		{#if custom}
+			<fieldset>
+				<legend>Strings, highest first</legend>
+				<div class="strings">
+					{#each [...spec.tuning.keys()].reverse() as index (index)}
+						<label>
+							<span class="muted">{spec.tuning.length - index}</span>
+							<select
+								aria-label={`String ${spec.tuning.length - index}`}
+								value={spec.tuning[index]}
+								onchange={(event) => setString(index, Number(event.currentTarget.value))}
+							>
+								{#each NOTES as note (note)}
+									<option value={note}>{noteName(note)}</option>
+								{/each}
+							</select>
+						</label>
+					{/each}
+				</div>
+			</fieldset>
+		{:else}
+			<p class="muted notes">{spec.tuning.map(noteName).join(' ')}</p>
+		{/if}
 	{/if}
 </div>
 

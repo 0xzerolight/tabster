@@ -22,9 +22,17 @@ import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
 import { Editor, type EditorChange } from './editor';
-import { barFill, stringCount, type BarFill, type Beat, type Duration } from './model';
+import {
+	barFill,
+	editableStaff,
+	stringCount,
+	type BarFill,
+	type Beat,
+	type Duration
+} from './model';
 import { barInfo, type BarInfo } from './structure';
 import { techniquesOf } from './techniques';
+import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
 
 /** What the page shows about the caret. Bar, beat and string count from 1; string 1 is the highest. */
 export interface CaretView {
@@ -46,6 +54,22 @@ export interface CaretView {
 	barInfo: BarInfo;
 }
 
+/** The caret's track, for the Track menu; there is one even when the track cannot be edited. */
+export interface TrackView {
+	/** From 0. */
+	index: number;
+	count: number;
+	/** Fretted: tuning and capo can be set, notes typed. */
+	fretted: boolean;
+	percussion: boolean;
+	/** Its settings now (the tuning is empty without strings). */
+	spec: TrackSpec;
+	/** The caret's bar, from 1. */
+	bar: number;
+	/** The instrument the track changes to at the start of the caret's bar, if it does. */
+	instrumentChange: number | null;
+}
+
 export interface CaretRects {
 	/** The caret's beat, across the staff. */
 	column: Rect;
@@ -62,7 +86,8 @@ export const EDITOR_PANELS = [
 	'vibrato',
 	'harmonic',
 	'accent',
-	'bar'
+	'bar',
+	'track'
 ] as const;
 export type EditorPanel = (typeof EDITOR_PANELS)[number];
 
@@ -112,6 +137,8 @@ export class EditorSession {
 	/** Whether the shown track can be edited (fretted tracks only). */
 	editable = $state(false);
 	caret = $state.raw<CaretView | null>(null);
+	/** The caret's track while the editor is open. */
+	track = $state.raw<TrackView | null>(null);
 	caretRects = $state.raw<CaretRects | null>(null);
 	/** Bars that are too short or too long, where to draw them. */
 	marks = $state.raw<Rect[]>([]);
@@ -341,7 +368,11 @@ export class EditorSession {
 			if (change.firstBar !== null) {
 				this.source = 'draft';
 				this.hasDraft = true;
-				this.#player.refresh({ firstChangedMasterBar: change.firstBar, reuseViewport: true });
+				// After tracks came, went or changed, the player shows the caret's track.
+				this.#player.refresh(
+					{ firstChangedMasterBar: change.firstBar, reuseViewport: true },
+					change.tracks ? change.caret.track : undefined
+				);
 				this.#saver.changed();
 			} else if (this.#player.status.playback !== 'playing') {
 				// The playback cursor follows the caret, as in Guitar Pro.
@@ -373,6 +404,24 @@ export class EditorSession {
 		this.editable = staff !== null;
 		this.canUndo = editor?.history.canUndo ?? false;
 		this.canRedo = editor?.history.canRedo ?? false;
+		const track = editor && this.open ? editor.score.tracks[editor.caret.track] : undefined;
+		if (!editor || !track) {
+			this.track = null;
+		} else {
+			const percussion = track.staves.some((each) => each.isPercussion);
+			const fretted = editableStaff(track) !== null;
+			this.track = {
+				index: track.index,
+				count: editor.score.tracks.length,
+				fretted,
+				percussion,
+				spec: fretted
+					? trackSpecOf(track)
+					: { name: track.name, instrument: track.playbackInfo.program, tuning: [], capo: 0 },
+				bar: editor.caret.bar + 1,
+				instrumentChange: instrumentChangeAt(track, editor.caret.bar)
+			};
+		}
 		if (!editor || !staff || !this.open) {
 			this.caret = null;
 		} else {
