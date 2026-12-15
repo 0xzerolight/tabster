@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import {
+	bindingFor,
+	isTypingTarget,
+	keyLabel,
+	normaliseKey,
+	PLAYER_KEYS,
+	type KeyPress
+} from './keys';
+
+const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({
+	key,
+	shiftKey: false,
+	altKey: false,
+	ctrlKey: false,
+	metaKey: false,
+	...extra
+});
+
+const action = (key: string, extra?: Partial<KeyPress>) => bindingFor(press(key, extra))?.action;
+
+describe('bindingFor', () => {
+	it("maps Songsterr's player keys", () => {
+		expect(action(' ')).toBe('playPause');
+		expect(action('Backspace')).toBe('toLoopStart');
+		expect(action('ArrowLeft')).toBe('cursorBack');
+		expect(action('ArrowRight')).toBe('cursorForward');
+		expect(action('ArrowLeft', { shiftKey: true })).toBe('loopEndBack');
+		expect(action('ArrowRight', { shiftKey: true })).toBe('loopEndForward');
+		expect(action('t')).toBe('tracks');
+		expect(action('s')).toBe('speed');
+		expect(action('l')).toBe('loop');
+		expect(action('m')).toBe('mute');
+		expect(action('m', { altKey: true })).toBe('solo');
+		expect(action('c')).toBe('countIn');
+		expect(action('n')).toBe('metronome');
+		expect(action('N', { shiftKey: true })).toBe('notation');
+		expect(action('p')).toBe('print');
+		expect(action('Escape')).toBe('close');
+	});
+
+	it('ignores letter case from Caps Lock but not a different Shift', () => {
+		expect(action('T')).toBe('tracks');
+		expect(action('T', { shiftKey: true })).toBeUndefined();
+	});
+
+	it('leaves Ctrl and Meta combinations to the browser', () => {
+		expect(action('p', { ctrlKey: true })).toBeUndefined();
+		expect(action('p', { metaKey: true })).toBeUndefined();
+		expect(action(' ', { ctrlKey: true })).toBeUndefined();
+	});
+
+	it('leaves E, Alt+L, Up and Down free for the editor and later tools', () => {
+		expect(action('e')).toBeUndefined();
+		expect(action('l', { altKey: true })).toBeUndefined();
+		expect(action('ArrowUp')).toBeUndefined();
+		expect(action('ArrowDown')).toBeUndefined();
+	});
+
+	it('repeats cursor moves on a held key, but not toggles', () => {
+		expect(action('ArrowRight', { repeat: true })).toBe('cursorForward');
+		expect(action('ArrowRight', { repeat: true, shiftKey: true })).toBe('loopEndForward');
+		expect(action('l', { repeat: true })).toBeUndefined();
+		expect(action(' ', { repeat: true })).toBeUndefined();
+	});
+
+	it('does nothing while typing in a field, except Escape', () => {
+		const input = { tagName: 'INPUT' };
+		expect(action('l', { target: input })).toBeUndefined();
+		expect(action(' ', { target: { tagName: 'textarea' } })).toBeUndefined();
+		expect(action('ArrowRight', { target: { tagName: 'SELECT' } })).toBeUndefined();
+		expect(action('m', { target: { tagName: 'DIV', isContentEditable: true } })).toBeUndefined();
+		expect(action('Escape', { target: input })).toBe('close');
+		expect(action('l', { target: { tagName: 'BUTTON' } })).toBe('loop');
+	});
+
+	it('ignores keys while an input method is composing', () => {
+		expect(action('n', { isComposing: true })).toBeUndefined();
+	});
+
+	it('uses the physical letter when Alt turned it into another character', () => {
+		expect(action('µ', { altKey: true, code: 'KeyM' })).toBe('solo');
+	});
+});
+
+describe('normaliseKey', () => {
+	it('lowercases letters and keeps named keys', () => {
+		expect(normaliseKey({ key: 'N' })).toBe('n');
+		expect(normaliseKey({ key: 'ArrowLeft' })).toBe('ArrowLeft');
+		expect(normaliseKey({ key: ' ' })).toBe(' ');
+		expect(normaliseKey({ key: '?', code: 'Slash' })).toBe('?');
+	});
+});
+
+describe('isTypingTarget', () => {
+	it('recognises form fields and editable text', () => {
+		expect(isTypingTarget({ tagName: 'INPUT' })).toBe(true);
+		expect(isTypingTarget({ tagName: 'SELECT' })).toBe(true);
+		expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
+		expect(isTypingTarget({ tagName: 'BUTTON' })).toBe(false);
+		expect(isTypingTarget(null)).toBe(false);
+		expect(isTypingTarget(undefined)).toBe(false);
+	});
+});
+
+describe('the key map', () => {
+	it('binds each key combination once', () => {
+		const combos = PLAYER_KEYS.map((key) => `${key.key}|${key.shift ?? false}|${key.alt ?? false}`);
+		expect(new Set(combos).size).toBe(combos.length);
+	});
+
+	it('labels the keys for tooltips', () => {
+		expect(keyLabel('notation')).toBe('Shift+N');
+		expect(keyLabel('playPause')).toBe('Space');
+	});
+});

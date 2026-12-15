@@ -16,8 +16,15 @@ export default defineConfig({
 	reporter: process.env.CI ? 'github' : 'list',
 	use: {
 		baseURL: `http://127.0.0.1:${port}`,
-		// Headless Chromium refuses to start audio without a user gesture.
-		launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] }
+		launchOptions: {
+			args: [
+				// Headless Chromium refuses to start audio without a user gesture.
+				'--autoplay-policy=no-user-gesture-required',
+				// tabster.test reaches this server as a plain-http, non-localhost host:
+				// an insecure context, as on a LAN address (e2e/player.e2e.ts).
+				'--host-resolver-rules=MAP tabster.test 127.0.0.1'
+			]
+		}
 	},
 	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 	webServer: {

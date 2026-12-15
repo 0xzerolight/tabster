@@ -1,6 +1,7 @@
 // Tabs: import, read, edit, delete, and the library listing with search,
 // sorting and paging.
 
+import { downloadName } from '#lib/filename.js';
 import { instrumentFamily, noteLetter } from '#lib/music.js';
 import { DEFAULT_QUERY, type ListQuery } from '#lib/query.js';
 import type { LibraryItem, LibraryPage, LibrarySort, Revision, Tab, TabPatch } from '#lib/types.js';
@@ -164,17 +165,6 @@ export interface TabFile {
 	/** "Artist - Title.ext", for Content-Disposition. */
 	filename: string;
 	contentType: string;
-}
-
-/** A download name: "Artist - Title.gp5" without characters file systems refuse. */
-export function downloadName(title: string, artist: string, extension: string): string {
-	const name = (artist ? `${artist} - ${title}` : title)
-		// eslint-disable-next-line no-control-regex
-		.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ')
-		.replace(/\s+/g, ' ')
-		.trim()
-		.slice(0, 200);
-	return `${name || 'tab'}.${extension}`;
 }
 
 /** The current revision's file of a tab; null when the tab does not exist. */

@@ -1,0 +1,101 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
+import { applyNotation, nextNotation, viewFlags, withFileNotation } from './notation';
+
+const guitar = { isPercussion: false, tuning: [64, 59, 55, 50, 45, 40] };
+const drums = { isPercussion: true, tuning: [] };
+const flute = { isPercussion: false, tuning: [] };
+
+const shown = (staff: alphaTab.model.Staff) => ({
+	tab: staff.showTablature,
+	score: staff.showStandardNotation
+});
+
+describe('viewFlags', () => {
+	it('shows tablature, standard notation or both for a stringed staff', () => {
+		expect(viewFlags(guitar, 'tab')).toMatchObject({
+			showTablature: true,
+			showStandardNotation: false
+		});
+		expect(viewFlags(guitar, 'score')).toMatchObject({
+			showTablature: false,
+			showStandardNotation: true
+		});
+		expect(viewFlags(guitar, 'both')).toMatchObject({
+			showTablature: true,
+			showStandardNotation: true
+		});
+	});
+
+	it('always shows standard notation for drums and instruments without strings', () => {
+		for (const staff of [drums, flute]) {
+			for (const notation of ['tab', 'score', 'both'] as const) {
+				expect(viewFlags(staff, notation)).toMatchObject({
+					showTablature: false,
+					showStandardNotation: true
+				});
+			}
+		}
+	});
+
+	it('never shows slash or numbered notation', () => {
+		expect(viewFlags(guitar, 'both')).toMatchObject({ showSlash: false, showNumbered: false });
+	});
+});
+
+describe('applyNotation and withFileNotation', () => {
+	it("switches every staff and restores the file's own flags for exports", () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
+		const [lead, bass, drumKit] = score.tracks.map((track) => track.staves[0]);
+		// The file: lead in both, bass in tab only, drums in standard notation.
+		expect([shown(lead), shown(bass), shown(drumKit)]).toEqual([
+			{ tab: true, score: true },
+			{ tab: true, score: false },
+			{ tab: false, score: true }
+		]);
+
+		applyNotation(score, 'score');
+		expect([shown(lead), shown(bass), shown(drumKit)]).toEqual([
+			{ tab: false, score: true },
+			{ tab: false, score: true },
+			{ tab: false, score: true }
+		]);
+
+		const during = withFileNotation(score, () => [shown(lead), shown(bass)]);
+		expect(during).toEqual([
+			{ tab: true, score: true },
+			{ tab: true, score: false }
+		]);
+		expect([shown(lead), shown(bass)]).toEqual([
+			{ tab: false, score: true },
+			{ tab: false, score: true }
+		]);
+
+		applyNotation(score, 'tab');
+		expect([shown(lead), shown(bass), shown(drumKit)]).toEqual([
+			{ tab: true, score: false },
+			{ tab: true, score: false },
+			{ tab: false, score: true }
+		]);
+	});
+
+	it('puts the view back even when the export fails', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
+		applyNotation(score, 'score');
+		expect(() =>
+			withFileNotation(score, () => {
+				throw new Error('export failed');
+			})
+		).toThrow('export failed');
+		expect(shown(score.tracks[1].staves[0])).toEqual({ tab: false, score: true });
+	});
+});
+
+describe('nextNotation', () => {
+	it('swaps Tab and Sheet; Both goes to Tab', () => {
+		expect(nextNotation('tab')).toBe('score');
+		expect(nextNotation('score')).toBe('tab');
+		expect(nextNotation('both')).toBe('tab');
+	});
+});

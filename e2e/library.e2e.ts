@@ -97,9 +97,11 @@ test('opens a tab from the library', async ({ page }) => {
 	await page.getByRole('link', { name: `Ode to Joy ${token}` }).click();
 	await expect(page).toHaveURL(/\/tab\/\d+$/);
 	await expect(page.getByRole('heading', { name: `Ode to Joy ${token}` })).toBeVisible();
-	await expect(page.getByText('The player is not built yet.')).toBeVisible();
-	await expect(page.locator('tbody tr')).toHaveCount(3);
-	await expect(page.locator('tbody tr').nth(2)).toContainText('Drums');
+	await expect(page.locator('.player')).toHaveAttribute('data-status', 'ready');
+	await page.getByRole('button', { name: /^Track:/ }).click();
+	const tracks = page.getByRole('dialog', { name: 'Tracks' }).getByRole('listitem');
+	await expect(tracks).toHaveCount(3);
+	await expect(tracks.nth(2)).toContainText('Drums');
 });
 
 test('an unknown tab answers 404', async ({ page }) => {

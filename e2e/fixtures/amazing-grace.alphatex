@@ -1,0 +1,14 @@
+// Amazing Grace: words by John Newton (1779), tune "New Britain" (1829), both
+// public domain; arranged by hand for this test suite. Has lyrics and chord
+// names, which the player must show.
+\title "Amazing Grace"
+\artist "John Newton"
+\tempo 90
+\ts (3 4)
+
+\track "Guitar" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+\lyrics "A ma zing grace how sweet the sound that saved"
+:4 r r 0.4 | :2 0.3{ch "G"} :4 0.2 | :2 0.2 :4 2.3 | :2 0.3{ch "C"} :4 2.4 |
+:2 0.4{ch "D7"} :4 0.4 | :2 0.3{ch "G"} :4 0.2 | :2 0.2{d} |

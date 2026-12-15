@@ -8,7 +8,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { closeLibrary, openLibrary, type Library, type LibraryOptions } from './library';
 
-export const FIXTURES = ['ode-to-joy', 'scarborough-fair', 'greensleeves'] as const;
+export const FIXTURES = [
+	'ode-to-joy',
+	'scarborough-fair',
+	'greensleeves',
+	'amazing-grace'
+] as const;
 export type Fixture = (typeof FIXTURES)[number];
 
 const fixtureDir = fileURLToPath(new URL('../../../e2e/fixtures/', import.meta.url));

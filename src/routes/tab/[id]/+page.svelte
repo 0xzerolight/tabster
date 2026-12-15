@@ -1,104 +1,554 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { instrumentName } from '#lib/music.js';
+	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
+	import Mixer from '#lib/components/Mixer.svelte';
+	import SpeedControl from '#lib/components/SpeedControl.svelte';
+	import TrackPicker from '#lib/components/TrackPicker.svelte';
+	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
+	import { createSaver, type SaveState } from '#lib/player/persist.js';
+	import { TabPlayer } from '#lib/player/player.svelte.js';
+	import {
+		LAYOUTS,
+		PITCH_LIMITS,
+		type Layout,
+		type Notation,
+		type PlayerPreferences,
+		type TabState
+	} from '#lib/player/state.js';
 	import type { PageProps } from './$types';
 
-	// A placeholder until the player is built: the tab's metadata and tracks.
 	let { data }: PageProps = $props();
 	let tab = $derived(data.tab);
+
+	// The player exists once mounted (alphaTab needs the DOM). $state.raw holds
+	// the reference only: the instance and its AlphaTabApi are never proxied.
+	let player = $state.raw<TabPlayer | null>(null);
+	let element: HTMLDivElement;
+	let viewport: HTMLDivElement;
+
+	type Panel = 'tracks' | 'speed' | 'mixer' | 'download';
+	let panel = $state<Panel | null>(null);
+	const toggle = (name: Panel) => (panel = panel === name ? null : name);
+	const close = () => (panel = null);
+
+	let stateSave = $state<SaveState>('idle');
+	let preferenceSave = $state<SaveState>('idle');
+	let saving = $derived(
+		stateSave === 'pending' || preferenceSave === 'pending'
+			? 'pending'
+			: stateSave === 'error' || preferenceSave === 'error'
+				? 'error'
+				: 'idle'
+	);
+
+	const NOTATION_LABELS: Record<Notation, string> = { tab: 'Tab', score: 'Sheet', both: 'Both' };
+	const LAYOUT_LABELS: Record<Layout, string> = { page: 'Page', horizontal: 'Horizontal' };
+	const ZOOMS = [50, 75, 90, 100, 110, 125, 150, 175, 200];
+
+	onMount(() => {
+		const id = String(data.tab.id);
+		const states = createSaver<TabState>(resolve('/api/tabs/[id]/state', { id }), {
+			onstate: (state) => (stateSave = state)
+		});
+		const preferences = createSaver<PlayerPreferences>(resolve('/api/preferences/player'), {
+			onstate: (state) => (preferenceSave = state)
+		});
+		const instance = new TabPlayer({
+			element,
+			viewport,
+			state: data.state,
+			preferences: data.preferences,
+			saveState: (patch) => states.save(patch),
+			savePreferences: (patch) => preferences.save(patch)
+		});
+		player = instance;
+
+		const format = data.tab.revision.format;
+		fetch(resolve('/api/tabs/[id]/file', { id }))
+			.then(async (response) => {
+				if (!response.ok) throw new Error(`the server answered ${response.status}`);
+				return new Uint8Array(await response.arrayBuffer());
+			})
+			.then(
+				(bytes) => instance.load(bytes, format),
+				(error: Error) => instance.fail(`The tab file could not be loaded: ${error.message}.`)
+			);
+
+		// Leaving or closing the page sends what is still waiting.
+		const onpagehide = () => {
+			void states.flush(true);
+			void preferences.flush(true);
+		};
+		window.addEventListener('pagehide', onpagehide);
+		return () => {
+			window.removeEventListener('pagehide', onpagehide);
+			void states.flush(true);
+			void preferences.flush(true);
+			instance.destroy();
+			player = null;
+		};
+	});
+
+	function run(action: PlayerAction, current: TabPlayer) {
+		const track = current.state.track;
+		switch (action) {
+			case 'playPause':
+				return current.playPause();
+			case 'toLoopStart':
+				return current.toLoopStart();
+			case 'cursorBack':
+				return current.moveCursor(-1);
+			case 'cursorForward':
+				return current.moveCursor(1);
+			case 'loopEndBack':
+				return current.moveLoopEnd(-1);
+			case 'loopEndForward':
+				return current.moveLoopEnd(1);
+			case 'tracks':
+				return toggle('tracks');
+			case 'speed':
+				return toggle('speed');
+			case 'loop':
+				return current.setLooping(!current.looping);
+			case 'mute':
+				return current.setMute(track, !current.mixer[track]?.mute);
+			case 'solo':
+				return current.setSolo(track, !current.mixer[track]?.solo);
+			case 'countIn':
+				return current.setCountIn(!current.preferences.countIn);
+			case 'metronome':
+				return current.setMetronome(!current.preferences.metronome);
+			case 'notation':
+				return current.toggleNotation();
+			case 'print':
+				return current.print();
+			case 'close':
+				if (panel) return close();
+				return current.select(null);
+		}
+	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if (event.defaultPrevented || !player) return;
+		const binding = bindingFor(event);
+		if (!binding) return;
+		// Escape with focus inside a panel returns focus to the page.
+		if (binding.action === 'close' && panel && document.activeElement instanceof HTMLElement) {
+			document.activeElement.blur();
+		}
+		event.preventDefault();
+		run(binding.action, player);
+	}
+
+	const minutes = (ms: number) => {
+		const seconds = Math.max(0, Math.floor(ms / 1000));
+		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+	};
 </script>
+
+<svelte:window {onkeydown} />
 
 <svelte:head>
 	<title>{tab.title} · tabster</title>
 </svelte:head>
 
-<article>
-	<a class="back" href={resolve('/')}>← Library</a>
-	<h1>{tab.title}</h1>
-	{#if tab.artist || tab.album}
-		<p class="byline muted">
-			{tab.artist}{tab.artist && tab.album ? ' · ' : ''}{tab.album}
-		</p>
-	{/if}
+<div
+	class="player"
+	data-status={player?.status.phase ?? 'loading'}
+	data-audio={player?.status.audio ?? 'loading'}
+	data-playback={player?.status.playback ?? 'stopped'}
+	data-time={player?.status.time ?? 0}
+	data-end-time={player?.status.endTime ?? 0}
+	data-bar={player?.status.bar ?? 0}
+	data-track={player?.state.track ?? data.state.track}
+	data-speed={player?.state.speed ?? data.state.speed}
+	data-pitch={player?.state.pitch ?? data.state.pitch}
+	data-notation={player?.state.notation ?? data.state.notation}
+	data-layout={player?.preferences.layout ?? data.preferences.layout}
+	data-zoom={player?.preferences.zoom ?? data.preferences.zoom}
+	data-loop={player?.looping ? 'on' : 'off'}
+	data-selection={player?.selection
+		? `${player.selection.start + 1}-${player.selection.end + 1}`
+		: ''}
+	data-render-count={player?.status.renderCount ?? 0}
+	data-save={saving}
+>
+	<header class="bar top">
+		<a class="back" href={resolve('/')} aria-label="Library">←</a>
+		<div class="heading">
+			<h1>{tab.title}</h1>
+			{#if tab.artist}<p class="muted artist">{tab.artist}</p>{/if}
+		</div>
+		{#if player}
+			<div class="controls">
+				<TrackPicker
+					{player}
+					details={tab.tracks}
+					open={panel === 'tracks'}
+					ontoggle={() => toggle('tracks')}
+					onclose={close}
+				/>
+				<div class="segmented" role="group" aria-label="Notation">
+					{#each ['tab', 'score', 'both'] as const as notation (notation)}
+						<button
+							type="button"
+							aria-pressed={player.state.notation === notation}
+							title={notation === 'both'
+								? 'Tab and sheet'
+								: `${NOTATION_LABELS[notation]} (${keyLabel('notation')})`}
+							onclick={() => player?.setNotation(notation)}
+						>
+							{NOTATION_LABELS[notation]}
+						</button>
+					{/each}
+				</div>
+				<select
+					aria-label="Layout"
+					value={player.preferences.layout}
+					onchange={(event) => player?.setLayout(event.currentTarget.value as Layout)}
+				>
+					{#each LAYOUTS as layout (layout)}
+						<option value={layout}>{LAYOUT_LABELS[layout]}</option>
+					{/each}
+				</select>
+				<select
+					aria-label="Zoom"
+					value={player.preferences.zoom}
+					onchange={(event) => player?.setZoom(Number(event.currentTarget.value))}
+				>
+					{#each ZOOMS as zoom (zoom)}
+						<option value={zoom}>{zoom}%</option>
+					{/each}
+				</select>
+				<button
+					type="button"
+					title={`Print (${keyLabel('print')})`}
+					disabled={player.status.phase !== 'ready'}
+					onclick={() => player?.print()}
+				>
+					Print
+				</button>
+				<DownloadMenu
+					{player}
+					title={tab.title}
+					artist={tab.artist}
+					tabId={tab.id}
+					originalExtension={data.extension}
+					open={panel === 'download'}
+					ontoggle={() => toggle('download')}
+					onclose={close}
+				/>
+			</div>
+		{/if}
+	</header>
 
-	<p class="notice">The player is not built yet.</p>
-
-	<h2>Tracks</h2>
-	<div class="scroller">
-		<table>
-			<thead>
-				<tr>
-					<th>Track</th>
-					<th>Instrument</th>
-					<th>Tuning</th>
-					<th>Capo</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each tab.tracks as track (track.position)}
-					<tr>
-						<td>{track.name}</td>
-						<td>{instrumentName(track.instrument, track.isPercussion)}</td>
-						<td>
-							{#if track.stringCount > 0}
-								{track.tuningName ?? ''}
-								<span class="notes muted">{track.tuning.join(' ')}</span>
-							{:else}
-								–
-							{/if}
-						</td>
-						<td>{track.capo > 0 ? `Fret ${track.capo}` : '–'}</td>
-					</tr>
+	<div class="viewport" bind:this={viewport}>
+		<div class="sheet">
+			<div class="selection" aria-hidden="true">
+				{#each player?.selectionRects ?? [] as rect, index (index)}
+					<div
+						style:left="{rect.x}px"
+						style:top="{rect.y}px"
+						style:width="{rect.w}px"
+						style:height="{rect.h}px"
+					></div>
 				{/each}
-			</tbody>
-		</table>
+			</div>
+			<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
+		</div>
+		{#if player?.status.phase === 'error'}
+			<p class="notice error" role="alert">{player.status.error}</p>
+		{:else if player?.status.phase !== 'ready'}
+			<p class="notice" role="status">Loading the tab…</p>
+		{/if}
 	</div>
 
-	<p class="muted facts">
-		{data.format} · {tab.revision.tempo} BPM · {tab.revision.barCount}
-		{tab.revision.barCount === 1 ? 'bar' : 'bars'} · revision {tab.revision.number}
-		of {tab.revisionCount}
-	</p>
-</article>
+	<footer class="bar transport opens-up">
+		{#if player}
+			<button
+				type="button"
+				class="primary play"
+				title={`Play or pause (${keyLabel('playPause')})`}
+				disabled={player.status.audio !== 'ready'}
+				onclick={() => player?.playPause()}
+			>
+				{player.status.playback === 'playing' ? 'Pause' : 'Play'}
+			</button>
+			<button
+				type="button"
+				disabled={player.status.audio !== 'ready'}
+				onclick={() => player?.stop()}
+			>
+				Stop
+			</button>
+			<p class="position" aria-label="Position">
+				<span>{minutes(player.status.time)} / {minutes(player.status.endTime)}</span>
+				<span class="muted">
+					Bar {Math.min(player.status.bar + 1, player.status.barCount)} / {player.status.barCount}
+				</span>
+			</p>
+			{#if player.status.audio === 'loading'}
+				<span class="muted audio" role="status">
+					Loading sounds… {Math.round(player.status.soundFont * 100)}%
+				</span>
+			{:else if player.status.audio === 'error'}
+				<span class="audio failure" role="alert">{player.status.error}</span>
+			{/if}
+			<div class="controls">
+				<button
+					type="button"
+					aria-pressed={player.looping}
+					title={`Loop (${keyLabel('loop')}); drag across bars to select them`}
+					onclick={() => player?.setLooping(!player.looping)}
+				>
+					Loop
+				</button>
+				{#if player.selection}
+					<span class="selected">
+						Bars {player.selection.start + 1}–{player.selection.end + 1}
+						<button
+							type="button"
+							class="clear"
+							aria-label="Clear the selection"
+							title={`Clear the selection (${keyLabel('close')})`}
+							onclick={() => player?.select(null)}
+						>
+							×
+						</button>
+					</span>
+				{/if}
+				<SpeedControl
+					{player}
+					open={panel === 'speed'}
+					ontoggle={() => toggle('speed')}
+					onclose={close}
+				/>
+				<div class="pitch" role="group" aria-label="Pitch">
+					<button
+						type="button"
+						aria-label="Pitch down"
+						title="Pitch down a semitone"
+						disabled={player.state.pitch <= PITCH_LIMITS.min}
+						onclick={() => player?.setPitch(player.state.pitch - 1)}
+					>
+						−
+					</button>
+					<output aria-label="Pitch shift" title="Pitch shift in semitones">
+						{player.state.pitch > 0 ? '+' : ''}{player.state.pitch}
+					</output>
+					<button
+						type="button"
+						aria-label="Pitch up"
+						title="Pitch up a semitone"
+						disabled={player.state.pitch >= PITCH_LIMITS.max}
+						onclick={() => player?.setPitch(player.state.pitch + 1)}
+					>
+						+
+					</button>
+				</div>
+				<button
+					type="button"
+					aria-pressed={player.preferences.countIn}
+					title={`Count-in (${keyLabel('countIn')})`}
+					onclick={() => player?.setCountIn(!player.preferences.countIn)}
+				>
+					Count-in
+				</button>
+				<button
+					type="button"
+					aria-pressed={player.preferences.metronome}
+					title={`Metronome (${keyLabel('metronome')})`}
+					onclick={() => player?.setMetronome(!player.preferences.metronome)}
+				>
+					Metronome
+				</button>
+				<Mixer {player} open={panel === 'mixer'} ontoggle={() => toggle('mixer')} onclose={close} />
+			</div>
+		{/if}
+	</footer>
+</div>
 
 <style>
-	article {
+	.player {
 		display: flex;
 		flex-direction: column;
-		gap: var(--gap);
-		max-width: 56rem;
-		margin: 0 auto;
-		padding: 1rem;
+		height: 100%;
+		min-height: 20rem;
+	}
+
+	.bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem var(--gap);
+		padding: 0.5rem 1rem;
+		background: var(--surface);
+	}
+
+	.top {
+		border-bottom: 1px solid var(--border);
+	}
+
+	.transport {
+		border-top: 1px solid var(--border);
 	}
 
 	.back {
-		font-size: 0.9rem;
+		font-size: 1.2rem;
 	}
 
-	.byline {
-		margin: -0.5rem 0 0;
+	.heading {
+		display: flex;
+		flex: 1 1 12rem;
+		flex-direction: column;
+		min-width: 0;
 	}
 
-	.notice {
-		margin: 0;
-		padding: 0.6rem 0.8rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface-2);
-	}
-
-	.scroller {
-		overflow-x: auto;
-	}
-
-	.notes {
-		font-family: var(--mono);
-		font-size: 0.85rem;
+	h1 {
+		overflow: hidden;
+		font-size: 1.15rem;
+		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.facts {
+	.artist {
 		margin: 0;
+		font-size: 0.85rem;
+	}
+
+	.controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	.transport .controls {
+		margin-left: auto;
+	}
+
+	.segmented {
+		display: inline-flex;
+	}
+
+	.segmented button {
+		border-radius: 0;
+	}
+
+	.segmented button:first-child {
+		border-radius: var(--radius) 0 0 var(--radius);
+	}
+
+	.segmented button:last-child {
+		border-radius: 0 var(--radius) var(--radius) 0;
+	}
+
+	.segmented button + button {
+		margin-left: -1px;
+	}
+
+	.viewport {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		overflow: auto;
+		background: var(--paper);
+		color: var(--paper-ink);
+	}
+
+	.sheet {
+		position: relative;
+		/* Drags select bars; they must not select text. */
+		user-select: none;
+	}
+
+	.selection > div {
+		position: absolute;
+		background: var(--paper-selection);
+	}
+
+	.notice {
+		position: absolute;
+		top: 1rem;
+		left: 50%;
+		margin: 0;
+		padding: 0.5rem 0.9rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--text);
+		transform: translateX(-50%);
+	}
+
+	.notice.error {
+		color: var(--danger);
+	}
+
+	.play {
+		min-width: 5rem;
+	}
+
+	.position {
+		display: flex;
+		gap: 0.6rem;
+		margin: 0;
+		font-family: var(--mono);
 		font-size: 0.9rem;
+		white-space: nowrap;
+	}
+
+	.audio {
+		font-size: 0.85rem;
+	}
+
+	.failure {
+		color: var(--danger);
+	}
+
+	.selected {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		font-size: 0.9rem;
+	}
+
+	.clear {
+		padding: 0.1rem 0.45rem;
+	}
+
+	.pitch {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.pitch output {
+		min-width: 2rem;
+		font-family: var(--mono);
+		text-align: center;
+	}
+
+	.pitch button {
+		padding: 0.3rem 0.6rem;
+	}
+
+	/* alphaTab's playback cursor and highlight; its own selection is replaced by .selection. */
+	.alphatab :global(.at-cursor-bar) {
+		background: var(--paper-cursor-bar);
+	}
+
+	.alphatab :global(.at-cursor-beat) {
+		width: 3px;
+		background: var(--paper-cursor);
+	}
+
+	.alphatab :global(.at-highlight *) {
+		fill: var(--paper-cursor);
+		stroke: var(--paper-cursor);
+	}
+
+	.alphatab :global(.at-selection) {
+		display: none;
 	}
 </style>

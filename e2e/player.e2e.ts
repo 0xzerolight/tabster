@@ -1,0 +1,557 @@
+import { expect, test, type APIRequestContext, type Download, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// The player page against the production build. Each test uploads its own
+// copy of a fixture (its title tagged with a token) and starts from the
+// default player preferences, which are global.
+
+type Fixture = 'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace';
+
+const fixture = (name: Fixture) =>
+	readFileSync(new URL(`./fixtures/${name}.alphatex`, import.meta.url), 'utf8');
+
+let counter = 0;
+const unique = () => `p2e${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+interface Uploaded {
+	id: number;
+	title: string;
+	text: string;
+}
+
+async function upload(request: APIRequestContext, name: Fixture): Promise<Uploaded> {
+	const token = unique();
+	const text = fixture(name).replace(/\\title "([^"]*)"/, `\\title "$1 ${token}"`);
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id, title } = (await response.json()) as { id: number; title: string };
+	return { id, title, text };
+}
+
+const player = (page: Page) => page.locator('.player');
+
+/** Opens a tab and waits until it is drawn and the synthesizer is ready. */
+async function open(page: Page, id: number, origin = '') {
+	await page.goto(`${origin}/tab/${id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+}
+
+const attribute = async (page: Page, name: string) =>
+	(await player(page).getAttribute(`data-${name}`)) ?? '';
+const number = async (page: Page, name: string) => Number(await attribute(page, name));
+const notation = (page: Page) => page.locator('.alphatab .at-surface');
+
+/** Waits for the next finished render after `action`. */
+async function redraw(page: Page, action: () => Promise<unknown>) {
+	const before = await number(page, 'render-count');
+	await action();
+	await expect.poll(() => number(page, 'render-count')).toBeGreaterThan(before);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+}
+
+/** The current bar's box, from alphaTab's bar cursor. */
+async function barBox(page: Page) {
+	const box = await page.locator('.at-cursor-bar').boundingBox();
+	if (!box) throw new Error('no bar cursor');
+	return box;
+}
+
+async function downloaded(
+	page: Page,
+	name: string | RegExp
+): Promise<{ file: Download; bytes: Buffer }> {
+	const [file] = await Promise.all([
+		page.waitForEvent('download'),
+		page.getByRole('dialog', { name: 'Download' }).getByRole('button', { name }).click()
+	]);
+	return { file, bytes: readFileSync(await file.path()) };
+}
+
+test.beforeEach(async ({ request }) => {
+	const response = await request.patch('/api/preferences/player', {
+		data: { metronome: false, countIn: false, layout: 'page', zoom: 100, masterVolume: 100 }
+	});
+	expect(response.status()).toBe(200);
+});
+
+test('draws the tab and plays, pauses and stops it', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await expect(page.getByRole('heading', { name: tab.title })).toBeVisible();
+	await expect(notation(page).locator('svg').first()).toBeVisible();
+	await expect(page.getByLabel('Position')).toContainText('0:00 / 0:16');
+	await expect(page.getByLabel('Position')).toContainText('Bar 1 / 8');
+
+	await page.getByRole('button', { name: 'Play' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+	await page.getByRole('button', { name: 'Pause' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	expect(await number(page, 'time')).toBeGreaterThan(0);
+
+	await page.getByRole('button', { name: 'Stop' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+});
+
+test('scrolls the notation to keep the playing line in view', async ({ page, request }) => {
+	await page.setViewportSize({ width: 480, height: 640 });
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await redraw(page, () => page.getByLabel('Zoom').selectOption('150'));
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const start = await scrollTop();
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '200%' }).click();
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-bar', '4', { timeout: 10_000 });
+	await page.keyboard.press('Space');
+	await expect.poll(scrollTop).toBeGreaterThan(start + 100);
+	// The cursor's bar is inside the visible part of the notation.
+	const [bar, view] = await Promise.all([barBox(page), viewport.boundingBox()]);
+	expect(bar.y).toBeGreaterThanOrEqual(view!.y - 1);
+	expect(bar.y + bar.height).toBeLessThanOrEqual(view!.y + view!.height + 1);
+});
+
+test('shows a loading state for the sounds and an error for a file that cannot load', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/soundfont/sonivox.sf2', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/tab/${tab.id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(page.getByText(/Loading sounds…/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled();
+	release();
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled();
+
+	await page.route('**/api/tabs/*/file', (route) => route.fulfill({ status: 500, body: 'broken' }));
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'error');
+	await expect(page.getByRole('alert')).toContainText('The tab file could not be loaded');
+});
+
+test('changes the playback speed', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-end-time', '16000');
+
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	await dialog.getByRole('button', { name: '50%', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-speed', '50');
+	// The synthesizer plays the song in twice the time.
+	await expect(player(page)).toHaveAttribute('data-end-time', '32000');
+	await expect(dialog.getByRole('slider', { name: 'Speed' })).toHaveValue('50');
+
+	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
+	await expect(player(page)).toHaveAttribute('data-speed', '200');
+	await expect(player(page)).toHaveAttribute('data-end-time', '8000');
+});
+
+test('a click moves the cursor, a double-click plays from there, a drag loops bars', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const first = await barBox(page);
+	const middle = first.y + first.height / 2;
+
+	// A click in the third bar moves the cursor there.
+	await page.mouse.click(first.x + first.width * 2.5, middle);
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	expect(await number(page, 'time')).toBeGreaterThanOrEqual(4000);
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+
+	// A double-click in the second bar plays from there.
+	await page.mouse.dblclick(first.x + first.width * 1.5, middle);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	expect(await number(page, 'bar')).toBeGreaterThanOrEqual(1);
+	await page.getByRole('button', { name: 'Pause' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// A drag from the first bar into the second selects both and loops them.
+	await page.mouse.move(first.x + first.width * 0.3, middle);
+	await page.mouse.down();
+	await page.mouse.move(first.x + first.width * 0.9, middle, { steps: 4 });
+	await page.mouse.move(first.x + first.width * 1.5, middle, { steps: 4 });
+	await page.mouse.up();
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.locator('.selection > div')).not.toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+
+	// At double speed the two bars take two seconds; playback wraps to the first.
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '200%' }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Play' }).click();
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	await page.getByRole('button', { name: 'Pause' }).click();
+
+	// A click outside the selection drops it.
+	await page.mouse.click(first.x + first.width * 3.5, middle);
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	await expect(page.locator('.selection > div')).toHaveCount(0);
+});
+
+test('the mixer mutes and solos tracks and sets volumes', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	await expect(mixer.getByRole('row')).toHaveCount(3);
+
+	const mute = mixer.getByRole('button', { name: 'Mute Bass' });
+	await mute.click();
+	await expect(mute).toHaveAttribute('aria-pressed', 'true');
+	const solo = mixer.getByRole('button', { name: 'Solo Drums' });
+	await solo.click();
+	await expect(solo).toHaveAttribute('aria-pressed', 'true');
+	await expect(mixer.getByRole('row', { name: /Lead Guitar/ })).toHaveClass(/silent/);
+	await expect(mixer.getByRole('row', { name: /Drums/ })).not.toHaveClass(/silent/);
+
+	await mixer.getByRole('slider', { name: 'Volume: Bass' }).fill('40');
+	await expect(mixer.getByRole('slider', { name: 'Volume: Bass' })).toHaveValue('40');
+	await mixer.getByRole('slider', { name: 'Master volume' }).fill('60');
+
+	// Playback still runs with the mix applied.
+	await page.keyboard.press('Escape');
+	await expect(mixer).toBeHidden();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('shifts the pitch and remembers it', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const shift = page.getByLabel('Pitch shift');
+	await expect(shift).toHaveText('0');
+	await page.getByRole('button', { name: 'Pitch up' }).click();
+	await page.getByRole('button', { name: 'Pitch up' }).click();
+	await expect(shift).toHaveText('+2');
+	await page.getByRole('button', { name: 'Pitch down' }).click();
+	await page.getByRole('button', { name: 'Pitch down' }).click();
+	await page.getByRole('button', { name: 'Pitch down' }).click();
+	await expect(shift).toHaveText('-1');
+	await expect(player(page)).toHaveAttribute('data-pitch', '-1');
+
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	const state = await request.get(`/api/tabs/${tab.id}/state`);
+	expect(await state.json()).toMatchObject({ pitch: -1 });
+});
+
+test('switching the track redraws it, drums included', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const lead = await notation(page).innerHTML();
+
+	await redraw(page, async () => {
+		await page.getByRole('button', { name: 'Track: Lead Guitar' }).click();
+		await page
+			.getByRole('dialog', { name: 'Tracks' })
+			.getByRole('button', { name: /Bass/ })
+			.click();
+	});
+	await expect(player(page)).toHaveAttribute('data-track', '1');
+	await expect(page.getByRole('button', { name: 'Track: Bass' })).toBeVisible();
+	await expect(page.getByRole('dialog', { name: 'Tracks' })).toBeHidden();
+	expect(await notation(page).innerHTML()).not.toBe(lead);
+
+	await redraw(page, async () => {
+		await page.keyboard.press('t');
+		await page
+			.getByRole('dialog', { name: 'Tracks' })
+			.getByRole('button', { name: /Drums/ })
+			.click();
+	});
+	await expect(player(page)).toHaveAttribute('data-track', '2');
+	await expect(notation(page).locator('svg').first()).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+
+	// The other tracks keep playing while one is shown.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+});
+
+test('switches between tab, sheet and both', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const group = page.getByRole('group', { name: 'Notation' });
+	await expect(group.getByRole('button', { name: 'Tab' })).toHaveAttribute('aria-pressed', 'true');
+	const tabView = await notation(page).innerHTML();
+
+	await redraw(page, () => group.getByRole('button', { name: 'Sheet' }).click());
+	await expect(player(page)).toHaveAttribute('data-notation', 'score');
+	const sheetView = await notation(page).innerHTML();
+	expect(sheetView).not.toBe(tabView);
+
+	await redraw(page, () => group.getByRole('button', { name: 'Both' }).click());
+	await expect(player(page)).toHaveAttribute('data-notation', 'both');
+	expect(await notation(page).innerHTML()).not.toBe(sheetView);
+
+	await redraw(page, () => page.keyboard.press('Shift+N'));
+	await expect(player(page)).toHaveAttribute('data-notation', 'tab');
+	await expect(group.getByRole('button', { name: 'Tab' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('changes layout and zoom', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await redraw(page, () => page.getByLabel('Layout').selectOption('horizontal'));
+	await expect(player(page)).toHaveAttribute('data-layout', 'horizontal');
+	await redraw(page, () => page.getByLabel('Zoom').selectOption('150'));
+	await expect(player(page)).toHaveAttribute('data-zoom', '150');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get('/api/preferences/player')).json()).toMatchObject({
+		layout: 'horizontal',
+		zoom: 150
+	});
+});
+
+test('shows the lyrics and chord names in the file', async ({ page, request }) => {
+	const tab = await upload(request, 'amazing-grace');
+	await open(page, tab.id);
+	await expect(notation(page).locator('text', { hasText: 'grace' }).first()).toBeVisible();
+	await expect(notation(page).locator('text', { hasText: /^D7$/ }).first()).toBeVisible();
+});
+
+test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const pressed = (name: string) => page.getByRole('button', { name, exact: true });
+
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Space with focus on a button still plays or pauses, once.
+	await page.getByRole('button', { name: 'Play' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await page.getByRole('button', { name: 'Loop' }).focus();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await page.keyboard.press('Backspace');
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+
+	// Left/Right step through the shown track's beats (a quarter note is 500 ms here).
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '500');
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '1000');
+	await page.keyboard.press('ArrowLeft');
+	await expect(player(page)).toHaveAttribute('data-time', '500');
+	await page.keyboard.press('Backspace');
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+
+	await page.keyboard.press('t');
+	await expect(page.getByRole('dialog', { name: 'Tracks' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'Tracks' })).toBeHidden();
+
+	// S opens the speed slider with focus on it; keys there belong to the slider.
+	await page.keyboard.press('s');
+	const speed = page.getByRole('dialog', { name: 'Playback speed' }).getByRole('slider');
+	await expect(speed).toBeFocused();
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-speed', '105');
+	await page.keyboard.press('c');
+	await page.keyboard.press('l');
+	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'false');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'Playback speed' })).toBeHidden();
+
+	await page.keyboard.press('l');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('l');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-1');
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-3');
+	await page.keyboard.press('Shift+ArrowLeft');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+
+	await page.keyboard.press('m');
+	await page.keyboard.press('Alt+m');
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	await expect(mixer.getByRole('button', { name: 'Mute Lead Guitar' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(mixer.getByRole('button', { name: 'Solo Lead Guitar' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await page.keyboard.press('m');
+	await expect(mixer.getByRole('button', { name: 'Mute Lead Guitar' })).toHaveAttribute(
+		'aria-pressed',
+		'false'
+	);
+	await page.keyboard.press('Escape');
+
+	await page.keyboard.press('c');
+	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('n');
+	await expect(pressed('Metronome')).toHaveAttribute('aria-pressed', 'true');
+	await redraw(page, () => page.keyboard.press('Shift+N'));
+	await expect(player(page)).toHaveAttribute('data-notation', 'score');
+
+	// E belongs to the editor (a later stage): nothing happens yet.
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+
+	const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('p')]);
+	await expect(popup.locator('.at-surface svg').first()).toBeAttached();
+	await popup.close();
+});
+
+test('prints through alphaTab’s print view', async ({ page, request }) => {
+	const tab = await upload(request, 'scarborough-fair');
+	await open(page, tab.id);
+	const [popup] = await Promise.all([
+		page.waitForEvent('popup'),
+		page.getByRole('button', { name: 'Print' }).click()
+	]);
+	await expect(popup).toHaveTitle(`${tab.title} - Traditional`);
+	await expect(popup.locator('.at-surface svg').first()).toBeAttached();
+	await popup.close();
+});
+
+test('downloads Guitar Pro, MIDI, WAV and the original file', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Download' }).click();
+
+	const gp = await downloaded(page, 'Guitar Pro (.gp)');
+	expect(gp.file.suggestedFilename()).toBe(`Ludwig van Beethoven - ${tab.title}.gp`);
+	const reimport = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'export.gp', mimeType: 'application/octet-stream', buffer: gp.bytes }
+		}
+	});
+	expect(reimport.status()).toBe(201);
+	const imported = (await reimport.json()) as { id: number; title: string };
+	expect(imported.title).toBe(tab.title);
+	const copy = (await (await request.get(`/api/tabs/${imported.id}`)).json()) as {
+		tracks: { name: string }[];
+	};
+	expect(copy.tracks.map((track) => track.name)).toEqual(['Lead Guitar', 'Bass', 'Drums']);
+
+	const midi = await downloaded(page, 'MIDI (.mid)');
+	expect(midi.file.suggestedFilename()).toMatch(/\.mid$/);
+	expect(midi.bytes.subarray(0, 4).toString('latin1')).toBe('MThd');
+
+	const wav = await downloaded(page, 'WAV audio (.wav)');
+	expect(wav.file.suggestedFilename()).toMatch(/\.wav$/);
+	expect(wav.bytes.subarray(0, 4).toString('latin1')).toBe('RIFF');
+	expect(wav.bytes.subarray(8, 12).toString('latin1')).toBe('WAVE');
+	// 16 seconds of 16-bit stereo at 44.1 kHz, and not silence.
+	expect(wav.bytes.length).toBeGreaterThan(44 + 16 * 44_100 * 4 * 0.9);
+	const samples = new Int16Array(wav.bytes.buffer, wav.bytes.byteOffset + 44, 200_000);
+	expect(samples.some((sample) => Math.abs(sample) > 100)).toBe(true);
+
+	const [original] = await Promise.all([
+		page.waitForEvent('download'),
+		page.getByRole('link', { name: 'Original file (.alphatex)' }).click()
+	]);
+	expect(original.suggestedFilename()).toBe(`Ludwig van Beethoven - ${tab.title}.alphatex`);
+	expect(readFileSync(await original.path(), 'utf8')).toBe(tab.text);
+});
+
+test('remembers the track, speed and preferences after a reload', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '75%' }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Track: Lead Guitar' }).click();
+	await page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click();
+	await page.getByRole('button', { name: 'Metronome', exact: true }).click();
+	await page.getByRole('button', { name: 'Count-in', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-speed', '75');
+	await expect(player(page)).toHaveAttribute('data-track', '1');
+	await expect(page.getByRole('button', { name: 'Track: Bass' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Speed 75%' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Metronome', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(page.getByRole('button', { name: 'Count-in', exact: true })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-end-time', String(Math.round(16_000 / 0.75)));
+});
+
+test('plays over plain http on a host that is not localhost', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	const tab = await upload(request, 'scarborough-fair');
+	// playwright.config.ts maps tabster.test to this machine.
+	const origin = `http://tabster.test:${new URL(baseURL!).port}`;
+	await open(page, tab.id, origin);
+	// No AudioWorklet here: alphaTab falls back to its ScriptProcessor output.
+	expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
+	expect(await page.evaluate(() => 'audioWorklet' in AudioContext.prototype)).toBe(false);
+
+	await page.getByRole('button', { name: 'Play' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+	await page.getByRole('button', { name: 'Pause' }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Saving works from this host too.
+	await page.getByRole('button', { name: 'Pitch up' }).click();
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toMatchObject({ pitch: 1 });
+});

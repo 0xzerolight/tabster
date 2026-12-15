@@ -1,0 +1,121 @@
+// The player's keyboard shortcuts, as Songsterr has them. A binding maps a key
+// (plus exact Shift/Alt) to an action name; the page maps action names to what
+// they do. To add a key, add a binding here and handle its action on the page.
+// Kept free for later stages: E (editor), Alt+L, ArrowUp and ArrowDown.
+
+export type PlayerAction =
+	| 'playPause'
+	| 'toLoopStart'
+	| 'cursorBack'
+	| 'cursorForward'
+	| 'tracks'
+	| 'speed'
+	| 'loop'
+	| 'loopEndForward'
+	| 'loopEndBack'
+	| 'mute'
+	| 'solo'
+	| 'countIn'
+	| 'metronome'
+	| 'print'
+	| 'notation'
+	| 'close';
+
+export interface KeyBinding {
+	/** `KeyboardEvent.key`, lowercase for letters: "m", " ", "ArrowLeft". */
+	key: string;
+	shift?: boolean;
+	alt?: boolean;
+	/** Whether a held key repeats the action (cursor moves do, toggles do not). */
+	repeat?: boolean;
+	/** Whether the key also works while focus is in a form field (Escape does). */
+	inFields?: boolean;
+	action: PlayerAction;
+	/** How the key is written in tooltips: "Shift+N". */
+	label: string;
+}
+
+export const PLAYER_KEYS: readonly KeyBinding[] = [
+	{ key: ' ', action: 'playPause', label: 'Space' },
+	{ key: 'Backspace', action: 'toLoopStart', label: 'Backspace' },
+	{ key: 'ArrowLeft', action: 'cursorBack', repeat: true, label: '←' },
+	{ key: 'ArrowRight', action: 'cursorForward', repeat: true, label: '→' },
+	{ key: 'ArrowLeft', shift: true, action: 'loopEndBack', repeat: true, label: 'Shift+←' },
+	{ key: 'ArrowRight', shift: true, action: 'loopEndForward', repeat: true, label: 'Shift+→' },
+	{ key: 't', action: 'tracks', label: 'T' },
+	{ key: 's', action: 'speed', label: 'S' },
+	{ key: 'l', action: 'loop', label: 'L' },
+	{ key: 'm', action: 'mute', label: 'M' },
+	{ key: 'm', alt: true, action: 'solo', label: 'Alt+M' },
+	{ key: 'c', action: 'countIn', label: 'C' },
+	{ key: 'n', action: 'metronome', label: 'N' },
+	{ key: 'n', shift: true, action: 'notation', label: 'Shift+N' },
+	{ key: 'p', action: 'print', label: 'P' },
+	{ key: 'Escape', inFields: true, action: 'close', label: 'Esc' }
+];
+
+/** The parts of a KeyboardEvent the key map reads. */
+export interface KeyPress {
+	key: string;
+	code?: string;
+	shiftKey: boolean;
+	altKey: boolean;
+	ctrlKey: boolean;
+	metaKey: boolean;
+	repeat?: boolean;
+	isComposing?: boolean;
+	target?: unknown;
+}
+
+/**
+ * The key a binding compares with: letters in lowercase. When Alt (Option on
+ * a Mac) turned a letter key into another character ("µ" for M), the physical
+ * key's letter is used instead.
+ */
+export function normaliseKey(press: Pick<KeyPress, 'key' | 'code'>): string {
+	if (press.key.length === 1) {
+		const lower = press.key.toLowerCase();
+		if (/^[a-z ]$/.test(lower)) return lower;
+		const letter = /^Key([A-Z])$/.exec(press.code ?? '');
+		if (letter) return letter[1].toLowerCase();
+		return lower;
+	}
+	return press.key;
+}
+
+/**
+ * Whether the event's target is a form field or editable text, where keys
+ * belong to the field: text inputs, sliders, selects, text areas and
+ * contenteditable elements.
+ */
+export function isTypingTarget(target: unknown): boolean {
+	if (typeof target !== 'object' || target === null) return false;
+	const element = target as { tagName?: unknown; isContentEditable?: unknown };
+	if (element.isContentEditable === true) return true;
+	const tag = typeof element.tagName === 'string' ? element.tagName.toUpperCase() : '';
+	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+/** The binding a key press triggers, or null. Ctrl and Meta combinations stay the browser's. */
+export function bindingFor(
+	press: KeyPress,
+	bindings: readonly KeyBinding[] = PLAYER_KEYS
+): KeyBinding | null {
+	if (press.ctrlKey || press.metaKey || press.isComposing) return null;
+	const key = normaliseKey(press);
+	const binding = bindings.find(
+		(candidate) =>
+			candidate.key === key &&
+			(candidate.shift ?? false) === press.shiftKey &&
+			(candidate.alt ?? false) === press.altKey
+	);
+	if (!binding) return null;
+	if (press.repeat && !binding.repeat) return null;
+	if (!binding.inFields && isTypingTarget(press.target)) return null;
+	return binding;
+}
+
+/** The tooltip label of an action's key: "Space", "Shift+N". */
+export function keyLabel(action: PlayerAction, bindings: readonly KeyBinding[] = PLAYER_KEYS) {
+	return bindings.find((binding) => binding.action === action)?.label ?? '';
+}

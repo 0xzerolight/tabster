@@ -21,10 +21,11 @@
 </div>
 
 <style>
+	/* Exactly the window's height: a page can fill it (the player) or overflow it (the library). */
 	.app {
 		display: flex;
 		flex-direction: column;
-		min-height: 100%;
+		height: 100%;
 	}
 
 	header {
