@@ -159,6 +159,11 @@ button[aria-pressed='true'] {
 	color: var(--accent-text);
 }
 
+button[aria-pressed='true']:hover:not(:disabled) {
+	background: var(--accent);
+	filter: brightness(1.08);
+}
+
 input[type='text'],
 input[type='search'],
 input[type='number'],
