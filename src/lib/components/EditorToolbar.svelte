@@ -5,12 +5,8 @@
 	import { editorKeyLabel } from '#lib/editor/keys.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
 	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
-	import {
-		DENOMINATORS,
-		MAX_NUMERATOR,
-		MAX_REPEAT_COUNT,
-		TEMPO_LIMITS
-	} from '#lib/editor/structure.js';
+	import { MAX_REPEAT_COUNT } from '#lib/editor/structure.js';
+	import { DENOMINATORS, MAX_NUMERATOR, TEMPO_LIMITS } from '#lib/music.js';
 	import { BEND_AMOUNTS, BEND_SHAPES, HARMONICS, SLIDES } from '#lib/editor/techniques.js';
 
 	// The tab editor's bar, shown under the header while the editor is open:

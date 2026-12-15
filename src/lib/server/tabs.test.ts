@@ -1,6 +1,9 @@
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import * as alphaTab from '@coderline/alphatab';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Editor } from '#lib/editor/editor.js';
+import { describeScore } from '#lib/editor/testing.js';
 import { downloadName } from '#lib/filename.js';
 import type { Tab } from '#lib/types.js';
 import { hashBytes } from './blobs';
@@ -8,6 +11,7 @@ import type { Library } from './library';
 import { addRevision } from './revisions';
 import {
 	countTabs,
+	createBlankTab,
 	deleteTab,
 	ftsQuery,
 	getCurrentFile,
@@ -286,5 +290,33 @@ describe('ftsQuery', () => {
 		expect(ftsQuery('beet ode')).toBe('"beet"* "ode"*');
 		expect(ftsQuery('AC/DC "back"')).toBe('"AC"* "DC"* "back"*');
 		expect(ftsQuery('  -*" ')).toBeNull();
+	});
+});
+
+describe('createBlankTab', () => {
+	it('stores a Guitar Pro 7 file with one track of empty bars as revision 1', () => {
+		const tab = createBlankTab(library, {
+			title: 'Sketch',
+			artist: '',
+			track: { name: 'Lead', instrument: 29, tuning: [38, 45, 50, 55, 59, 64], capo: 0 },
+			tempo: 140,
+			timeSignature: { numerator: 6, denominator: 8 }
+		});
+		expect(tab).toMatchObject({ title: 'Sketch', revisionCount: 1 });
+		expect(tab.revision).toMatchObject({ number: 1, source: 'edit', format: 'gp', tempo: 140 });
+		expect(tab.tracks[0]).toMatchObject({ name: 'Lead', instrument: 29, tuningName: 'Drop D' });
+		expect(listTabs(library).items.map((item) => item.title)).toEqual(['Sketch']);
+
+		const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+			getCurrentFile(library, tab.id)!.bytes
+		);
+		expect(
+			score.masterBars.map((bar) => `${bar.timeSignatureNumerator}/${bar.timeSignatureDenominator}`)
+		).toEqual(['6/8', '6/8', '6/8', '6/8']);
+		expect(score.tracks[0].staves[0].tuning).toEqual([64, 59, 55, 50, 45, 38]);
+		// The editor types into it straight away.
+		const editor = new Editor(score, new alphaTab.Settings(), 0);
+		editor.run('setFret', 5);
+		expect(describeScore(score).split(' | ')[0]).toBe('4:5.1');
 	});
 });

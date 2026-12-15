@@ -4,7 +4,7 @@
 
 import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
-import type { TimeSignature } from './structure';
+import type { TimeSignature } from '#lib/music.js';
 import type { AccentKind, BendSpec, HarmonicKind, SlideKind, VibratoKind } from './techniques';
 
 export interface ActionInput {

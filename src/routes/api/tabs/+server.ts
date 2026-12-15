@@ -2,7 +2,8 @@ import { json } from '@sveltejs/kit';
 import { tooLargeReason } from '#lib/limits.js';
 import { apiError, hasContentType } from '#lib/server/http.js';
 import { getLibrary } from '#lib/server/library.js';
-import { importFile } from '#lib/server/tabs.js';
+import { checkNewTab } from '#lib/editor/tracks.js';
+import { createBlankTab, importFile } from '#lib/server/tabs.js';
 import type { UploadResult } from '#lib/types.js';
 import type { RequestHandler } from './$types';
 
@@ -10,13 +11,19 @@ const reply = (result: UploadResult, status: number, headers?: HeadersInit) =>
 	json(result, { status, headers });
 
 /**
- * Uploads one tab file: multipart/form-data with the file in the field "file".
- * 201 imported (Location: the new tab), 409 duplicate (the existing tab),
- * 413 or 422 rejected with the reason; 400 and 415 for a malformed request.
+ * Creates a tab. multipart/form-data with a file in the field "file" uploads
+ * it: 201 imported (Location: the new tab), 409 duplicate (the existing tab),
+ * 413 or 422 rejected with the reason. application/json makes a blank tab
+ * (title, artist, track, tempo, timeSignature; see `checkNewTab`): 201 with
+ * the tab. 400 and 415 for a malformed request.
  */
 export const POST: RequestHandler = async ({ request }) => {
+	if (hasContentType(request, 'application/json')) return createBlank(request);
 	if (!hasContentType(request, 'multipart/form-data')) {
-		return apiError(415, 'Send the file as multipart/form-data in a field named "file".');
+		return apiError(
+			415,
+			'Send the file as multipart/form-data in a field named "file", or a new tab as application/json.'
+		);
 	}
 	const library = getLibrary();
 	let form: FormData;
@@ -59,3 +66,16 @@ export const POST: RequestHandler = async ({ request }) => {
 			);
 	}
 };
+
+async function createBlank(request: Request): Promise<Response> {
+	let body: unknown;
+	try {
+		body = await request.json();
+	} catch {
+		return apiError(400, 'The body is not valid JSON.');
+	}
+	const checked = checkNewTab(body);
+	if ('error' in checked) return apiError(400, checked.error);
+	const tab = createBlankTab(getLibrary(), checked.spec);
+	return json(tab, { status: 201, headers: { location: `/api/tabs/${tab.id}` } });
+}

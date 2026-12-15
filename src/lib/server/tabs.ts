@@ -1,6 +1,8 @@
 // Tabs: import, read, edit, delete, and the library listing with search,
 // sorting and paging.
 
+import * as alphaTab from '@coderline/alphatab';
+import { blankScore, type NewTabSpec } from '#lib/editor/tracks.js';
 import { downloadName } from '#lib/filename.js';
 import { instrumentFamily, noteLetter } from '#lib/music.js';
 import { DEFAULT_QUERY, type ListQuery } from '#lib/query.js';
@@ -104,6 +106,32 @@ export function importFile(library: Library, bytes: Uint8Array, filename: string
 		return id;
 	});
 	return { status: 'imported', tab: getTab(library, id)! };
+}
+
+/** The note on a blank tab's first revision. */
+export const NEW_TAB_NOTE = 'New tab';
+
+/**
+ * Creates a tab from scratch: one fretted track with a few empty bars, stored
+ * as a Guitar Pro 7 file in its first revision (source "edit": the editor
+ * made it). Returns the tab.
+ */
+export function createBlankTab(library: Library, spec: NewTabSpec): Tab {
+	const score = blankScore(spec);
+	const bytes = new Uint8Array(new alphaTab.exporter.Gp7Exporter().export(score, null));
+	const file = parseFile(library, bytes);
+	const id = storeFile(library, file, () => {
+		const createdAt = now();
+		const { id } = library.db
+			.prepare(
+				`INSERT INTO tabs (title, artist, album, created_at, updated_at)
+				 VALUES (?, ?, '', ?, ?) RETURNING id`
+			)
+			.get(spec.title, spec.artist, createdAt, createdAt) as { id: number };
+		insertRevision(library.db, id, file, 'edit', NEW_TAB_NOTE, createdAt);
+		return id;
+	});
+	return getTab(library, id)!;
 }
 
 export const FIELD_MAX_LENGTH = 500;

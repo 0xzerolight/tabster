@@ -120,12 +120,79 @@ describe('POST /api/tabs', () => {
 		text.append('file', 'not a file');
 		const textRequest = new Request('http://localhost/api/tabs', { method: 'POST', body: text });
 		expect((await POST(event(textRequest))).status).toBe(400);
-		const json = new Request('http://localhost/api/tabs', {
+		const plain = new Request('http://localhost/api/tabs', {
 			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: '{}'
+			headers: { 'content-type': 'text/plain' },
+			body: 'tab'
 		});
-		expect((await POST(event(json))).status).toBe(415);
+		expect((await POST(event(plain))).status).toBe(415);
+	});
+});
+
+describe('POST /api/tabs with JSON: a new blank tab', () => {
+	const create = (body: unknown) =>
+		Promise.resolve(
+			POST(
+				event(
+					new Request('http://localhost/api/tabs', {
+						method: 'POST',
+						headers: { 'content-type': 'application/json' },
+						body: typeof body === 'string' ? body : JSON.stringify(body)
+					})
+				)
+			)
+		);
+	const track = { instrument: 33, tuning: [28, 33, 38, 43], capo: 2 };
+
+	it('creates the tab with its first revision and answers 201 with it', async () => {
+		const response = await create({
+			title: ' My  song ',
+			artist: 'Me',
+			track,
+			tempo: 96,
+			timeSignature: { numerator: 3, denominator: 4 }
+		});
+		expect(response.status).toBe(201);
+		const tab = (await response.json()) as Tab;
+		expect(response.headers.get('location')).toBe(`/api/tabs/${tab.id}`);
+		expect(tab).toMatchObject({
+			title: 'My song',
+			artist: 'Me',
+			revisionCount: 1,
+			revision: { number: 1, source: 'edit', note: 'New tab', format: 'gp', tempo: 96, barCount: 4 }
+		});
+		expect(tab.tracks).toEqual([
+			{
+				position: 0,
+				name: 'Electric Bass (finger)',
+				instrument: 33,
+				isPercussion: false,
+				stringCount: 4,
+				tuning: ['E1', 'A1', 'D2', 'G2'],
+				tuningName: 'E Standard',
+				capo: 2
+			}
+		]);
+		const file = await GET_FILE(tabRequest<Parameters<typeof GET_FILE>[0]>(tab.id, {}, '/file'));
+		expect(file.status).toBe(200);
+	});
+
+	it('answers 400 for a missing title, a bad track, tempo or time signature', async () => {
+		const good = { title: 'Song', track };
+		expect((await create('{')).status).toBe(400);
+		expect((await create({ ...good, title: '  ' })).status).toBe(400);
+		expect((await create({ ...good, track: { ...track, tuning: [40, 45] } })).status).toBe(400);
+		expect((await create({ ...good, track: { ...track, instrument: 128 } })).status).toBe(400);
+		expect((await create({ ...good, track: { ...track, capo: 30 } })).status).toBe(400);
+		expect((await create({ ...good, tempo: 5 })).status).toBe(400);
+		expect(
+			(await create({ ...good, timeSignature: { numerator: 4, denominator: 3 } })).status
+		).toBe(400);
+		expect((await create({ ...good, extra: 1 })).status).toBe(400);
+		expect(
+			((await (await create({ ...good, tempo: 5 })).json()) as { message: string }).message
+		).toMatch(/tempo/);
+		expect((await create(good)).status).toBe(201);
 	});
 });
 

@@ -29,6 +29,7 @@ import {
 	type Staff
 } from './model';
 import { captureBars, restoreBars, type BarsSnapshot } from './snapshot';
+import type { TimeSignature } from '#lib/music.js';
 import {
 	deleteBarStep,
 	insertBarStep,
@@ -37,8 +38,7 @@ import {
 	repeatStartStep,
 	tempoStep,
 	timeSignatureStep,
-	type ScoreStep,
-	type TimeSignature
+	type ScoreStep
 } from './structure';
 
 export type { Change } from './history';

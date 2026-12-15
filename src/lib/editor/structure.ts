@@ -7,6 +7,7 @@
 // step, finishes the whole score (`refinishScore`) and records it.
 
 import * as alphaTab from '@coderline/alphatab';
+import { TEMPO_LIMITS, validTimeSignature, type TimeSignature } from '#lib/music.js';
 import type { Caret } from './caret';
 import { clearDerived, emptyBeat, type Bar, type Score, type Settings, type Staff } from './model';
 
@@ -178,23 +179,6 @@ export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 
 // Time signature
 
-export interface TimeSignature {
-	numerator: number;
-	denominator: number;
-}
-
-export const DENOMINATORS = [1, 2, 4, 8, 16, 32] as const;
-export const MAX_NUMERATOR = 32;
-
-export function validTimeSignature({ numerator, denominator }: TimeSignature): boolean {
-	return (
-		Number.isInteger(numerator) &&
-		numerator >= 1 &&
-		numerator <= MAX_NUMERATOR &&
-		(DENOMINATORS as readonly number[]).includes(denominator)
-	);
-}
-
 const sameSignature = (a: MasterBar, b: MasterBar) =>
 	a.timeSignatureNumerator === b.timeSignatureNumerator &&
 	a.timeSignatureDenominator === b.timeSignatureDenominator &&
@@ -251,7 +235,6 @@ export function timeSignatureStep(
 
 // Tempo
 
-export const TEMPO_LIMITS = { min: 20, max: 400 } as const;
 /** alphaTab's tempo reference: the BPM counts quarter notes. */
 const QUARTER_REFERENCE = 2;
 

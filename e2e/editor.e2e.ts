@@ -300,3 +300,64 @@ test('inserts and deletes bars, and sets time signature, tempo and repeats', asy
 	await expect(player(page)).toHaveAttribute('data-bar-count', '8');
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
 });
+
+test('creates a new blank tab, types notes into it and saves a revision', async ({
+	page,
+	request
+}) => {
+	const title = `Blank ${unique()}`;
+	await page.goto('/');
+	await page.getByRole('button', { name: 'New tab' }).click();
+	const form = page.getByRole('dialog', { name: 'New tab' });
+	await form.getByRole('textbox', { name: 'Title' }).fill(title);
+	await form.getByRole('textbox', { name: 'Artist' }).fill('Nobody');
+	await form.getByRole('combobox', { name: 'Tuning' }).selectOption('Drop D');
+	await expect(form.getByText('D2 A2 D3 G3 B3 E4')).toBeVisible();
+	await form.getByRole('spinbutton', { name: 'Tempo (BPM)' }).fill('90');
+	await form.getByRole('spinbutton', { name: 'Beats per bar' }).fill('3');
+	await form.getByRole('button', { name: 'Create' }).click();
+
+	// The new tab opens straight in the editor, caret on its first beat.
+	await expect(page).toHaveURL(/\/tab\/\d+\?edit$/);
+	const id = Number(/\/tab\/(\d+)/.exec(page.url())?.[1]);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-revision', '1');
+	await expect(player(page)).toHaveAttribute('data-bar-count', '4');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await expect(player(page)).toHaveAttribute('data-caret-time-signature', '3/4');
+	await expect(player(page)).toHaveAttribute('data-caret-tempo', '90');
+	await expect(page.getByRole('heading', { name: title })).toBeVisible();
+
+	await redraw(page, () => page.keyboard.press('5'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '5');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowDown');
+	await redraw(page, () => page.keyboard.press('7'));
+	await expect(player(page)).toHaveAttribute('data-caret', '1:2:2');
+	await expect(fret(page, 5)).toHaveCount(1);
+	await expect(fret(page, 7)).toHaveCount(1);
+
+	await editorBar(page).getByRole('button', { name: 'Save revision' }).click();
+	const save = page.getByRole('dialog', { name: 'Save revision' });
+	await save.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+
+	const tab = (await (await request.get(`/api/tabs/${id}`)).json()) as {
+		title: string;
+		artist: string;
+		revision: { number: number; source: string };
+	};
+	expect(tab).toMatchObject({ title, artist: 'Nobody', revision: { number: 2, source: 'edit' } });
+	const file = await request.get(`/api/tabs/${id}/file`);
+	const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await file.body()));
+	expect(score.tempo).toBe(90);
+	expect(score.masterBars[0].timeSignatureNumerator).toBe(3);
+	expect([...score.tracks[0].staves[0].tuning].reverse()).toEqual([38, 45, 50, 55, 59, 64]);
+	const beats = score.tracks[0].staves[0].bars[0].voices[0].beats;
+	expect(beats.map((beat) => beat.notes.map((note) => [note.string, note.fret]))).toEqual([
+		[[6, 5]],
+		[[5, 7]]
+	]);
+});

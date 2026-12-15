@@ -4,6 +4,7 @@
 	import DeleteTabDialog from '#lib/components/DeleteTabDialog.svelte';
 	import EditTabDialog from '#lib/components/EditTabDialog.svelte';
 	import LibraryTable from '#lib/components/LibraryTable.svelte';
+	import NewTabDialog from '#lib/components/NewTabDialog.svelte';
 	import Pager from '#lib/components/Pager.svelte';
 	import SearchBox from '#lib/components/SearchBox.svelte';
 	import UploadList from '#lib/components/UploadList.svelte';
@@ -17,6 +18,7 @@
 	let uploads = $state<UploadEntry[]>([]);
 	let editing = $state<LibraryItem | null>(null);
 	let deleting = $state<LibraryItem | null>(null);
+	let creating = $state(false);
 	let fileInput: HTMLInputElement;
 
 	// Uploads run one file at a time, in the order they were added.
@@ -93,6 +95,7 @@
 			</div>
 		{/if}
 		<div class="upload">
+			<button type="button" onclick={() => (creating = true)}>New tab</button>
 			<button type="button" class="primary" onclick={() => fileInput.click()}>Upload</button>
 			<span class="muted hint">or drop files here</span>
 		</div>
@@ -117,7 +120,8 @@
 			<h2>Your library is empty</h2>
 			<p class="muted">
 				Upload Guitar Pro (.gp, .gp3–.gp5, .gpx), MusicXML, Capella or alphaTex files with the
-				Upload button, or drop them anywhere on this page.
+				Upload button, or drop them anywhere on this page. New tab starts an empty one in the
+				editor.
 			</p>
 		</div>
 	{:else if data.page.total === 0}
@@ -144,6 +148,10 @@
 	<div class="drop" aria-hidden="true">
 		<p>Drop tab files to upload them</p>
 	</div>
+{/if}
+
+{#if creating}
+	<NewTabDialog onclose={() => (creating = false)} />
 {/if}
 
 {#if editing}

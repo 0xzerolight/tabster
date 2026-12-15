@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { beforeNavigate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
 	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
 	import Mixer from '#lib/components/Mixer.svelte';
@@ -104,6 +105,15 @@
 			instance.destroy();
 			player = null;
 		};
+	});
+
+	// `?edit` (where a new blank tab lands) opens the editor once the tab is ready.
+	let editOnLoad = page.url.searchParams.has('edit');
+	$effect(() => {
+		const current = session;
+		if (!editOnLoad || !current || player?.status.phase !== 'ready') return;
+		editOnLoad = false;
+		untrack(() => void current.enter());
 	});
 
 	// The editor's caret follows the shown track.

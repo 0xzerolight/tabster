@@ -1,5 +1,6 @@
-// Names for notes, tunings and General MIDI instruments. Shared by the server
-// (track metadata) and the browser (labels).
+// Names for notes, tunings and General MIDI instruments, and the limits of
+// time signatures and tempo. Shared by the server (track metadata, checks) and
+// the browser (labels, forms); no alphaTab here, so the library page stays light.
 
 /** Pitch-class spelling of note names, as alphaTab spells them. */
 const NOTE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -238,3 +239,23 @@ export function instrumentName(program: number, isPercussion: boolean): string {
 export function instrumentFamily(program: number, isPercussion: boolean): string {
 	return isPercussion ? 'Drums' : GM_FAMILIES[clampProgram(program) >> 3];
 }
+
+export interface TimeSignature {
+	numerator: number;
+	denominator: number;
+}
+
+export const DENOMINATORS = [1, 2, 4, 8, 16, 32] as const;
+export const MAX_NUMERATOR = 32;
+
+export function validTimeSignature({ numerator, denominator }: TimeSignature): boolean {
+	return (
+		Number.isInteger(numerator) &&
+		numerator >= 1 &&
+		numerator <= MAX_NUMERATOR &&
+		(DENOMINATORS as readonly number[]).includes(denominator)
+	);
+}
+
+/** Beats per minute (quarter notes) a tempo may have. */
+export const TEMPO_LIMITS = { min: 20, max: 400 } as const;
