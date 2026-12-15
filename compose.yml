@@ -1,0 +1,13 @@
+services:
+  tabster:
+    build: .
+    # Loopback only: tabster has no sign-in, so anything that can reach this
+    # port can edit and delete the library. Widen deliberately, never by accident.
+    ports:
+      - '127.0.0.1:3000:3000'
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # --with-deps installs the system libraries headless Chromium needs; the
+      # Makefile's own install step then finds the browser already present.
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: make ci
+        run: make ci
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: docker build
+        run: docker build .
