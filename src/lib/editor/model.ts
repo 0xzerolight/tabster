@@ -1,0 +1,247 @@
+// Helpers on alphaTab's score model for the editor: what can be edited, bar
+// fullness, new beats and notes, and `refinish`, which brings a staff's derived
+// state up to date after a change. No DOM here: Vitest runs all of it in Node.
+//
+// alphaTab derives a lot when a score is finished: beat chains across bars,
+// tie origins (a tied note copies its origin's fret), hammer-on and slide
+// destinations, tuplet groups, playback ticks. `finish` never clears links it
+// set before, and the renderer serialises them by note id, so a link to a note
+// that was removed breaks the next render. `refinish` clears every link that
+// is derived from positions, then finishes the staff as an import would.
+
+import * as alphaTab from '@coderline/alphatab';
+
+export type Score = alphaTab.model.Score;
+export type Track = alphaTab.model.Track;
+export type Staff = alphaTab.model.Staff;
+export type Bar = alphaTab.model.Bar;
+export type Voice = alphaTab.model.Voice;
+export type Beat = alphaTab.model.Beat;
+export type Note = alphaTab.model.Note;
+export type Settings = alphaTab.Settings;
+
+export const Duration = alphaTab.model.Duration;
+export type Duration = alphaTab.model.Duration;
+
+/** The durations the editor sets, longest first: whole to 64th. */
+export const DURATIONS: readonly Duration[] = [
+	Duration.Whole,
+	Duration.Half,
+	Duration.Quarter,
+	Duration.Eighth,
+	Duration.Sixteenth,
+	Duration.ThirtySecond,
+	Duration.SixtyFourth
+];
+
+export const DURATION_NAMES: Record<number, string> = {
+	[Duration.Whole]: 'Whole',
+	[Duration.Half]: 'Half',
+	[Duration.Quarter]: 'Quarter',
+	[Duration.Eighth]: 'Eighth',
+	[Duration.Sixteenth]: '16th',
+	[Duration.ThirtySecond]: '32nd',
+	[Duration.SixtyFourth]: '64th'
+};
+
+/** The highest fret the editor enters (Guitar Pro's two-digit entry goes to 24 here). */
+export const MAX_FRET = 24;
+
+/** Ticks of a quarter note in alphaTab's model. */
+export const QUARTER_TICKS = 960;
+
+/** The editable staff of a track: its first, when it is fretted (strings, not percussion). */
+export function editableStaff(track: Track | undefined): Staff | null {
+	const staff = track?.staves[0];
+	if (!staff || staff.isPercussion || staff.tuning.length === 0) return null;
+	return staff;
+}
+
+export function stringCount(staff: Staff): number {
+	return staff.tuning.length;
+}
+
+/** Ticks of a plain duration (no dots, no tuplet). */
+export function durationTicks(duration: number): number {
+	return (QUARTER_TICKS * 4) / duration;
+}
+
+/** Ticks a beat lasts as written: duration, dots and tuplet. */
+export function beatTicks(
+	beat: Pick<Beat, 'duration' | 'dots' | 'tupletNumerator' | 'tupletDenominator'>
+) {
+	let ticks = durationTicks(beat.duration);
+	if (beat.dots === 1) ticks *= 1.5;
+	else if (beat.dots === 2) ticks *= 1.75;
+	if (beat.tupletNumerator > 0 && beat.tupletDenominator > 0) {
+		ticks = (ticks * beat.tupletDenominator) / beat.tupletNumerator;
+	}
+	return Math.round(ticks);
+}
+
+/** The length of a bar from its time signature, in ticks. */
+export function barLength(bar: Bar): number {
+	return bar.masterBar.calculateDuration();
+}
+
+/** What the first voice of a bar fills, in ticks (grace beats take no time). */
+export function voiceTicks(voice: Voice): number {
+	if (voice.beats.every((beat) => beat.isEmpty)) return 0;
+	let total = 0;
+	for (const beat of voice.beats) {
+		if (beat.graceType !== alphaTab.model.GraceType.None) continue;
+		total += beat.isFullBarRest ? barLength(voice.bar) : beatTicks(beat);
+	}
+	return total;
+}
+
+/**
+ * Whether the first voice fills its bar: Guitar Pro allows bars that are too
+ * short or too long and marks them, and so does the editor. A pickup bar and a
+ * bar with nothing in it count as full.
+ */
+export type BarFill = 'full' | 'short' | 'long';
+
+export function barFill(bar: Bar): BarFill {
+	const voice = bar.voices[0];
+	if (!voice || voice.beats.every((beat) => beat.isEmpty)) return 'full';
+	const filled = voiceTicks(voice);
+	const length = barLength(bar);
+	if (filled > length) return 'long';
+	if (filled < length && !bar.masterBar.isAnacrusis) return 'short';
+	return 'full';
+}
+
+/** The ticks still free in a bar's first voice (0 when full or too long). */
+export function freeTicks(bar: Bar): number {
+	if (bar.masterBar.isAnacrusis) return 0;
+	return Math.max(0, barLength(bar) - voiceTicks(bar.voices[0]));
+}
+
+/** The longest plain duration that fits in `ticks`, no longer than `limit`; null if none does. */
+export function longestFitting(ticks: number, limit: Duration): Duration | null {
+	for (const duration of DURATIONS) {
+		if (duration < limit) continue;
+		if (durationTicks(duration) <= ticks) return duration;
+	}
+	return null;
+}
+
+/** A rest of the given duration. */
+export function restBeat(duration: Duration): Beat {
+	const beat = new alphaTab.model.Beat();
+	beat.duration = duration;
+	beat.isEmpty = false;
+	return beat;
+}
+
+/** The single empty beat of a bar with nothing in it. */
+export function emptyBeat(): Beat {
+	const beat = new alphaTab.model.Beat();
+	beat.duration = Duration.Whole;
+	beat.isEmpty = true;
+	return beat;
+}
+
+export function noteOn(beat: Beat, string: number): Note | null {
+	return beat.notes.find((note) => note.string === string) ?? null;
+}
+
+export function newNote(string: number, fret: number): Note {
+	const note = new alphaTab.model.Note();
+	note.string = string;
+	note.fret = fret;
+	return note;
+}
+
+/** Inserts a beat into a voice at an index; `refinish` re-chains it. */
+export function insertBeat(voice: Voice, index: number, beat: Beat): void {
+	beat.voice = voice;
+	voice.beats.splice(index, 0, beat);
+	voice.beats.forEach((each, position) => (each.index = position));
+}
+
+export function removeBeat(voice: Voice, beat: Beat): void {
+	const index = voice.beats.indexOf(beat);
+	if (index >= 0) voice.beats.splice(index, 1);
+	voice.beats.forEach((each, position) => (each.index = position));
+}
+
+/** Gives every voice of the staff at least one beat, as the editor needs a place for the caret. */
+export function ensureBeats(staff: Staff): void {
+	for (const bar of staff.bars) {
+		for (const voice of bar.voices) {
+			if (voice.beats.length === 0) voice.addBeat(emptyBeat());
+		}
+	}
+}
+
+/** Every note of a staff, all voices. */
+function* notesOf(staff: Staff): Generator<Note> {
+	for (const bar of staff.bars) {
+		for (const voice of bar.voices) {
+			for (const beat of voice.beats) yield* beat.notes;
+		}
+	}
+}
+
+/**
+ * Clears the links alphaTab derives from positions on every beat and note of
+ * the staff, keeps the explicit ones (slurs) whose notes are still there, and
+ * finishes the staff again. Call after any change to the staff's beats or notes.
+ */
+export function refinish(staff: Staff, settings: Settings | null): void {
+	const live = new Set(notesOf(staff));
+	for (const bar of staff.bars) {
+		for (const voice of bar.voices) {
+			voice.beats.forEach((beat, index) => {
+				beat.index = index;
+				beat.voice = voice;
+				beat.previousBeat = null;
+				beat.nextBeat = null;
+				beat.tupletGroup = null;
+				beat.isLetRing = false;
+				beat.isPalmMute = false;
+				beat.isEffectSlurOrigin = false;
+				beat.effectSlurOrigin = null;
+				beat.effectSlurDestination = null;
+				beat.noteStringLookup.clear();
+				beat.noteValueLookup.clear();
+				beat.notes.forEach((note, position) => {
+					note.index = position;
+					note.beat = beat;
+					if (note.string >= 0) beat.noteStringLookup.set(note.string, note);
+					clearDerivedLinks(note, live);
+				});
+			});
+		}
+	}
+	// A shared data bag makes alphaTab resolve ties again (without one it skips them).
+	staff.finish(settings as Settings, new Map());
+}
+
+function clearDerivedLinks(note: Note, live: Set<Note>): void {
+	note.tieOrigin = null;
+	note.tieDestination = null;
+	note.hammerPullOrigin = null;
+	note.hammerPullDestination = null;
+	note.slideTarget = null;
+	note.slideOrigin = null;
+	note.letRingDestination = null;
+	note.palmMuteDestination = null;
+	note.bendOrigin = null;
+	note.isEffectSlurOrigin = false;
+	note.hasEffectSlur = false;
+	note.effectSlurOrigin = null;
+	note.effectSlurDestination = null;
+	// Internal to alphaTab (not in its typings), derived like the rest.
+	const internal = note as unknown as { effectSlur: unknown; effectSlurSegment: unknown };
+	internal.effectSlur = null;
+	internal.effectSlurSegment = null;
+	// Slurs are set by the importer, not derived: kept while both notes exist.
+	if (note.slurOrigin && !live.has(note.slurOrigin)) {
+		note.slurOrigin = null;
+		note.isSlurDestination = false;
+	}
+	if (note.slurDestination && !live.has(note.slurDestination)) note.slurDestination = null;
+}

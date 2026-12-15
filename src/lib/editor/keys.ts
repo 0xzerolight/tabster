@@ -1,0 +1,83 @@
+// The editor's keys. Songsterr documents none besides E, so these are Guitar
+// Pro 8's (Windows names; Ctrl is Cmd on a Mac). In the editor they take
+// precedence over the player's keys (#lib/player/keys.ts); keys the editor
+// does not bind, Space among them, still reach the player. To add a key,
+// add a binding here for an action of actions.ts.
+
+import { isTypingTarget, normaliseKey, type KeyPress } from '#lib/player/keys.js';
+import type { EditorAction } from './actions';
+
+export interface EditorBinding {
+	/** `KeyboardEvent.key`, lowercase for letters. */
+	key: string;
+	/** Shift must be up (false, the default), down (true), or either ('any', for symbols some layouts shift). */
+	shift?: boolean | 'any';
+	/** Ctrl (or Cmd) must be down. Without it, Ctrl and Cmd combinations stay the browser's. */
+	ctrl?: boolean;
+	/** Whether a held key repeats the action. */
+	repeat?: boolean;
+	action: EditorAction;
+	/** The digit a number key types. */
+	value?: number;
+	/** How the key is written in tooltips and the help panel. */
+	label: string;
+}
+
+const digits: EditorBinding[] = Array.from({ length: 10 }, (_, digit) => ({
+	key: String(digit),
+	action: 'fret',
+	value: digit,
+	label: '0–9'
+}));
+
+export const EDITOR_KEYS: readonly EditorBinding[] = [
+	...digits,
+	{ key: 'Backspace', action: 'deleteNote', repeat: true, label: 'Backspace' },
+	{ key: 'Delete', action: 'deleteNote', repeat: true, label: 'Delete' },
+	{ key: '+', shift: 'any', action: 'shorter', label: '+' },
+	{ key: '=', action: 'shorter', label: '+' },
+	{ key: '-', shift: 'any', action: 'longer', label: '−' },
+	{ key: '_', shift: 'any', action: 'longer', label: '−' },
+	{ key: '.', shift: 'any', action: 'dot', label: '.' },
+	{ key: 'r', action: 'rest', label: 'R' },
+	{ key: 'l', action: 'tie', label: 'L' },
+	{ key: '/', shift: 'any', action: 'triplet', label: '/' },
+	{ key: 'Insert', ctrl: true, action: 'insertBeat', label: 'Ctrl+Insert' },
+	{ key: 'Delete', shift: true, action: 'deleteBeat', label: 'Shift+Delete' },
+	{ key: 'z', ctrl: true, repeat: true, action: 'undo', label: 'Ctrl+Z' },
+	{ key: 'z', ctrl: true, shift: true, repeat: true, action: 'redo', label: 'Ctrl+Shift+Z' },
+	{ key: 'y', ctrl: true, repeat: true, action: 'redo', label: 'Ctrl+Y' },
+	{ key: 'ArrowLeft', repeat: true, action: 'left', label: '←' },
+	{ key: 'ArrowRight', repeat: true, action: 'right', label: '→' },
+	{ key: 'ArrowUp', repeat: true, action: 'up', label: '↑' },
+	{ key: 'ArrowDown', repeat: true, action: 'down', label: '↓' }
+];
+
+/** The binding a key press triggers in the editor, or null (then the player's keys apply). */
+export function editorBindingFor(
+	press: KeyPress,
+	bindings: readonly EditorBinding[] = EDITOR_KEYS
+): EditorBinding | null {
+	if (press.isComposing || press.altKey || isTypingTarget(press.target)) return null;
+	const ctrl = press.ctrlKey || press.metaKey;
+	const key = normaliseKey(press);
+	const binding = bindings.find(
+		(candidate) =>
+			candidate.key === key &&
+			(candidate.ctrl ?? false) === ctrl &&
+			(candidate.shift === 'any' || (candidate.shift ?? false) === press.shiftKey)
+	);
+	if (!binding || (press.repeat && !binding.repeat)) return null;
+	return binding;
+}
+
+/** An action's keys for a tooltip: "Backspace or Delete"; empty when it has none. */
+export function editorKeyLabel(
+	action: EditorAction,
+	bindings: readonly EditorBinding[] = EDITOR_KEYS
+): string {
+	const labels = [
+		...new Set(bindings.filter((binding) => binding.action === action).map((b) => b.label))
+	];
+	return labels.join(' or ');
+}

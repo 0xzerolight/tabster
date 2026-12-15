@@ -1,0 +1,379 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
+import type { Editor } from './editor';
+import { barFill, Duration } from './model';
+import { describeScore, editorFor, guitarTex, loadTex } from './testing';
+
+/** Puts the caret on a bar and beat (from 0) and a string as alphaTex counts it (1 the highest). */
+function at(editor: Editor, bar: number, beat: number, string = 1): Editor {
+	editor.caret = { ...editor.caret, bar, beat, string: 7 - string };
+	return editor;
+}
+
+const twoBars = () => editorFor(guitarTex(':4 0.1 1.1 3.1 5.2 | 3.2 0.2 (2.3 3.4) r'));
+
+describe('set fret', () => {
+	it('changes the fret of the note on the caret string', () => {
+		const editor = at(twoBars(), 0, 1);
+		expect(editor.run('setFret', 7)).toEqual({ firstBar: 0, caret: editor.caret });
+		expect(describeScore(editor.score)).toBe(
+			'4:0.1, 4:7.1, 4:3.1, 4:5.2 | 4:3.2, 4:0.2, 4:2.3 3.4, 4:r'
+		);
+	});
+
+	it('adds a note on an empty string, and turns a rest into a note', () => {
+		const editor = at(twoBars(), 0, 0, 3);
+		editor.run('setFret', 2);
+		at(editor, 1, 3, 6).run('setFret', 0);
+		expect(describeScore(editor.score)).toBe(
+			'4:0.1 2.3, 4:1.1, 4:3.1, 4:5.2 | 4:3.2, 4:0.2, 4:2.3 3.4, 4:0.6'
+		);
+	});
+
+	it('fills an empty bar and unties a tied note', () => {
+		const editor = editorFor(guitarTex(':4 5.1 -.1 r r | :1 r'));
+		at(editor, 1, 0).run('deleteBeat');
+		expect(describeScore(editor.score)).toBe('4:5.1, 4:-5.1, 4:r, 4:r | 1:e');
+		editor.run('setFret', 3);
+		at(editor, 0, 1).run('setFret', 7);
+		expect(describeScore(editor.score)).toBe('4:5.1, 4:7.1, 4:r, 4:r | 1:3.1');
+	});
+
+	it('does nothing for the fret the note has or one out of range', () => {
+		const editor = at(twoBars(), 0, 0);
+		expect(editor.run('setFret', 0)).toBeNull();
+		expect(editor.run('setFret', 25)).toBeNull();
+		expect(editor.run('setFret', -1)).toBeNull();
+		expect(editor.history.canUndo).toBe(false);
+	});
+});
+
+describe('two-digit frets', () => {
+	it('makes 10 to 24 from two digits typed in quick succession', () => {
+		const editor = at(twoBars(), 0, 0);
+		editor.typeDigit(1, 1000);
+		editor.typeDigit(2, 1500);
+		expect(editor.target()?.note?.fret).toBe(12);
+		// One undo takes both digits back.
+		editor.undo();
+		expect(editor.target()?.note?.fret).toBe(0);
+	});
+
+	it('starts a new fret when the second digit is late, far, or would pass 24', () => {
+		const editor = at(twoBars(), 0, 0);
+		editor.typeDigit(1, 0);
+		editor.typeDigit(2, 5000);
+		expect(editor.target()?.note?.fret).toBe(2);
+		editor.typeDigit(3, 9000);
+		expect(editor.target()?.note?.fret).toBe(3);
+		editor.typeDigit(5, 9100);
+		expect(editor.target()?.note?.fret).toBe(5);
+		editor.typeDigit(2, 12000);
+		editor.typeDigit(4, 12100);
+		expect(editor.target()?.note?.fret).toBe(24);
+		// A third digit replaces a two-digit fret.
+		editor.typeDigit(1, 12200);
+		expect(editor.target()?.note?.fret).toBe(1);
+	});
+
+	it('does not join digits typed on different notes', () => {
+		const editor = at(twoBars(), 0, 0);
+		editor.typeDigit(1, 0);
+		editor.move('right');
+		editor.typeDigit(2, 100);
+		expect(describeScore(editor.score)).toMatch(/^4:1\.1, 4:2\.1,/);
+		editor.undo();
+		editor.undo();
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1,/);
+	});
+});
+
+describe('delete note', () => {
+	it('removes the note on the caret string; a beat without notes is a rest', () => {
+		const editor = at(twoBars(), 1, 2, 3);
+		editor.run('deleteNote');
+		expect(describeScore(editor.score)).toMatch(/4:3\.4, 4:r$/);
+		at(editor, 1, 2, 4).run('deleteNote');
+		expect(describeScore(editor.score)).toMatch(/4:0\.2, 4:r, 4:r$/);
+	});
+
+	it('does nothing on a string without a note', () => {
+		expect(at(twoBars(), 0, 0, 2).run('deleteNote')).toBeNull();
+	});
+
+	it('unties the note that was tied to it', () => {
+		const editor = at(editorFor(guitarTex(':4 5.1 -.1 7.2 r')), 0, 0);
+		editor.run('deleteNote');
+		expect(describeScore(editor.score)).toBe('4:r, 4:5.1, 4:7.2, 4:r');
+		editor.undo();
+		expect(describeScore(editor.score)).toBe('4:5.1, 4:-5.1, 4:7.2, 4:r');
+	});
+});
+
+describe('duration', () => {
+	it('sets the duration from whole to 64th', () => {
+		const editor = at(twoBars(), 0, 0);
+		editor.run('setDuration', Duration.Eighth);
+		expect(describeScore(editor.score)).toMatch(/^8:0\.1, 4:1\.1/);
+		expect(editor.run('setDuration', Duration.Eighth)).toBeNull();
+		expect(editor.run('setDuration', Duration.OneHundredTwentyEighth)).toBeNull();
+	});
+
+	it('steps shorter and longer, stopping at 64th and whole', () => {
+		const editor = at(twoBars(), 0, 0);
+		const duration = () => editor.target()?.beat.duration;
+		editor.run('shorter');
+		expect(duration()).toBe(8);
+		for (let i = 0; i < 6; i++) editor.run('shorter');
+		expect(duration()).toBe(64);
+		expect(editor.run('shorter')).toBeNull();
+		for (let i = 0; i < 6; i++) editor.run('longer');
+		expect(duration()).toBe(1);
+		expect(editor.run('longer')).toBeNull();
+	});
+
+	it('marks bars that are too short or too long, as Guitar Pro does', () => {
+		const editor = at(twoBars(), 0, 0);
+		const bar = () => editor.score.tracks[0].staves[0].bars[0];
+		expect(barFill(bar())).toBe('full');
+		editor.run('shorter');
+		expect(barFill(bar())).toBe('short');
+		editor.run('longer');
+		editor.run('longer');
+		expect(barFill(bar())).toBe('long');
+	});
+});
+
+describe('dot', () => {
+	it('dots the beat and takes the dot off again', () => {
+		const editor = at(twoBars(), 0, 2);
+		editor.run('dot');
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1, 4d:3\.1, 4:5\.2 \|/);
+		expect(barFill(editor.score.tracks[0].staves[0].bars[0])).toBe('long');
+		editor.run('dot');
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1, 4:3\.1, 4:5\.2 \|/);
+	});
+});
+
+describe('rest', () => {
+	it('turns the beat into a rest, all its notes removed', () => {
+		const editor = at(twoBars(), 1, 2);
+		editor.run('rest');
+		expect(describeScore(editor.score)).toMatch(/\| 4:3\.2, 4:0\.2, 4:r, 4:r$/);
+		expect(editor.run('rest')).toBeNull();
+	});
+
+	it('turns an empty bar into a whole rest', () => {
+		const editor = at(editorFor(guitarTex(':4 0.1 0.1 0.1 0.1 | :1 3.2')), 1, 0, 2);
+		editor.run('deleteBeat');
+		expect(describeScore(editor.score)).toMatch(/\| 1:e$/);
+		editor.run('rest');
+		expect(describeScore(editor.score)).toMatch(/\| 1:r$/);
+	});
+});
+
+describe('tie', () => {
+	it('ties a note to the previous note on its string, which it follows', () => {
+		const editor = at(editorFor(guitarTex(':4 5.1 7.1 r r')), 0, 1);
+		editor.run('tie');
+		expect(describeScore(editor.score)).toBe('4:5.1, 4:-5.1, 4:r, 4:r');
+		at(editor, 0, 0).run('setFret', 9);
+		expect(describeScore(editor.score)).toBe('4:9.1, 4:-9.1, 4:r, 4:r');
+		at(editor, 0, 1).run('tie');
+		expect(describeScore(editor.score)).toBe('4:9.1, 4:9.1, 4:r, 4:r');
+	});
+
+	it('adds a tied note on an empty string, across the bar line', () => {
+		const editor = at(editorFor(guitarTex(':4 r r r 3.2 | :4 r r r r')), 1, 0, 2);
+		editor.run('tie');
+		expect(describeScore(editor.score)).toBe('4:r, 4:r, 4:r, 4:3.2 | 4:-3.2, 4:r, 4:r, 4:r');
+		expect(editor.score.tracks[0].staves[0].bars[1].voices[0].beats[0].notes[0].tieOrigin).toBe(
+			editor.score.tracks[0].staves[0].bars[0].voices[0].beats[3].notes[0]
+		);
+	});
+
+	it('does nothing without a previous note on the string', () => {
+		expect(at(editorFor(guitarTex(':4 5.1 r r r')), 0, 1, 2).run('tie')).toBeNull();
+	});
+});
+
+describe('triplet', () => {
+	it('makes the beat a triplet and back', () => {
+		const editor = at(editorFor(guitarTex(':8 0.1 1.1 3.1 0.1 1.1 3.1 r r')), 0, 0);
+		editor.run('triplet');
+		editor.move('right');
+		editor.run('triplet');
+		editor.move('right');
+		editor.run('triplet');
+		expect(describeScore(editor.score)).toBe(
+			'8t:0.1, 8t:1.1, 8t:3.1, 8:0.1, 8:1.1, 8:3.1, 8:r, 8:r'
+		);
+		const beats = editor.score.tracks[0].staves[0].bars[0].voices[0].beats;
+		expect(beats[0].tupletGroup).toBe(beats[2].tupletGroup);
+		expect(beats[1].playbackStart).toBe(320);
+		at(editor, 0, 1).run('triplet');
+		expect(describeScore(editor.score)).toMatch(/^8t:0\.1, 8:1\.1, 8t:3\.1,/);
+	});
+});
+
+describe('insert and delete beat', () => {
+	it('inserts a rest of the same length before the caret beat', () => {
+		const editor = at(twoBars(), 0, 2);
+		editor.run('dot');
+		editor.run('insertBeat');
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1, 4d:r, 4d:3\.1, 4:5\.2 \|/);
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 2 });
+	});
+
+	it('deletes the caret beat; the caret stays in the bar', () => {
+		const editor = at(twoBars(), 1, 3);
+		editor.run('deleteBeat');
+		expect(describeScore(editor.score)).toMatch(/\| 4:3\.2, 4:0\.2, 4:2\.3 3\.4$/);
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 2 });
+	});
+
+	it('leaves an empty bar when its last beat goes, and replaces it on insert', () => {
+		const editor = at(editorFor(guitarTex(':1 5.1 | :1 r')), 0, 0);
+		editor.run('deleteBeat');
+		expect(describeScore(editor.score)).toBe('1:e | 1:r');
+		expect(editor.run('deleteBeat')).toBeNull();
+		editor.run('insertBeat');
+		expect(describeScore(editor.score)).toBe('4:r | 1:r');
+	});
+});
+
+describe('caret movement', () => {
+	it('moves between beats within a bar and across bar lines', () => {
+		const editor = at(twoBars(), 0, 2);
+		editor.move('right');
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 3 });
+		editor.move('right');
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 0 });
+		editor.move('left');
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 3 });
+	});
+
+	it('moves between strings and stops at the outer ones', () => {
+		const editor = at(twoBars(), 0, 0, 1);
+		expect(editor.move('up')).toBeNull();
+		editor.move('down');
+		expect(editor.caret.string).toBe(5);
+		for (let i = 0; i < 6; i++) editor.move('down');
+		expect(editor.caret.string).toBe(1);
+		expect(editor.move('down')).toBeNull();
+	});
+
+	it('stays at the ends of the score', () => {
+		const editor = at(twoBars(), 0, 0);
+		expect(editor.move('left')).toBeNull();
+		at(editor, 1, 3);
+		expect(editor.move('right')).toBeNull();
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 3 });
+	});
+
+	it('fills a bar with time left: right from its last beat adds a rest', () => {
+		const editor = at(editorFor(guitarTex(':4 0.1 1.1 | :4 r r r r')), 0, 1);
+		const change = editor.move('right');
+		expect(change?.firstBar).toBe(0);
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1, 4:r \|/);
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 2 });
+		// Only what still fits: a half note leaves room for a quarter rest.
+		editor.run('setDuration', Duration.Half);
+		editor.move('right');
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1, 2:r \|/);
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 0 });
+		// The rest it added is undone like any edit.
+		editor.undo();
+		editor.undo();
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1 \|/);
+	});
+
+	it('puts the caret on a clicked beat, and a clicked note’s string', () => {
+		const editor = twoBars();
+		const staff = editor.score.tracks[0].staves[0];
+		editor.place(staff.bars[1].voices[0].beats[2], 3);
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 2, string: 3 });
+		editor.place(staff.bars[0].voices[0].beats[1]);
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 1, string: 3 });
+	});
+});
+
+describe('undo and redo', () => {
+	it('undoes and redoes every step, to any depth', () => {
+		const editor = at(twoBars(), 0, 0);
+		const original = describeScore(editor.score);
+		editor.run('setFret', 5);
+		editor.run('dot');
+		at(editor, 1, 2, 3).run('deleteNote');
+		editor.run('insertBeat');
+		const edited = describeScore(editor.score);
+		expect(edited).toBe('4d:5.1, 4:1.1, 4:3.1, 4:5.2 | 4:3.2, 4:0.2, 4:r, 4:3.4, 4:r');
+
+		for (let i = 0; i < 4; i++) expect(editor.undo()).not.toBeNull();
+		expect(describeScore(editor.score)).toBe(original);
+		expect(editor.undo()).toBeNull();
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 0 });
+
+		for (let i = 0; i < 4; i++) expect(editor.redo()).not.toBeNull();
+		expect(describeScore(editor.score)).toBe(edited);
+		expect(editor.redo()).toBeNull();
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 2 });
+	});
+
+	it('drops the undone steps when something new is done', () => {
+		const editor = at(twoBars(), 0, 0);
+		editor.run('setFret', 5);
+		editor.run('setFret', 6);
+		editor.undo();
+		expect(editor.history.canRedo).toBe(true);
+		editor.run('rest');
+		expect(editor.history.canRedo).toBe(false);
+		expect(describeScore(editor.score)).toMatch(/^4:r, /);
+		editor.undo();
+		editor.undo();
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1, /);
+	});
+
+	it('brings back what finishing the score changed around an edit', () => {
+		// Deleting a hammer-on's destination drops the hammer-on; undo restores both.
+		const editor = at(editorFor(guitarTex(':4 5.1{h} 7.1 r r')), 0, 1);
+		const origin = () => editor.score.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0];
+		expect(origin().isHammerPullOrigin).toBe(true);
+		editor.run('deleteNote');
+		expect(origin().isHammerPullOrigin).toBe(false);
+		editor.undo();
+		expect(origin().isHammerPullOrigin).toBe(true);
+		expect(origin().hammerPullDestination?.fret).toBe(7);
+	});
+});
+
+describe('editable tracks', () => {
+	it('edits fretted tracks only', () => {
+		const score = loadTex(fixtureText('ode-to-joy'));
+		const editor = editorFor(fixtureText('ode-to-joy'), 2);
+		expect(score.tracks[2].staves[0].isPercussion).toBe(true);
+		expect(editor.editable).toBe(false);
+		expect(editor.run('setFret', 3)).toBeNull();
+		expect(editor.move('right')).toBeNull();
+		editor.setTrack(1);
+		expect(editor.editable).toBe(true);
+		expect(editor.caret).toMatchObject({ track: 1, bar: 0, beat: 0, string: 4 });
+	});
+});
+
+describe('Guitar Pro round trip', () => {
+	it('keeps the edits in the file Gp7Exporter writes', () => {
+		const editor = at(editorFor(fixtureText('ode-to-joy')), 2, 1, 2);
+		editor.typeDigit(1, 0);
+		editor.typeDigit(5, 10);
+		editor.run('dot');
+		at(editor, 3, 0).run('tie');
+		const bytes = new alphaTab.exporter.Gp7Exporter().export(editor.score, null);
+		const reread = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
+		expect(describeScore(reread)).toBe(describeScore(editor.score));
+		const beat = reread.tracks[0].staves[0].bars[2].voices[0].beats[1];
+		expect(beat.notes[0].fret).toBe(15);
+		expect(beat.dots).toBe(1);
+	});
+});

@@ -1,0 +1,258 @@
+// The editor: a score, a caret on one track and the undo history. Every
+// change goes through `run` (a command from commands.ts), `undo` or `redo`,
+// and each returns a `Change` saying where to redraw from and where the caret
+// is; the page applies it to the screen and the synthesizer (session.svelte.ts).
+// No DOM here.
+
+import * as alphaTab from '@coderline/alphatab';
+import {
+	caretDown,
+	caretLeft,
+	caretOn,
+	caretRight,
+	caretUp,
+	clampCaret,
+	sameCaret,
+	startCaret,
+	type Caret
+} from './caret';
+import { COMMANDS, target, type CommandArg, type CommandName, type Target } from './commands';
+import { typeDigit, type FretEntry } from './fret-entry';
+import { History, type Change, type HistoryEntry } from './history';
+import {
+	editableStaff,
+	ensureBeats,
+	refinish,
+	type Beat,
+	type Score,
+	type Settings,
+	type Staff
+} from './model';
+import { captureBars, restoreBars, type BarsSnapshot } from './snapshot';
+
+export type { Change } from './history';
+
+/**
+ * How many bars on each side of an edit undo copies: alphaTab links ties,
+ * hammer-ons and slides up to three bars apart, and `finish` may change the
+ * linked notes when one end is edited.
+ */
+export const LINK_REACH = 3;
+
+/** One edit of a range of bars of one staff: the bars before and after it. */
+class BarsEdit implements HistoryEntry {
+	constructor(
+		readonly staff: Staff,
+		readonly settings: Settings | null,
+		readonly before: BarsSnapshot,
+		public after: BarsSnapshot,
+		readonly caretBefore: Caret,
+		public caretAfter: Caret
+	) {}
+
+	undo(): Change {
+		restoreBars(this.staff, this.before, this.settings);
+		return { firstBar: this.before.first, caret: this.caretBefore };
+	}
+
+	redo(): Change {
+		restoreBars(this.staff, this.after, this.settings);
+		return { firstBar: this.after.first, caret: this.caretAfter };
+	}
+
+	absorb(next: HistoryEntry): boolean {
+		if (
+			!(next instanceof BarsEdit) ||
+			next.staff !== this.staff ||
+			next.before.first !== this.before.first ||
+			next.before.bars.length !== this.before.bars.length
+		) {
+			return false;
+		}
+		this.after = next.after;
+		this.caretAfter = next.caretAfter;
+		return true;
+	}
+}
+
+export type Direction = 'left' | 'right' | 'up' | 'down';
+
+/** A caret move or a score change: `firstBar` is null when only the caret moved. */
+export interface EditorChange {
+	caret: Caret;
+	firstBar: number | null;
+}
+
+export class Editor {
+	readonly score: Score;
+	readonly history = new History();
+	caret: Caret;
+	#settings: Settings | null;
+	#digit: FretEntry | null = null;
+	#digitEdit: HistoryEntry | null = null;
+
+	constructor(score: Score, settings: Settings | null, track: number) {
+		this.score = score;
+		this.#settings = settings;
+		// Not on any track yet: setTrack starts the caret on the top line of the first beat.
+		this.caret = { track: -1, bar: 0, beat: 0, string: 1 };
+		this.setTrack(track);
+	}
+
+	/** The staff the caret is on, or null when the track cannot be edited (drums, no strings). */
+	get staff(): Staff | null {
+		return editableStaff(this.score.tracks[this.caret.track]);
+	}
+
+	get editable(): boolean {
+		return this.staff !== null;
+	}
+
+	/** Puts the caret on another track, at the same bar where it can. */
+	setTrack(track: number): void {
+		this.#forgetDigit();
+		const staff = editableStaff(this.score.tracks[track]);
+		if (!staff) {
+			this.caret = { ...this.caret, track };
+			return;
+		}
+		ensureBeats(staff);
+		refinish(staff, this.#settings);
+		const start = startCaret(staff, track);
+		this.caret =
+			this.caret.track === track
+				? clampCaret(staff, this.caret)
+				: clampCaret(staff, { ...start, bar: this.caret.bar });
+	}
+
+	/** What a command would work on now; null when the track cannot be edited. */
+	target(): Target | null {
+		const staff = this.staff;
+		return staff ? target(this.score, staff, this.caret, this.#settings) : null;
+	}
+
+	/**
+	 * Runs a command at the caret and records it for undo. Returns null when
+	 * the command had nothing to do (and nothing was recorded).
+	 */
+	run<N extends CommandName>(
+		name: N,
+		...args: CommandArg<N> extends undefined ? [] : [CommandArg<N>]
+	): Change | null {
+		this.#forgetDigit();
+		return this.#run(name, args[0] as CommandArg<N>, false);
+	}
+
+	/** A digit typed at the caret: a fret, or the second digit of one (Guitar Pro's two-digit entry). */
+	typeDigit(digit: number, time: number): Change | null {
+		const place = `${this.caret.track}:${this.caret.bar}:${this.caret.beat}:${this.caret.string}`;
+		const result = typeDigit(this.#digit, digit, place, time);
+		const change = this.#run('setFret', result.fret, result.extends);
+		this.#digit = result.entry;
+		return change;
+	}
+
+	/** Moves the caret; Right from the end of a bar with time left adds a rest there. */
+	move(direction: Direction): EditorChange | null {
+		this.#forgetDigit();
+		const staff = this.staff;
+		if (!staff) return null;
+		let next: Caret | 'append';
+		switch (direction) {
+			case 'left':
+				next = caretLeft(staff, this.caret);
+				break;
+			case 'right':
+				next = caretRight(staff, this.caret);
+				break;
+			case 'up':
+				next = caretUp(staff, this.caret);
+				break;
+			case 'down':
+				next = caretDown(staff, this.caret);
+				break;
+		}
+		if (next === 'append') return this.#run('appendBeat', undefined, false);
+		if (sameCaret(next, this.caret)) return null;
+		this.caret = next;
+		return { caret: next, firstBar: null };
+	}
+
+	/**
+	 * Puts the caret on a clicked beat, and on a clicked note's string. A beat
+	 * of another voice puts it on the first voice's beat at that time.
+	 */
+	place(beat: Beat, string?: number): EditorChange | null {
+		this.#forgetDigit();
+		const staff = this.staff;
+		if (!staff || beat.voice.bar.staff !== staff) return null;
+		const bar = staff.bars[beat.voice.bar.index];
+		let onFirst = bar.voices[0].beats[0];
+		for (const candidate of bar.voices[0].beats) {
+			if (candidate.displayStart <= beat.displayStart) onFirst = candidate;
+		}
+		const chosen = beat.voice.index === 0 ? beat : onFirst;
+		const next = clampCaret(staff, caretOn(chosen, this.caret.track, string ?? this.caret.string));
+		if (sameCaret(next, this.caret)) return null;
+		this.caret = next;
+		return { caret: next, firstBar: null };
+	}
+
+	undo(): Change | null {
+		this.#forgetDigit();
+		return this.#apply(this.history.undo());
+	}
+
+	redo(): Change | null {
+		this.#forgetDigit();
+		return this.#apply(this.history.redo());
+	}
+
+	#apply(change: Change | null): Change | null {
+		if (!change) return null;
+		const staff = editableStaff(this.score.tracks[change.caret.track]);
+		this.caret = staff ? clampCaret(staff, change.caret) : change.caret;
+		return { ...change, caret: this.caret };
+	}
+
+	#forgetDigit(): void {
+		this.#digit = null;
+		this.#digitEdit = null;
+	}
+
+	#run<N extends CommandName>(name: N, arg: CommandArg<N>, merge: boolean): Change | null {
+		const target = this.target();
+		if (!target) return null;
+		const command = COMMANDS[name] as {
+			run: (target: Target, arg: CommandArg<N>) => false | { caret?: Caret };
+			bars?: (target: Target, arg: CommandArg<N>) => [number, number];
+		};
+		const [first, last] = command.bars?.(target, arg) ?? [this.caret.bar, this.caret.bar];
+		const staff = target.staff;
+		const from = Math.max(0, first - LINK_REACH);
+		const to = Math.min(staff.bars.length - 1, last + LINK_REACH);
+		const before = captureBars(staff, from, to);
+		const caretBefore = this.caret;
+		const outcome = command.run(target, arg);
+		if (!outcome) return null;
+		refinish(staff, this.#settings);
+		this.caret = clampCaret(staff, outcome.caret ?? this.caret);
+		const entry = new BarsEdit(
+			staff,
+			this.#settings,
+			before,
+			captureBars(staff, from, to),
+			caretBefore,
+			this.caret
+		);
+		const top = merge ? this.#digitEdit : null;
+		this.history.push(entry, top);
+		if (!(top && this.history.top === top)) this.#digitEdit = entry;
+		return { firstBar: from, caret: this.caret };
+	}
+}
+
+/** A fresh `Settings` for using the editor outside a player (tests, the server). */
+export function defaultSettings(): Settings {
+	return new alphaTab.Settings();
+}
