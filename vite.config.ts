@@ -11,7 +11,10 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			// SvelteKit's origin check refuses every form submission over plain http
+			// (the Node adapter assumes https); src/lib/server/csrf.ts replaces it.
+			csrf: { trustedOrigins: ['*'] }
 		}),
 		// Emits alphaTab's worker and audio worklet as build chunks and copies its
 		// font and SoundFont into static/font/ and static/soundfont/ (both gitignored).

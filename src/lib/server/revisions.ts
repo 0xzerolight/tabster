@@ -211,7 +211,7 @@ export function getRevision(library: Library, revisionId: number): Revision | nu
 }
 
 /** The revision's file, or null when there is no such revision. */
-export function readRevision(library: Library, revisionId: number): Buffer | null {
+export function readRevision(library: Library, revisionId: number): NonSharedBuffer | null {
 	const revision = getRevision(library, revisionId);
 	return revision ? readBlob(library.blobDir, revision.hash) : null;
 }

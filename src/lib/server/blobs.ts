@@ -50,7 +50,7 @@ export function writeBlob(blobDir: string, hash: string, bytes: Uint8Array): voi
 	}
 }
 
-export function readBlob(blobDir: string, hash: string): Buffer {
+export function readBlob(blobDir: string, hash: string): NonSharedBuffer {
 	return readFileSync(blobPath(blobDir, hash));
 }
 

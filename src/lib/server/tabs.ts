@@ -160,7 +160,7 @@ export function deleteTab(library: Library, id: number): boolean {
 
 export interface TabFile {
 	revision: Revision;
-	bytes: Buffer;
+	bytes: NonSharedBuffer;
 	/** "Artist - Title.ext", for Content-Disposition. */
 	filename: string;
 	contentType: string;

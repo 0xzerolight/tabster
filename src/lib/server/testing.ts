@@ -21,18 +21,18 @@ export function fixtureText(name: Fixture): string {
 	return readFileSync(fixturePath(name), 'utf8');
 }
 
-export function fixtureBytes(name: Fixture): Uint8Array {
+export function fixtureBytes(name: Fixture): Uint8Array<ArrayBuffer> {
 	return new Uint8Array(readFileSync(fixturePath(name)));
 }
 
 /** The fixture as a Guitar Pro 7 file, written by alphaTab's exporter. */
-export function fixtureGp7(name: Fixture): Uint8Array {
+export function fixtureGp7(name: Fixture): Uint8Array<ArrayBuffer> {
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
-	return new alphaTab.exporter.Gp7Exporter().export(score, null);
+	return new Uint8Array(new alphaTab.exporter.Gp7Exporter().export(score, null));
 }
 
 /** A copy of a fixture's bytes with a trailing comment, so it hashes differently. */
-export function variant(name: Fixture, tag: string): Uint8Array {
+export function variant(name: Fixture, tag: string): Uint8Array<ArrayBuffer> {
 	return new TextEncoder().encode(`${fixtureText(name)}\n// ${tag}\n`);
 }
 
