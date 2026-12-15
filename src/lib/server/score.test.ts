@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+import {
+	checkSize,
+	namesFromFilename,
+	parseScore,
+	readMetadata,
+	resolveNames,
+	ScoreRejectedError
+} from './score';
+import { fixtureBytes, fixtureGp7 } from './testing';
+
+const PNG_HEADER = new Uint8Array([
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52
+]);
+
+function randomBytes(length: number): Uint8Array {
+	const bytes = new Uint8Array(length);
+	// A fixed pattern keeps the test deterministic; it is not valid UTF-8 or any tab format.
+	let seed = 12345;
+	for (let i = 0; i < length; i++) {
+		seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+		bytes[i] = seed >> 16;
+	}
+	return bytes;
+}
+
+function rejection(bytes: Uint8Array): ScoreRejectedError {
+	try {
+		parseScore(bytes);
+	} catch (error) {
+		if (error instanceof ScoreRejectedError) return error;
+		throw error;
+	}
+	throw new Error('parseScore accepted the bytes');
+}
+
+describe('parseScore and readMetadata', () => {
+	it('reads an alphaTex file with guitar, bass and drums', () => {
+		const { score, format } = parseScore(fixtureBytes('ode-to-joy'));
+		expect(format).toBe('alphatex');
+		const metadata = readMetadata(score);
+		expect(metadata).toMatchObject({
+			title: 'Ode to Joy',
+			artist: 'Ludwig van Beethoven',
+			album: 'Symphony No. 9',
+			tempo: 120,
+			barCount: 8
+		});
+		expect(metadata.tracks).toEqual([
+			{
+				position: 0,
+				name: 'Lead Guitar',
+				instrument: 29,
+				isPercussion: false,
+				stringCount: 6,
+				tuning: ['E2', 'A2', 'D3', 'G3', 'B3', 'E4'],
+				tuningName: 'E Standard',
+				capo: 0
+			},
+			{
+				position: 1,
+				name: 'Bass',
+				instrument: 33,
+				isPercussion: false,
+				stringCount: 4,
+				tuning: ['E1', 'A1', 'D2', 'G2'],
+				tuningName: 'E Standard',
+				capo: 0
+			},
+			{
+				position: 2,
+				name: 'Drums',
+				instrument: 0,
+				isPercussion: true,
+				stringCount: 0,
+				tuning: [],
+				tuningName: null,
+				capo: 0
+			}
+		]);
+	});
+
+	it('reads non-standard tunings, a capo and an instrument without strings', () => {
+		const scarborough = readMetadata(parseScore(fixtureBytes('scarborough-fair')).score);
+		expect(scarborough.tracks.map((track) => [track.name, track.tuningName])).toEqual([
+			['Guitar', 'DADGAD'],
+			['Flute', null]
+		]);
+		expect(scarborough.tracks[1]).toMatchObject({ instrument: 73, stringCount: 0, tuning: [] });
+
+		const greensleeves = readMetadata(parseScore(fixtureBytes('greensleeves')).score);
+		expect(greensleeves).toMatchObject({ title: '', artist: '', tempo: 90, barCount: 8 });
+		expect(greensleeves.tracks[0]).toMatchObject({
+			tuning: ['D2', 'A2', 'D3', 'G3', 'B3', 'E4'],
+			tuningName: 'Drop D',
+			capo: 2
+		});
+		expect(greensleeves.tracks[1]).toMatchObject({ name: 'Bass', tuningName: 'Drop D' });
+	});
+
+	it('reads the same metadata from a Guitar Pro 7 file', () => {
+		const bytes = fixtureGp7('ode-to-joy');
+		const { score, format } = parseScore(bytes);
+		expect(format).toBe('gp');
+		const metadata = readMetadata(score);
+		expect(metadata).toMatchObject({
+			title: 'Ode to Joy',
+			artist: 'Ludwig van Beethoven',
+			album: 'Symphony No. 9',
+			tempo: 120,
+			barCount: 8
+		});
+		expect(
+			metadata.tracks.map((track) => [
+				track.name,
+				track.instrument,
+				track.isPercussion,
+				track.tuningName
+			])
+		).toEqual([
+			['Lead Guitar', 29, false, 'E Standard'],
+			['Bass', 33, false, 'E Standard'],
+			['Drums', 0, true, null]
+		]);
+		expect(readMetadata(parseScore(fixtureGp7('greensleeves')).score).tracks[0]).toMatchObject({
+			tuningName: 'Drop D',
+			capo: 2
+		});
+	});
+
+	it('reads alphaTex too short for alphaTab’s format detection', () => {
+		const { score, format } = parseScore(new TextEncoder().encode('C4 D4 E4'));
+		expect(format).toBe('alphatex');
+		expect(score.tracks).toHaveLength(1);
+	});
+
+	it('rejects junk with a reason', () => {
+		expect(rejection(new Uint8Array(0))).toMatchObject({
+			code: 'empty',
+			message: 'The file is empty.'
+		});
+		expect(rejection(new TextEncoder().encode('  \n\t '))).toMatchObject({ code: 'empty' });
+		expect(rejection(randomBytes(4096))).toMatchObject({
+			code: 'unreadable',
+			message: expect.stringMatching(/^Not a file alphaTab can read/) as unknown
+		});
+		expect(rejection(PNG_HEADER)).toMatchObject({ code: 'unreadable' });
+		expect(rejection(new TextEncoder().encode('Milk\nEggs\nBread'))).toMatchObject({
+			code: 'unreadable'
+		});
+		expect(rejection(new TextEncoder().encode('<html><body>hi</body></html>'))).toMatchObject({
+			code: 'unreadable'
+		});
+	});
+
+	it('points at the first error of a broken alphaTex file', () => {
+		const error = rejection(new TextEncoder().encode('\\title "x"\n\\nosuchtag 1\n:4 0.6'));
+		expect(error.code).toBe('unreadable');
+		expect(error.message).toMatch(/^Not a valid alphaTex file: line 2, column \d+: /);
+	});
+});
+
+describe('checkSize', () => {
+	it('rejects empty and oversize files', () => {
+		expect(() => checkSize(new Uint8Array(10), 10)).not.toThrow();
+		expect(() => checkSize(new Uint8Array(0), 10)).toThrow('The file is empty.');
+		expect(() => checkSize(new Uint8Array(11), 10)).toThrow(ScoreRejectedError);
+		expect(() => checkSize(new Uint8Array(11), 50 * 1024 * 1024)).not.toThrow();
+		expect(() => checkSize(new Uint8Array(2 * 1024 * 1024 + 1), 2 * 1024 * 1024)).toThrow(
+			'The file is larger than 2 MB.'
+		);
+	});
+});
+
+describe('names from the filename', () => {
+	it('splits "Artist - Title" and drops the extension', () => {
+		expect(namesFromFilename('Traditional - Greensleeves.alphatex')).toEqual({
+			artist: 'Traditional',
+			title: 'Greensleeves'
+		});
+		expect(namesFromFilename('AC_DC_-_Back in Black.gp5')).toEqual({
+			artist: 'AC DC',
+			title: 'Back in Black'
+		});
+		expect(namesFromFilename('Jay-Z – Song – Live.gp')).toEqual({
+			artist: 'Jay-Z',
+			title: 'Song – Live'
+		});
+		expect(namesFromFilename('/some/dir/Greensleeves.gp5')).toEqual({
+			artist: '',
+			title: 'Greensleeves'
+		});
+		expect(namesFromFilename('.alphatex')).toEqual({ artist: '', title: '.alphatex' });
+	});
+
+	it('prefers the file’s own title and artist, then the filename, then "Untitled"', () => {
+		const file = 'Traditional - Greensleeves.gp';
+		expect(resolveNames({ title: 'Ode', artist: 'Beethoven' }, file)).toEqual({
+			title: 'Ode',
+			artist: 'Beethoven'
+		});
+		expect(resolveNames({ title: 'Ode', artist: '' }, file)).toEqual({
+			title: 'Ode',
+			artist: 'Traditional'
+		});
+		expect(resolveNames({ title: '', artist: '' }, file)).toEqual({
+			title: 'Greensleeves',
+			artist: 'Traditional'
+		});
+		expect(resolveNames({ title: '', artist: '' }, 'greensleeves.alphatex')).toEqual({
+			title: 'greensleeves',
+			artist: ''
+		});
+		expect(resolveNames({ title: '', artist: '' }, '')).toEqual({ title: 'Untitled', artist: '' });
+	});
+});

@@ -1,0 +1,18 @@
+// Greensleeves: traditional English tune (public domain), arranged by hand for
+// this test suite. Deliberately has no title or artist, so an upload falls back
+// to its filename. Guitar in Drop D with a capo on the 2nd fret.
+\tempo 90
+\ts (3 4)
+
+\track "Guitar" { instrument acousticguitarnylon }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 D2)
+\capo 2
+:4 4.3 :2 3.2 | :4 5.2 2.1{d} :8 3.1 | :4 2.1 :2 5.2 | :4 2.2 2.3{d} :8 4.3 |
+:4 2.2 :2 3.2 | :4 4.3 4.3{d} :8 3.3 | :4 4.3 :2 2.2 | :4 3.3 :2 4.4 |
+
+\track "Bass" { instrument acousticbass }
+\staff { tabs }
+\tuning (G2 D2 A1 D1)
+:2 9.4{d} | :2 12.4{d} | :2 7.4{d} | :2 4.4{d} |
+:2 9.4{d} | :2 12.4{d} | :2 9.4{d} | :2 4.4{d} |

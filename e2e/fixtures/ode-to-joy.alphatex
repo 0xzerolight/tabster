@@ -1,0 +1,31 @@
+// Ode to Joy: the theme from the last movement of Beethoven's Symphony No. 9
+// (1824, public domain), arranged by hand for this test suite.
+\title "Ode to Joy"
+\artist "Ludwig van Beethoven"
+\album "Symphony No. 9"
+\tempo 120
+
+\track "Lead Guitar" { instrument overdrivenguitar }
+\staff { score tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 | 1.2 1.2 3.2 0.1 | 0.1{d} :8 3.2 :2 3.2 |
+:4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 | 1.2 1.2 3.2 0.1 | 3.2{d} :8 1.2 :2 1.2 |
+
+\track "Bass" { instrument electricbassfinger }
+\staff { tabs }
+\tuning (G2 D2 A1 E1)
+:2 3.3 3.3 | 3.4 3.4 | 3.3 3.3 | 3.4 3.4 |
+:2 3.3 3.3 | 3.4 3.4 | 3.3 3.3 | 3.4 3.3 |
+
+\track "Drums" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+:4 (KickHit HiHatClosed) (SnareHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) |
+:4 (KickHit HiHatClosed) (SnareHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) |
+:4 (KickHit HiHatClosed) (SnareHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) |
+:4 (KickHit HiHatClosed) (SnareHit HiHatClosed) (KickHit HiHatClosed) (SnareHit CrashMediumHit) |
+:4 (KickHit HiHatClosed) (SnareHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) |
+:4 (KickHit HiHatClosed) (SnareHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) |
+:4 (KickHit HiHatClosed) (SnareHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) |
+:2 (KickHit CrashMediumHit) (KickHit CrashMediumHit) |

@@ -1,0 +1,103 @@
+// Shapes shared by the server and the browser: what the API answers and what
+// the pages receive. No runtime code, so browser code can import it freely.
+
+/** The file formats alphaTab reads, by the revision's `format` value. */
+export type ScoreFormat =
+	'gp3' | 'gp4' | 'gp5' | 'gpx' | 'gp' | 'musicxml' | 'mxl' | 'capx' | 'alphatex';
+
+/** Where a revision came from. */
+export type RevisionSource = 'upload' | 'edit' | 'restore';
+
+export interface Track {
+	/** Index in the score, from 0. */
+	position: number;
+	/** The track's name, or its instrument's name when the file has none. */
+	name: string;
+	/** General MIDI program, 0-127. */
+	instrument: number;
+	isPercussion: boolean;
+	/** 0 for percussion and for instruments without strings. */
+	stringCount: number;
+	/** Note names from the lowest string to the highest, e.g. ["D2", "A2", "D3", "G3", "B3", "E4"]. */
+	tuning: string[];
+	/** "E Standard", "Drop D", "DADGAD", ...; null when not recognised or no strings. */
+	tuningName: string | null;
+	capo: number;
+}
+
+export interface Revision {
+	id: number;
+	tabId: number;
+	/** 1, 2, 3, ... within its tab. */
+	number: number;
+	/** SHA-256 of the file, lowercase hex. */
+	hash: string;
+	/** File size in bytes. */
+	size: number;
+	format: ScoreFormat;
+	source: RevisionSource;
+	note: string;
+	tempo: number;
+	barCount: number;
+	/** ISO 8601, UTC. */
+	createdAt: string;
+}
+
+/** A tab with its current revision and that revision's tracks: `GET /api/tabs/[id]`. */
+export interface Tab {
+	id: number;
+	title: string;
+	artist: string;
+	album: string;
+	/** ISO 8601, UTC. */
+	createdAt: string;
+	updatedAt: string;
+	revision: Revision;
+	revisionCount: number;
+	tracks: Track[];
+}
+
+export type LibrarySort = 'title' | 'artist' | 'added';
+export type SortDirection = 'asc' | 'desc';
+
+/** One row of the library table. */
+export interface LibraryItem {
+	id: number;
+	title: string;
+	artist: string;
+	album: string;
+	createdAt: string;
+	trackCount: number;
+	/** Distinct instrument families in track order, e.g. ["Guitar", "Bass", "Drums"]. */
+	instruments: string[];
+	/** Tuning of the first stringed track: its name, or its note letters; null if none. */
+	tuning: string | null;
+}
+
+export interface LibraryPage {
+	items: LibraryItem[];
+	/** Tabs matching the search (all tabs without one). */
+	total: number;
+	/** 1-based, clamped to the last page. */
+	page: number;
+	pageSize: number;
+	pageCount: number;
+}
+
+/** `POST /api/tabs` answers one of these for each file. */
+export type UploadResult =
+	| { status: 'imported'; id: number; title: string; artist: string }
+	| { status: 'duplicate'; id: number; title: string; artist: string; reason: string }
+	| { status: 'rejected'; reason: string };
+
+/** Body of `PATCH /api/tabs/[id]`: any subset, at least one field. */
+export interface TabPatch {
+	title?: string;
+	artist?: string;
+	album?: string;
+}
+
+/** Error body of the JSON endpoints. */
+export interface ApiError {
+	message: string;
+}

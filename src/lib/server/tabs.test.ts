@@ -1,0 +1,290 @@
+import { existsSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Tab } from '#lib/types.js';
+import { hashBytes } from './blobs';
+import type { Library } from './library';
+import { addRevision } from './revisions';
+import {
+	countTabs,
+	deleteTab,
+	downloadName,
+	ftsQuery,
+	getCurrentFile,
+	getTab,
+	importFile,
+	listTabs,
+	updateTab,
+	validatePatch
+} from './tabs';
+import { createTestLibrary, fixtureBytes, fixtureGp7, variant, type TestLibrary } from './testing';
+
+let test: TestLibrary;
+let library: Library;
+
+beforeEach(() => {
+	test = createTestLibrary();
+	library = test.library;
+});
+
+afterEach(() => test.cleanup());
+
+function imported(bytes: Uint8Array, filename = 'upload.alphatex'): Tab {
+	const result = importFile(library, bytes, filename);
+	if (result.status !== 'imported') throw new Error(`expected an import, got ${result.status}`);
+	return result.tab;
+}
+
+const blobs = () => readdirSync(library.blobDir).sort();
+
+describe('importFile', () => {
+	it('creates the tab, revision 1, its tracks and its blob', () => {
+		const bytes = fixtureBytes('ode-to-joy');
+		const tab = imported(bytes, 'ode-to-joy.alphatex');
+		expect(tab).toMatchObject({
+			title: 'Ode to Joy',
+			artist: 'Ludwig van Beethoven',
+			album: 'Symphony No. 9',
+			revisionCount: 1,
+			revision: {
+				number: 1,
+				hash: hashBytes(bytes),
+				size: bytes.length,
+				format: 'alphatex',
+				source: 'upload',
+				note: '',
+				tempo: 120,
+				barCount: 8
+			}
+		});
+		expect(tab.tracks.map((track) => track.name)).toEqual(['Lead Guitar', 'Bass', 'Drums']);
+		expect(tab.createdAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+		expect(blobs()).toEqual([hashBytes(bytes)]);
+		expect(getTab(library, tab.id)).toEqual(tab);
+	});
+
+	it('imports a Guitar Pro 7 file', () => {
+		const tab = imported(fixtureGp7('scarborough-fair'), 'scarborough.gp');
+		expect(tab.title).toBe('Scarborough Fair');
+		expect(tab.revision.format).toBe('gp');
+		expect(tab.tracks[0].tuningName).toBe('DADGAD');
+	});
+
+	it('falls back to the filename for a file without title and artist', () => {
+		const tab = imported(fixtureBytes('greensleeves'), 'Traditional - Greensleeves.alphatex');
+		expect(tab).toMatchObject({ title: 'Greensleeves', artist: 'Traditional' });
+		const bare = imported(variant('greensleeves', 'bare'), 'greensleeves.alphatex');
+		expect(bare).toMatchObject({ title: 'greensleeves', artist: '' });
+	});
+
+	it('reports a file already stored as a duplicate of its tab and creates nothing', () => {
+		const bytes = fixtureBytes('ode-to-joy');
+		const first = imported(bytes);
+		const again = importFile(library, bytes, 'other name.alphatex');
+		expect(again).toEqual({ status: 'duplicate', tab: first });
+		expect(countTabs(library)).toBe(1);
+		expect(blobs()).toHaveLength(1);
+	});
+
+	it('reports a duplicate of a later revision too', () => {
+		const tab = imported(fixtureBytes('ode-to-joy'));
+		const edit = variant('ode-to-joy', 'edited');
+		addRevision(library, tab.id, edit, { source: 'edit' });
+		const result = importFile(library, edit, 'x.alphatex');
+		expect(result.status).toBe('duplicate');
+		expect(result.status === 'duplicate' && result.tab.id).toBe(tab.id);
+	});
+
+	it('rejects junk and stores nothing', () => {
+		const junk: [Uint8Array, string][] = [
+			[new Uint8Array(0), 'empty'],
+			[new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), 'unreadable'],
+			[new Uint8Array(2048).map((_, i) => (i * 7919) % 251), 'unreadable']
+		];
+		for (const [bytes, code] of junk) {
+			const result = importFile(library, bytes, 'junk.gp5');
+			expect(result).toMatchObject({
+				status: 'rejected',
+				code,
+				reason: expect.any(String) as unknown
+			});
+		}
+		expect(countTabs(library)).toBe(0);
+		expect(blobs()).toEqual([]);
+	});
+
+	it('rejects a file over the size limit before parsing it', () => {
+		test.cleanup();
+		test = createTestLibrary({ maxFileBytes: 1024 * 1024 });
+		library = test.library;
+		const result = importFile(library, new Uint8Array(1024 * 1024 + 1), 'big.gp5');
+		expect(result).toEqual({
+			status: 'rejected',
+			code: 'too-large',
+			reason: 'The file is larger than 1 MB.'
+		});
+		expect(blobs()).toEqual([]);
+	});
+});
+
+describe('updateTab', () => {
+	it('changes title, artist and album and keeps the search index in step', () => {
+		const tab = imported(fixtureBytes('ode-to-joy'));
+		const updated = updateTab(library, tab.id, { title: 'Hymn', album: '' });
+		expect(updated).toMatchObject({ title: 'Hymn', artist: 'Ludwig van Beethoven', album: '' });
+		expect(updated!.updatedAt >= tab.updatedAt).toBe(true);
+		expect(listTabs(library, { q: 'hymn' }).total).toBe(1);
+		expect(listTabs(library, { q: 'ode' }).total).toBe(0);
+		expect(updateTab(library, 9999, { title: 'x' })).toBeNull();
+	});
+
+	it('validates a patch', () => {
+		expect(validatePatch({ title: '  New   name ', artist: 'A' })).toEqual({
+			patch: { title: 'New name', artist: 'A' }
+		});
+		expect(validatePatch({ album: '' })).toEqual({ patch: { album: '' } });
+		for (const body of [null, 'x', [], {}, { title: '' }, { title: 3 }, { tempo: 1 }]) {
+			expect(validatePatch(body)).toEqual({ error: expect.any(String) as unknown });
+		}
+		expect(validatePatch({ title: 'x'.repeat(501) })).toEqual({
+			error: expect.any(String) as unknown
+		});
+	});
+});
+
+describe('deleteTab', () => {
+	it('removes the tab, its revisions, tracks and blobs', () => {
+		const tab = imported(fixtureBytes('ode-to-joy'));
+		addRevision(library, tab.id, variant('ode-to-joy', 'v2'), { source: 'edit' });
+		expect(blobs()).toHaveLength(2);
+		expect(deleteTab(library, tab.id)).toBe(true);
+		expect(getTab(library, tab.id)).toBeNull();
+		expect(library.db.prepare('SELECT count(*) FROM revisions').pluck().get()).toBe(0);
+		expect(library.db.prepare('SELECT count(*) FROM tracks').pluck().get()).toBe(0);
+		expect(blobs()).toEqual([]);
+		expect(deleteTab(library, tab.id)).toBe(false);
+	});
+
+	it('keeps a blob another tab’s revision still references', () => {
+		const shared = fixtureBytes('scarborough-fair');
+		const first = imported(shared);
+		const second = imported(fixtureBytes('ode-to-joy'));
+		addRevision(library, second.id, shared, { source: 'edit' });
+		expect(blobs()).toHaveLength(2);
+		deleteTab(library, first.id);
+		expect(existsSync(path.join(library.blobDir, hashBytes(shared)))).toBe(true);
+		deleteTab(library, second.id);
+		expect(blobs()).toEqual([]);
+	});
+});
+
+describe('getCurrentFile', () => {
+	it('returns the current revision’s bytes with a download name', () => {
+		const bytes = fixtureBytes('ode-to-joy');
+		const tab = imported(bytes);
+		const file = getCurrentFile(library, tab.id)!;
+		expect(new Uint8Array(file.bytes)).toEqual(bytes);
+		expect(file.filename).toBe('Ludwig van Beethoven - Ode to Joy.alphatex');
+		expect(file.contentType).toBe('text/plain; charset=utf-8');
+		expect(getCurrentFile(library, 9999)).toBeNull();
+		expect(downloadName('A/B: "C"', '', 'gp')).toBe('A B C.gp');
+	});
+});
+
+describe('listTabs', () => {
+	// Titles and artists chosen so the three sorts give three different orders.
+	const songs = [
+		['Banana Boat', 'Calypso Crew'],
+		['Apple Tree', 'Bluegrass Band'],
+		['Cherry Waltz', 'Accordion Club'],
+		['Ode to Joy', 'Ludwig van Beethoven'],
+		['Für Elise', 'Ludwig van Beethoven']
+	];
+
+	beforeEach(() => {
+		// The fixture has no title or artist of its own, so both come from the filename.
+		for (const [title, artist] of songs) {
+			imported(variant('greensleeves', title), `${artist} - ${title}.alphatex`);
+		}
+	});
+
+	const titles = (query: Parameters<typeof listTabs>[1]) =>
+		listTabs(library, query).items.map((item) => item.title);
+
+	it('finds tabs by word prefix across title, artist and album', () => {
+		expect(titles({ q: 'beet' })).toEqual(['Für Elise', 'Ode to Joy']);
+		expect(titles({ q: 'ban' })).toEqual(['Apple Tree', 'Banana Boat']);
+		expect(titles({ q: 'fur' })).toEqual(['Für Elise']);
+		expect(titles({ q: 'ELISE' })).toEqual(['Für Elise']);
+	});
+
+	it('needs every word to match', () => {
+		expect(titles({ q: 'ludwig ode' })).toEqual(['Ode to Joy']);
+		expect(titles({ q: 'joy beethoven' })).toEqual(['Ode to Joy']);
+		expect(titles({ q: 'ode calypso' })).toEqual([]);
+	});
+
+	it('returns nothing for a search without matches and everything for one without words', () => {
+		const none = listTabs(library, { q: 'zzzz' });
+		expect(none).toMatchObject({ items: [], total: 0, page: 1, pageCount: 1 });
+		expect(listTabs(library, { q: ' "*()- ' }).total).toBe(5);
+	});
+
+	it('sorts by title, artist and date added in both directions', () => {
+		expect(titles({ sort: 'title', dir: 'asc' })).toEqual([
+			'Apple Tree',
+			'Banana Boat',
+			'Cherry Waltz',
+			'Für Elise',
+			'Ode to Joy'
+		]);
+		expect(titles({ sort: 'title', dir: 'desc' })[0]).toBe('Ode to Joy');
+		expect(titles({ sort: 'artist', dir: 'asc' })).toEqual([
+			'Cherry Waltz',
+			'Apple Tree',
+			'Banana Boat',
+			'Für Elise',
+			'Ode to Joy'
+		]);
+		expect(titles({ sort: 'added', dir: 'asc' })).toEqual(songs.map(([title]) => title));
+		expect(titles({ sort: 'added', dir: 'desc' })).toEqual(songs.map(([title]) => title).reverse());
+		expect(titles({})).toEqual(songs.map(([title]) => title).reverse());
+	});
+
+	it('pages, clamping the page to the last one', () => {
+		const first = listTabs(library, { sort: 'title', dir: 'asc', pageSize: 2, page: 1 });
+		expect(first).toMatchObject({ total: 5, page: 1, pageSize: 2, pageCount: 3 });
+		expect(first.items.map((item) => item.title)).toEqual(['Apple Tree', 'Banana Boat']);
+		const last = listTabs(library, { sort: 'title', dir: 'asc', pageSize: 2, page: 3 });
+		expect(last.items.map((item) => item.title)).toEqual(['Ode to Joy']);
+		expect(listTabs(library, { pageSize: 2, page: 99 }).page).toBe(3);
+		expect(listTabs(library, { pageSize: 2, page: -1 }).page).toBe(1);
+	});
+
+	it('summarises each row’s tracks', () => {
+		const [item] = listTabs(library, { q: 'apple' }).items;
+		expect(item).toMatchObject({
+			title: 'Apple Tree',
+			artist: 'Bluegrass Band',
+			trackCount: 2,
+			instruments: ['Guitar', 'Bass'],
+			tuning: 'Drop D'
+		});
+		const ode = imported(fixtureBytes('ode-to-joy'));
+		const [row] = listTabs(library, { q: 'symphony' }).items;
+		expect(row).toMatchObject({
+			id: ode.id,
+			trackCount: 3,
+			instruments: ['Guitar', 'Bass', 'Drums'],
+			tuning: 'E Standard'
+		});
+	});
+});
+
+describe('ftsQuery', () => {
+	it('quotes each word as a prefix term', () => {
+		expect(ftsQuery('beet ode')).toBe('"beet"* "ode"*');
+		expect(ftsQuery('AC/DC "back"')).toBe('"AC"* "DC"* "back"*');
+		expect(ftsQuery('  -*" ')).toBeNull();
+	});
+});
