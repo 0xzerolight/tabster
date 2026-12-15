@@ -1,0 +1,197 @@
+/*
+ * Design tokens and base element styles. Components use these variables and
+ * add only layout of their own: no new colours, radii or font stacks elsewhere.
+ * Light and dark follow the system setting.
+ */
+:root {
+	color-scheme: light dark;
+
+	--bg: #f6f6f8;
+	--surface: #ffffff;
+	--surface-2: #ededf1;
+	--border: #d8d8e0;
+	--text: #1b1b20;
+	--muted: #686874;
+	--accent: #b85a08;
+	--accent-text: #ffffff;
+	--danger: #b93426;
+	--ok: #2b7a4b;
+	--focus: #2f6fed;
+
+	--radius: 8px;
+	--gap: 0.75rem;
+	--font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+	--mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #141418;
+		--surface: #1d1d23;
+		--surface-2: #282830;
+		--border: #34343e;
+		--text: #ececf1;
+		--muted: #9a9aa6;
+		--accent: #ffb454;
+		--accent-text: #1b1b20;
+		--danger: #ff6b5e;
+		--ok: #5fd08a;
+		--focus: #7aa7ff;
+	}
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--font);
+	font-size: 15px;
+	line-height: 1.45;
+}
+
+h1,
+h2,
+h3 {
+	margin: 0;
+	line-height: 1.2;
+	font-weight: 650;
+}
+
+h1 {
+	font-size: 1.4rem;
+}
+
+h2 {
+	font-size: 1.15rem;
+}
+
+h3 {
+	font-size: 1rem;
+}
+
+a {
+	color: var(--accent);
+	text-decoration: none;
+}
+
+a:hover {
+	text-decoration: underline;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button,
+.button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	padding: 0.4rem 0.8rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+button:hover:not(:disabled),
+.button:hover {
+	background: var(--surface-2);
+	text-decoration: none;
+}
+
+button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+button.primary,
+.button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+}
+
+button.primary:hover:not(:disabled) {
+	background: var(--accent);
+	filter: brightness(1.08);
+}
+
+button.danger {
+	color: var(--danger);
+}
+
+button[aria-pressed='true'] {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+}
+
+input[type='text'],
+input[type='search'],
+input[type='number'],
+input[type='url'],
+select,
+textarea {
+	padding: 0.4rem 0.6rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+}
+
+input[type='range'] {
+	accent-color: var(--accent);
+}
+
+:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+table {
+	width: 100%;
+	border-collapse: collapse;
+}
+
+th,
+td {
+	padding: 0.5rem 0.75rem;
+	border-bottom: 1px solid var(--border);
+	text-align: left;
+}
+
+th {
+	color: var(--muted);
+	font-size: 0.85rem;
+	font-weight: 600;
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

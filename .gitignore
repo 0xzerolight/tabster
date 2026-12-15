@@ -1,0 +1,53 @@
+node_modules
+
+# Output
+/.svelte-kit
+/build
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+# Tests
+test-results/
+playwright-report/
+/.e2e-data/
+
+# The owner's tabs and database
+/data/
+
+# Written by the alphaTab Vite plugin at every dev and build start
+/static/font/
+/static/soundfont/
+
+# Local-only planning / agent dirs (same convention as the anki_miner desktop repo)
+.claude/
+/AGENTS.md
+.claude-runner/
+.codex
+sdd/
+.agents
+/.worktrees/
+CLAUDE.local.md
+.superpowers
+
+# Private development docs
+docs/*
+
+# Local compose overrides (machine-specific ports etc.)
+compose.override.yml
