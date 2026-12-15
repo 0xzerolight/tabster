@@ -1,0 +1,380 @@
+// Changes to the score's shape: bars (a master bar and one bar in every staff
+// of every track), time signatures, tempo, repeats and tracks. Unlike the
+// commands of commands.ts, which change the beats of one staff and are undone
+// from copies of the bars around the caret, each of these makes a `ScoreStep`
+// that can apply and revert itself: the objects it takes out of the score are
+// kept and put back, so undo restores them exactly. `Editor.change` applies a
+// step, finishes the whole score (`refinishScore`) and records it.
+
+import * as alphaTab from '@coderline/alphatab';
+import type { Caret } from './caret';
+import { clearDerived, emptyBeat, type Bar, type Score, type Settings, type Staff } from './model';
+
+export type MasterBar = alphaTab.model.MasterBar;
+
+/** A reversible change to the score, applied once by the editor and then by redo. */
+export interface ScoreStep {
+	apply(): void;
+	revert(): void;
+	/** The first bar to redraw from. */
+	firstBar: number;
+	/** Where the caret goes after the change (unchanged when left out). */
+	caret?: Caret;
+	/** Whether tracks were added, removed or changed (the page then redraws everything). */
+	tracks?: boolean;
+}
+
+/** Every staff of every track, in order: the bars of one master bar, one per staff. */
+export function allStaves(score: Score): Staff[] {
+	return score.tracks.flatMap((track) => track.staves);
+}
+
+/**
+ * Puts the score's parent links, indices and chains back in order after
+ * master bars, bars or tracks were added or removed, clears what alphaTab
+ * derives from positions, and finishes the whole score as an import does.
+ */
+export function refinishScore(score: Score, settings: Settings | null): void {
+	score.masterBars.forEach((masterBar, index) => {
+		masterBar.index = index;
+		masterBar.score = score;
+		masterBar.previousMasterBar = score.masterBars[index - 1] ?? null;
+		masterBar.nextMasterBar = score.masterBars[index + 1] ?? null;
+		if (index === 0) masterBar.start = 0;
+	});
+	score.rebuildRepeatGroups();
+	score.tracks.forEach((track, index) => {
+		track.index = index;
+		track.score = score;
+		track.staves.forEach((staff, staffIndex) => {
+			staff.index = staffIndex;
+			staff.track = track;
+			staff.bars.forEach((bar, barIndex) => {
+				bar.index = barIndex;
+				bar.staff = staff;
+				bar.previousBar = staff.bars[barIndex - 1] ?? null;
+				bar.nextBar = staff.bars[barIndex + 1] ?? null;
+				bar.voices.forEach((voice, voiceIndex) => {
+					voice.index = voiceIndex;
+					voice.bar = bar;
+				});
+			});
+			clearDerived(staff);
+		});
+	});
+	score.finish(settings as Settings);
+}
+
+// Bars
+
+/** One master bar and its bar in every staff (in `allStaves` order). */
+export interface BarColumn {
+	master: MasterBar;
+	bars: Bar[];
+}
+
+/** An empty bar with as many voices as `like`, each holding the single empty beat. */
+export function blankBar(like: Bar | undefined): Bar {
+	const bar = new alphaTab.model.Bar();
+	if (like) {
+		bar.clef = like.clef;
+		bar.clefOttava = like.clefOttava;
+		bar.keySignature = like.keySignature;
+		bar.keySignatureType = like.keySignatureType;
+	}
+	const voices = Math.max(1, like?.voices.length ?? 1);
+	for (let index = 0; index < voices; index++) {
+		const voice = new alphaTab.model.Voice();
+		voice.addBeat(emptyBeat());
+		bar.addVoice(voice);
+	}
+	return bar;
+}
+
+/** A new empty column with the time signature, clefs and keys of bar `like`. */
+export function blankColumn(score: Score, like: number): BarColumn {
+	const reference = score.masterBars[like];
+	const master = new alphaTab.model.MasterBar();
+	if (reference) {
+		master.timeSignatureNumerator = reference.timeSignatureNumerator;
+		master.timeSignatureDenominator = reference.timeSignatureDenominator;
+		master.timeSignatureCommon = reference.timeSignatureCommon;
+		master.tripletFeel = reference.tripletFeel;
+	}
+	return { master, bars: allStaves(score).map((staff) => blankBar(staff.bars[like])) };
+}
+
+export function removeColumns(score: Score, at: number, count: number): BarColumn[] {
+	const masters = score.masterBars.splice(at, count);
+	const perStaff = allStaves(score).map((staff) => staff.bars.splice(at, count));
+	return masters.map((master, index) => ({ master, bars: perStaff.map((bars) => bars[index]) }));
+}
+
+export function insertColumns(score: Score, at: number, columns: BarColumn[]): void {
+	score.masterBars.splice(at, 0, ...columns.map((column) => column.master));
+	allStaves(score).forEach((staff, index) => {
+		staff.bars.splice(at, 0, ...columns.map((column) => column.bars[index]));
+	});
+}
+
+/**
+ * The song's opening tempo lives on the first master bar. When another bar
+ * becomes the first (one is inserted before it, or it is deleted), the
+ * opening tempo moves to the new first bar, as the song still starts at it.
+ */
+function moveOpeningTempo(from: MasterBar, to: MasterBar): () => void {
+	const opening = from.tempoAutomations.filter((automation) => automation.ratioPosition === 0);
+	if (opening.length === 0 || to.tempoAutomations.some((each) => each.ratioPosition === 0)) {
+		return () => {};
+	}
+	const fromBefore = from.tempoAutomations;
+	const toBefore = to.tempoAutomations;
+	from.tempoAutomations = fromBefore.filter((automation) => !opening.includes(automation));
+	to.tempoAutomations = [...opening, ...toBefore];
+	return () => {
+		from.tempoAutomations = fromBefore;
+		to.tempoAutomations = toBefore;
+	};
+}
+
+/** Inserts an empty bar before (`at` = the caret's bar) or after it; the caret moves into it. */
+export function insertBarStep(score: Score, caret: Caret, where: 'before' | 'after'): ScoreStep {
+	const at = where === 'before' ? caret.bar : caret.bar + 1;
+	const column = blankColumn(score, caret.bar);
+	let undoTempo = () => {};
+	return {
+		apply() {
+			insertColumns(score, at, [column]);
+			if (at === 0) undoTempo = moveOpeningTempo(score.masterBars[1], column.master);
+		},
+		revert() {
+			undoTempo();
+			removeColumns(score, at, 1);
+		},
+		firstBar: Math.max(0, at - 1),
+		caret: { ...caret, bar: at, beat: 0 }
+	};
+}
+
+/** Deletes the caret's bar in every track; false for the only bar. */
+export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
+	if (score.masterBars.length <= 1) return false;
+	const at = caret.bar;
+	let removed: BarColumn[] = [];
+	let undoTempo = () => {};
+	return {
+		apply() {
+			removed = removeColumns(score, at, 1);
+			if (at === 0) undoTempo = moveOpeningTempo(removed[0].master, score.masterBars[0]);
+		},
+		revert() {
+			undoTempo();
+			insertColumns(score, at, removed);
+		},
+		firstBar: Math.max(0, at - 1),
+		caret: { ...caret, bar: Math.min(at, score.masterBars.length - 2), beat: 0 }
+	};
+}
+
+// Time signature
+
+export interface TimeSignature {
+	numerator: number;
+	denominator: number;
+}
+
+export const DENOMINATORS = [1, 2, 4, 8, 16, 32] as const;
+export const MAX_NUMERATOR = 32;
+
+export function validTimeSignature({ numerator, denominator }: TimeSignature): boolean {
+	return (
+		Number.isInteger(numerator) &&
+		numerator >= 1 &&
+		numerator <= MAX_NUMERATOR &&
+		(DENOMINATORS as readonly number[]).includes(denominator)
+	);
+}
+
+const sameSignature = (a: MasterBar, b: MasterBar) =>
+	a.timeSignatureNumerator === b.timeSignatureNumerator &&
+	a.timeSignatureDenominator === b.timeSignatureDenominator &&
+	a.timeSignatureCommon === b.timeSignatureCommon;
+
+/**
+ * Sets the time signature from bar `at` up to the next change of time
+ * signature, as Guitar Pro does. The beats stay as they are; bars that no
+ * longer add up are marked.
+ */
+export function timeSignatureStep(
+	score: Score,
+	at: number,
+	signature: TimeSignature
+): ScoreStep | false {
+	if (!validTimeSignature(signature)) return false;
+	const first = score.masterBars[at];
+	if (
+		!first ||
+		(first.timeSignatureNumerator === signature.numerator &&
+			first.timeSignatureDenominator === signature.denominator &&
+			!first.timeSignatureCommon)
+	) {
+		return false;
+	}
+	const bars = [first];
+	for (let index = at + 1; index < score.masterBars.length; index++) {
+		if (!sameSignature(score.masterBars[index], first)) break;
+		bars.push(score.masterBars[index]);
+	}
+	const before = bars.map((bar) => ({
+		numerator: bar.timeSignatureNumerator,
+		denominator: bar.timeSignatureDenominator,
+		common: bar.timeSignatureCommon
+	}));
+	return {
+		apply() {
+			for (const bar of bars) {
+				bar.timeSignatureNumerator = signature.numerator;
+				bar.timeSignatureDenominator = signature.denominator;
+				bar.timeSignatureCommon = false;
+			}
+		},
+		revert() {
+			bars.forEach((bar, index) => {
+				bar.timeSignatureNumerator = before[index].numerator;
+				bar.timeSignatureDenominator = before[index].denominator;
+				bar.timeSignatureCommon = before[index].common;
+			});
+		},
+		firstBar: Math.max(0, at - 1)
+	};
+}
+
+// Tempo
+
+export const TEMPO_LIMITS = { min: 20, max: 400 } as const;
+/** alphaTab's tempo reference: the BPM counts quarter notes. */
+const QUARTER_REFERENCE = 2;
+
+/** The tempo in effect at the end of bar `bar` (the score's opening tempo before any change). */
+export function tempoAt(score: Score, bar: number): number {
+	let tempo = score.tempo;
+	for (let index = 0; index <= bar && index < score.masterBars.length; index++) {
+		const automations = score.masterBars[index].tempoAutomations;
+		if (automations.length > 0) tempo = automations[automations.length - 1].value;
+	}
+	return tempo;
+}
+
+/** The tempo at the start of bar `bar`. */
+export function tempoAtStart(score: Score, bar: number): number {
+	const own = score.masterBars[bar]?.tempoAutomations.find(
+		(automation) => automation.ratioPosition === 0
+	);
+	if (own) return own.value;
+	return bar === 0 ? score.tempo : tempoAt(score, bar - 1);
+}
+
+/**
+ * Sets the tempo at the start of bar `at`. A tempo equal to the one already
+ * in effect there removes the bar's own change (not on the first bar, which
+ * holds the song's tempo).
+ */
+export function tempoStep(score: Score, at: number, bpm: number): ScoreStep | false {
+	const masterBar = score.masterBars[at];
+	if (!masterBar || !Number.isFinite(bpm)) return false;
+	const tempo = Math.round(bpm);
+	if (tempo < TEMPO_LIMITS.min || tempo > TEMPO_LIMITS.max) return false;
+	const before = masterBar.tempoAutomations;
+	const own = before.find((automation) => automation.ratioPosition === 0);
+	if (own?.value === tempo) return false;
+	const inherited = at === 0 ? null : tempoAt(score, at - 1);
+	let after: alphaTab.model.Automation[];
+	if (inherited === tempo) {
+		if (!own) return false;
+		after = before.filter((automation) => automation !== own);
+	} else {
+		const automation = alphaTab.model.Automation.buildTempoAutomation(
+			false,
+			0,
+			tempo,
+			QUARTER_REFERENCE
+		);
+		after = [automation, ...before.filter((each) => each !== own)];
+	}
+	return {
+		apply() {
+			masterBar.tempoAutomations = after;
+		},
+		revert() {
+			masterBar.tempoAutomations = before;
+		},
+		firstBar: Math.max(0, at - 1)
+	};
+}
+
+// Repeats
+
+export const MAX_REPEAT_COUNT = 16;
+
+/** Starts a repeated section at bar `at`, or removes the start there. */
+export function repeatStartStep(score: Score, at: number): ScoreStep | false {
+	const masterBar = score.masterBars[at];
+	if (!masterBar) return false;
+	const before = masterBar.isRepeatStart;
+	return {
+		apply() {
+			masterBar.isRepeatStart = !before;
+		},
+		revert() {
+			masterBar.isRepeatStart = before;
+		},
+		firstBar: Math.max(0, at - 1)
+	};
+}
+
+/**
+ * Ends a repeated section at bar `at`, played `count` times in all (Guitar
+ * Pro's count); 0 removes the end.
+ */
+export function repeatEndStep(score: Score, at: number, count: number): ScoreStep | false {
+	const masterBar = score.masterBars[at];
+	if (!masterBar || !Number.isInteger(count)) return false;
+	if (count !== 0 && (count < 2 || count > MAX_REPEAT_COUNT)) return false;
+	const before = masterBar.repeatCount;
+	if (before === count) return false;
+	return {
+		apply() {
+			masterBar.repeatCount = count;
+		},
+		revert() {
+			masterBar.repeatCount = before;
+		},
+		firstBar: Math.max(0, at - 1)
+	};
+}
+
+/** What the page shows about the caret's bar. */
+export interface BarInfo {
+	numerator: number;
+	denominator: number;
+	/** The tempo at the bar's start. */
+	tempo: number;
+	/** Whether the bar has its own tempo change (always true for the first bar). */
+	tempoChange: boolean;
+	repeatStart: boolean;
+	/** How often the repeat ending here plays; 0 when none ends here. */
+	repeatCount: number;
+}
+
+export function barInfo(score: Score, bar: number): BarInfo {
+	const masterBar = score.masterBars[bar];
+	return {
+		numerator: masterBar.timeSignatureNumerator,
+		denominator: masterBar.timeSignatureDenominator,
+		tempo: tempoAtStart(score, bar),
+		tempoChange:
+			bar === 0 || masterBar.tempoAutomations.some((automation) => automation.ratioPosition === 0),
+		repeatStart: masterBar.isRepeatStart,
+		repeatCount: masterBar.repeatCount
+	};
+}

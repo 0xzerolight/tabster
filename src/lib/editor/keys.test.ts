@@ -56,6 +56,8 @@ describe('editor keys', () => {
 		expect(action('o')).toBe('ghostNote');
 		expect(action('i')).toBe('letRing');
 		expect(action('>', { shift: true })).toBe('accent');
+		expect(action('Insert', { shift: true })).toBe('insertBarBefore');
+		expect(action('Delete', { ctrl: true })).toBe('deleteBar');
 	});
 
 	it('runs a technique key, and a menu variant of it', () => {

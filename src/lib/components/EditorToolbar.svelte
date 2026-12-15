@@ -5,6 +5,12 @@
 	import { editorKeyLabel } from '#lib/editor/keys.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
 	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
+	import {
+		DENOMINATORS,
+		MAX_NUMERATOR,
+		MAX_REPEAT_COUNT,
+		TEMPO_LIMITS
+	} from '#lib/editor/structure.js';
 	import { BEND_AMOUNTS, BEND_SHAPES, HARMONICS, SLIDES } from '#lib/editor/techniques.js';
 
 	// The tab editor's bar, shown under the header while the editor is open:
@@ -25,6 +31,37 @@
 
 	let note = $state('');
 	let discarding = $state(false);
+	/** The bar dialog that is open: time signature, tempo or repeat end. */
+	let barDialog = $state<'time' | 'tempo' | 'repeat' | null>(null);
+	let numerator = $state(4);
+	let denominator = $state(4);
+	let tempo = $state(120);
+	let repeatCount = $state(2);
+
+	/** Opens a bar dialog from the Bar menu, filled in from the caret's bar. */
+	function openBarDialog(which: 'time' | 'tempo' | 'repeat') {
+		onclose();
+		const info = session.caret?.barInfo;
+		if (info) {
+			numerator = info.numerator;
+			denominator = info.denominator;
+			tempo = Math.round(info.tempo);
+			repeatCount = info.repeatCount || 2;
+		}
+		barDialog = which;
+	}
+
+	function submitBar(event: SubmitEvent) {
+		event.preventDefault();
+		if (barDialog === 'time') {
+			session.perform('timeSignature', { variant: { numerator, denominator } });
+		} else if (barDialog === 'tempo') {
+			session.perform('tempo', { value: tempo });
+		} else if (barDialog === 'repeat') {
+			session.perform('repeatEnd', { value: repeatCount });
+		}
+		barDialog = null;
+	}
 
 	const DURATION_SYMBOLS: Record<number, string> = {
 		1: '1',
@@ -35,6 +72,8 @@
 		32: '1/32',
 		64: '1/64'
 	};
+
+	const REPEAT_COUNTS = Array.from({ length: MAX_REPEAT_COUNT - 1 }, (_, index) => index + 2);
 
 	const DRAFT_TEXT = {
 		none: 'No changes',
@@ -105,6 +144,11 @@
 					? 'No note'
 					: `Fret ${caret.fret}${caret.tied ? ' (tied)' : ''}`}
 				{#if fillText}<span class="warning">· {fillText}</span>{/if}
+			</output>
+			<output class="caret muted" aria-label="Bar">
+				{caret.barInfo.numerator}/{caret.barInfo.denominator} · {Math.round(caret.barInfo.tempo)} BPM
+				{#if caret.barInfo.repeatStart}· Repeat start{/if}
+				{#if caret.barInfo.repeatCount}· Repeat ×{caret.barInfo.repeatCount}{/if}
 			</output>
 		{/if}
 		<div class="draft">
@@ -407,6 +451,56 @@
 					Delete beat
 				</button>
 			</div>
+			<div class="group" role="group" aria-label="Bars">
+				<Popover
+					title="Bar"
+					open={panel === 'bar'}
+					ontoggle={() => ontoggle('bar')}
+					{onclose}
+					label="Bar"
+					hint="Bars: insert, delete, time signature, tempo, repeats"
+				>
+					{#snippet button()}Bar ▾{/snippet}
+					<div class="menu">
+						<button
+							type="button"
+							title={hint('insertBarBefore')}
+							onclick={() => choose('insertBarBefore', undefined)}
+						>
+							Insert bar before
+						</button>
+						<button type="button" onclick={() => choose('insertBarAfter', undefined)}>
+							Insert bar after
+						</button>
+						<button
+							type="button"
+							class="danger"
+							title={hint('deleteBar')}
+							onclick={() => choose('deleteBar', undefined)}
+						>
+							Delete bar
+						</button>
+						<hr />
+						<button type="button" onclick={() => openBarDialog('time')}>Time signature…</button>
+						<button type="button" onclick={() => openBarDialog('tempo')}>Tempo…</button>
+						<hr />
+						<button
+							type="button"
+							aria-pressed={caret.barInfo.repeatStart}
+							onclick={() => choose('repeatStart', undefined)}
+						>
+							Repeat start
+						</button>
+						<button
+							type="button"
+							aria-pressed={caret.barInfo.repeatCount > 0}
+							onclick={() => openBarDialog('repeat')}
+						>
+							Repeat end…
+						</button>
+					</div>
+				</Popover>
+			</div>
 			<div class="group" role="group" aria-label="History">
 				<button
 					type="button"
@@ -431,6 +525,58 @@
 		<p class="failure problem" role="alert">{session.error}</p>
 	{/if}
 </section>
+
+{#if barDialog}
+	<Dialog
+		title={barDialog === 'time' ? 'Time signature' : barDialog === 'tempo' ? 'Tempo' : 'Repeat end'}
+		onclose={() => (barDialog = null)}
+	>
+		<form class="bar-form" onsubmit={submitBar}>
+			{#if barDialog === 'time'}
+				<p class="muted">From bar {caret?.bar} to the next change of time signature.</p>
+				<div class="row">
+					<label>
+						Beats
+						<input type="number" min="1" max={MAX_NUMERATOR} required bind:value={numerator} />
+					</label>
+					<label>
+						Note value
+						<select bind:value={denominator}>
+							{#each DENOMINATORS as value (value)}
+								<option {value}>{value}</option>
+							{/each}
+						</select>
+					</label>
+				</div>
+			{:else if barDialog === 'tempo'}
+				<label>
+					Beats per minute at bar {caret?.bar}
+					<input
+						type="number"
+						min={TEMPO_LIMITS.min}
+						max={TEMPO_LIMITS.max}
+						required
+						bind:value={tempo}
+					/>
+				</label>
+			{:else}
+				<label>
+					Times played, repeat ending at bar {caret?.bar}
+					<select bind:value={repeatCount}>
+						<option value={0}>No repeat end</option>
+						{#each REPEAT_COUNTS as count (count)}
+							<option value={count}>{count}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
+			<div class="buttons">
+				<button type="button" onclick={() => (barDialog = null)}>Cancel</button>
+				<button type="submit" class="primary">Apply</button>
+			</div>
+		</form>
+	</Dialog>
+{/if}
 
 {#if discarding}
 	<Dialog title="Discard the draft?" onclose={() => (discarding = false)}>
@@ -522,6 +668,27 @@
 
 	.menu button {
 		justify-content: flex-start;
+	}
+
+	hr {
+		width: 100%;
+		margin: 0.15rem 0;
+		border: 0;
+		border-top: 1px solid var(--border);
+	}
+
+	.bar-form p {
+		margin: 0;
+		font-size: 0.9rem;
+	}
+
+	.row {
+		display: flex;
+		gap: var(--gap);
+	}
+
+	.row label {
+		flex: 1;
 	}
 
 	.bends {

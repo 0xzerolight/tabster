@@ -1,0 +1,227 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
+import type { Editor } from './editor';
+import { barFill, type Score } from './model';
+import { barInfo, tempoAt } from './structure';
+import { describeScore, describeStaff, editorFor, guitarTex } from './testing';
+
+/** Puts the caret on a bar and beat (from 0) and a string as alphaTex counts it (1 the highest). */
+function at(editor: Editor, bar: number, beat = 0, string = 1): Editor {
+	editor.caret = { ...editor.caret, bar, beat, string: 7 - string };
+	return editor;
+}
+
+/** Every track's bars, so a change in one track's shape shows. */
+function everything(score: Score): string[] {
+	return score.tracks.map((track) =>
+		track.staves.map((staff) => `${staff.bars.length}: ${describeStaff(staff)}`).join(' / ')
+	);
+}
+
+const ode = () => editorFor(fixtureText('ode-to-joy'));
+
+function roundTrip(score: Score): Score {
+	const bytes = new alphaTab.exporter.Gp7Exporter().export(score, null);
+	return alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
+}
+
+describe('insert and delete bars', () => {
+	it('inserts an empty bar in every track, before or after the caret bar', () => {
+		const editor = at(ode(), 1, 2);
+		const original = everything(editor.score);
+		expect(editor.insertBar('after')).toMatchObject({ caret: { bar: 2, beat: 0 } });
+		expect(editor.score.masterBars).toHaveLength(9);
+		for (const track of editor.score.tracks) {
+			expect(track.staves[0].bars).toHaveLength(9);
+			expect(track.staves[0].bars[2].voices[0].beats[0].isEmpty).toBe(true);
+		}
+		expect(describeScore(editor.score, 0).split(' | ').slice(1, 4)).toEqual([
+			'4:3.1, 4:1.1, 4:0.1, 4:3.2',
+			'1:e',
+			'4:1.2, 4:1.2, 4:3.2, 4:0.1'
+		]);
+		at(editor, 0).insertBar('before');
+		expect(editor.score.masterBars).toHaveLength(10);
+		expect(describeScore(editor.score, 1).split(' | ').slice(0, 2)).toEqual([
+			'1:e',
+			'2:3.3, 2:3.3'
+		]);
+		// The song still starts at its tempo.
+		expect(editor.score.tempo).toBe(120);
+		expect(editor.score.masterBars[1].tempoAutomations).toHaveLength(0);
+
+		const inserted = everything(editor.score);
+		editor.undo();
+		editor.undo();
+		expect(everything(editor.score)).toEqual(original);
+		expect(editor.score.masterBars.map((bar) => bar.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+		editor.redo();
+		editor.redo();
+		expect(everything(editor.score)).toEqual(inserted);
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 0 });
+	});
+
+	it('gives a new bar the time signature of the bar it is inserted beside', () => {
+		const editor = at(editorFor(guitarTex('\\ts 3 4 :4 0.1 0.1 0.1 | \\ts 4 4 :1 0.1')), 0);
+		editor.insertBar('after');
+		expect(editor.score.masterBars.map((bar) => bar.timeSignatureNumerator)).toEqual([3, 3, 4]);
+	});
+
+	it('deletes the caret bar in every track and brings it back on undo', () => {
+		const editor = at(ode(), 3, 1);
+		const original = everything(editor.score);
+		const playbackStarts = () =>
+			editor.score.tracks[0].staves[0].bars[4].voices[0].beats.map(
+				(beat) => beat.absolutePlaybackStart
+			);
+		const before = playbackStarts();
+		expect(editor.deleteBar()).toMatchObject({ caret: { bar: 3, beat: 0 } });
+		expect(editor.score.masterBars).toHaveLength(7);
+		expect(editor.score.tracks.map((track) => track.staves[0].bars.length)).toEqual([7, 7, 7]);
+		expect(describeScore(editor.score, 0).split(' | ')[3]).toBe('4:0.1, 4:0.1, 4:1.1, 4:3.1');
+		editor.undo();
+		expect(everything(editor.score)).toEqual(original);
+		expect(playbackStarts()).toEqual(before);
+		editor.redo();
+		expect(editor.score.masterBars).toHaveLength(7);
+	});
+
+	it('keeps the opening tempo when the first bar goes, and never deletes the only bar', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | :1 3.1', '\\tempo 90')), 0);
+		expect(editor.score.tempo).toBe(90);
+		editor.deleteBar();
+		expect(editor.score.tempo).toBe(90);
+		expect(describeScore(editor.score)).toBe('1:3.1');
+		expect(editor.deleteBar()).toBeNull();
+		editor.undo();
+		expect(describeScore(editor.score)).toBe('1:0.1 | 1:3.1');
+		expect(editor.score.masterBars[0].tempoAutomations[0].value).toBe(90);
+		expect(editor.score.masterBars[1].tempoAutomations).toHaveLength(0);
+	});
+
+	it('mixes with note edits in one undo history', () => {
+		const editor = at(ode(), 0, 0);
+		const original = everything(editor.score);
+		editor.run('setFret', 5);
+		editor.insertBar('before');
+		editor.run('setFret', 7);
+		at(editor, 2, 1).run('rest');
+		editor.deleteBar();
+		const edited = everything(editor.score);
+		for (let step = 0; step < 5; step++) expect(editor.undo()).not.toBeNull();
+		expect(everything(editor.score)).toEqual(original);
+		for (let step = 0; step < 5; step++) expect(editor.redo()).not.toBeNull();
+		expect(everything(editor.score)).toEqual(edited);
+	});
+});
+
+describe('time signature', () => {
+	it('changes the bars up to the next change, and marks bars that no longer add up', () => {
+		const editor = at(
+			editorFor(
+				guitarTex(':4 0.1 0.1 0.1 0.1 | 0.1 0.1 0.1 0.1 | \\ts 3 4 0.1 0.1 0.1 | 0.1 0.1 0.1')
+			),
+			1
+		);
+		const signatures = () =>
+			editor.score.masterBars.map(
+				(bar) => `${bar.timeSignatureNumerator}/${bar.timeSignatureDenominator}`
+			);
+		expect(editor.setTimeSignature({ numerator: 6, denominator: 8 })).not.toBeNull();
+		expect(signatures()).toEqual(['4/4', '6/8', '3/4', '3/4']);
+		const bars = editor.score.tracks[0].staves[0].bars;
+		expect(barFill(bars[1])).toBe('long');
+		expect(editor.score.masterBars[2].start).toBe(3840 + 2880);
+		expect(editor.setTimeSignature({ numerator: 6, denominator: 8 })).toBeNull();
+		expect(editor.setTimeSignature({ numerator: 0, denominator: 4 })).toBeNull();
+		expect(editor.setTimeSignature({ numerator: 4, denominator: 3 })).toBeNull();
+		editor.undo();
+		expect(signatures()).toEqual(['4/4', '4/4', '3/4', '3/4']);
+		at(editor, 2).setTimeSignature({ numerator: 2, denominator: 2 });
+		expect(signatures()).toEqual(['4/4', '4/4', '2/2', '2/2']);
+		expect(barInfo(editor.score, 3)).toMatchObject({ numerator: 2, denominator: 2 });
+	});
+});
+
+describe('tempo', () => {
+	it('sets the tempo at a bar, and removes a change that matches the tempo before it', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | :1 0.1 | :1 0.1')), 1);
+		expect(editor.setTempo(90)).not.toBeNull();
+		expect(barInfo(editor.score, 1)).toMatchObject({ tempo: 90, tempoChange: true });
+		expect(barInfo(editor.score, 2)).toMatchObject({ tempo: 90, tempoChange: false });
+		expect(tempoAt(editor.score, 0)).toBe(120);
+		expect(editor.setTempo(90)).toBeNull();
+		expect(editor.setTempo(10)).toBeNull();
+		expect(editor.setTempo(500)).toBeNull();
+		editor.setTempo(120);
+		expect(editor.score.masterBars[1].tempoAutomations).toHaveLength(0);
+		editor.undo();
+		expect(barInfo(editor.score, 1).tempo).toBe(90);
+		// The first bar holds the song's tempo.
+		at(editor, 0).setTempo(100);
+		expect(editor.score.tempo).toBe(100);
+		expect(barInfo(editor.score, 0)).toMatchObject({ tempo: 100, tempoChange: true });
+		editor.undo();
+		editor.undo();
+		expect(editor.score.masterBars.map((bar) => bar.tempoAutomations.length)).toEqual([1, 0, 0]);
+	});
+});
+
+describe('repeats', () => {
+	it('starts and ends repeats; the synthesizer plays the section again', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | :1 1.1 | :1 3.1')), 1);
+		editor.toggleRepeatStart();
+		at(editor, 2).setRepeatEnd(3);
+		expect(barInfo(editor.score, 1)).toMatchObject({ repeatStart: true, repeatCount: 0 });
+		expect(barInfo(editor.score, 2)).toMatchObject({ repeatStart: false, repeatCount: 3 });
+		expect(editor.score.masterBars[1].repeatGroup).toBe(editor.score.masterBars[2].repeatGroup);
+		expect(editor.setRepeatEnd(1)).toBeNull();
+		expect(editor.setRepeatEnd(3)).toBeNull();
+
+		const midi = new alphaTab.midi.MidiFile();
+		const generator = new alphaTab.midi.MidiFileGenerator(
+			editor.score,
+			null,
+			new alphaTab.midi.AlphaSynthMidiFileHandler(midi)
+		);
+		generator.generate();
+		// Bar 1 once, bars 2 and 3 three times: seven whole notes.
+		expect(
+			midi.tracks
+				.flatMap((track) => track.events)
+				.filter((e) => e.type === alphaTab.midi.MidiEventType.NoteOn)
+		).toHaveLength(7);
+
+		editor.setRepeatEnd(0);
+		expect(barInfo(editor.score, 2).repeatCount).toBe(0);
+		editor.undo();
+		editor.undo();
+		at(editor, 1).toggleRepeatStart();
+		expect(editor.score.masterBars.some((bar) => bar.isRepeatStart || bar.repeatCount)).toBe(false);
+		editor.undo();
+		expect(barInfo(editor.score, 1).repeatStart).toBe(true);
+	});
+});
+
+describe('Guitar Pro round trip of the bar structure', () => {
+	it('keeps inserted bars, time signatures, tempo changes and repeats', () => {
+		const editor = at(ode(), 1);
+		editor.insertBar('after');
+		editor.setTimeSignature({ numerator: 3, denominator: 4 });
+		editor.setTempo(80);
+		editor.toggleRepeatStart();
+		at(editor, 4).setRepeatEnd(2);
+		const reread = roundTrip(editor.score);
+		expect(reread.masterBars).toHaveLength(9);
+		expect(reread.masterBars.map((bar) => bar.timeSignatureNumerator)).toEqual([
+			4, 4, 3, 3, 3, 3, 3, 3, 3
+		]);
+		expect(barInfo(reread, 2)).toMatchObject({ tempo: 80, repeatStart: true });
+		expect(barInfo(reread, 4).repeatCount).toBe(2);
+		expect(reread.tempo).toBe(120);
+		// An empty bar's placeholder beat comes back as a quarter: still an empty bar.
+		const bars = (score: Score) => describeScore(score, 0).replace(/\d+:e/g, 'e');
+		expect(bars(reread)).toBe(bars(editor.score));
+	});
+});

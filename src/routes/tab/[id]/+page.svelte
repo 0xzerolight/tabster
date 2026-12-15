@@ -9,6 +9,7 @@
 	import TrackPicker from '#lib/components/TrackPicker.svelte';
 	import { editorBindingFor } from '#lib/editor/keys.js';
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
+	import type { BarInfo } from '#lib/editor/structure.js';
 	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
 	import { createSaver, type SaveState } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
@@ -184,6 +185,12 @@
 		run(binding.action, player);
 	}
 
+	/** The caret bar's repeat marks for tests: "start", "end:3", "start end:2". */
+	const repeatText = (info: BarInfo) =>
+		[info.repeatStart ? 'start' : '', info.repeatCount ? `end:${info.repeatCount}` : '']
+			.filter(Boolean)
+			.join(' ');
+
 	const minutes = (ms: number) => {
 		const seconds = Math.max(0, Math.floor(ms / 1000));
 		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -224,6 +231,12 @@
 	data-caret-fret={session?.caret?.fret ?? ''}
 	data-caret-duration={session?.caret?.duration ?? ''}
 	data-caret-techniques={session?.caret?.techniques.join(' ') ?? ''}
+	data-caret-time-signature={session?.caret
+		? `${session.caret.barInfo.numerator}/${session.caret.barInfo.denominator}`
+		: ''}
+	data-caret-tempo={session?.caret?.barInfo.tempo ?? ''}
+	data-caret-repeat={session?.caret ? repeatText(session.caret.barInfo) : ''}
+	data-bar-count={player?.status.barCount ?? 0}
 	data-draft={session?.draftState ?? (data.draft ? 'saved' : 'none')}
 	data-source={session?.source ?? 'revision'}
 	data-revision={session?.revision.number ?? tab.revision.number}

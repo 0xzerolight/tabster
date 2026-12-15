@@ -29,6 +29,17 @@ import {
 	type Staff
 } from './model';
 import { captureBars, restoreBars, type BarsSnapshot } from './snapshot';
+import {
+	deleteBarStep,
+	insertBarStep,
+	refinishScore,
+	repeatEndStep,
+	repeatStartStep,
+	tempoStep,
+	timeSignatureStep,
+	type ScoreStep,
+	type TimeSignature
+} from './structure';
 
 export type { Change } from './history';
 
@@ -75,12 +86,37 @@ class BarsEdit implements HistoryEntry {
 	}
 }
 
+/** A change to the score's shape: the step (structure.ts) and the carets around it. */
+class ScoreEdit implements HistoryEntry {
+	constructor(
+		readonly score: Score,
+		readonly settings: Settings | null,
+		readonly step: ScoreStep,
+		readonly caretBefore: Caret,
+		readonly caretAfter: Caret
+	) {}
+
+	undo(): Change {
+		this.step.revert();
+		refinishScore(this.score, this.settings);
+		return { firstBar: this.step.firstBar, caret: this.caretBefore, tracks: this.step.tracks };
+	}
+
+	redo(): Change {
+		this.step.apply();
+		refinishScore(this.score, this.settings);
+		return { firstBar: this.step.firstBar, caret: this.caretAfter, tracks: this.step.tracks };
+	}
+}
+
 export type Direction = 'left' | 'right' | 'up' | 'down';
 
 /** A caret move or a score change: `firstBar` is null when only the caret moved. */
 export interface EditorChange {
 	caret: Caret;
 	firstBar: number | null;
+	/** Whether tracks were added, removed or changed. */
+	tracks?: boolean;
 }
 
 export class Editor {
@@ -198,6 +234,51 @@ export class Editor {
 		return { caret: next, firstBar: null };
 	}
 
+	/**
+	 * Applies a change to the score's shape (a step from structure.ts) and
+	 * records it for undo. Null when there is nothing to change.
+	 */
+	change(step: ScoreStep | false): Change | null {
+		this.#forgetDigit();
+		if (!step) return null;
+		const caretBefore = this.caret;
+		step.apply();
+		refinishScore(this.score, this.#settings);
+		this.caret = this.#settle(step.caret ?? this.caret);
+		this.history.push(new ScoreEdit(this.score, this.#settings, step, caretBefore, this.caret));
+		return { firstBar: step.firstBar, caret: this.caret, tracks: step.tracks };
+	}
+
+	/** Inserts an empty bar in every track, before or after the caret's bar. */
+	insertBar(where: 'before' | 'after'): Change | null {
+		return this.change(insertBarStep(this.score, this.caret, where));
+	}
+
+	/** Deletes the caret's bar in every track (never the only bar). */
+	deleteBar(): Change | null {
+		return this.change(deleteBarStep(this.score, this.caret));
+	}
+
+	/** Sets the time signature from the caret's bar to the next change. */
+	setTimeSignature(signature: TimeSignature): Change | null {
+		return this.change(timeSignatureStep(this.score, this.caret.bar, signature));
+	}
+
+	/** Sets the tempo at the start of the caret's bar. */
+	setTempo(bpm: number): Change | null {
+		return this.change(tempoStep(this.score, this.caret.bar, bpm));
+	}
+
+	/** Starts a repeat at the caret's bar, or removes it. */
+	toggleRepeatStart(): Change | null {
+		return this.change(repeatStartStep(this.score, this.caret.bar));
+	}
+
+	/** Ends a repeat at the caret's bar, played `count` times; 0 removes it. */
+	setRepeatEnd(count: number): Change | null {
+		return this.change(repeatEndStep(this.score, this.caret.bar, count));
+	}
+
 	undo(): Change | null {
 		this.#forgetDigit();
 		return this.#apply(this.history.undo());
@@ -210,9 +291,17 @@ export class Editor {
 
 	#apply(change: Change | null): Change | null {
 		if (!change) return null;
-		const staff = editableStaff(this.score.tracks[change.caret.track]);
-		this.caret = staff ? clampCaret(staff, change.caret) : change.caret;
+		this.caret = this.#settle(change.caret);
 		return { ...change, caret: this.caret };
+	}
+
+	/** The caret kept inside the score: on an existing track and bar, and its beats and strings. */
+	#settle(caret: Caret): Caret {
+		const track = Math.min(Math.max(0, caret.track), this.score.tracks.length - 1);
+		const staff = editableStaff(this.score.tracks[track]);
+		if (staff) return clampCaret(staff, { ...caret, track });
+		const bar = Math.min(Math.max(0, caret.bar), this.score.masterBars.length - 1);
+		return { ...caret, track, bar };
 	}
 
 	#forgetDigit(): void {

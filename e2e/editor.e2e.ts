@@ -242,3 +242,61 @@ test('adds techniques with keys and from the menus, and undoes them', async ({ p
 	await expect(notation(page).locator('text', { hasText: /^full$/ })).toHaveCount(0);
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
 });
+
+test('inserts and deletes bars, and sets time signature, tempo and repeats', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-bar-count', '8');
+	const barMenu = async (item: string) => {
+		await editorBar(page).getByRole('button', { name: 'Bar', exact: true }).click();
+		await page.getByRole('dialog', { name: 'Bar' }).getByRole('button', { name: item }).click();
+	};
+
+	await redraw(page, () => barMenu('Insert bar after'));
+	await expect(player(page)).toHaveAttribute('data-bar-count', '9');
+	await expect(player(page)).toHaveAttribute('data-caret', '2:1:1');
+	await redraw(page, () => page.keyboard.press('7'));
+	await expect(fret(page, 7)).toHaveCount(1);
+
+	// Ctrl+Delete deletes the bar in every track; Shift+Insert inserts one before the caret's.
+	await redraw(page, () => page.keyboard.press('Control+Delete'));
+	await expect(player(page)).toHaveAttribute('data-bar-count', '8');
+	await expect(fret(page, 7)).toHaveCount(0);
+	await redraw(page, () => page.keyboard.press('Shift+Insert'));
+	await expect(player(page)).toHaveAttribute('data-bar-count', '9');
+	await expect(player(page)).toHaveAttribute('data-caret', '2:1:1');
+
+	await barMenu('Time signature…');
+	const time = page.getByRole('dialog', { name: 'Time signature' });
+	await time.getByRole('spinbutton', { name: 'Beats' }).fill('3');
+	await time.getByRole('combobox', { name: 'Note value' }).selectOption('4');
+	await redraw(page, () => time.getByRole('button', { name: 'Apply' }).click());
+	await expect(player(page)).toHaveAttribute('data-caret-time-signature', '3/4');
+
+	await barMenu('Tempo…');
+	const tempo = page.getByRole('dialog', { name: 'Tempo' });
+	await tempo.getByRole('spinbutton').fill('90');
+	await redraw(page, () => tempo.getByRole('button', { name: 'Apply' }).click());
+	await expect(player(page)).toHaveAttribute('data-caret-tempo', '90');
+
+	await redraw(page, () => barMenu('Repeat start'));
+	await barMenu('Repeat end…');
+	const repeat = page.getByRole('dialog', { name: 'Repeat end' });
+	await repeat.getByRole('combobox').selectOption('3');
+	await redraw(page, () => repeat.getByRole('button', { name: 'Apply' }).click());
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'start end:3');
+
+	for (let step = 0; step < 4; step++) {
+		await redraw(page, () => page.keyboard.press('Control+z'));
+	}
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', '');
+	await expect(player(page)).toHaveAttribute('data-caret-tempo', '120');
+	await expect(player(page)).toHaveAttribute('data-caret-time-signature', '4/4');
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-bar-count', '8');
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+});

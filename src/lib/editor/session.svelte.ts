@@ -23,6 +23,7 @@ import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
 import { Editor, type EditorChange } from './editor';
 import { barFill, stringCount, type BarFill, type Beat, type Duration } from './model';
+import { barInfo, type BarInfo } from './structure';
 import { techniquesOf } from './techniques';
 
 /** What the page shows about the caret. Bar, beat and string count from 1; string 1 is the highest. */
@@ -41,6 +42,8 @@ export interface CaretView {
 	fill: BarFill;
 	/** The techniques on the caret's note and beat ("hammer", "slide:shift"...; see techniques.ts). */
 	techniques: string[];
+	/** The caret's bar: time signature, tempo and repeats. */
+	barInfo: BarInfo;
 }
 
 export interface CaretRects {
@@ -58,7 +61,8 @@ export const EDITOR_PANELS = [
 	'bend',
 	'vibrato',
 	'harmonic',
-	'accent'
+	'accent',
+	'bar'
 ] as const;
 export type EditorPanel = (typeof EDITOR_PANELS)[number];
 
@@ -386,7 +390,8 @@ export class EditorSession {
 				triplet: beat.hasTuplet,
 				rest: !beat.isEmpty && beat.notes.length === 0,
 				fill: barFill(staff.bars[caret.bar]),
-				techniques: techniquesOf(beat, note)
+				techniques: techniquesOf(beat, note),
+				barInfo: barInfo(editor.score, caret.bar)
 			};
 		}
 		this.#measure();

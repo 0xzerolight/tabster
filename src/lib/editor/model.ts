@@ -191,6 +191,13 @@ function* notesOf(staff: Staff): Generator<Note> {
  * finishes the staff again. Call after any change to the staff's beats or notes.
  */
 export function refinish(staff: Staff, settings: Settings | null): void {
+	clearDerived(staff);
+	// A shared data bag makes alphaTab resolve ties again (without one it skips them).
+	staff.finish(settings as Settings, new Map());
+}
+
+/** Clears what alphaTab derives from positions on every beat and note of the staff (see refinish). */
+export function clearDerived(staff: Staff): void {
 	const live = new Set(notesOf(staff));
 	for (const bar of staff.bars) {
 		for (const voice of bar.voices) {
@@ -216,8 +223,6 @@ export function refinish(staff: Staff, settings: Settings | null): void {
 			});
 		}
 	}
-	// A shared data bag makes alphaTab resolve ties again (without one it skips them).
-	staff.finish(settings as Settings, new Map());
 }
 
 function clearDerivedLinks(note: Note, live: Set<Note>): void {

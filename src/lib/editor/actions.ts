@@ -4,6 +4,7 @@
 
 import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
+import type { TimeSignature } from './structure';
 import type { AccentKind, BendSpec, HarmonicKind, SlideKind, VibratoKind } from './techniques';
 
 export interface ActionInput {
@@ -67,6 +68,22 @@ export const EDITOR_ACTIONS = {
 		label: 'Accent',
 		run: (editor, { variant }) => editor.run('accent', (variant as AccentKind) ?? 'normal')
 	},
+	insertBarBefore: {
+		label: 'Insert a bar before this one',
+		run: (editor) => editor.insertBar('before')
+	},
+	insertBarAfter: {
+		label: 'Insert a bar after this one',
+		run: (editor) => editor.insertBar('after')
+	},
+	deleteBar: { label: 'Delete the bar (in every track)', run: (editor) => editor.deleteBar() },
+	timeSignature: {
+		label: 'Time signature',
+		run: (editor, { variant }) => editor.setTimeSignature(variant as TimeSignature)
+	},
+	tempo: { label: 'Tempo', run: (editor, { value = 0 }) => editor.setTempo(value) },
+	repeatStart: { label: 'Repeat start', run: (editor) => editor.toggleRepeatStart() },
+	repeatEnd: { label: 'Repeat end', run: (editor, { value = 0 }) => editor.setRepeatEnd(value) },
 	undo: { label: 'Undo', run: (editor) => editor.undo() },
 	redo: { label: 'Redo', run: (editor) => editor.redo() },
 	left: { label: 'Previous beat', run: (editor) => editor.move('left') },

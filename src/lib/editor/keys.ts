@@ -45,6 +45,8 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: '/', shift: 'any', action: 'triplet', label: '/' },
 	{ key: 'Insert', ctrl: true, action: 'insertBeat', label: 'Ctrl+Insert' },
 	{ key: 'Delete', shift: true, action: 'deleteBeat', label: 'Shift+Delete' },
+	{ key: 'Insert', shift: true, action: 'insertBarBefore', label: 'Shift+Insert' },
+	{ key: 'Delete', ctrl: true, action: 'deleteBar', label: 'Ctrl+Delete' },
 	{ key: 'h', action: 'hammer', label: 'H' },
 	{ key: 's', action: 'slide', label: 'S' },
 	{ key: 's', shift: true, action: 'legatoSlide', label: 'Shift+S' },

@@ -1,7 +1,7 @@
 // Undo and redo, to any depth within the session. An entry knows how to undo
-// and redo itself and reports what changed; `BarsEdit` (editor.ts) is the one
-// every command in this stage uses. A command that changes the score's shape
-// (bars, tracks) can add its own kind of entry.
+// and redo itself and reports what changed: `BarsEdit` (editor.ts) for the
+// commands that change one staff's beats, `ScoreEdit` for changes to the
+// score's shape (bars, time signatures, tempo, repeats, tracks; structure.ts).
 
 import type { Caret } from './caret';
 
@@ -11,6 +11,8 @@ export interface Change {
 	firstBar: number;
 	/** Where the caret is afterwards. */
 	caret: Caret;
+	/** Whether tracks were added, removed or changed: everything is redrawn. */
+	tracks?: boolean;
 }
 
 export interface HistoryEntry {
