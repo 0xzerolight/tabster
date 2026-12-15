@@ -1,0 +1,114 @@
+// The player state endpoints, called directly with a Request on a temp library.
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
+import { useLibrary, type Library } from '#lib/server/library.js';
+import { importFile } from '#lib/server/tabs.js';
+import { createTestLibrary, fixtureBytes, type TestLibrary } from '#lib/server/testing.js';
+import * as preferences from './preferences/player/+server';
+import * as state from './tabs/[id]/state/+server';
+
+let test: TestLibrary;
+let library: Library;
+
+beforeEach(() => {
+	test = createTestLibrary();
+	library = test.library;
+	useLibrary(library);
+});
+
+afterEach(() => {
+	useLibrary(null);
+	test.cleanup();
+});
+
+function event<E>(request: Request, params: Record<string, string> = {}): E {
+	return { request, params, url: new URL(request.url) } as unknown as E;
+}
+
+const patch = (body: unknown, type = 'application/json'): RequestInit => ({
+	method: 'PATCH',
+	headers: { 'content-type': type },
+	body: typeof body === 'string' ? body : JSON.stringify(body)
+});
+
+function tabState(id: string | number, init?: RequestInit) {
+	const request = new Request(`http://localhost/api/tabs/${id}/state`, init);
+	const params = { id: String(id) };
+	return Promise.resolve(
+		init?.method === 'PATCH'
+			? state.PATCH(event<Parameters<typeof state.PATCH>[0]>(request, params))
+			: state.GET(event<Parameters<typeof state.GET>[0]>(request, params))
+	);
+}
+
+function playerPreferences(init?: RequestInit) {
+	const request = new Request('http://localhost/api/preferences/player', init);
+	return Promise.resolve(
+		init?.method === 'PATCH'
+			? preferences.PATCH(event<Parameters<typeof preferences.PATCH>[0]>(request))
+			: preferences.GET(event<Parameters<typeof preferences.GET>[0]>(request))
+	);
+}
+
+function newTab(): number {
+	const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+	if (result.status !== 'imported') throw new Error(result.status);
+	return result.tab.id;
+}
+
+describe('GET/PATCH /api/tabs/[id]/state', () => {
+	it('answers the defaults, then the saved state', async () => {
+		const id = newTab();
+		const before = await tabState(id);
+		expect(before.status).toBe(200);
+		expect(await before.json()).toEqual(DEFAULT_TAB_STATE);
+
+		const saved = await tabState(id, patch({ speed: 70, track: 1 }));
+		expect(saved.status).toBe(200);
+		expect(await saved.json()).toEqual({ ...DEFAULT_TAB_STATE, speed: 70, track: 1 });
+		expect(await (await tabState(id)).json()).toEqual({
+			...DEFAULT_TAB_STATE,
+			speed: 70,
+			track: 1
+		});
+	});
+
+	it('refuses invalid changes with the reason', async () => {
+		const id = newTab();
+		const response = await tabState(id, patch({ speed: 10 }));
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({
+			message: 'speed must be a whole number from 25 to 200.'
+		});
+		expect((await tabState(id, patch('{nope'))).status).toBe(400);
+		expect((await tabState(id, patch({ speed: 50 }, 'text/plain'))).status).toBe(415);
+	});
+
+	it('answers 404 for an unknown tab and 400 for a bad id', async () => {
+		expect((await tabState(999)).status).toBe(404);
+		expect((await tabState(999, patch({ speed: 50 }))).status).toBe(404);
+		expect((await tabState('abc')).status).toBe(400);
+		expect((await tabState('abc', patch({ speed: 50 }))).status).toBe(400);
+	});
+});
+
+describe('GET/PATCH /api/preferences/player', () => {
+	it('answers the defaults, then the saved preferences', async () => {
+		expect(await (await playerPreferences()).json()).toEqual(DEFAULT_PREFERENCES);
+		const saved = await playerPreferences(patch({ countIn: true, masterVolume: 40 }));
+		expect(saved.status).toBe(200);
+		expect(await saved.json()).toEqual({ ...DEFAULT_PREFERENCES, countIn: true, masterVolume: 40 });
+		expect(await (await playerPreferences()).json()).toMatchObject({ countIn: true });
+	});
+
+	it('refuses invalid changes with the reason', async () => {
+		const response = await playerPreferences(patch({ layout: 'grid' }));
+		expect(response.status).toBe(400);
+		expect(await response.json()).toEqual({
+			message: 'layout must be one of "page", "horizontal".'
+		});
+		expect((await playerPreferences(patch({ zoom: 100 }, 'text/plain'))).status).toBe(415);
+		expect((await playerPreferences(patch('not json'))).status).toBe(400);
+	});
+});

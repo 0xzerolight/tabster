@@ -1,0 +1,135 @@
+// What the player remembers, saved on the server (single-user, so every
+// browser sees the same): per tab, the shown track, speed, pitch and notation;
+// globally, the player preferences. Shared by the server (validation, storage)
+// and the browser (defaults, limits). To remember something new, add a field
+// to the interface, its default and its rule below: storage is a JSON
+// document, so no migration is needed.
+
+export type Notation = 'tab' | 'score' | 'both';
+export type Layout = 'page' | 'horizontal';
+
+export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
+export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
+
+export const SPEED_LIMITS = { min: 25, max: 200 } as const;
+export const PITCH_LIMITS = { min: -12, max: 12 } as const;
+export const ZOOM_LIMITS = { min: 50, max: 200 } as const;
+export const VOLUME_LIMITS = { min: 0, max: 100 } as const;
+/** No real tab has this many tracks; it only bounds what the server stores. */
+export const MAX_TRACK_INDEX = 999;
+
+/** Per-tab player state: `GET/PATCH /api/tabs/[id]/state`. */
+export interface TabState {
+	/** Index of the shown track in the score; the player falls back to 0 if it is gone. */
+	track: number;
+	/** Playback speed in percent; the pitch does not change with it. */
+	speed: number;
+	/** Pitch shift in semitones for every track but percussion; the notation is unchanged. */
+	pitch: number;
+	/** Tablature, standard notation ("sheet"), or both. */
+	notation: Notation;
+}
+
+/** Global player preferences: `GET/PATCH /api/preferences/player`. */
+export interface PlayerPreferences {
+	metronome: boolean;
+	countIn: boolean;
+	layout: Layout;
+	/** Notation scale in percent. */
+	zoom: number;
+	/** Master volume in percent. */
+	masterVolume: number;
+}
+
+export const DEFAULT_TAB_STATE: TabState = { track: 0, speed: 100, pitch: 0, notation: 'tab' };
+
+export const DEFAULT_PREFERENCES: PlayerPreferences = {
+	metronome: false,
+	countIn: false,
+	layout: 'page',
+	zoom: 100,
+	masterVolume: 100
+};
+
+/** Checks one field's value; `describe` completes "<field> must be ...". */
+interface Rule {
+	check: (value: unknown) => boolean;
+	describe: string;
+}
+
+const whole = (min: number, max: number): Rule => ({
+	check: (value) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max,
+	describe: `a whole number from ${min} to ${max}`
+});
+
+const oneOf = (values: readonly string[]): Rule => ({
+	check: (value) => typeof value === 'string' && values.includes(value),
+	describe: `one of ${values.map((value) => `"${value}"`).join(', ')}`
+});
+
+const flag: Rule = { check: (value) => typeof value === 'boolean', describe: 'true or false' };
+
+export type Rules<T> = { readonly [K in keyof T]: Rule };
+
+export const TAB_STATE_RULES: Rules<TabState> = {
+	track: whole(0, MAX_TRACK_INDEX),
+	speed: whole(SPEED_LIMITS.min, SPEED_LIMITS.max),
+	pitch: whole(PITCH_LIMITS.min, PITCH_LIMITS.max),
+	notation: oneOf(NOTATIONS)
+};
+
+export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
+	metronome: flag,
+	countIn: flag,
+	layout: oneOf(LAYOUTS),
+	zoom: whole(ZOOM_LIMITS.min, ZOOM_LIMITS.max),
+	masterVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max)
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Checks a PATCH body: an object with at least one known field, each valid.
+ * Returns the patch or the problem, phrased for the API's `{ message }`.
+ */
+export function validatePatch<T extends object>(
+	rules: Rules<T>,
+	body: unknown
+): { patch: Partial<T> } | { error: string } {
+	if (!isObject(body)) return { error: 'The body must be a JSON object.' };
+	const names = Object.keys(rules);
+	const patch: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(body)) {
+		const rule = (rules as Record<string, Rule | undefined>)[key];
+		if (!rule || !Object.hasOwn(rules, key)) {
+			return { error: `Unknown field "${key}"; the fields are ${names.join(', ')}.` };
+		}
+		if (!rule.check(value)) return { error: `${key} must be ${rule.describe}.` };
+		patch[key] = value;
+	}
+	if (Object.keys(patch).length === 0) {
+		return { error: `Nothing to change: send any of ${names.join(', ')}.` };
+	}
+	return { patch: patch as Partial<T> };
+}
+
+/**
+ * A stored document read back: each valid field kept, anything missing,
+ * invalid or unknown replaced by the defaults. Never throws, so a document
+ * from an older or newer version still loads.
+ */
+export function readState<T extends object>(rules: Rules<T>, defaults: T, stored: unknown): T {
+	const result = { ...defaults } as Record<string, unknown>;
+	if (!isObject(stored)) return result as T;
+	for (const key of Object.keys(rules)) {
+		const rule = (rules as Record<string, Rule>)[key];
+		if (Object.hasOwn(stored, key) && rule.check(stored[key])) result[key] = stored[key];
+	}
+	return result as T;
+}
+
+/** A number clamped to whole values within the limits. */
+export function clampWhole(value: number, limits: { min: number; max: number }): number {
+	return Math.min(limits.max, Math.max(limits.min, Math.round(value)));
+}

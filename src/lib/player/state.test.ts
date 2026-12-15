@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import {
+	clampWhole,
+	DEFAULT_PREFERENCES,
+	DEFAULT_TAB_STATE,
+	PREFERENCE_RULES,
+	readState,
+	TAB_STATE_RULES,
+	validatePatch
+} from './state';
+
+describe('validatePatch', () => {
+	it('accepts any valid subset of the fields', () => {
+		expect(validatePatch(TAB_STATE_RULES, { speed: 75 })).toEqual({ patch: { speed: 75 } });
+		expect(validatePatch(TAB_STATE_RULES, { track: 2, pitch: -3, notation: 'both' })).toEqual({
+			patch: { track: 2, pitch: -3, notation: 'both' }
+		});
+		expect(
+			validatePatch(PREFERENCE_RULES, { metronome: true, layout: 'horizontal', zoom: 150 })
+		).toEqual({ patch: { metronome: true, layout: 'horizontal', zoom: 150 } });
+	});
+
+	it('takes the limits themselves', () => {
+		expect(validatePatch(TAB_STATE_RULES, { speed: 25, pitch: 12 })).toHaveProperty('patch');
+		expect(validatePatch(TAB_STATE_RULES, { speed: 200, pitch: -12 })).toHaveProperty('patch');
+		expect(validatePatch(PREFERENCE_RULES, { masterVolume: 0, zoom: 50 })).toHaveProperty('patch');
+	});
+
+	it.each([
+		[{ speed: 24 }, 'speed must be a whole number from 25 to 200.'],
+		[{ speed: 201 }, 'speed must be a whole number from 25 to 200.'],
+		[{ speed: 62.5 }, 'speed must be a whole number from 25 to 200.'],
+		[{ speed: '100' }, 'speed must be a whole number from 25 to 200.'],
+		[{ pitch: 13 }, 'pitch must be a whole number from -12 to 12.'],
+		[{ track: -1 }, 'track must be a whole number from 0 to 999.'],
+		[{ notation: 'sheet' }, 'notation must be one of "tab", "score", "both".']
+	])('refuses %j', (body, error) => {
+		expect(validatePatch(TAB_STATE_RULES, body)).toEqual({ error });
+	});
+
+	it('refuses wrong preference values', () => {
+		expect(validatePatch(PREFERENCE_RULES, { metronome: 1 })).toEqual({
+			error: 'metronome must be true or false.'
+		});
+		expect(validatePatch(PREFERENCE_RULES, { layout: 'grid' })).toEqual({
+			error: 'layout must be one of "page", "horizontal".'
+		});
+		expect(validatePatch(PREFERENCE_RULES, { masterVolume: 101 })).toEqual({
+			error: 'masterVolume must be a whole number from 0 to 100.'
+		});
+	});
+
+	it('refuses unknown fields, empty patches and non-objects', () => {
+		expect(validatePatch(TAB_STATE_RULES, { tempo: 90 })).toEqual({
+			error: 'Unknown field "tempo"; the fields are track, speed, pitch, notation.'
+		});
+		expect(validatePatch(TAB_STATE_RULES, { toString: 1 })).toHaveProperty('error');
+		expect(validatePatch(TAB_STATE_RULES, {})).toEqual({
+			error: 'Nothing to change: send any of track, speed, pitch, notation.'
+		});
+		for (const body of [null, [], 'speed', 3]) {
+			expect(validatePatch(TAB_STATE_RULES, body)).toEqual({
+				error: 'The body must be a JSON object.'
+			});
+		}
+	});
+});
+
+describe('readState', () => {
+	it('fills what is missing with the defaults', () => {
+		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, undefined)).toEqual(DEFAULT_TAB_STATE);
+		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { speed: 60 })).toEqual({
+			...DEFAULT_TAB_STATE,
+			speed: 60
+		});
+	});
+
+	it('drops invalid and unknown stored fields instead of failing', () => {
+		expect(
+			readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, {
+				zoom: 9000,
+				metronome: true,
+				retired: 'x'
+			})
+		).toEqual({ ...DEFAULT_PREFERENCES, metronome: true });
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, 'garbage')).toEqual(
+			DEFAULT_PREFERENCES
+		);
+	});
+
+	it('returns a copy, never the defaults object', () => {
+		const state = readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, null);
+		state.speed = 50;
+		expect(DEFAULT_TAB_STATE.speed).toBe(100);
+	});
+});
+
+describe('clampWhole', () => {
+	it('rounds and clamps', () => {
+		expect(clampWhole(62.4, { min: 25, max: 200 })).toBe(62);
+		expect(clampWhole(10, { min: 25, max: 200 })).toBe(25);
+		expect(clampWhole(500, { min: 25, max: 200 })).toBe(200);
+	});
+});
