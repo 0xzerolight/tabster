@@ -97,6 +97,20 @@ export interface TabPatch {
 	album?: string;
 }
 
+/**
+ * The editor's unsaved work on a tab (`PUT /api/tabs/[id]/draft`): a Guitar Pro
+ * 7 file that becomes the tab's next revision when saved.
+ */
+export interface Draft {
+	tabId: number;
+	/** File size in bytes. */
+	size: number;
+	/** The revision the editing started from; null once that revision is deleted. */
+	baseRevisionId: number | null;
+	/** ISO 8601, UTC. */
+	updatedAt: string;
+}
+
 /** Error body of the JSON endpoints. */
 export interface ApiError {
 	message: string;
