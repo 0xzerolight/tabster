@@ -436,3 +436,31 @@ test('adds a track, changes its settings and instrument, deletes tracks, and und
 	);
 	expect(score.tracks.map((track) => track.name)).toEqual(['Lead Guitar', 'Bass']);
 });
+
+test('copies, cuts and pastes bars with the keys', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+
+	// Bar 1 (0 0 1 3 on the top string) over bar 2 (3 1 0, then 3 on the second string).
+	await page.keyboard.press('Control+c');
+	await expect(player(page)).toHaveAttribute('data-clipboard', '1');
+	for (let beat = 0; beat < 4; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '2:1:1');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+	await redraw(page, () => page.keyboard.press('Control+v'));
+	await expect(player(page)).toHaveAttribute('data-caret', '2:1:1');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '0');
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	// Cut leaves the bar empty; undo brings the paste back.
+	await redraw(page, () => page.keyboard.press('Control+x'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '');
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '0');
+
+	await editorBar(page).getByRole('button', { name: 'Bar', exact: true }).click();
+	await expect(
+		page.getByRole('dialog', { name: 'Bar' }).getByRole('button', { name: 'Paste 1 bar' })
+	).toBeEnabled();
+});

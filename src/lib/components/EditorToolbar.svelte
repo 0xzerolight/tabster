@@ -170,6 +170,14 @@
 		.filter((row) => row.keys !== '');
 
 	let caret = $derived(session.caret);
+	/** What copy and cut take: the selected bars, or the caret's bar. */
+	let barsText = $derived(
+		session.selection
+			? session.selection.start === session.selection.end
+				? `bar ${session.selection.start + 1}`
+				: `bars ${session.selection.start + 1}–${session.selection.end + 1}`
+			: `bar ${caret?.bar ?? ''}`
+	);
 	let fillText = $derived(
 		caret?.fill === 'short' ? 'Bar not full' : caret?.fill === 'long' ? 'Bar too full' : ''
 	);
@@ -529,6 +537,23 @@
 								onclick={() => choose('deleteBar', undefined)}
 							>
 								Delete bar
+							</button>
+							<hr />
+							<button type="button" title={hint('copy')} onclick={() => choose('copy', undefined)}>
+								Copy {barsText}
+							</button>
+							<button type="button" title={hint('cut')} onclick={() => choose('cut', undefined)}>
+								Cut {barsText}
+							</button>
+							<button
+								type="button"
+								title={hint('paste')}
+								disabled={session.clipboardBars === 0}
+								onclick={() => choose('paste', undefined)}
+							>
+								Paste{session.clipboardBars
+									? ` ${session.clipboardBars} ${session.clipboardBars === 1 ? 'bar' : 'bars'}`
+									: ''}
 							</button>
 							<hr />
 							<button type="button" onclick={() => openBarDialog('time')}>Time signature…</button>

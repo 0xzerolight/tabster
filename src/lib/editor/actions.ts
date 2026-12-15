@@ -6,6 +6,7 @@ import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
 import type { TimeSignature } from '#lib/music.js';
 import type { AccentKind, BendSpec, HarmonicKind, SlideKind, VibratoKind } from './techniques';
+import type { BarRange } from '#lib/player/loop.js';
 import type { TrackSpec } from './tracks';
 
 export interface ActionInput {
@@ -13,7 +14,7 @@ export interface ActionInput {
 	value?: number;
 	/** When the key was pressed, in milliseconds (two-digit frets). */
 	time?: number;
-	/** A toolbar menu's choice: a slide kind, a bend preset... (the key's default otherwise). */
+	/** A toolbar menu's choice: a slide kind, a bend preset... (the key's default otherwise); the bars to copy or cut. */
 	variant?: unknown;
 }
 
@@ -85,6 +86,18 @@ export const EDITOR_ACTIONS = {
 	tempo: { label: 'Tempo', run: (editor, { value = 0 }) => editor.setTempo(value) },
 	repeatStart: { label: 'Repeat start', run: (editor) => editor.toggleRepeatStart() },
 	repeatEnd: { label: 'Repeat end', run: (editor, { value = 0 }) => editor.setRepeatEnd(value) },
+	copy: {
+		label: 'Copy the selected bars (or this bar)',
+		run: (editor, { variant }) => {
+			editor.copyBars(variant as BarRange | null);
+			return null;
+		}
+	},
+	cut: {
+		label: 'Cut the selected bars (or this bar)',
+		run: (editor, { variant }) => editor.cutBars(variant as BarRange | null)
+	},
+	paste: { label: 'Paste bars from this bar on', run: (editor) => editor.pasteBars() },
 	addTrack: {
 		label: 'Add a track',
 		run: (editor, { variant }) => editor.addTrack(variant as TrackSpec)

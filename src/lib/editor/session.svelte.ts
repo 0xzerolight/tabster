@@ -31,6 +31,8 @@ import {
 	type Duration
 } from './model';
 import { barInfo, type BarInfo } from './structure';
+import type { BarRange } from '#lib/player/loop.js';
+import type { BarsClip } from './clipboard';
 import { techniquesOf } from './techniques';
 import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
 
@@ -139,6 +141,8 @@ export class EditorSession {
 	caret = $state.raw<CaretView | null>(null);
 	/** The caret's track while the editor is open. */
 	track = $state.raw<TrackView | null>(null);
+	/** How many bars are copied, ready to paste (0: none). */
+	clipboardBars = $state(0);
 	caretRects = $state.raw<CaretRects | null>(null);
 	/** Bars that are too short or too long, where to draw them. */
 	marks = $state.raw<Rect[]>([]);
@@ -158,6 +162,8 @@ export class EditorSession {
 	#player: TabPlayer;
 	#tabId: string;
 	#editor: Editor | null = null;
+	/** The copied bars, kept while the editor closes and opens again. */
+	#clipboard: BarsClip | null = null;
 	#saver: DraftSaver;
 	#unsubscribe: (() => void)[] = [];
 
@@ -180,6 +186,11 @@ export class EditorSession {
 			api.beatMouseDown.on((beat) => this.#click(beat)),
 			api.noteMouseDown.on((note) => this.#click(note.beat, note.string))
 		);
+	}
+
+	/** The player's bar selection, which copy and cut take (the caret's bar without one). */
+	get selection(): BarRange | null {
+		return this.#player.selection;
 	}
 
 	/** Whether some edit is not on the server yet: leaving now would lose it. */
@@ -264,7 +275,11 @@ export class EditorSession {
 	perform(action: EditorAction, input: ActionInput = {}): void {
 		const editor = this.#editor;
 		if (!editor || !this.open || this.busy || this.loading) return;
-		this.#apply(performAction(editor, action, { ...input, time: input.time ?? performance.now() }));
+		const variant =
+			action === 'copy' || action === 'cut' ? (input.variant ?? this.selection) : input.variant;
+		this.#apply(
+			performAction(editor, action, { ...input, variant, time: input.time ?? performance.now() })
+		);
 	}
 
 	/** Stores the draft as the tab's next revision, with an optional note. */
@@ -337,6 +352,7 @@ export class EditorSession {
 		this.#editor = score
 			? new Editor(score, this.#player.api.settings, this.#player.state.track)
 			: null;
+		if (this.#editor) this.#editor.clipboard = this.#clipboard;
 	}
 
 	async #loadRevision(): Promise<void> {
@@ -402,6 +418,8 @@ export class EditorSession {
 		const editor = this.#editor;
 		const staff = editor?.staff ?? null;
 		this.editable = staff !== null;
+		if (editor) this.#clipboard = editor.clipboard;
+		this.clipboardBars = this.#clipboard?.bars.length ?? 0;
 		this.canUndo = editor?.history.canUndo ?? false;
 		this.canRedo = editor?.history.canRedo ?? false;
 		const track = editor && this.open ? editor.score.tracks[editor.caret.track] : undefined;

@@ -28,6 +28,8 @@ import {
 	type Settings,
 	type Staff
 } from './model';
+import type { BarRange } from '#lib/player/loop.js';
+import { clearBarsStep, copyBars, pasteStep, type BarsClip } from './clipboard';
 import { captureBars, restoreBars, type BarsSnapshot } from './snapshot';
 import {
 	addTrackStep,
@@ -130,6 +132,8 @@ export class Editor {
 	readonly score: Score;
 	readonly history = new History();
 	caret: Caret;
+	/** Bars copied or cut, for pasting. */
+	clipboard: BarsClip | null = null;
 	#settings: Settings | null;
 	#digit: FretEntry | null = null;
 	#digitEdit: HistoryEntry | null = null;
@@ -284,6 +288,39 @@ export class Editor {
 	/** Ends a repeat at the caret's bar, played `count` times; 0 removes it. */
 	setRepeatEnd(count: number): Change | null {
 		return this.change(repeatEndStep(this.score, this.caret.bar, count));
+	}
+
+	/** The bars of the caret's staff in `range` (all bars of the score), or the caret's bar. */
+	#barRange(range: BarRange | null): [number, number] {
+		if (!range) return [this.caret.bar, this.caret.bar];
+		const last = this.score.masterBars.length - 1;
+		const first = Math.min(Math.max(0, range.start), last);
+		return [first, Math.min(Math.max(first, range.end), last)];
+	}
+
+	/** Copies the bars of the range (or the caret's bar) of the caret's track; false if it cannot be edited. */
+	copyBars(range: BarRange | null): boolean {
+		const staff = this.staff;
+		if (!staff) return false;
+		this.#forgetDigit();
+		const [first, last] = this.#barRange(range);
+		this.clipboard = copyBars(staff, first, last);
+		return true;
+	}
+
+	/** Copies the bars, then leaves them empty. */
+	cutBars(range: BarRange | null): Change | null {
+		const staff = this.staff;
+		if (!staff || !this.copyBars(range)) return null;
+		const [first, last] = this.#barRange(range);
+		return this.change(clearBarsStep(staff, first, last));
+	}
+
+	/** Pastes the copied bars over the caret's bar and those after it. */
+	pasteBars(): Change | null {
+		const staff = this.staff;
+		if (!staff || !this.clipboard) return null;
+		return this.change(pasteStep(this.score, staff, this.caret, this.clipboard));
 	}
 
 	/** Adds a fretted track after the others, the caret on it. */

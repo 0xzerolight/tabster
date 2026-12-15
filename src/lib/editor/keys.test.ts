@@ -72,6 +72,24 @@ describe('editor keys', () => {
 		expect(editor.target()?.note?.hasBend).toBe(false);
 	});
 
+	it('copies, cuts and pastes bars with Ctrl+C, Ctrl+X and Ctrl+V', () => {
+		expect(action('c', { ctrl: true })).toBe('copy');
+		expect(action('x', { ctrl: true })).toBe('cut');
+		expect(action('v', { ctrl: true })).toBe('paste');
+		expect(action('c', { meta: true })).toBe('copy');
+		expect(action('x')).toBe('deadNote');
+		expect(action('c')).toBeNull();
+		const editor = editorFor(guitarTex(':4 0.1 1.1 3.1 5.2 | :1 7.1'));
+		expect(performAction(editor, 'copy', { variant: { start: 0, end: 0 } })).toBeNull();
+		editor.caret = { ...editor.caret, bar: 1, beat: 0 };
+		expect(performAction(editor, 'paste')).not.toBeNull();
+		expect(describeScore(editor.score)).toBe(
+			'4:0.1, 4:1.1, 4:3.1, 4:5.2 | 4:0.1, 4:1.1, 4:3.1, 4:5.2'
+		);
+		expect(performAction(editor, 'cut')?.firstBar).toBe(1);
+		expect(describeScore(editor.score)).toBe('4:0.1, 4:1.1, 4:3.1, 4:5.2 | 1:e');
+	});
+
 	it('leaves other combinations to the player and the browser', () => {
 		expect(action(' ')).toBeNull();
 		expect(action('e')).toBeNull();
