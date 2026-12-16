@@ -30,9 +30,27 @@
 	const value = (event: Event) => (event.currentTarget as HTMLSelectElement).value;
 
 	let clearHref = $derived(resolve(`/${searchString({ ...query, ...NO_FILTERS, page: 1 })}`));
+
+	// On a phone the filters fold away behind a button that counts those on.
+	const id = $props.id();
+	let unfolded = $state(false);
+	let count = $derived(
+		[query.instrument, query.tuning, query.difficulty, query.learned].filter(Boolean).length +
+			(query.favourites ? 1 : 0)
+	);
 </script>
 
-<div class="filters" role="group" aria-label="Filters">
+<button
+	type="button"
+	class="fold"
+	aria-expanded={unfolded}
+	aria-controls={`${id}-filters`}
+	onclick={() => (unfolded = !unfolded)}
+>
+	Filters{count ? ` (${count} on)` : ''}
+	<span aria-hidden="true">{unfolded ? '▴' : '▾'}</span>
+</button>
+<div class="filters" class:unfolded id={`${id}-filters`} role="group" aria-label="Filters">
 	<select
 		aria-label="Instrument"
 		value={query.instrument}
@@ -114,5 +132,28 @@
 
 	a {
 		font-size: 0.9rem;
+	}
+
+	.fold {
+		display: none;
+		align-self: flex-start;
+	}
+
+	/* A phone, upright or on its side. */
+	@media (max-width: 640px), (max-height: 500px) {
+		.fold {
+			display: inline-flex;
+		}
+
+		.filters:not(.unfolded) {
+			display: none;
+		}
+	}
+
+	@media (max-width: 640px) {
+		select {
+			flex: 1 1 10rem;
+			max-width: none;
+		}
 	}
 </style>

@@ -484,4 +484,34 @@
 		margin: 0;
 		color: var(--danger);
 	}
+
+	/* A phone on its side: the reading beside the settings, strings and button. */
+	@media (max-height: 500px) and (min-width: 641px) {
+		.tuner {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			align-items: start;
+			gap: 0.75rem 1rem;
+			max-width: 56rem;
+			padding: 0.75rem 1rem;
+		}
+
+		.tuner > :global(*) {
+			grid-column: 2;
+		}
+
+		.tuner > h1,
+		.tuner > .note {
+			grid-column: 1 / -1;
+		}
+
+		.display {
+			grid-column: 1;
+			grid-row: 2 / span 4;
+		}
+
+		.name {
+			font-size: 2.75rem;
+		}
+	}
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { artistHref } from '#lib/links.js';
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
@@ -46,6 +47,21 @@
 
 	const arrow = (sort: LibrarySort) =>
 		query.sort === sort ? (query.dir === 'asc' ? '↑' : '↓') : '';
+
+	/** On a phone the column headers give way to one sort menu. */
+	const SORTS: { value: `${LibrarySort}:${'asc' | 'desc'}`; label: string }[] = [
+		{ value: 'title:asc', label: 'Title A–Z' },
+		{ value: 'title:desc', label: 'Title Z–A' },
+		{ value: 'artist:asc', label: 'Artist A–Z' },
+		{ value: 'artist:desc', label: 'Artist Z–A' },
+		{ value: 'added:desc', label: 'Newest first' },
+		{ value: 'added:asc', label: 'Oldest first' }
+	];
+
+	function sortBy(value: string) {
+		const [sort, dir] = value.split(':') as [LibrarySort, 'asc' | 'desc'];
+		void goto(resolve(`/${searchString({ ...query, sort, dir, page: 1 })}`), { reset: false });
+	}
 </script>
 
 {#snippet header(sort: LibrarySort, label: string, wide: boolean)}
@@ -55,6 +71,18 @@
 		</a>
 	</th>
 {/snippet}
+
+<label class="sort">
+	Sort
+	<select
+		value={`${query.sort}:${query.dir}`}
+		onchange={(event) => sortBy(event.currentTarget.value)}
+	>
+		{#each SORTS as option (option.value)}
+			<option value={option.value}>{option.label}</option>
+		{/each}
+	</select>
+</label>
 
 <div class="scroller">
 	<table>
@@ -214,6 +242,13 @@
 		font-size: 0.85rem;
 	}
 
+	.sort {
+		display: none;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 0.9rem;
+	}
+
 	@media (max-width: 700px) {
 		.wide {
 			display: none;
@@ -222,6 +257,45 @@
 		.title a.inline-artist {
 			display: block;
 			font-size: 0.9rem;
+		}
+	}
+
+	/* A phone: a list, each tab's title and artist over its buttons. */
+	@media (max-width: 640px) {
+		.sort {
+			display: flex;
+		}
+
+		thead {
+			display: none;
+		}
+
+		tr {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.2rem 0;
+			padding: 0.5rem 0;
+			border-bottom: 1px solid var(--border);
+		}
+
+		td {
+			padding: 0;
+			border: 0;
+		}
+
+		.title {
+			flex: 1 1 100%;
+		}
+
+		.actions {
+			flex: 1 1 100%;
+			padding-left: 1.6rem;
+			text-align: left;
+		}
+
+		.actions button {
+			min-height: 2.25rem;
+			padding: 0.2rem 0.75rem;
 		}
 	}
 </style>

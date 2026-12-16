@@ -271,6 +271,60 @@ for (const { name, viewport } of sizes) {
 			expect(await overflow(page)).toBe(0);
 		});
 
+		test('the library is a list whose filters fold away, and a tab opens from it', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/?q=${encodeURIComponent(tab.title)}`);
+			expect(await overflow(page)).toBe(0);
+			await expect(page.getByRole('link', { name: tab.title })).toBeVisible();
+
+			const filters = page.getByRole('group', { name: 'Filters' });
+			await expect(filters).toBeHidden();
+			await page.getByRole('button', { name: 'Filters', exact: true }).tap();
+			await expect(filters).toBeVisible();
+			await filters.getByLabel('Learned').selectOption('no');
+			await expect(page).toHaveURL(/learned=no/);
+			await expect(page.getByRole('button', { name: 'Filters (1 on)' })).toBeVisible();
+			if (viewport.width <= 640) {
+				// Upright, the column headers give way to a sort menu.
+				await page.getByLabel('Sort').selectOption('title:desc');
+				await expect(page).toHaveURL(/sort=title&dir=desc|dir=desc&sort=title/);
+			}
+			await expect(page.getByRole('link', { name: tab.title })).toBeVisible();
+			expect(await overflow(page)).toBe(0);
+			await page.getByRole('link', { name: tab.title }).tap();
+			await ready(page);
+		});
+
+		test('every page fits: no sideways scroll, the main button in view', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			const playlist = (await (
+				await request.post('/api/playlists', { data: { name: `Phone ${unique()}` } })
+			).json()) as { id: number };
+			await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: tab.id } });
+			const pages: [string, () => ReturnType<Page['getByRole']>][] = [
+				['/my', () => page.getByRole('heading', { name: 'My tabs', level: 1 })],
+				['/artists', () => page.getByRole('heading', { name: 'Artists', level: 1 })],
+				[
+					`/artists/${encodeURIComponent('Ludwig van Beethoven')}`,
+					() => page.getByRole('heading', { name: 'Ludwig van Beethoven', level: 1 })
+				],
+				[`/playlists/${playlist.id}`, () => page.getByRole('link', { name: 'Open the first tab' })],
+				[`/tab/${tab.id}/revisions`, () => page.getByRole('link', { name: 'Download' })],
+				['/tuner', () => page.getByRole('button', { name: 'Start tuner' })]
+			];
+			for (const [path, main] of pages) {
+				await page.goto(path);
+				await expect(main()).toBeInViewport();
+				expect(await overflow(page), path).toBe(0);
+			}
+		});
+
 		test('a shared tab plays on a phone, its controls within reach', async ({ page, request }) => {
 			const tab = await upload(request, 'ode-to-joy');
 			const share = (await (await request.post(`/api/tabs/${tab.id}/share`)).json()) as {

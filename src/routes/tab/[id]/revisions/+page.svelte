@@ -339,4 +339,39 @@
 			white-space: normal;
 		}
 	}
+
+	/* A phone: each revision's number and date over its buttons. */
+	@media (max-width: 640px) {
+		thead {
+			display: none;
+		}
+
+		tr {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: baseline;
+			gap: 0.3rem var(--gap);
+			padding: 0.5rem 0.25rem;
+			border-bottom: 1px solid var(--border);
+		}
+
+		td {
+			padding: 0;
+			border: 0;
+		}
+
+		.actions {
+			flex: 1 1 100%;
+		}
+
+		.row-buttons {
+			justify-content: flex-start;
+		}
+
+		.row-buttons button,
+		.row-buttons .button {
+			min-height: 2.25rem;
+			padding: 0.2rem 0.75rem;
+		}
+	}
 </style>
