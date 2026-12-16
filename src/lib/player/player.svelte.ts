@@ -291,8 +291,10 @@ export class TabPlayer {
 	#holdTrack = false;
 	/** Measures the words under the staff (see `#drawOverlay`). */
 	#ruler: CanvasRenderingContext2D | null = null;
-	/** The room left under a line's lowest staff (`#leaveRoom`), at 100% zoom. */
+	/** The room left under a tab staff for its rhythm row (`#leaveRoom`), at 100% zoom. */
 	#room = 0;
+	/** alphaTab's own room under a line of the notation, and under the last one. */
+	#linePadding: { between: number; last: number };
 
 	constructor(options: PlayerOptions) {
 		this.#options = options;
@@ -334,6 +336,10 @@ export class TabPlayer {
 		});
 		applyPaperColours(settings.display.resources, options.paper);
 		applyLettering(settings.display.resources, options.font);
+		this.#linePadding = {
+			between: settings.display.systemPaddingBottom,
+			last: settings.display.lastSystemPaddingBottom
+		};
 		this.api = new alphaTab.AlphaTabApi(element, settings);
 		this.api.customCursorHandler = cursorHandler(() => this.api.settings.display.scale);
 		this.#unsubscribe.push(watchLabels(element));
@@ -814,7 +820,9 @@ export class TabPlayer {
 				resources: lightPaperColours(),
 				firstNotationStaffPaddingTop: 0,
 				notationStaffPaddingBottom: 0,
-				lastNotationStaffPaddingBottom: 0
+				lastNotationStaffPaddingBottom: 0,
+				systemPaddingBottom: this.#linePadding.between,
+				lastSystemPaddingBottom: this.#linePadding.last
 			}
 		});
 	}
@@ -917,24 +925,27 @@ export class TabPlayer {
 	}
 
 	/**
-	 * Leaves room under the shown track's staves for what the page draws
-	 * there: the rhythm row under a tab staff, the words under the last one.
-	 * Call before a render.
+	 * Leaves room for what the page draws under the shown track: the rhythm
+	 * row under each tab staff, the words under each line of the notation.
+	 * The words' room is the line's and not its last staff's: with one track
+	 * shown, alphaTab 1.9 gives the last staff's padding to the line's first
+	 * staff, which put the words over the tab staff of the Both view. Call
+	 * before a render.
 	 */
 	#leaveRoom(score: Score): void {
 		const display = this.api.settings.display;
 		const rhythm = score.tracks[this.shown]?.staves.some(showsRhythmRow) ?? false;
-		const between = roomUnder(rhythm, false);
-		const last = roomUnder(rhythm, lyricStaff(score, this.shown) !== null);
-		this.#room = last;
-		if (
-			display.notationStaffPaddingBottom === between &&
-			display.lastNotationStaffPaddingBottom === last
-		) {
+		const row = roomUnder(rhythm, false);
+		const words = roomUnder(false, lyricStaff(score, this.shown) !== null);
+		this.#room = row;
+		const between = this.#linePadding.between + words;
+		if (display.notationStaffPaddingBottom === row && display.systemPaddingBottom === between) {
 			return;
 		}
-		display.notationStaffPaddingBottom = between;
-		display.lastNotationStaffPaddingBottom = last;
+		display.notationStaffPaddingBottom = row;
+		display.lastNotationStaffPaddingBottom = row;
+		display.systemPaddingBottom = between;
+		display.lastSystemPaddingBottom = this.#linePadding.last + words;
 		this.api.updateSettings();
 	}
 

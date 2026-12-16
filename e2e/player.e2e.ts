@@ -517,6 +517,14 @@ test('the tab view: tuning beside the strings, a rhythm row and the words under 
 	);
 	await expect(stems).toHaveCount(0);
 	await expect(words).toHaveText(sung);
+
+	// With both staves shown the words stand under the lower one, the tab.
+	await redraw(page, () =>
+		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Both' }).click()
+	);
+	await expect(words).toHaveText(sung);
+	const staves = await barBox(page);
+	expect((await words.first().boundingBox())!.y).toBeGreaterThan(staves.y + staves.height);
 });
 
 test('the cursor tints its bar over the staff lines and rings the beat; a loop covers the same lines', async ({

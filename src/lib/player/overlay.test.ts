@@ -14,7 +14,7 @@ const load = () => alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('saint
 /**
  * alphaTab's lookup for the first `count` bars of a staff on one line, as it
  * would lay them out: bars 200 wide, the staff from 20 to 80, the line's
- * bounds reaching `room` further, the beats spread evenly.
+ * bounds reaching the row's `room` further, the beats spread evenly.
  */
 function lineOf(staff: Staff, count: number, room: number): Lookup {
 	const bars = staff.bars.slice(0, count).map((bar, index) => {
@@ -62,7 +62,7 @@ describe('readOverlay', () => {
 		const score = load();
 		applyNotation(score, 'tab');
 		const staff = score.tracks[0].staves[0];
-		const room = roomUnder(true, true);
+		const room = roomUnder(true, false);
 		const overlay = readOverlay(lineOf(staff, 2, room), {
 			scale: 1,
 			room,
@@ -86,7 +86,7 @@ describe('readOverlay', () => {
 		const score = load();
 		applyNotation(score, 'score');
 		const staff = score.tracks[0].staves[0];
-		const room = roomUnder(false, true);
+		const room = roomUnder(false, false);
 		const overlay = readOverlay(lineOf(staff, 1, room), {
 			scale: 1,
 			room,
@@ -102,7 +102,7 @@ describe('readOverlay', () => {
 		applyNotation(score, 'tab');
 		const lead = score.tracks[0].staves[0];
 		const rhythm = score.tracks[1].staves[0];
-		const room = roomUnder(true, true);
+		const room = roomUnder(true, false);
 		const overlay = readOverlay(lineOf(rhythm, 1, room), {
 			scale: 1,
 			room,

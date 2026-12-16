@@ -40,9 +40,10 @@ export interface OverlayOptions {
 	/** The zoom, 1 for 100%. */
 	scale: number;
 	/**
-	 * The room left under the lowest staff of a line (`roomUnder`), at 100%
-	 * zoom: the rhythm row and the words go there, under everything alphaTab
-	 * drew, which may reach below the staff's lines.
+	 * The room left under a line's lowest staff for its rhythm row
+	 * (`roomUnder`), at 100% zoom; 0 without a row. The row goes there, under
+	 * everything alphaTab drew, which may reach below the staff's lines. The
+	 * words go under the line's bounds, in room left under the line itself.
 	 */
 	room: number;
 	/** Whether a bar the track rests through shows its rests (the editor). */
@@ -65,13 +66,12 @@ export function readOverlay(
 		const whole = system.bars[0]?.visualBounds;
 		if (!whole) continue;
 		// A line's bounds end under the room left below its lowest staff.
-		const roomTop = whole.y + whole.h - options.room * scale;
-		let row = false;
+		const lineBottom = whole.y + whole.h;
+		const roomTop = lineBottom - options.room * scale;
 		for (const masterBar of system.bars) {
 			const lowest = masterBar.bars[masterBar.bars.length - 1];
 			for (const bar of masterBar.bars) {
 				if (!showsRhythmRow(bar.bar.staff)) continue;
-				if (bar === lowest) row = true;
 				const signature = bar.bar.masterBar;
 				rhythmBars.push({
 					bottom: bar === lowest ? roomTop : bar.visualBounds.y + bar.visualBounds.h,
@@ -103,7 +103,7 @@ export function readOverlay(
 				})
 			});
 		}
-		line.y = roomTop + ((row ? RHYTHM.height : 0) + LYRICS.baseline) * scale;
+		line.y = lineBottom + LYRICS.baseline * scale;
 		lines.push(line);
 	}
 	return {
