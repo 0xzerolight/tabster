@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { artistHref } from '#lib/links.js';
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
 	import { defaultDirection, searchString, type ListQuery } from '#lib/query.js';
 	import type { LibraryItem, LibrarySort } from '#lib/types.js';
@@ -83,11 +84,17 @@
 							/>
 							<div>
 								<a href={resolve('/tab/[id]', { id: String(item.id) })}>{item.title}</a>
-								{#if item.artist}<span class="inline-artist muted">{item.artist}</span>{/if}
+								{#if item.artist}
+									<a class="inline-artist muted" href={artistHref(item.artist)}>{item.artist}</a>
+								{/if}
 							</div>
 						</div>
 					</td>
-					<td class="wide">{item.artist}</td>
+					<td class="wide">
+						{#if item.artist}
+							<a class="artist" href={artistHref(item.artist)}>{item.artist}</a>
+						{/if}
+					</td>
 					<td class="wide tracks">
 						<span class="count" title="{item.trackCount} tracks">{item.trackCount}</span>
 						{item.instruments.join(', ')}
@@ -166,8 +173,19 @@
 		color: var(--accent);
 	}
 
-	.inline-artist {
+	.title a.inline-artist {
 		display: none;
+		font-weight: normal;
+		color: var(--muted);
+	}
+
+	.artist {
+		color: var(--text);
+	}
+
+	.artist:hover,
+	.title a.inline-artist:hover {
+		color: var(--accent);
 	}
 
 	.count {
@@ -201,7 +219,7 @@
 			display: none;
 		}
 
-		.inline-artist {
+		.title a.inline-artist {
 			display: block;
 			font-size: 0.9rem;
 		}

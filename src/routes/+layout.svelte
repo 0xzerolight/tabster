@@ -26,6 +26,9 @@
 		<nav aria-label="Main">
 			<a href={resolve('/')} aria-current={section === 'library' ? 'page' : undefined}>Library</a>
 			<a href={resolve('/my')} aria-current={section === 'my' ? 'page' : undefined}>My tabs</a>
+			<a href={resolve('/artists')} aria-current={section === 'artists' ? 'page' : undefined}>
+				Artists
+			</a>
 		</nav>
 	</header>
 	<main>

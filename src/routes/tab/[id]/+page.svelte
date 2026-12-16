@@ -4,6 +4,7 @@
 	import MarkToggle from '#lib/components/MarkToggle.svelte';
 	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
 	import TabPlayerView from '#lib/components/TabPlayerView.svelte';
+	import { artistHref } from '#lib/links.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -34,7 +35,10 @@
 		extension={data.extension}
 		state={data.state}
 		preferences={data.preferences}
-		owner={{ draft: data.draft, artistHref: null }}
+		owner={{
+			draft: data.draft,
+			artistHref: data.tab.artist ? artistHref(data.tab.artist) : null
+		}}
 	>
 		{#snippet extras()}
 			<div class="marks">
