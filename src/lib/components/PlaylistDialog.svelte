@@ -186,6 +186,7 @@
 	}
 
 	form input {
+		min-width: 0;
 		color: var(--text);
 	}
 

@@ -84,15 +84,17 @@
 
 	li {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0.4rem 0;
 		border-bottom: 1px solid var(--border);
 	}
 
+	/* Room for a title before the actions move to a line of their own. */
 	.text {
 		display: flex;
-		flex: 1;
+		flex: 1 1 12rem;
 		flex-direction: column;
 		min-width: 0;
 	}
@@ -123,6 +125,7 @@
 
 	.end {
 		display: flex;
+		margin-left: auto;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
