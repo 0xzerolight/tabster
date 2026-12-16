@@ -87,11 +87,17 @@ export function parseFile(
 	return { bytes, hash, format, metadata: readMetadata(score) };
 }
 
-/** Removes the blob files of these hashes that no revision references any more. */
+/**
+ * Removes the blob files of these hashes that nothing references any more:
+ * no revision of any tab and no attached audio.
+ */
 export function removeUnreferencedBlobs(library: Library, hashes: Iterable<string>): void {
-	const referenced = library.db.prepare('SELECT 1 FROM revisions WHERE hash = ? LIMIT 1');
+	const referenced = library.db.prepare(
+		`SELECT 1 FROM revisions WHERE hash = @hash
+		 UNION ALL SELECT 1 FROM audio_sources WHERE hash = @hash LIMIT 1`
+	);
 	for (const hash of new Set(hashes)) {
-		if (!referenced.get(hash)) deleteBlob(library.blobDir, hash);
+		if (!referenced.get({ hash })) deleteBlob(library.blobDir, hash);
 	}
 }
 
@@ -99,7 +105,11 @@ export function removeUnreferencedBlobs(library: Library, hashes: Iterable<strin
  * Writes the file's blob, then runs `write` in a transaction. If the
  * transaction fails, a blob this call created is removed again.
  */
-export function storeFile<T>(library: Library, file: ParsedFile, write: () => T): T {
+export function storeFile<T>(
+	library: Library,
+	file: Pick<ParsedFile, 'bytes' | 'hash'>,
+	write: () => T
+): T {
 	writeBlob(library.blobDir, file.hash, file.bytes);
 	try {
 		return library.db.transaction(write)();

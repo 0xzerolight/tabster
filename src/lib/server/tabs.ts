@@ -217,14 +217,18 @@ export function updateTab(library: Library, id: number, patch: TabPatch): Tab | 
 }
 
 /**
- * Deletes a tab and its revisions, then removes each of their blob files that
- * no other revision references. False when the tab does not exist.
+ * Deletes a tab, its revisions and its attached audio, then removes each of
+ * their blob files that nothing else references. False when the tab does not
+ * exist.
  */
 export function deleteTab(library: Library, id: number): boolean {
 	const hashes = library.db
-		.prepare('SELECT DISTINCT hash FROM revisions WHERE tab_id = ?')
+		.prepare(
+			`SELECT hash FROM revisions WHERE tab_id = @id
+			 UNION SELECT hash FROM audio_sources WHERE tab_id = @id AND hash IS NOT NULL`
+		)
 		.pluck()
-		.all(id) as string[];
+		.all({ id }) as string[];
 	const { changes } = library.db.prepare('DELETE FROM tabs WHERE id = ?').run(id);
 	if (!changes) return false;
 	removeUnreferencedBlobs(library, hashes);

@@ -178,6 +178,38 @@ export interface Share {
 	createdAt: string;
 }
 
+/**
+ * Where a bar starts in an attached audio: the bar (a masterbar index, from 0)
+ * on its nth play (`occurrence`, from 0: repeats play a bar again) starts at
+ * `time` milliseconds into the audio.
+ */
+export interface SyncPoint {
+	bar: number;
+	occurrence: number;
+	time: number;
+}
+
+export type AudioKind = 'file' | 'youtube';
+
+/** Audio attached to a tab to play it against (`GET /api/tabs/[id]/audio`). */
+export interface AudioSource {
+	id: number;
+	tabId: number;
+	kind: AudioKind;
+	/** "Original", "Backing track", ... */
+	label: string;
+	/** A file's media type, from its bytes ("audio/mpeg"); null for YouTube. */
+	mediaType: string | null;
+	/** A file's size in bytes; null for YouTube. */
+	size: number | null;
+	/** A YouTube video's id; null for files. */
+	videoId: string | null;
+	/** Where bars start in this audio, by time; empty: bar 1 at 0:00 and the tab's tempo. */
+	sync: SyncPoint[];
+	/** ISO 8601, UTC. */
+	createdAt: string;
+}
+
 /** A file of a folder import that did not become a new tab. */
 export interface FolderImportEntry {
 	/** Relative to the import folder. */

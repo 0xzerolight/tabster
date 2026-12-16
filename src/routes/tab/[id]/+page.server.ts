@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { listAudio } from '#lib/server/audio.js';
 import { parseId } from '#lib/server/http.js';
 import { getDraft } from '#lib/server/drafts.js';
 import { getLibrary } from '#lib/server/library.js';
@@ -10,8 +11,8 @@ import { getTab } from '#lib/server/tabs.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ params, url, depends }) => {
-	// Making or revoking a share link invalidates this.
-	depends('app:share');
+	// Making or revoking a share link, and attaching, renaming or removing audio, invalidate this.
+	depends('app:share', 'app:audio');
 	const id = parseId(params.id);
 	const library = getLibrary();
 	const tab = id === null ? null : getTab(library, id);
@@ -25,6 +26,8 @@ export const load: PageServerLoad = ({ params, url, depends }) => {
 		draft: getDraft(library, tab.id),
 		/** The original file's extension, for its download. */
 		extension: FORMATS[tab.revision.format].extension,
+		/** Audio attached to the tab, to play it against. */
+		audio: listAudio(library, tab.id),
 		/** The tab's live share link, if any. */
 		share: getShare(library, tab.id),
 		/** Opened from a playlist (`?playlist=<id>`): where the tab is in it. */

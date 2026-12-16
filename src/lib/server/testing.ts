@@ -1,11 +1,12 @@
-// Helpers for unit tests: a library on a throwaway directory and the alphaTex
-// fixtures in e2e/fixtures/, which the browser tests upload too.
+// Helpers for unit tests: a library on a throwaway directory, the alphaTex
+// fixtures in e2e/fixtures/ (which the browser tests upload too) and audio.
 
 import * as alphaTab from '@coderline/alphatab';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { encodeWav } from '#lib/player/wav.js';
 import { closeLibrary, openLibrary, type Library, type LibraryOptions } from './library';
 
 export const FIXTURES = [
@@ -60,4 +61,19 @@ export function createTestLibrary(options?: LibraryOptions): TestLibrary {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	};
+}
+
+/**
+ * A mono WAV of `seconds` seconds: a short 1 kHz click every half second (the
+ * fixtures' beat at 120 bpm) over silence. Generated, so no recording is needed.
+ */
+export function clickTrack(seconds: number, sampleRate = 8000): Uint8Array<ArrayBuffer> {
+	const samples = new Float32Array(Math.round(seconds * sampleRate));
+	const click = Math.round(sampleRate * 0.02);
+	for (let start = 0; start < samples.length; start += sampleRate / 2) {
+		for (let index = 0; index < click && start + index < samples.length; index++) {
+			samples[start + index] = 0.5 * Math.sin((2 * Math.PI * 1000 * index) / sampleRate);
+		}
+	}
+	return encodeWav([samples], { sampleRate, channels: 1 });
 }
