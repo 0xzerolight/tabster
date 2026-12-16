@@ -73,3 +73,26 @@ test('imports a folder from the server, with progress and a summary', async ({ p
 	await expect(progress).toHaveAttribute('data-duplicates', '3');
 	await expect(page.locator('tbody tr')).toHaveCount(2);
 });
+
+test('uploads the tab files of a folder chosen in the browser', async ({ page }) => {
+	const token = unique();
+	const folder = fileURLToPath(new URL(`../.e2e-data/upload-${token}/Set/`, import.meta.url));
+	const write = (relative: string, content: string) => {
+		mkdirSync(path.dirname(path.join(folder, relative)), { recursive: true });
+		writeFileSync(path.join(folder, relative), content);
+	};
+	write('ode.alphatex', tagged('ode-to-joy', token));
+	write('More/fair.alphatex', tagged('scarborough-fair', token));
+	write('cover.png', 'not a tab');
+	write('.hidden.alphatex', tagged('amazing-grace', token));
+
+	await page.goto('/');
+	await page.getByLabel('Upload a folder of tab files').setInputFiles(folder);
+	const uploads = page.getByRole('region', { name: 'Uploads' }).getByRole('listitem');
+	await expect(uploads.filter({ hasText: 'Set/ode.alphatex' })).toContainText('Imported');
+	await expect(uploads.filter({ hasText: 'Set/More/fair.alphatex' })).toContainText('Imported');
+	await expect(uploads).toHaveCount(2);
+	await page.getByRole('searchbox', { name: 'Search the library' }).fill(token);
+	await expect(page.locator('tbody tr')).toHaveCount(2);
+	rmSync(path.dirname(folder), { recursive: true, force: true });
+});

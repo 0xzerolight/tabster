@@ -27,7 +27,7 @@ function tabFile(name: Fixture, token: string, filename = `${name}.alphatex`): U
 	return { name: filename, mimeType: 'text/plain', buffer: Buffer.from(tagged) };
 }
 
-const fileInput = (page: Page) => page.locator('input[type="file"]');
+const fileInput = (page: Page) => page.getByLabel('Upload tab files');
 const uploadEntry = (page: Page, filename: string) =>
 	page.getByRole('region', { name: 'Uploads' }).getByRole('listitem').filter({ hasText: filename });
 const rows = (page: Page) => page.locator('tbody tr');

@@ -100,7 +100,7 @@
 			</li>
 			<li>Restart tabster, then come back here.</li>
 		</ol>
-		<p class="muted">Until then, Upload takes files from this browser.</p>
+		<p class="muted">Until then, Upload and Upload folder take files from this computer.</p>
 	{:else}
 		{@const job = status.job}
 		<p>

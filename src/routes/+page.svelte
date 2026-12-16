@@ -13,7 +13,16 @@
 	import UploadList from '#lib/components/UploadList.svelte';
 	import { hasFilters, NO_FILTERS, searchString } from '#lib/query.js';
 	import type { LibraryItem } from '#lib/types.js';
-	import { ACCEPTED_FILES, uploadTab, type UploadEntry } from '#lib/upload.js';
+	import {
+		ACCEPTED_FILES,
+		droppedFiles,
+		pickedFiles,
+		pickedFolder,
+		uploadTab,
+		type DroppedEntry,
+		type PickedFile,
+		type UploadEntry
+	} from '#lib/upload.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -25,6 +34,9 @@
 	let creating = $state(false);
 	let importing = $state(false);
 	let fileInput: HTMLInputElement;
+	let folderInput: HTMLInputElement;
+	/** Said when a chosen or dropped folder holds no tab files. */
+	let notice = $state('');
 
 	// Uploads run one file at a time, in the order they were added.
 	let queue = Promise.resolve();
@@ -32,10 +44,11 @@
 
 	const refresh = () => invalidate('app:library');
 
-	function upload(files: Iterable<File>) {
-		for (const file of files) {
+	function upload(files: PickedFile[], fromFolder = false) {
+		notice = fromFolder && !files.length ? 'No tab files in that folder.' : '';
+		for (const { file, name } of files) {
 			const key = nextKey++;
-			uploads.push({ key, name: file.name, state: 'waiting' });
+			uploads.push({ key, name, state: 'waiting' });
 			queue = queue.then(async () => {
 				const entry = uploads.find((candidate) => candidate.key === key);
 				if (!entry) return;
@@ -50,8 +63,13 @@
 	}
 
 	function onpick() {
-		if (fileInput.files?.length) upload([...fileInput.files]);
+		if (fileInput.files?.length) upload(pickedFiles(fileInput.files));
 		fileInput.value = '';
+	}
+
+	function onpickfolder() {
+		if (folderInput.files) upload(pickedFolder(folderInput.files), true);
+		folderInput.value = '';
 	}
 
 	// Drop anywhere on the page. The counter keeps the overlay steady while the
@@ -77,10 +95,20 @@
 	}
 
 	function ondrop(event: DragEvent) {
-		if (!carriesFiles(event)) return;
+		if (!carriesFiles(event) || !event.dataTransfer) return;
 		event.preventDefault();
 		dragDepth = 0;
-		if (event.dataTransfer?.files.length) upload([...event.dataTransfer.files]);
+		// The entries must be taken during the event; a dropped folder is then walked.
+		const entries = [...event.dataTransfer.items]
+			.filter((item) => item.kind === 'file')
+			.map((item) => item.webkitGetAsEntry() as DroppedEntry | null);
+		if (entries.some((entry) => entry?.isDirectory)) {
+			void droppedFiles(entries.filter((entry) => entry !== null)).then((files) =>
+				upload(files, true)
+			);
+		} else if (event.dataTransfer.files.length) {
+			upload(pickedFiles(event.dataTransfer.files));
+		}
 	}
 </script>
 
@@ -109,7 +137,14 @@
 				Import folder
 			</button>
 			<button type="button" class="primary" onclick={() => fileInput.click()}>Upload</button>
-			<span class="muted hint">or drop files here</span>
+			<button
+				type="button"
+				title="Upload the tab files of a folder on this computer, subfolders included"
+				onclick={() => folderInput.click()}
+			>
+				Upload folder
+			</button>
+			<span class="muted hint">or drop files or folders here</span>
 		</div>
 		<input
 			class="visually-hidden"
@@ -121,11 +156,22 @@
 			bind:this={fileInput}
 			onchange={onpick}
 		/>
+		<input
+			class="visually-hidden"
+			type="file"
+			webkitdirectory
+			aria-label="Upload a folder of tab files"
+			tabindex="-1"
+			bind:this={folderInput}
+			onchange={onpickfolder}
+		/>
 	</div>
 
 	{#if !data.libraryEmpty}
 		<LibraryFilters query={data.query} options={data.filters} />
 	{/if}
+
+	{#if notice}<p class="muted notice" role="status">{notice}</p>{/if}
 
 	{#if uploads.length}
 		<UploadList entries={uploads} onclear={() => (uploads = [])} />
@@ -255,6 +301,10 @@
 
 	.hint {
 		font-size: 0.85rem;
+	}
+
+	.notice {
+		margin: 0;
 	}
 
 	.empty {
