@@ -230,7 +230,13 @@
 				role="status"
 				title={`Revision ${session.revision.number} is the saved one; edits go to a draft first.`}
 			>
-				{session.hasDraft ? DRAFT_TEXT[session.draftState] : `Revision ${session.revision.number}`}
+				{#if !session.hasDraft}
+					Revision {session.revision.number}
+				{:else if session.draftProblem}
+					Not saved
+				{:else}
+					{DRAFT_TEXT[session.draftState]}
+				{/if}
 			</span>
 			<Popover
 				title="Save revision"
@@ -669,6 +675,9 @@
 				</button>
 			{/each}
 		</div>
+	{/if}
+	{#if session.draftProblem}
+		<p class="failure problem" role="alert">{session.draftProblem}</p>
 	{/if}
 	{#if session.error}
 		<p class="failure problem" role="alert">{session.error}</p>

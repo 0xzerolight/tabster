@@ -3,18 +3,21 @@ import { createDraftSaver, type DraftState } from './draft';
 
 function fakeServer() {
 	const bodies: number[] = [];
-	let fail = false;
+	let fail: 'network' | 'refuse' | null = null;
 	let release: (() => void) | null = null;
 	let hold = false;
 	const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
 		bodies.push((init?.body as Uint8Array)[0]);
 		if (hold) await new Promise<void>((resolve) => (release = resolve));
-		return new Response(null, { status: fail ? 500 : 200 });
+		if (fail === 'network') throw new TypeError('Failed to fetch');
+		if (fail === 'refuse')
+			return Response.json({ message: 'The file is too large.' }, { status: 413 });
+		return new Response(null, { status: 200 });
 	});
 	return {
 		bodies,
 		fetch: fetch as unknown as typeof globalThis.fetch,
-		failing: (value: boolean) => (fail = value),
+		failing: (value: 'network' | 'refuse' | null) => (fail = value),
 		holding: (value: boolean) => (hold = value),
 		release: () => release?.()
 	};
@@ -23,12 +26,19 @@ function fakeServer() {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function saver(server: ReturnType<typeof fakeServer>, initial: 'none' | 'saved' = 'none') {
+function saver(
+	server: ReturnType<typeof fakeServer>,
+	initial: 'none' | 'saved' = 'none',
+	broken: { message: string | null } = { message: null }
+) {
 	let version = 0;
 	const states: DraftState[] = [];
 	const instance = createDraftSaver({
 		url: '/api/tabs/1/draft',
-		build: () => new Uint8Array([version]),
+		build: () => {
+			if (broken.message) throw new Error(broken.message);
+			return new Uint8Array([version]);
+		},
 		delay: 500,
 		retry: 2000,
 		initial,
@@ -80,18 +90,58 @@ describe('createDraftSaver', () => {
 		expect(server.bodies).toEqual([1]);
 	});
 
-	it('retries a failed save', async () => {
+	it('retries a save the network lost', async () => {
 		const server = fakeServer();
 		const { instance, edit } = saver(server);
-		server.failing(true);
+		server.failing('network');
 		edit();
 		await vi.advanceTimersByTimeAsync(500);
 		expect(instance.state).toBe('error');
+		expect(instance.problem).toBeNull();
 		expect(instance.unsaved).toBe(true);
-		server.failing(false);
+		server.failing(null);
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(server.bodies).toEqual([1, 1]);
 		expect(instance.state).toBe('saved');
+	});
+
+	it('says why when the score cannot be written, and tries again on the next change', async () => {
+		const server = fakeServer();
+		const broken = {
+			message: "Cannot read properties of undefined (reading 'syncBpm')" as string | null
+		};
+		const { instance, edit } = saver(server, 'none', broken);
+		edit();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(instance.state).toBe('error');
+		expect(instance.problem).toMatch(/could not be written: Cannot read .*syncBpm.*Undo/);
+		// No silent retrying of a score that cannot be written.
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(server.bodies).toEqual([]);
+		expect(await instance.flush()).toBe(false);
+		broken.message = null;
+		edit();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(server.bodies).toEqual([2]);
+		expect(instance.state).toBe('saved');
+		expect(instance.problem).toBeNull();
+	});
+
+	it("says why when the server refuses the draft, and doesn't retry it on its own", async () => {
+		const server = fakeServer();
+		const { instance, states, edit } = saver(server);
+		server.failing('refuse');
+		edit();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(instance.state).toBe('error');
+		expect(instance.problem).toBe('The server refused the draft: The file is too large.');
+		expect(states.at(-1)).toBe('error');
+		await vi.advanceTimersByTimeAsync(20_000);
+		expect(server.bodies).toEqual([1]);
+		server.failing(null);
+		expect(await instance.flush()).toBe(true);
+		expect(server.bodies).toEqual([1, 1]);
+		expect(instance.problem).toBeNull();
 	});
 
 	it('settles: drops a waiting change and reports the new state', async () => {

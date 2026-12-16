@@ -4,7 +4,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import type { Mp3Request, Mp3Response } from './mp3';
-import { withFileNotation } from './notation';
+import { exportGp7 } from './gp7';
 import type { TabPlayer } from './player.svelte';
 import { encodeWav } from './wav';
 
@@ -33,12 +33,9 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		build: (player) => {
 			const score = requireScore(player);
 			// The file keeps its own sync points, not an attached source's.
-			const bytes = withFileNotation(score, () =>
-				player.withFileSyncPoints(() =>
-					new alphaTab.exporter.Gp7Exporter().export(score, player.api.settings)
-				)
+			return Promise.resolve(
+				player.withFileSyncPoints(() => exportGp7(score, player.api.settings))
 			);
-			return Promise.resolve(new Uint8Array(bytes));
 		}
 	},
 	midi: {

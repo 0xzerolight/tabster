@@ -1,7 +1,9 @@
 // Autosaving the editor's draft: after each change the score is exported (as
 // Guitar Pro 7) and PUT to the server once changes stop for a moment. Only
 // the latest score matters, so a change made while a save is in flight is
-// sent after it; a failed save is retried. No DOM here.
+// sent after it. A save the network lost is retried; one that cannot work as
+// it is (the score cannot be written, or the server refuses it) waits for the
+// next change and says why. No DOM here.
 
 export type DraftState = 'none' | 'pending' | 'saved' | 'error';
 
@@ -16,7 +18,8 @@ export interface DraftSaverOptions {
 	retry?: number;
 	/** 'saved' when the tab already has a draft on the server, else 'none'. */
 	initial?: 'none' | 'saved';
-	onstate?: (state: DraftState) => void;
+	/** `problem` says why the last save failed when retrying alone will not help. */
+	onstate?: (state: DraftState, problem: string | null) => void;
 	fetch?: typeof fetch;
 }
 
@@ -24,6 +27,8 @@ export interface DraftSaver {
 	readonly state: DraftState;
 	/** Whether the server lacks some change: waiting, in flight or failed. */
 	readonly unsaved: boolean;
+	/** Why the last save failed, in words, when it is not retried; null otherwise. */
+	readonly problem: string | null;
 	/** The score changed; it is saved after the delay (a later change pushes it back). */
 	changed(): void;
 	/** Saves a waiting change now. Resolves true once the server has every change. */
@@ -44,13 +49,15 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 	const retry = options.retry ?? 3000;
 	const send = options.fetch ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 	let state: DraftState = options.initial ?? 'none';
+	let problem: string | null = null;
 	let dirty = false;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let chain = Promise.resolve();
 
-	const report = (next: DraftState) => {
+	const report = (next: DraftState, why: string | null = null) => {
 		state = next;
-		options.onstate?.(next);
+		problem = why;
+		options.onstate?.(next, why);
 	};
 
 	const stop = () => {
@@ -63,23 +70,43 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		timer = setTimeout(() => void enqueue(), wait);
 	};
 
+	/** Retrying the same score cannot help: the next change or a flush tries again. */
+	const fail = (why: string) => {
+		dirty = true;
+		report('error', why);
+	};
+
 	async function attempt(): Promise<void> {
 		if (!dirty) return;
 		dirty = false;
+		let body: Uint8Array<ArrayBuffer>;
 		try {
-			const body = options.build();
-			const response = await send(options.url, {
+			body = options.build();
+		} catch (error) {
+			fail(
+				`The draft could not be written: ${(error as Error).message}. Undo the last change to save it again.`
+			);
+			return;
+		}
+		let response: Response;
+		try {
+			response = await send(options.url, {
 				method: 'PUT',
 				headers: { 'content-type': DRAFT_CONTENT_TYPE },
 				body
 			});
-			if (!response.ok) throw new Error(`the server answered ${response.status}`);
-			if (!dirty) report('saved');
 		} catch {
+			// The network: the same request may well go through later.
 			dirty = true;
 			report('error');
 			schedule(retry);
+			return;
 		}
+		if (!response.ok) {
+			fail(`The server refused the draft: ${await refusal(response)}`);
+			return;
+		}
+		if (!dirty) report('saved');
 	}
 
 	function enqueue(): Promise<void> {
@@ -94,6 +121,9 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		},
 		get unsaved() {
 			return dirty || state === 'pending' || state === 'error';
+		},
+		get problem() {
+			return problem;
 		},
 		changed() {
 			dirty = true;
@@ -116,4 +146,15 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		},
 		destroy: stop
 	};
+}
+
+/** The server's `{ message }`, or its status. */
+async function refusal(response: Response): Promise<string> {
+	try {
+		const body = (await response.json()) as { message?: unknown };
+		if (typeof body.message === 'string') return body.message;
+	} catch {
+		// Not JSON: say what the status was.
+	}
+	return `it answered ${response.status}.`;
 }

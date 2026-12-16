@@ -15,7 +15,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
-import { withFileNotation } from '#lib/player/notation.js';
+import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
 import type { Draft, Revision } from '#lib/types.js';
 import { performAction, type ActionInput, type EditorAction } from './actions';
@@ -150,6 +150,8 @@ export class EditorSession {
 	canRedo = $state(false);
 	/** The autosave: none (no draft), pending, saved, or error. */
 	draftState = $state<DraftState>('none');
+	/** Why the draft could not be saved, when retrying alone will not help. */
+	draftProblem = $state<string | null>(null);
 	/** Whether the tab has a draft (on the server or about to be). */
 	hasDraft = $state(false);
 	/** What the player has: the saved revision, or the draft (loaded, or made by editing). */
@@ -177,7 +179,10 @@ export class EditorSession {
 			url: resolve('/api/tabs/[id]/draft', { id: this.#tabId }),
 			build: () => this.#exportScore(),
 			initial: options.draft ? 'saved' : 'none',
-			onstate: (state) => (this.draftState = state)
+			onstate: (state, problem) => {
+				this.draftState = state;
+				this.draftProblem = problem;
+			}
 		});
 		const api = this.#player.api;
 		this.#unsubscribe.push(
@@ -379,11 +384,7 @@ export class EditorSession {
 	#exportScore(): Uint8Array<ArrayBuffer> {
 		const score = this.#player.score;
 		if (!score) throw new Error('No tab is loaded.');
-		const settings = this.#player.api.settings;
-		const bytes = withFileNotation(score, () =>
-			new alphaTab.exporter.Gp7Exporter().export(score, settings)
-		);
-		return new Uint8Array(bytes);
+		return exportGp7(score, this.#player.api.settings);
 	}
 
 	#apply(change: EditorChange | null): void {
