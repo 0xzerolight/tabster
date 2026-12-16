@@ -51,3 +51,6 @@ docs/*
 
 # Local compose overrides (machine-specific ports etc.)
 compose.override.yml
+
+# Downloaded and unpacked SoundFont sources (scripts/sounds)
+/.sounds-cache/

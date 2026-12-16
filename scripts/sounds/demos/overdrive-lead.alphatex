@@ -1,0 +1,12 @@
+// Overdriven lead in A minor pentatonic: bends, a release, slides, vibrato,
+// hammer-ons and pull-offs and a pinch harmonic. Written for Tabster's sound bench.
+\title "Overdrive lead"
+\tempo 100
+
+\track "Lead Guitar" { instrument overdrivenguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 5.2 8.1 5.1 8.2{h} 5.2 7.3{b (0 4)} :4 7.3{v} |
+:8 5.3{sl} 7.3 5.2{h} 8.2{h} 5.2 :4 7.3{b (0 4 4 0)} :8 5.3 |
+:16 5.1{h} 8.1{h} 5.1 8.2{h} 5.2{h} 8.2 5.2 7.3 :8 7.3{sl} 9.3 :4 10.2{b (0 4) v} |
+:4 7.4{ph 12} :2 5.4{v} :4 r |

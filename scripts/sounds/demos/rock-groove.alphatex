@@ -1,0 +1,13 @@
+// Drums: a rock groove with ghost notes, open hi-hat, ride, a tom fill and
+// crashes. Written for Tabster's sound bench.
+\title "Rock groove"
+\tempo 110
+
+\track "Drums" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatOpen |
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed |
+:8 (KickHit RideMiddle) RideMiddle (SnareHit RideMiddle) RideMiddle (KickHit RideMiddle) (KickHit RideBell) (SnareHit RideMiddle) RideMiddle |
+:16 SnareHit SnareHit HighTomHit HighTomHit MidTomHit MidTomHit LowTomHit LowTomHit VeryLowTomHit VeryLowTomHit SnareHit SnareHit :4 (KickHit CrashMediumHit) |

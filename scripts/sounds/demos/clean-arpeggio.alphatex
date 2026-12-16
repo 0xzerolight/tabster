@@ -1,0 +1,13 @@
+// Clean electric guitar: arpeggios over Am C G D, a brushed chord, let ring
+// and natural harmonics. Written for Tabster's sound bench.
+\title "Clean arpeggio"
+\tempo 92
+
+\track "Clean Guitar" { instrument electricguitarclean }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 0.5 2.4 2.3 1.2 0.1 1.2 2.3 2.4 | 3.5 2.4 0.3 1.2 0.1 1.2 0.3 2.4 |
+:8 3.6 2.5 0.4 0.3 0.2 3.1 0.2 0.3 | 0.4 0.3 2.2 3.1 2.2 0.3 0.4 0.3 |
+:2 (0.5 2.4 2.3 1.2 0.1){bd 60} (3.5 2.4 0.3 1.2 0.1){bu 60} |
+:8 0.5{lr} 2.4{lr} 2.3{lr} 1.2{lr} :4 0.1{lr} :4 r |
+:4 12.3{nh} 12.2{nh} 12.1{nh} :4 (7.3{nh} 7.2{nh}) |

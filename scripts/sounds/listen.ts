@@ -1,0 +1,310 @@
+// Renders tabs through alphaTab's own synthesizer with several SoundFonts, for
+// choosing and tuning Tabster's by ear:
+//
+//   node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...] ...
+//
+// Each name is one candidate: its files are loaded in order, later ones
+// replacing the earlier ones' presets. Every demo here and every e2e fixture is
+// rendered with every candidate into <out-dir> as MP3 (needs `lame`), beside an
+// index.html to compare them. For each it prints what a browser would pay: the
+// samples alphaTab decodes for the song (Float32) and the time that takes.
+
+import * as alphaTab from '@coderline/alphatab';
+import { execFile } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { encodeWav } from '../../src/lib/player/wav.ts';
+
+const run = promisify(execFile);
+const ROOT = path.resolve(import.meta.dirname, '../..');
+const SAMPLE_RATE = 44100;
+
+/** What a rendering cost and how loud it came out. */
+export interface Rendering {
+	file: string;
+	/** Float32 sample memory alphaTab decoded for the song, in MB. */
+	decoded: number;
+	/** Milliseconds to read the SoundFonts and decode the song's samples. */
+	load: number;
+	/** Seconds of audio rendered per second of work. */
+	speed: number;
+	peak: number;
+	/** Loudness in LUFS (see `loudness`). */
+	loudness: number;
+}
+
+export interface Piece {
+	name: string;
+	file: string;
+}
+
+export function pieces(): Piece[] {
+	const dirs = [path.join(import.meta.dirname, 'demos'), path.join(ROOT, 'e2e/fixtures')];
+	return dirs.flatMap((dir) =>
+		readdirSync(dir)
+			.filter((file) => file.endsWith('.alphatex'))
+			.sort()
+			.map((file) => ({ name: file.replace(/\.alphatex$/, ''), file: path.join(dir, file) }))
+	);
+}
+
+/** The MIDI alphaTab plays for a tab, as the player generates it. */
+export function midiFor(score: alphaTab.model.Score, settings: alphaTab.Settings) {
+	const midi = new alphaTab.midi.MidiFile();
+	const generator = new alphaTab.midi.MidiFileGenerator(
+		score,
+		settings,
+		new alphaTab.midi.AlphaSynthMidiFileHandler(midi)
+	);
+	generator.applyTranspositionPitches = false;
+	generator.generate();
+	return { midi, generator };
+}
+
+/** An output that plays nothing: the synthesizer is only used for its offline export. */
+function silentOutput(): alphaTab.synth.ISynthOutput {
+	const emitter = { on: () => () => {}, off: () => {} };
+	return {
+		sampleRate: SAMPLE_RATE,
+		ready: emitter,
+		samplesPlayed: emitter,
+		sampleRequest: emitter,
+		open: () => {},
+		play: () => {},
+		pause: () => {},
+		destroy: () => {},
+		addSamples: () => {},
+		resetSamples: () => {},
+		activate: () => {}
+	} as unknown as alphaTab.synth.ISynthOutput;
+}
+
+/** The Float32 sample data alphaTab's synthesizer holds (its presets are internal). */
+function decodedBytes(exporter: unknown): number {
+	const synth = (exporter as { _synth?: { presets?: { regions: { samples: Float32Array }[] }[] } })
+		._synth;
+	const seen = new Set<Float32Array>();
+	for (const preset of synth?.presets ?? []) {
+		for (const region of preset.regions) seen.add(region.samples);
+	}
+	let bytes = 0;
+	for (const samples of seen) bytes += samples.byteLength;
+	return bytes;
+}
+
+export interface Audio {
+	chunks: Float32Array[];
+	/** Float32 sample memory alphaTab decoded for the song, in bytes. */
+	decoded: number;
+	/** Milliseconds to read the SoundFonts and decode the song's samples. */
+	load: number;
+	/** Seconds of audio rendered per second of work. */
+	speed: number;
+	peak: number;
+	/** Loudness in LUFS (see `loudness`). */
+	loudness: number;
+}
+
+export type Rewrite = (
+	midi: alphaTab.midi.MidiFile,
+	score: alphaTab.model.Score,
+	lookup: alphaTab.midi.MidiTickLookup
+) => void;
+
+/** Renders an alphaTex tab with the given SoundFonts, as the browser's synthesizer would play it. */
+export function renderAudio(alphaTex: string, soundFonts: Uint8Array[], rewrite?: Rewrite): Audio {
+	const settings = new alphaTab.Settings();
+	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings);
+	const { midi, generator } = midiFor(score, settings);
+	rewrite?.(midi, score, generator.tickLookup);
+
+	const options = new alphaTab.synth.AudioExportOptions();
+	options.sampleRate = SAMPLE_RATE;
+	options.masterVolume = 1;
+	options.metronomeVolume = 0;
+	options.soundFonts = soundFonts;
+	const synth = new alphaTab.synth.AlphaSynth(silentOutput(), 500);
+	const loadStart = performance.now();
+	const exporter = synth.exportAudio(
+		options,
+		midi,
+		generator.syncPoints,
+		generator.transpositionPitches
+	);
+	const load = performance.now() - loadStart;
+
+	const renderStart = performance.now();
+	const chunks: Float32Array[] = [];
+	let peak = 0;
+	let count = 0;
+	for (;;) {
+		const chunk = exporter.render(500);
+		if (!chunk) break;
+		chunks.push(chunk.samples);
+		for (const value of chunk.samples) peak = Math.max(peak, Math.abs(value));
+		count += chunk.samples.length;
+	}
+	const speed = count / 2 / SAMPLE_RATE / ((performance.now() - renderStart) / 1000);
+	return {
+		chunks,
+		decoded: decodedBytes(exporter),
+		load,
+		speed,
+		peak,
+		loudness: loudness(chunks, SAMPLE_RATE)
+	};
+}
+
+/** A biquad filter, coefficients normalised to a0 = 1. */
+function biquad(b0: number, b1: number, b2: number, a1: number, a2: number) {
+	let x1 = 0;
+	let x2 = 0;
+	let y1 = 0;
+	let y2 = 0;
+	return (x: number) => {
+		const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+		x2 = x1;
+		x1 = x;
+		y2 = y1;
+		y1 = y;
+		return y;
+	};
+}
+
+/** ITU-R BS.1770's K-weighting (a high shelf, then a high pass), as libebur128 derives it for any sample rate. */
+function kWeighting(sampleRate: number): (x: number) => number {
+	let K = Math.tan((Math.PI * 1681.974450955533) / sampleRate);
+	let Q = 0.7071752369554196;
+	const Vh = 10 ** (3.999843853973347 / 20);
+	const Vb = Vh ** 0.4996667741545416;
+	let a0 = 1 + K / Q + K * K;
+	const shelf = biquad(
+		(Vh + (Vb * K) / Q + K * K) / a0,
+		(2 * (K * K - Vh)) / a0,
+		(Vh - (Vb * K) / Q + K * K) / a0,
+		(2 * (K * K - 1)) / a0,
+		(1 - K / Q + K * K) / a0
+	);
+	K = Math.tan((Math.PI * 38.13547087602444) / sampleRate);
+	Q = 0.5003270373238773;
+	a0 = 1 + K / Q + K * K;
+	const highPass = biquad(1, -2, 1, (2 * (K * K - 1)) / a0, (1 - K / Q + K * K) / a0);
+	return (x) => highPass(shelf(x));
+}
+
+/**
+ * The integrated loudness of interleaved stereo, in LUFS, as ITU-R BS.1770-4
+ * measures it: K-weighted, over 400 ms blocks every 100 ms, gated at -70 LUFS
+ * and then at 10 LU below the mean. -Infinity when nothing is loud enough.
+ */
+export function loudness(chunks: Float32Array[], sampleRate: number): number {
+	const left = kWeighting(sampleRate);
+	const right = kWeighting(sampleRate);
+	const step = Math.round(0.1 * sampleRate);
+	const steps: number[] = [];
+	let power = 0;
+	let frames = 0;
+	for (const chunk of chunks) {
+		for (let i = 0; i + 1 < chunk.length; i += 2) {
+			const l = left(chunk[i]);
+			const r = right(chunk[i + 1]);
+			power += l * l + r * r;
+			if (++frames === step) {
+				steps.push(power / step);
+				power = 0;
+				frames = 0;
+			}
+		}
+	}
+	const blocks: number[] = [];
+	for (let i = 0; i + 4 <= steps.length; i++)
+		blocks.push((steps[i] + steps[i + 1] + steps[i + 2] + steps[i + 3]) / 4);
+	const lufs = (block: number) => -0.691 + 10 * Math.log10(block);
+	const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+	const audible = blocks.filter((block) => lufs(block) > -70);
+	if (audible.length === 0) return -Infinity;
+	const gate = lufs(mean(audible)) - 10;
+	return lufs(mean(audible.filter((block) => lufs(block) > gate)));
+}
+
+export async function render(
+	piece: Piece,
+	soundFonts: Uint8Array[],
+	out: string,
+	rewrite?: Rewrite
+): Promise<Rendering> {
+	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, rewrite);
+	const wav = out.replace(/\.mp3$/, '.wav');
+	writeFileSync(wav, encodeWav(audio.chunks, { sampleRate: SAMPLE_RATE, channels: 2 }));
+	await run('lame', ['--quiet', '-V', '2', wav, out]);
+	rmSync(wav);
+	return {
+		file: path.basename(out),
+		decoded: audio.decoded / 1e6,
+		load: audio.load,
+		speed: audio.speed,
+		peak: audio.peak,
+		loudness: audio.loudness
+	};
+}
+
+export function page(title: string, names: string[], rows: [Piece, Rendering[]][]): string {
+	const cell = (r: Rendering) =>
+		`<td><audio controls preload="none" src="${r.file}"></audio><small>${r.decoded.toFixed(0)} MB decoded · ${r.load.toFixed(0)} ms · ${r.loudness.toFixed(1)} LUFS, peak ${r.peak.toFixed(2)}</small></td>`;
+	return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>${title}</title>
+<style>
+body { font: 14px system-ui, sans-serif; margin: 1.5rem; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #ccc; padding: .4rem; vertical-align: top; text-align: left; }
+audio { display: block; width: 15rem; }
+small { color: #666; }
+</style></head><body>
+<h1>${title}</h1>
+<p>Each column is one SoundFont candidate, rendered by alphaTab's own synthesizer (what the browser plays).</p>
+<table><tr><th>Tab</th>${names.map((name) => `<th>${name}</th>`).join('')}</tr>
+${rows.map(([piece, renderings]) => `<tr><th>${piece.name}</th>${renderings.map(cell).join('')}</tr>`).join('\n')}
+</table></body></html>
+`;
+}
+
+/** node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...] ... */
+export async function main(args: string[]): Promise<void> {
+	const [out, ...specs] = args;
+	if (!out || specs.length === 0) {
+		throw new Error(
+			'usage: node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...] ...'
+		);
+	}
+	mkdirSync(out, { recursive: true });
+	const candidates = specs.map((spec) => {
+		const [name, files] = spec.split('=');
+		return { name, soundFonts: files.split('+').map((file) => new Uint8Array(readFileSync(file))) };
+	});
+	const rows: [Piece, Rendering[]][] = [];
+	for (const piece of pieces()) {
+		const renderings: Rendering[] = [];
+		for (const candidate of candidates) {
+			const rendering = await render(
+				piece,
+				candidate.soundFonts,
+				path.join(out, `${piece.name}--${candidate.name}.mp3`)
+			);
+			console.log(
+				`${piece.name.padEnd(20)} ${candidate.name.padEnd(12)} ${rendering.decoded.toFixed(1).padStart(6)} MB ${rendering.load.toFixed(0).padStart(6)} ms ${rendering.speed.toFixed(0).padStart(4)}x ${rendering.loudness.toFixed(1).padStart(6)} LUFS peak ${rendering.peak.toFixed(2)}`
+			);
+			renderings.push(rendering);
+		}
+		rows.push([piece, renderings]);
+	}
+	writeFileSync(
+		path.join(out, 'index.html'),
+		page(
+			'Tabster sound bench',
+			candidates.map((c) => c.name),
+			rows
+		)
+	);
+	console.log(`Open ${path.join(out, 'index.html')}`);
+}
