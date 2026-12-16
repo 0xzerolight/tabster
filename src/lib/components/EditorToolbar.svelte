@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Dialog from '#lib/components/Dialog.svelte';
+	import Icon, { type IconName } from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import { placePanels } from '#lib/components/placement.js';
 	import { EDITOR_ACTIONS, type EditorAction } from '#lib/editor/actions.js';
@@ -36,12 +37,12 @@
 	placePanels(() => (compact ? 'fixed' : 'below'));
 
 	/** The fret pad's moves and delete, beside its digits. */
-	const PAD: { action: EditorAction; text: string }[] = [
-		{ action: 'left', text: '←' },
-		{ action: 'up', text: '↑' },
-		{ action: 'down', text: '↓' },
-		{ action: 'right', text: '→' },
-		{ action: 'deleteNote', text: '⌫' }
+	const PAD: { action: EditorAction; icon: IconName }[] = [
+		{ action: 'left', icon: 'arrow-left' },
+		{ action: 'up', icon: 'arrow-up' },
+		{ action: 'down', icon: 'arrow-down' },
+		{ action: 'right', icon: 'arrow-right' },
+		{ action: 'deleteNote', icon: 'backspace' }
 	];
 
 	let note = $state('');
@@ -129,9 +130,9 @@
 		2: '½',
 		4: '¼',
 		8: '⅛',
-		16: '1/16',
-		32: '1/32',
-		64: '1/64'
+		16: '16',
+		32: '32',
+		64: '64'
 	};
 
 	const REPEAT_COUNTS = Array.from({ length: MAX_REPEAT_COUNT - 1 }, (_, index) => index + 2);
@@ -198,6 +199,141 @@
 	);
 </script>
 
+{#snippet structure()}
+	{#if caret && session.editable}
+		<div class="group" role="group" aria-label="Bars">
+			<Popover
+				title="Bar"
+				open={panel === 'bar'}
+				ontoggle={() => ontoggle('bar')}
+				{onclose}
+				label="Bar"
+				kind="ghost"
+				hint="Bars: insert, delete, time signature, tempo, repeats"
+			>
+				{#snippet button()}
+					Bar
+					<Icon name="chevron-down" size={12} />
+				{/snippet}
+				<div class="menu">
+					<button
+						type="button"
+						title={hint('insertBarBefore')}
+						onclick={() => choose('insertBarBefore', undefined)}
+					>
+						Insert bar before
+					</button>
+					<button type="button" onclick={() => choose('insertBarAfter', undefined)}>
+						Insert bar after
+					</button>
+					<button
+						type="button"
+						class="danger"
+						title={hint('deleteBar')}
+						onclick={() => choose('deleteBar', undefined)}
+					>
+						Delete bar
+					</button>
+					<hr class="menu-rule" />
+					<button type="button" title={hint('copy')} onclick={() => choose('copy', undefined)}>
+						Copy {barsText}
+					</button>
+					<button type="button" title={hint('cut')} onclick={() => choose('cut', undefined)}>
+						Cut {barsText}
+					</button>
+					<button
+						type="button"
+						title={hint('paste')}
+						disabled={session.clipboardBars === 0}
+						onclick={() => choose('paste', undefined)}
+					>
+						Paste{session.clipboardBars
+							? ` ${session.clipboardBars} ${session.clipboardBars === 1 ? 'bar' : 'bars'}`
+							: ''}
+					</button>
+					<hr class="menu-rule" />
+					<button type="button" onclick={() => openBarDialog('time')}>Time signature…</button>
+					<button type="button" onclick={() => openBarDialog('tempo')}>Tempo…</button>
+					<hr class="menu-rule" />
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.repeatStart}
+						onclick={() => choose('repeatStart', undefined)}
+					>
+						Repeat start
+					</button>
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.repeatCount > 0}
+						onclick={() => openBarDialog('repeat')}
+					>
+						Repeat end…
+					</button>
+				</div>
+			</Popover>
+		</div>
+	{/if}
+	<div class="group" role="group" aria-label="Track">
+		<Popover
+			title="Track"
+			open={panel === 'track'}
+			ontoggle={() => ontoggle('track')}
+			{onclose}
+			label="Track"
+			kind="ghost"
+			hint="Tracks: add one, its settings, an instrument change, delete it"
+		>
+			{#snippet button()}
+				Track
+				<Icon name="chevron-down" size={12} />
+			{/snippet}
+			<div class="menu">
+				<button type="button" onclick={() => openTrackDialog('add')}>Add track…</button>
+				<button type="button" onclick={() => openTrackDialog('edit')}> Track settings… </button>
+				<button
+					type="button"
+					disabled={session.track?.percussion}
+					aria-pressed={session.track?.instrumentChange != null}
+					onclick={() => openTrackDialog('instrument')}
+				>
+					Instrument change…
+				</button>
+				<hr class="menu-rule" />
+				<button
+					type="button"
+					class="danger"
+					disabled={(session.track?.count ?? 1) < 2}
+					onclick={() => openTrackDialog('delete')}
+				>
+					Delete track
+				</button>
+			</div>
+		</Popover>
+	</div>
+	<div class="group" role="group" aria-label="History">
+		<button
+			type="button"
+			class="ghost icon"
+			aria-label="Undo"
+			title={hint('undo')}
+			disabled={!session.canUndo}
+			onclick={() => run('undo')}
+		>
+			<Icon name="undo" />
+		</button>
+		<button
+			type="button"
+			class="ghost icon"
+			aria-label="Redo"
+			title={hint('redo')}
+			disabled={!session.canRedo}
+			onclick={() => run('redo')}
+		>
+			<Icon name="redo" />
+		</button>
+	</div>
+{/snippet}
+
 <section class={['editor', compact && 'compact']} aria-label="Tab editor">
 	<div class="status">
 		{#if session.loading}
@@ -224,9 +360,10 @@
 			</output>
 		{/if}
 		<div class="draft">
+			{#if !compact && session.track && !session.loading}{@render structure()}{/if}
 			<span
 				class="state"
-				class:failure={session.draftState === 'error'}
+				class:problem={session.draftState === 'error'}
 				role="status"
 				title={`Revision ${session.revision.number} is the saved one; edits go to a draft first.`}
 			>
@@ -244,13 +381,14 @@
 				ontoggle={() => ontoggle('save')}
 				{onclose}
 				align="end"
+				kind="primary"
 				hint="Save the draft as the tab's next revision"
 				disabled={!session.hasDraft || session.busy}
 			>
 				{#snippet button()}Save revision{/snippet}
-				<form onsubmit={save}>
-					<label>
-						Note <span class="muted">(optional)</span>
+				<form class="form save" onsubmit={save}>
+					<label class="field">
+						Note (optional)
 						<input type="text" bind:value={note} maxlength="500" placeholder="What changed" />
 					</label>
 					<button type="submit" class="primary" disabled={session.busy}>
@@ -260,7 +398,7 @@
 			</Popover>
 			<button
 				type="button"
-				class="danger"
+				class="ghost"
 				disabled={!session.hasDraft || session.busy}
 				onclick={() => (discarding = true)}
 			>
@@ -274,8 +412,10 @@
 				align="end"
 				label="Editor keys"
 				hint="Editor keys"
+				kind="ghost"
+				icon
 			>
-				{#snippet button()}?{/snippet}
+				{#snippet button()}<Icon name="keyboard" />{/snippet}
 				<dl>
 					<dt>E</dt>
 					<dd>Open or close the editor</dd>
@@ -291,7 +431,7 @@
 			</Popover>
 		</div>
 	</div>
-	{#if session.track && !session.loading}
+	{#if session.track && !session.loading && (compact || (caret && session.editable))}
 		<div class="tools">
 			{#if caret && session.editable}
 				<div class="group" role="group" aria-label="Rhythm">
@@ -310,6 +450,7 @@
 					</div>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={caret.dotted}
 						title={hint('dot')}
 						onclick={() => run('dot')}
@@ -318,6 +459,7 @@
 					</button>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={caret.triplet}
 						title={hint('triplet')}
 						onclick={() => run('triplet')}
@@ -326,6 +468,7 @@
 					</button>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={caret.rest}
 						title={hint('rest', 'Make the beat a rest')}
 						onclick={() => run('rest')}
@@ -334,6 +477,7 @@
 					</button>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={caret.tied}
 						title={hint('tie')}
 						onclick={() => run('tie')}
@@ -344,6 +488,7 @@
 				<div class="group" role="group" aria-label="Techniques">
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={has('hammer')}
 						title={hint('hammer')}
 						onclick={() => run('hammer')}
@@ -356,9 +501,13 @@
 						ontoggle={() => ontoggle('slide')}
 						{onclose}
 						label="Slide"
+						kind="ghost"
 						hint={`Slides (${editorKeyLabel('slide')} shift, ${editorKeyLabel('legatoSlide')} legato)`}
 					>
-						{#snippet button()}<span class:on={hasAny('slide:')}>Slide ▾</span>{/snippet}
+						{#snippet button()}
+							<span class:on={hasAny('slide:')}>Slide</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
 						<div class="menu">
 							{#each SLIDES as slide (slide.kind)}
 								<button
@@ -377,9 +526,13 @@
 						ontoggle={() => ontoggle('bend')}
 						{onclose}
 						label="Bend"
+						kind="ghost"
 						hint={hint('bend')}
 					>
-						{#snippet button()}<span class:on={hasAny('bend:')}>Bend ▾</span>{/snippet}
+						{#snippet button()}
+							<span class:on={hasAny('bend:')}>Bend</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
 						<table class="bends">
 							<tbody>
 								{#each BEND_SHAPES as shape (shape.shape)}
@@ -402,9 +555,15 @@
 								{/each}
 							</tbody>
 						</table>
-						<button type="button" disabled={!hasAny('bend:')} onclick={() => choose('bend', null)}>
-							No bend
-						</button>
+						<div class="menu">
+							<button
+								type="button"
+								disabled={!hasAny('bend:')}
+								onclick={() => choose('bend', null)}
+							>
+								No bend
+							</button>
+						</div>
 					</Popover>
 					<Popover
 						title="Vibrato"
@@ -412,9 +571,13 @@
 						ontoggle={() => ontoggle('vibrato')}
 						{onclose}
 						label="Vibrato"
+						kind="ghost"
 						hint={`Vibrato (${editorKeyLabel('vibrato')}; wide ${editorKeyLabel('wideVibrato')})`}
 					>
-						{#snippet button()}<span class:on={hasAny('vibrato:')}>Vibrato ▾</span>{/snippet}
+						{#snippet button()}
+							<span class:on={hasAny('vibrato:')}>Vibrato</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
 						<div class="menu">
 							<button
 								type="button"
@@ -434,6 +597,7 @@
 					</Popover>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={has('palmMute')}
 						title={hint('palmMute')}
 						onclick={() => run('palmMute')}
@@ -446,9 +610,13 @@
 						ontoggle={() => ontoggle('harmonic')}
 						{onclose}
 						label="Harmonic"
+						kind="ghost"
 						hint={`Harmonics (${editorKeyLabel('harmonic')} natural)`}
 					>
-						{#snippet button()}<span class:on={hasAny('harmonic:')}>Harm. ▾</span>{/snippet}
+						{#snippet button()}
+							<span class:on={hasAny('harmonic:')}>Harm.</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
 						<div class="menu">
 							{#each HARMONICS as harmonic (harmonic.kind)}
 								<button
@@ -463,6 +631,7 @@
 					</Popover>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={has('tap')}
 						title={hint('tap')}
 						onclick={() => run('tap')}
@@ -471,6 +640,7 @@
 					</button>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={has('dead')}
 						title={hint('deadNote')}
 						aria-label="Dead note"
@@ -480,6 +650,7 @@
 					</button>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={has('ghost')}
 						title={hint('ghostNote')}
 						aria-label="Ghost note"
@@ -489,6 +660,7 @@
 					</button>
 					<button
 						type="button"
+						class="ghost"
 						aria-pressed={has('letRing')}
 						title={hint('letRing')}
 						onclick={() => run('letRing')}
@@ -501,9 +673,13 @@
 						ontoggle={() => ontoggle('accent')}
 						{onclose}
 						label="Accent"
+						kind="ghost"
 						hint={hint('accent')}
 					>
-						{#snippet button()}<span class:on={hasAny('accent:')}>&gt; ▾</span>{/snippet}
+						{#snippet button()}
+							<span class:on={hasAny('accent:')}>&gt;</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
 						<div class="menu">
 							<button
 								type="button"
@@ -523,132 +699,29 @@
 					</Popover>
 				</div>
 				<div class="group" role="group" aria-label="Beats">
-					<button type="button" title={hint('insertBeat')} onclick={() => run('insertBeat')}>
-						Insert beat
-					</button>
-					<button type="button" title={hint('deleteBeat')} onclick={() => run('deleteBeat')}>
-						Delete beat
-					</button>
-				</div>
-				<div class="group" role="group" aria-label="Bars">
-					<Popover
-						title="Bar"
-						open={panel === 'bar'}
-						ontoggle={() => ontoggle('bar')}
-						{onclose}
-						label="Bar"
-						hint="Bars: insert, delete, time signature, tempo, repeats"
+					<button
+						type="button"
+						class="ghost"
+						aria-label="Insert beat"
+						title={hint('insertBeat')}
+						onclick={() => run('insertBeat')}
 					>
-						{#snippet button()}Bar ▾{/snippet}
-						<div class="menu">
-							<button
-								type="button"
-								title={hint('insertBarBefore')}
-								onclick={() => choose('insertBarBefore', undefined)}
-							>
-								Insert bar before
-							</button>
-							<button type="button" onclick={() => choose('insertBarAfter', undefined)}>
-								Insert bar after
-							</button>
-							<button
-								type="button"
-								class="danger"
-								title={hint('deleteBar')}
-								onclick={() => choose('deleteBar', undefined)}
-							>
-								Delete bar
-							</button>
-							<hr />
-							<button type="button" title={hint('copy')} onclick={() => choose('copy', undefined)}>
-								Copy {barsText}
-							</button>
-							<button type="button" title={hint('cut')} onclick={() => choose('cut', undefined)}>
-								Cut {barsText}
-							</button>
-							<button
-								type="button"
-								title={hint('paste')}
-								disabled={session.clipboardBars === 0}
-								onclick={() => choose('paste', undefined)}
-							>
-								Paste{session.clipboardBars
-									? ` ${session.clipboardBars} ${session.clipboardBars === 1 ? 'bar' : 'bars'}`
-									: ''}
-							</button>
-							<hr />
-							<button type="button" onclick={() => openBarDialog('time')}>Time signature…</button>
-							<button type="button" onclick={() => openBarDialog('tempo')}>Tempo…</button>
-							<hr />
-							<button
-								type="button"
-								aria-pressed={caret.barInfo.repeatStart}
-								onclick={() => choose('repeatStart', undefined)}
-							>
-								Repeat start
-							</button>
-							<button
-								type="button"
-								aria-pressed={caret.barInfo.repeatCount > 0}
-								onclick={() => openBarDialog('repeat')}
-							>
-								Repeat end…
-							</button>
-						</div>
-					</Popover>
+						<Icon name="plus" size={14} />
+						Beat
+					</button>
+					<button
+						type="button"
+						class="ghost"
+						aria-label="Delete beat"
+						title={hint('deleteBeat')}
+						onclick={() => run('deleteBeat')}
+					>
+						<Icon name="minus" size={14} />
+						Beat
+					</button>
 				</div>
 			{/if}
-			<div class="group" role="group" aria-label="Track">
-				<Popover
-					title="Track"
-					open={panel === 'track'}
-					ontoggle={() => ontoggle('track')}
-					{onclose}
-					label="Track"
-					hint="Tracks: add one, its settings, an instrument change, delete it"
-				>
-					{#snippet button()}Track ▾{/snippet}
-					<div class="menu">
-						<button type="button" onclick={() => openTrackDialog('add')}>Add track…</button>
-						<button type="button" onclick={() => openTrackDialog('edit')}> Track settings… </button>
-						<button
-							type="button"
-							disabled={session.track?.percussion}
-							aria-pressed={session.track?.instrumentChange != null}
-							onclick={() => openTrackDialog('instrument')}
-						>
-							Instrument change…
-						</button>
-						<hr />
-						<button
-							type="button"
-							class="danger"
-							disabled={(session.track?.count ?? 1) < 2}
-							onclick={() => openTrackDialog('delete')}
-						>
-							Delete track
-						</button>
-					</div>
-				</Popover>
-			</div>
-			<div class="group" role="group" aria-label="History">
-				<button
-					type="button"
-					title={hint('undo')}
-					disabled={!session.canUndo}
-					onclick={() => run('undo')}
-				>
-					Undo
-				</button>
-				<button
-					type="button"
-					title={hint('redo')}
-					disabled={!session.canRedo}
-					onclick={() => run('redo')}
-				>
-					Redo
-				</button>
-			</div>
+			{#if compact}{@render structure()}{/if}
 		</div>
 	{/if}
 	{#if compact && caret && session.editable && !session.loading}
@@ -664,23 +737,23 @@
 					{digit}
 				</button>
 			{/each}
-			{#each PAD as { action, text } (action)}
+			{#each PAD as { action, icon } (action)}
 				<button
 					type="button"
 					aria-label={EDITOR_ACTIONS[action].label}
 					title={EDITOR_ACTIONS[action].label}
 					onclick={() => run(action)}
 				>
-					{text}
+					<Icon name={icon} />
 				</button>
 			{/each}
 		</div>
 	{/if}
 	{#if session.draftProblem}
-		<p class="failure problem" role="alert">{session.draftProblem}</p>
+		<p class="problem" role="alert">{session.draftProblem}</p>
 	{/if}
 	{#if session.error}
-		<p class="failure problem" role="alert">{session.error}</p>
+		<p class="problem" role="alert">{session.error}</p>
 	{/if}
 </section>
 
@@ -689,15 +762,15 @@
 		title={barDialog === 'time' ? 'Time signature' : barDialog === 'tempo' ? 'Tempo' : 'Repeat end'}
 		onclose={() => (barDialog = null)}
 	>
-		<form class="bar-form" onsubmit={submitBar}>
+		<form class="form" onsubmit={submitBar}>
 			{#if barDialog === 'time'}
-				<p class="muted">From bar {caret?.bar} to the next change of time signature.</p>
-				<div class="row">
-					<label>
+				<p class="hint">From bar {caret?.bar} to the next change of time signature.</p>
+				<div class="fields">
+					<label class="field">
 						Beats
 						<input type="number" min="1" max={MAX_NUMERATOR} required bind:value={numerator} />
 					</label>
-					<label>
+					<label class="field">
 						Note value
 						<select bind:value={denominator}>
 							{#each DENOMINATORS as value (value)}
@@ -707,7 +780,7 @@
 					</label>
 				</div>
 			{:else if barDialog === 'tempo'}
-				<label>
+				<label class="field">
 					Beats per minute at bar {caret?.bar}
 					<input
 						type="number"
@@ -718,7 +791,7 @@
 					/>
 				</label>
 			{:else}
-				<label>
+				<label class="field">
 					Times played, repeat ending at bar {caret?.bar}
 					<select bind:value={repeatCount}>
 						<option value={0}>No repeat end</option>
@@ -748,7 +821,7 @@
 					: 'Delete track?'}
 		onclose={() => (trackDialog = null)}
 	>
-		<form class="bar-form" onsubmit={submitTrack}>
+		<form class="form" onsubmit={submitTrack}>
 			{#if trackDialog === 'add'}
 				<TrackFields bind:spec={trackForm} />
 			{:else if trackDialog === 'edit'}
@@ -758,12 +831,12 @@
 					instrumentShown={!track.percussion}
 				/>
 				{#if track.fretted && trackForm.tuning.length < track.spec.tuning.length}
-					<p class="muted">
+					<p class="hint">
 						Notes on the strings taken away (the lowest) are deleted; frets stay as they are.
 					</p>
 				{/if}
 			{:else if trackDialog === 'instrument'}
-				<label>
+				<label class="field">
 					Instrument from bar {track.bar} on
 					<select bind:value={instrumentForm}>
 						<option value={-1}>No change at this bar</option>
@@ -778,7 +851,7 @@
 					back.
 				</p>
 			{/if}
-			{#if trackProblem}<p class="failure" role="alert">{trackProblem}</p>{/if}
+			{#if trackProblem}<p class="problem" role="alert">{trackProblem}</p>{/if}
 			<div class="buttons">
 				<button type="button" onclick={() => (trackDialog = null)}>Cancel</button>
 				<button type="submit" class={trackDialog === 'delete' ? 'danger' : 'primary'}>
@@ -795,7 +868,7 @@
 
 {#if discarding}
 	<Dialog title="Discard the draft?" onclose={() => (discarding = false)}>
-		<p class="discard">
+		<p>
 			Every edit since revision {session.revision.number} will be lost. The tab stays as revision
 			{session.revision.number}.
 		</p>
@@ -812,8 +885,8 @@
 	.editor {
 		display: flex;
 		flex-direction: column;
-		gap: 0.4rem;
-		padding: 0.4rem 1rem 0.5rem;
+		gap: 0.25rem;
+		padding: 0.375rem 0.75rem;
 		border-bottom: 1px solid var(--border);
 		background: var(--surface);
 	}
@@ -824,26 +897,27 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.4rem;
+		gap: 0.25rem;
+	}
+
+	/* Related tools sit together; room, not a rule, parts one group from the next. */
+	.tools {
+		column-gap: 0.875rem;
 	}
 
 	.status {
-		gap: 0.4rem var(--gap);
-	}
-
-	.status p,
-	.problem {
-		margin: 0;
+		gap: 0.25rem var(--gap);
+		min-height: var(--control);
+		padding-left: 0.25rem;
 	}
 
 	.caret {
-		font-family: var(--mono);
-		font-size: 0.9rem;
+		font-size: var(--size-s);
+		font-weight: 500;
 		white-space: nowrap;
 	}
 
-	.warning,
-	.failure {
+	.warning {
 		color: var(--danger);
 	}
 
@@ -851,15 +925,49 @@
 		margin-left: auto;
 	}
 
-	.tools button {
-		padding: 0.3rem 0.65rem;
+	.state {
+		padding: 0 0.5rem 0 0.75rem;
+		color: var(--text-3);
+		font-size: var(--size-s);
+		white-space: nowrap;
+	}
+
+	.state.problem {
+		color: var(--danger);
+	}
+
+	.problem {
+		padding-left: 0.25rem;
+		font-size: var(--size-s);
+	}
+
+	.group {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.125rem;
+	}
+
+	.group > :global(button:not(.icon)),
+	.group > :global(.popover) > :global(button) {
+		padding-inline: 0.5rem;
+	}
+
+	.tools .segmented {
+		margin-right: 0.25rem;
+	}
+
+	.tools .segmented button {
+		min-width: 2rem;
+		padding-inline: 0.375rem;
+	}
+
+	/* A menu button whose variant the caret's note has. */
+	.on {
+		color: var(--accent);
 	}
 
 	/* A phone: one row of tools to scroll sideways, and the fret pad under it. */
-	.compact {
-		padding: 0.3rem 0.75rem 0.4rem;
-	}
-
 	.compact .tools {
 		flex-wrap: nowrap;
 		overflow-x: auto;
@@ -875,13 +983,13 @@
 	.pad {
 		display: grid;
 		grid-template-columns: repeat(10, 1fr);
-		gap: 0.3rem;
+		gap: 0.25rem;
 	}
 
 	.pad button {
 		min-height: 2.5rem;
 		padding: 0;
-		font-family: var(--mono);
+		font-weight: 600;
 	}
 
 	@media (min-width: 641px) {
@@ -890,140 +998,49 @@
 		}
 	}
 
-	/* Related controls together, a rule between groups. */
-	.group {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.3rem;
-		padding-right: 0.5rem;
-		border-right: 1px solid var(--border);
-	}
-
-	.group:last-child {
-		border-right: 0;
-	}
-
-	/* A menu button whose variant the caret's note has. */
-	.on {
-		text-decoration: underline 2px var(--accent);
-		text-underline-offset: 3px;
-	}
-
-	.menu {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-
-	.menu button {
-		justify-content: flex-start;
-	}
-
-	hr {
-		width: 100%;
-		margin: 0.15rem 0;
-		border: 0;
-		border-top: 1px solid var(--border);
-	}
-
-	.bar-form p {
-		margin: 0;
-		font-size: 0.9rem;
-	}
-
-	.row {
-		display: flex;
-		gap: var(--gap);
-	}
-
-	.row label {
-		flex: 1;
+	.save {
+		width: min(18rem, calc(100vw - 3rem));
 	}
 
 	.bends {
 		width: auto;
+		margin-bottom: 0.25rem;
 	}
 
 	.bends th,
 	.bends td {
-		padding: 0.15rem 0.2rem;
+		padding: 0.125rem;
 		border: 0;
 		white-space: nowrap;
 	}
 
-	.tools .bends button {
-		min-width: 2.6rem;
-		padding: 0.2rem 0.4rem;
+	.bends th {
+		padding-inline: 0.5rem 0.75rem;
+		color: var(--text-2);
 	}
 
-	.state {
-		font-size: 0.85rem;
-		white-space: nowrap;
-	}
-
-	.problem {
-		font-size: 0.9rem;
-	}
-
-	.segmented {
-		display: inline-flex;
-	}
-
-	.tools .segmented button {
-		min-width: 2.4rem;
-		padding-inline: 0.5rem;
-		border-radius: 0;
-	}
-
-	.segmented button:first-child {
-		border-radius: var(--radius) 0 0 var(--radius);
-	}
-
-	.segmented button:last-child {
-		border-radius: 0 var(--radius) var(--radius) 0;
-	}
-
-	.segmented button + button {
-		margin-left: -1px;
-	}
-
-	form,
-	label {
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-	}
-
-	label {
-		font-size: 0.9rem;
+	.bends button {
+		min-width: 2.5rem;
+		padding-inline: 0.375rem;
 	}
 
 	dl {
 		display: grid;
 		width: min(26rem, calc(100vw - 3rem));
 		grid-template-columns: max-content 1fr;
-		gap: 0.3rem 0.8rem;
+		gap: 0.375rem 1rem;
 		margin: 0;
-		font-size: 0.9rem;
+		padding: 0.25rem;
+		font-size: var(--size-s);
 	}
 
 	dt {
+		color: var(--text-2);
 		font-family: var(--mono);
 		white-space: nowrap;
 	}
 
 	dd {
 		margin: 0;
-	}
-
-	.discard {
-		margin: 0 0 var(--gap);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
 	}
 </style>
