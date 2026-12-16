@@ -1,10 +1,12 @@
 // Renders tabs through alphaTab's own synthesizer with several SoundFonts, for
 // choosing and tuning Tabster's by ear:
 //
-//   node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...] ...
+//   node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] ...
 //
 // Each name is one candidate: its files are loaded in order, later ones
-// replacing the earlier ones' presets. Every demo here and every e2e fixture is
+// replacing the earlier ones' presets. `:realism` plays it as the app does,
+// with technique sounds and ringing strings (src/lib/player/realism.ts): only
+// for a SoundFont built with the app's variant banks, or those notes are silent. Every demo here and every e2e fixture is
 // rendered with every candidate into <out-dir> as MP3 (needs `lame`), beside an
 // index.html to compare them. For each it prints what a browser would pay: the
 // samples alphaTab decodes for the song (Float32) and the time that takes.
@@ -14,6 +16,8 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { VARIANTS } from '../../src/lib/player/sound-set.ts';
+import { songExporter } from '../../src/lib/player/synth-export.ts';
 import { encodeWav } from '../../src/lib/player/wav.ts';
 
 const run = promisify(execFile);
@@ -49,37 +53,6 @@ export function pieces(): Piece[] {
 	);
 }
 
-/** The MIDI alphaTab plays for a tab, as the player generates it. */
-export function midiFor(score: alphaTab.model.Score, settings: alphaTab.Settings) {
-	const midi = new alphaTab.midi.MidiFile();
-	const generator = new alphaTab.midi.MidiFileGenerator(
-		score,
-		settings,
-		new alphaTab.midi.AlphaSynthMidiFileHandler(midi)
-	);
-	generator.applyTranspositionPitches = false;
-	generator.generate();
-	return { midi, generator };
-}
-
-/** An output that plays nothing: the synthesizer is only used for its offline export. */
-function silentOutput(): alphaTab.synth.ISynthOutput {
-	const emitter = { on: () => () => {}, off: () => {} };
-	return {
-		sampleRate: SAMPLE_RATE,
-		ready: emitter,
-		samplesPlayed: emitter,
-		sampleRequest: emitter,
-		open: () => {},
-		play: () => {},
-		pause: () => {},
-		destroy: () => {},
-		addSamples: () => {},
-		resetSamples: () => {},
-		activate: () => {}
-	} as unknown as alphaTab.synth.ISynthOutput;
-}
-
 /** The Float32 sample data alphaTab's synthesizer holds (its presets are internal). */
 function decodedBytes(exporter: unknown): number {
 	const synth = (exporter as { _synth?: { presets?: { regions: { samples: Float32Array }[] }[] } })
@@ -106,32 +79,22 @@ export interface Audio {
 	loudness: number;
 }
 
-export type Rewrite = (
-	midi: alphaTab.midi.MidiFile,
-	score: alphaTab.model.Score,
-	lookup: alphaTab.midi.MidiTickLookup
-) => void;
-
-/** Renders an alphaTex tab with the given SoundFonts, as the browser's synthesizer would play it. */
-export function renderAudio(alphaTex: string, soundFonts: Uint8Array[], rewrite?: Rewrite): Audio {
+/**
+ * Renders an alphaTex tab with the given SoundFonts, as the browser's
+ * synthesizer would play it: with the app's playing realism, or as alphaTab
+ * makes its MIDI.
+ */
+export function renderAudio(alphaTex: string, soundFonts: Uint8Array[], realism = false): Audio {
 	const settings = new alphaTab.Settings();
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings);
-	const { midi, generator } = midiFor(score, settings);
-	rewrite?.(midi, score, generator.tickLookup);
-
-	const options = new alphaTab.synth.AudioExportOptions();
-	options.sampleRate = SAMPLE_RATE;
-	options.masterVolume = 1;
-	options.metronomeVolume = 0;
-	options.soundFonts = soundFonts;
-	const synth = new alphaTab.synth.AlphaSynth(silentOutput(), 500);
+	const mix = {
+		sampleRate: SAMPLE_RATE,
+		masterVolume: 1,
+		trackVolume: new Map(),
+		trackPitch: new Map()
+	};
 	const loadStart = performance.now();
-	const exporter = synth.exportAudio(
-		options,
-		midi,
-		generator.syncPoints,
-		generator.transpositionPitches
-	);
+	const exporter = songExporter(score, settings, soundFonts, mix, realism ? VARIANTS : null);
 	const load = performance.now() - loadStart;
 
 	const renderStart = performance.now();
@@ -232,9 +195,9 @@ export async function render(
 	piece: Piece,
 	soundFonts: Uint8Array[],
 	out: string,
-	rewrite?: Rewrite
+	realism = false
 ): Promise<Rendering> {
-	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, rewrite);
+	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, realism);
 	const wav = out.replace(/\.mp3$/, '.wav');
 	writeFileSync(wav, encodeWav(audio.chunks, { sampleRate: SAMPLE_RATE, channels: 2 }));
 	await run('lame', ['--quiet', '-V', '2', wav, out]);
@@ -269,18 +232,23 @@ ${rows.map(([piece, renderings]) => `<tr><th>${piece.name}</th>${renderings.map(
 `;
 }
 
-/** node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...] ... */
+/** node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] ... */
 export async function main(args: string[]): Promise<void> {
 	const [out, ...specs] = args;
 	if (!out || specs.length === 0) {
 		throw new Error(
-			'usage: node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...] ...'
+			'usage: node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] ...'
 		);
 	}
 	mkdirSync(out, { recursive: true });
 	const candidates = specs.map((spec) => {
-		const [name, files] = spec.split('=');
-		return { name, soundFonts: files.split('+').map((file) => new Uint8Array(readFileSync(file))) };
+		const [name, rest] = spec.split('=');
+		const [files, flag] = rest.split(':');
+		return {
+			name,
+			soundFonts: files.split('+').map((file) => new Uint8Array(readFileSync(file))),
+			realism: flag === 'realism'
+		};
 	});
 	const rows: [Piece, Rendering[]][] = [];
 	for (const piece of pieces()) {
@@ -289,7 +257,8 @@ export async function main(args: string[]): Promise<void> {
 			const rendering = await render(
 				piece,
 				candidate.soundFonts,
-				path.join(out, `${piece.name}--${candidate.name}.mp3`)
+				path.join(out, `${piece.name}--${candidate.name}.mp3`),
+				candidate.realism
 			);
 			console.log(
 				`${piece.name.padEnd(20)} ${candidate.name.padEnd(12)} ${rendering.decoded.toFixed(1).padStart(6)} MB ${rendering.load.toFixed(0).padStart(6)} ms ${rendering.speed.toFixed(0).padStart(4)}x ${rendering.loudness.toFixed(1).padStart(6)} LUFS peak ${rendering.peak.toFixed(2)}`

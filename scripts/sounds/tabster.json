@@ -148,5 +148,21 @@
 		"chokes": [[42, 44, 46]]
 	},
 	"quality": 5,
-	"loudness": -20
+	"loudness": -20,
+	"variants": {
+		"programs": [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39],
+		"palmMute": {
+			"cutoff": 1500,
+			"hold": 0.05,
+			"decay": 0.8,
+			"release": 0.3
+		},
+		"dead": {
+			"cutoff": 1000,
+			"hold": 0.03,
+			"decay": 0.12,
+			"release": 0.08
+		},
+		"harmonic": 31
+	}
 }

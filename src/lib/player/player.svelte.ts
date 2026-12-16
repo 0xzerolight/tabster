@@ -47,7 +47,8 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import { SOUNDFONT } from './sound-set';
+import { rewriteMidi } from './realism';
+import { SOUNDFONT, VARIANTS } from './sound-set';
 import { TouchGestures, type Point } from './touch';
 import {
 	audioKey,
@@ -362,6 +363,10 @@ export class TabPlayer {
 			this.status.soundFont = 1;
 			this.#applyPlayback();
 			this.#resume();
+		});
+		// Technique sounds and ringing strings (realism.ts), before the synthesizer gets the MIDI.
+		on(api.midiLoad, (midi) => {
+			if (api.score && api.tickCache) rewriteMidi(midi, api.score, api.tickCache, VARIANTS);
 		});
 		on(api.midiLoaded, () => {
 			this.played = this.#readPlayed();

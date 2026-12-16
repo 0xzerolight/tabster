@@ -6,6 +6,7 @@ import * as alphaTab from '@coderline/alphatab';
 import type { Mp3Request, Mp3Response } from './mp3';
 import { exportGp7 } from './gp7';
 import type { TabPlayer } from './player.svelte';
+import type { SynthChunk, SynthMix, SynthRequest, SynthResponse } from './synth-export';
 import { encodeWav } from './wav';
 
 export type ExportFormat = 'gp' | 'midi' | 'wav' | 'mp3';
@@ -61,20 +62,12 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		type: 'audio/wav',
 		needsAudio: true,
 		build: async (player, progress) => {
-			const options = audioExportOptions(player);
-			const exporter = await player.api.exportAudio(options);
 			const chunks: Float32Array[] = [];
-			try {
-				for (;;) {
-					const chunk = await exporter.render(500);
-					if (!chunk) break;
-					chunks.push(chunk.samples);
-					if (chunk.endTime > 0) progress(Math.min(1, chunk.currentTime / chunk.endTime));
-				}
-			} finally {
-				exporter.destroy();
+			for await (const chunk of synthAudio(player)) {
+				chunks.push(chunk.samples);
+				progress(done(chunk));
 			}
-			return encodeWav(chunks, { sampleRate: options.sampleRate, channels: 2 });
+			return encodeWav(chunks, { sampleRate: WAV_SAMPLE_RATE, channels: 2 });
 		}
 	},
 	mp3: {
@@ -84,19 +77,9 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		needsAudio: true,
 		// The WAV's audio, encoded in a worker while it renders; progress counts encoded chunks.
 		build: async (player, progress) => {
-			const options = audioExportOptions(player);
-			const encoder = new Mp3Job(options.sampleRate, progress);
+			const encoder = new Mp3Job(WAV_SAMPLE_RATE, progress);
 			try {
-				const exporter = await player.api.exportAudio(options);
-				try {
-					for (;;) {
-						const chunk = await exporter.render(500);
-						if (!chunk) break;
-						encoder.add(chunk.samples, chunk.endTime > 0 ? chunk.currentTime / chunk.endTime : 0);
-					}
-				} finally {
-					exporter.destroy();
-				}
+				for await (const chunk of synthAudio(player)) encoder.add(chunk.samples, done(chunk));
 				return await encoder.finish();
 			} finally {
 				encoder.close();
@@ -161,23 +144,95 @@ function requireScore(player: TabPlayer) {
 }
 
 /**
- * The whole song as the mixer has it: track volumes, mutes, solos, pitch
- * shift and master volume, without the metronome. The speed is the file's:
- * alphaTab's export has no speed option.
+ * The song as the player plays it, chunk by chunk, rendered in a worker of its
+ * own (synth-export.worker.ts). Mixed as the mixer has it: track volumes,
+ * mutes, solos, pitch shift and master volume, without the metronome. The
+ * speed is the file's: alphaTab's export has no speed option.
  */
-export function audioExportOptions(player: TabPlayer): alphaTab.synth.AudioExportOptions {
-	const options = new alphaTab.synth.AudioExportOptions();
-	options.sampleRate = WAV_SAMPLE_RATE;
-	options.masterVolume = player.preferences.masterVolume / 100;
-	options.metronomeVolume = 0;
+async function* synthAudio(player: TabPlayer): AsyncGenerator<SynthChunk> {
+	const score = requireScore(player);
+	const job = new SynthJob();
+	try {
+		await job.ask({
+			type: 'start',
+			score: alphaTab.model.JsonConverter.scoreToJsObject(score),
+			settings: alphaTab.model.JsonConverter.settingsToJsObject(player.api.settings),
+			mix: synthMix(player)
+		});
+		for (;;) {
+			const answer = await job.ask({ type: 'render', milliseconds: 500 });
+			if (answer.type !== 'chunk' || !answer.chunk) return;
+			yield answer.chunk;
+		}
+	} finally {
+		job.close();
+	}
+}
+
+/** How far into the song a chunk ends, 0 to 1. */
+function done(chunk: SynthChunk): number {
+	return chunk.endTime > 0 ? Math.min(1, chunk.currentTime / chunk.endTime) : 0;
+}
+
+function synthMix(player: TabPlayer): SynthMix {
 	const soloed = player.mixer.some((mix) => mix.solo);
+	const trackVolume = new Map<number, number>();
+	const trackPitch = new Map<number, number>();
 	for (const track of player.tracks) {
 		const mix = player.mixer[track.index];
 		const audible = !mix.mute && (!soloed || mix.solo);
-		options.trackVolume.set(track.index, audible ? mix.volume / 100 : 0);
-		if (!track.isPercussion) options.trackTranspositionPitches.set(track.index, player.state.pitch);
+		trackVolume.set(track.index, audible ? mix.volume / 100 : 0);
+		if (!track.isPercussion) trackPitch.set(track.index, player.state.pitch);
 	}
-	return options;
+	return {
+		sampleRate: WAV_SAMPLE_RATE,
+		masterVolume: player.preferences.masterVolume / 100,
+		trackVolume,
+		trackPitch
+	};
+}
+
+/** The synthesizer's worker: one request at a time, each answered once. */
+class SynthJob {
+	#worker = new Worker(new URL('./synth-export.worker.ts', import.meta.url), { type: 'module' });
+	#waiting: { resolve: (answer: SynthResponse) => void; reject: (error: Error) => void } | null =
+		null;
+	#failure: Error | null = null;
+
+	constructor() {
+		this.#worker.onmessage = (event: MessageEvent<SynthResponse>) => {
+			const answer = event.data;
+			if (answer.type === 'error') this.#fail(new Error(answer.message));
+			else this.#settle()?.resolve(answer);
+		};
+		this.#worker.onerror = (event) => {
+			event.preventDefault();
+			this.#fail(new Error(event.message || 'the synthesizer could not start'));
+		};
+	}
+
+	ask(request: SynthRequest): Promise<SynthResponse> {
+		if (this.#failure) return Promise.reject(this.#failure);
+		return new Promise((resolve, reject) => {
+			this.#waiting = { resolve, reject };
+			this.#worker.postMessage(request);
+		});
+	}
+
+	close(): void {
+		this.#worker.terminate();
+	}
+
+	#fail(error: Error): void {
+		this.#failure = error;
+		this.#settle()?.reject(error);
+	}
+
+	#settle() {
+		const waiting = this.#waiting;
+		this.#waiting = null;
+		return waiting;
+	}
 }
 
 /** Hands bytes to the browser as a download. */

@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { format, resolveConfig } from 'prettier';
 import { renderAudio } from './listen.ts';
 import {
 	audioToWav,
@@ -101,6 +102,31 @@ export interface DrumPart {
 	chokes: number[][];
 }
 
+/** A playing technique's sound: the program's own samples, muffled and dying away fast. */
+export interface Muting {
+	/** The low-pass filter's cutoff in hertz (a zone's own lower cutoff stays). */
+	cutoff: number;
+	/** Seconds at full level first, so the pick's attack sounds before the string is choked. */
+	hold: number;
+	/** Seconds the sound then takes to die away (to -80 dB) while the note is held. */
+	decay: number;
+	/** Seconds it takes once the note ends. */
+	release: number;
+}
+
+/** Technique sounds for some programs, in banks of their own (VARIANT_BANKS) that realism.ts switches to. */
+export interface Variants {
+	programs: number[];
+	palmMute: Muting;
+	dead: Muting;
+	/** The program whose sound plays harmonics (General MIDI's Guitar Harmonics, 31). */
+	harmonic: number;
+}
+
+/** The banks of the technique sounds: banks no General MIDI, GS or XG file uses for a melodic program. */
+export const VARIANT_BANKS = { palmMute: 101, dead: 102, harmonic: 103 } as const;
+export type Technique = keyof typeof VARIANT_BANKS;
+
 export interface Recipe {
 	base: string;
 	melodic: MelodicPart[];
@@ -109,6 +135,7 @@ export interface Recipe {
 	quality: number;
 	/** The loudness, in LUFS, every program and the standard kit are levelled to (see `level`). */
 	loudness: number;
+	variants?: Variants;
 }
 
 const G = {
@@ -122,7 +149,14 @@ const G = {
 	exclusiveClass: 57 as GeneratorType,
 	initialAttenuation: 48 as GeneratorType,
 	overridingRootKey: 58 as GeneratorType,
-	coarseTune: 51 as GeneratorType
+	coarseTune: 51 as GeneratorType,
+	initialFilterFc: 8 as GeneratorType,
+	holdVolEnv: 35 as GeneratorType,
+	decayVolEnv: 36 as GeneratorType,
+	sustainVolEnv: 37 as GeneratorType,
+	releaseVolEnv: 38 as GeneratorType,
+	keynumToVolEnvHold: 39 as GeneratorType,
+	keynumToVolEnvDecay: 40 as GeneratorType
 };
 
 /** Generators that address sample data, which trimming and mixing to mono make wrong. */
@@ -738,7 +772,9 @@ function level(
 	}
 }
 
-export async function build(recipe: Recipe): Promise<BasicSoundBank> {
+export async function build(
+	recipe: Recipe
+): Promise<{ bank: BasicSoundBank; variants: Record<number, Partial<Record<Technique, number>>> }> {
 	await BasicSoundBank.ready;
 	const bank = await openSource(recipe.base);
 	const replaced = new Set(recipe.melodic.flatMap((part) => part.programs));
@@ -774,10 +810,122 @@ export async function build(recipe: Recipe): Promise<BasicSoundBank> {
 	await compress(bank, recipe.quality);
 	console.log(`Levelling to ${recipe.loudness} LUFS`);
 	level(bank, recipe.loudness, kitZones, baseKit);
+	const variants = recipe.variants ? addVariants(bank, recipe.variants) : {};
 	bank.soundBankInfo.name = 'Tabster';
 	// A fixed date, for the same bytes every time.
 	bank.soundBankInfo.creationDate = new Date(0);
-	return bank;
+	return { bank, variants };
+}
+
+// --- Technique sounds --------------------------------------------------------
+
+const cents = (hertz: number) => Math.round(1200 * Math.log2(hertz / 8.176));
+const timecents = (seconds: number) => Math.round(1200 * Math.log2(seconds));
+
+/** A zone's copy in another instrument or preset: every generator but the ones linking it to its sample or instrument. */
+function copyZone(from: BasicZone, to: BasicZone): void {
+	for (const generator of from.generators) {
+		if (generator.type === G.instrument || generator.type === G.sampleID) continue;
+		to.setGenerator(generator.type, generator.value, false);
+	}
+	if (from.hasKeyRange) to.keyRange = { ...from.keyRange };
+	if (from.hasVelRange) to.velRange = { ...from.velRange };
+}
+
+/** An instrument's copy that plays its samples muffled and short; the samples are shared, so it costs no memory. */
+function mutedInstrument(
+	bank: BasicSoundBank,
+	instrument: BasicInstrument,
+	muting: Muting,
+	label: string
+): BasicInstrument {
+	const muted = new BasicInstrument();
+	muted.name = `${instrument.name.slice(0, 15)} ${label}`;
+	copyZone(instrument.globalZone, muted.globalZone);
+	for (const zone of instrument.zones) {
+		const copy = muted.createZone(zone.sample);
+		copyZone(zone, copy);
+		const cutoff = copy.getGenerator(
+			G.initialFilterFc,
+			muted.globalZone.getGenerator(G.initialFilterFc, 13500)
+		);
+		copy.setGenerator(G.initialFilterFc, Math.min(cutoff, cents(muting.cutoff)));
+		copy.setGenerator(G.holdVolEnv, timecents(muting.hold));
+		copy.setGenerator(G.keynumToVolEnvHold, 0);
+		copy.setGenerator(G.keynumToVolEnvDecay, 0);
+		copy.setGenerator(G.decayVolEnv, timecents(muting.decay));
+		// Down to silence: the decay does not stop at a sustain level.
+		copy.setGenerator(G.sustainVolEnv, 1000);
+		copy.setGenerator(G.releaseVolEnv, timecents(muting.release));
+	}
+	bank.addInstruments(muted);
+	return muted;
+}
+
+/** A preset's copy in a variant bank, playing other instruments (or the same ones). */
+function variantPreset(
+	bank: BasicSoundBank,
+	from: BasicPreset,
+	program: number,
+	technique: Technique,
+	instrumentFor: (instrument: BasicInstrument) => BasicInstrument
+): void {
+	const preset = new BasicPreset(bank);
+	preset.name = `${from.name.slice(0, 13)} ${technique}`.slice(0, 20);
+	preset.program = program;
+	preset.bankMSB = VARIANT_BANKS[technique];
+	preset.bankLSB = 0;
+	copyZone(from.globalZone, preset.globalZone);
+	for (const zone of from.zones) copyZone(zone, preset.createZone(instrumentFor(zone.instrument)));
+	bank.addPresets(preset);
+}
+
+/**
+ * Adds the technique sounds: palm-muted and dead notes are each program's own
+ * samples, muffled and short (no free bank has real ones); harmonics play the
+ * harmonic program's sound. Variants copy their program's levelled
+ * attenuation. Returns the banks each program has, for realism.ts.
+ */
+function addVariants(
+	bank: BasicSoundBank,
+	variants: Variants
+): Record<number, Partial<Record<Technique, number>>> {
+	const melodic = new Map(
+		bank.presets
+			.filter((preset) => !preset.isGMGSDrum && preset.bankMSB === 0)
+			.map((preset) => [preset.program, preset])
+	);
+	const harmonic = melodic.get(variants.harmonic);
+	const table: Record<number, Partial<Record<Technique, number>>> = {};
+	for (const program of variants.programs) {
+		const preset = melodic.get(program);
+		if (!preset) continue;
+		const banks: Partial<Record<Technique, number>> = {};
+		for (const technique of ['palmMute', 'dead'] as const) {
+			const muted = new Map<BasicInstrument, BasicInstrument>();
+			variantPreset(bank, preset, program, technique, (instrument) => {
+				if (!muted.has(instrument)) {
+					muted.set(
+						instrument,
+						mutedInstrument(
+							bank,
+							instrument,
+							variants[technique],
+							technique === 'dead' ? 'dead' : 'pm'
+						)
+					);
+				}
+				return muted.get(instrument)!;
+			});
+			banks[technique] = VARIANT_BANKS[technique];
+		}
+		if (harmonic && program !== variants.harmonic) {
+			variantPreset(bank, harmonic, program, 'harmonic', (instrument) => instrument);
+			banks.harmonic = VARIANT_BANKS.harmonic;
+		}
+		table[program] = banks;
+	}
+	return table;
 }
 
 // --- Installing --------------------------------------------------------------
@@ -847,7 +995,11 @@ function wrap(text: string, width: number): string[] {
 }
 
 /** Puts a built SoundFont where the app serves it, with its credits and licences, and points the app at it. */
-async function install(recipe: Recipe, bytes: Uint8Array): Promise<void> {
+async function install(
+	recipe: Recipe,
+	bytes: Uint8Array,
+	variants: Record<number, Partial<Record<Technique, number>>>
+): Promise<void> {
 	const name = `tabster-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.sf3`;
 	rmSync(SOUNDS, { recursive: true, force: true });
 	mkdirSync(SOUNDS, { recursive: true });
@@ -857,13 +1009,17 @@ async function install(recipe: Recipe, bytes: Uint8Array): Promise<void> {
 		const licence = SOURCES[id].licenceFile;
 		if (licence) copyFileSync(await sourceFile(id, licence), path.join(SOUNDS, licenceName(id)));
 	}
-	writeFileSync(
-		SOUND_SET,
-		`// Written by scripts/sounds/build.ts: do not edit.
+	const source = `// Written by scripts/sounds/build.ts: do not edit.
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
 export const SOUNDFONT = '/sounds/${name}';
-`
+
+/** The banks holding each program's technique sounds, which realism.ts switches to. */
+export const VARIANTS: Readonly<Record<number, Readonly<Partial<Record<'palmMute' | 'dead' | 'harmonic', number>>>>> = ${JSON.stringify(variants)};
+`;
+	writeFileSync(
+		SOUND_SET,
+		await format(source, { ...(await resolveConfig(SOUND_SET)), filepath: SOUND_SET })
 	);
 	console.log(`static/sounds/${name}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }
@@ -877,9 +1033,9 @@ export async function main(args: string[]): Promise<void> {
 	const recipe = JSON.parse(
 		readFileSync(recipeFile ?? path.join(import.meta.dirname, 'tabster.json'), 'utf8')
 	) as Recipe;
-	const bank = await build(recipe);
+	const { bank, variants } = await build(recipe);
 	const bytes = new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
-	if (!out) return install(recipe, bytes);
+	if (!out) return install(recipe, bytes, variants);
 	writeFileSync(out, bytes);
 	console.log(`${out}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }

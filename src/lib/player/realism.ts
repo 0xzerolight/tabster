@@ -1,0 +1,245 @@
+// Playing realism for the synthesizer. alphaTab plays every note with its
+// track's sound and cuts it at its written length; this rewrites the MIDI it
+// generated so that
+//
+// - palm-muted, dead and harmonic notes play the technique sounds Tabster's
+//   SoundFont holds for their program, in banks of their own
+//   (scripts/sounds/build.ts): the channel switches to the bank just for the
+//   note's start, so the other notes of a chord and the mixer are untouched;
+// - notes on clean and acoustic guitars ring until their string plays again,
+//   a rest, or the end of the bar, as a real guitar's do.
+//
+// Each note-on is traced back to its note through the tick lookup: the bar
+// it falls in (repeats played out), the beats of the track that owns its
+// channel, and its key. One the lookup cannot place stays as alphaTab made it.
+//
+// Pure (no DOM): used for playback (the API's midiLoad) and audio exports
+// (synth-export.ts), so it imports alphaTab's core module, as that does.
+
+import * as alphaTab from '@coderline/alphatab/core';
+
+type Beat = alphaTab.model.Beat;
+type Note = alphaTab.model.Note;
+type Track = alphaTab.model.Track;
+type MidiEvent = alphaTab.midi.MidiEvent;
+type BarLookup = alphaTab.midi.MasterBarTickLookup;
+
+export type Technique = 'palmMute' | 'dead' | 'harmonic';
+
+/** The bank of each technique sound a program has (sound-set.ts `VARIANTS`). */
+export type VariantTable = Readonly<Record<number, Readonly<Partial<Record<Technique, number>>>>>;
+
+/** Programs whose notes ring on: nylon, steel, jazz and clean electric guitars. */
+export const RINGING_PROGRAMS: ReadonlySet<number> = new Set([24, 25, 26, 27]);
+
+/** A note-on traced back to the note it plays, in one pass of its bar. */
+interface Played {
+	note: Note;
+	beat: Beat;
+	bar: BarLookup;
+}
+
+/** The technique sound a note asks for, if any. */
+export function techniqueOf(note: Note): Technique | null {
+	if (note.isDead) return 'dead';
+	if (note.harmonicType !== alphaTab.model.HarmonicType.None) return 'harmonic';
+	if (note.isPalmMute) return 'palmMute';
+	return null;
+}
+
+/** Rewrites a MIDI file alphaTab generated for `score` (with `lookup`, its generator's tick lookup). */
+export function rewriteMidi(
+	midi: alphaTab.midi.MidiFile,
+	score: alphaTab.model.Score,
+	lookup: alphaTab.midi.MidiTickLookup,
+	variants: VariantTable
+): void {
+	const owners = new Map<number, Track>();
+	for (const track of score.tracks) {
+		if (track.isPercussion) continue;
+		owners.set(track.playbackInfo.primaryChannel, track);
+		owners.set(track.playbackInfo.secondaryChannel, track);
+	}
+	for (const track of midi.tracks) {
+		const events = rewriteEvents(track.events, midi.tickShift, owners, lookup, variants);
+		track.events.length = 0;
+		for (const event of events) track.events.push(event);
+	}
+}
+
+function rewriteEvents(
+	events: readonly MidiEvent[],
+	tickShift: number,
+	owners: Map<number, Track>,
+	lookup: alphaTab.midi.MidiTickLookup,
+	variants: VariantTable
+): MidiEvent[] {
+	const programs = new Map<number, number>();
+	const banks = new Map<number, number>();
+	/** Bank and program to switch to around a note-on, by its index. */
+	const switches = new Map<number, { bank: number; program: number }>();
+	/** Note-offs moved later, which go before anything else at their new tick. */
+	const moved = new Set<MidiEvent>();
+
+	events.forEach((event, index) => {
+		if (event instanceof alphaTab.midi.ProgramChangeEvent) {
+			programs.set(event.channel, event.program);
+		} else if (event instanceof alphaTab.midi.ControlChangeEvent) {
+			banks.set(event.channel, bankAfter(banks.get(event.channel) ?? 0, event));
+		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
+			const track = owners.get(event.channel);
+			const played = track && find(lookup, track, event.tick - tickShift, event.noteKey);
+			if (!played) return;
+			const program = programs.get(event.channel) ?? 0;
+			const technique = techniqueOf(played.note);
+			const bank = technique && variants[program]?.[technique];
+			const current = (banks.get(event.channel) ?? 0) & 2047;
+			if (bank && current === 0) switches.set(index, { bank, program });
+			const end = RINGING_PROGRAMS.has(program) ? ringEnd(played) : null;
+			if (end !== null) ring(events, index, end + tickShift, moved);
+		}
+	});
+
+	const out: { event: MidiEvent; order: number }[] = [];
+	const add = (event: MidiEvent) => {
+		out.push({ event, order: moved.has(event) ? -1 : out.length });
+	};
+	events.forEach((event, index) => {
+		const change = switches.get(index);
+		if (!change) {
+			add(event);
+			return;
+		}
+		const on = event as alphaTab.midi.NoteOnEvent;
+		select(on, change.bank, change.program).forEach(add);
+		add(on);
+		select(on, 0, change.program).forEach(add);
+	});
+	return out
+		.sort((a, b) => a.event.tick - b.event.tick || a.order - b.order)
+		.map((item) => item.event);
+}
+
+/**
+ * A channel's bank select state after a control change, as alphaTab's
+ * synthesizer keeps it: bit 15 marks a coarse select, and it plays bank
+ * `state & 2047`.
+ */
+function bankAfter(state: number, event: alphaTab.midi.ControlChangeEvent): number {
+	switch (event.controller) {
+		case alphaTab.midi.ControllerType.BankSelectCoarse:
+			return 0x8000 | event.value;
+		case alphaTab.midi.ControllerType.BankSelectFine:
+			return ((state & 0x8000) !== 0 ? (state & 127) << 7 : 0) | event.value;
+		default:
+			return state;
+	}
+}
+
+/** A bank select and program change on a note-on's channel, at its tick. */
+function select(on: alphaTab.midi.NoteOnEvent, bank: number, program: number): MidiEvent[] {
+	return [
+		new alphaTab.midi.ControlChangeEvent(
+			on.track,
+			on.tick,
+			on.channel,
+			alphaTab.midi.ControllerType.BankSelectCoarse,
+			bank
+		),
+		new alphaTab.midi.ProgramChangeEvent(on.track, on.tick, on.channel, program)
+	];
+}
+
+/** The note a note-on at `tick` (the score's ticks) plays on a track, if the lookup can tell. */
+function find(
+	lookup: alphaTab.midi.MidiTickLookup,
+	track: Track,
+	tick: number,
+	key: number
+): Played | null {
+	const bars = lookup.masterBars;
+	let low = 0;
+	let high = bars.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (bars[middle].start <= tick) low = middle + 1;
+		else high = middle;
+	}
+	let best: Played | null = null;
+	let bestDistance = Infinity;
+	// The bar the tick falls in, and the next one: a grace note before its
+	// bar's first beat sounds before the bar starts.
+	for (const bar of [bars[low - 1], bars[low]]) {
+		if (!bar) continue;
+		for (const staff of track.staves) {
+			const modelBar = staff.bars[bar.masterBar.index];
+			for (const voice of modelBar?.voices ?? []) {
+				for (const beat of voice.beats) {
+					if (beat.isRest) continue;
+					// A brush, triplet feel or grace note moves a note-on within its beat's span.
+					const distance = tick - (bar.start + beat.playbackStart);
+					if (Math.abs(distance) >= Math.max(beat.playbackDuration, 1)) continue;
+					for (const note of beat.notes) {
+						if (Math.abs(distance) >= bestDistance) continue;
+						if (note.calculateRealValue(false, true) !== key) continue;
+						best = { note, beat, bar };
+						bestDistance = Math.abs(distance);
+					}
+				}
+			}
+		}
+	}
+	return best;
+}
+
+/**
+ * Where a plainly picked note stops ringing, in the score's ticks: when its
+ * voice next plays its string or rests, else at the end of its bar. Null for
+ * notes whose length is part of how they are played (muted, staccato, let
+ * ring, tied, bent, slid, trilled, tremolo picked, strummed rasgueado).
+ */
+function ringEnd({ note, beat, bar }: Played): number | null {
+	if (
+		note.isDead ||
+		note.isPalmMute ||
+		note.isStaccato ||
+		note.isLetRing ||
+		note.isTieOrigin ||
+		note.isTieDestination ||
+		note.hasBend ||
+		note.slideOutType !== alphaTab.model.SlideOutType.None ||
+		note.isTrill ||
+		beat.isTremolo ||
+		beat.hasRasgueado ||
+		!note.isStringed
+	) {
+		return null;
+	}
+	for (let next = beat.nextBeat; next && next.voice === beat.voice; next = next.nextBeat) {
+		if (next.isRest || next.hasNoteOnString(note.string)) return bar.start + next.playbackStart;
+	}
+	return bar.end;
+}
+
+/**
+ * Moves the note-off of the note-on at `index` to `end`, when that is later,
+ * but not past the channel's next note-on of the same key: a note-off ends
+ * every voice of its key on the channel.
+ */
+function ring(events: readonly MidiEvent[], index: number, end: number, moved: Set<MidiEvent>) {
+	const on = events[index] as alphaTab.midi.NoteOnEvent;
+	let off: alphaTab.midi.NoteEvent | null = null;
+	let limit = end;
+	for (let i = index + 1; i < events.length && events[i].tick <= limit; i++) {
+		const event = events[i];
+		if (!(event instanceof alphaTab.midi.NoteEvent)) continue;
+		if (event.channel !== on.channel || event.noteKey !== on.noteKey) continue;
+		const isOff = event instanceof alphaTab.midi.NoteOffEvent || event.noteVelocity === 0;
+		if (isOff && !off) off = event;
+		else if (!isOff) limit = Math.min(limit, event.tick);
+	}
+	if (off && limit > off.tick) {
+		off.tick = limit;
+		moved.add(off);
+	}
+}
