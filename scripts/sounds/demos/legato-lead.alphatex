@@ -1,0 +1,12 @@
+// Overdriven lead: runs of hammer-ons and pull-offs, a trill and tapping.
+// Written for Tabster's sound bench.
+\title "Legato lead"
+\tempo 110
+
+\track "Lead Guitar" { instrument overdrivenguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:16 5.3{h} 7.3{h} 8.3 5.2{h} 7.2{h} 8.2 5.1{h} 7.1{h} 8.1{h} 7.1{h} 5.1 8.2{h} 7.2{h} 5.2 7.3{h} 5.3 |
+:8 7.3{h} 9.3{h} 7.3{h} 5.3 :4 7.3{tr 9 16} :4 5.3{v} |
+:16 12.2{tt h} 8.2{h} 5.2{h} 8.2 12.2{tt h} 8.2{h} 5.2{h} 8.2 13.2{tt h} 8.2{h} 5.2{h} 8.2 13.2{tt h} 8.2{h} 5.2{h} 8.2 |
+:2 7.3{v} :2 r |

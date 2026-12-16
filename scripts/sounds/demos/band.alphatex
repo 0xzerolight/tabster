@@ -1,0 +1,33 @@
+// A band: distorted rhythm guitar, clean guitar, finger bass and drums
+// playing together. Written for Tabster's sound bench.
+\title "Band"
+\tempo 120
+
+\track "Rhythm Guitar" { instrument distortionguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 (0.6 2.5 2.4) (0.6 2.5 2.4) 0.6{pm} 0.6{pm} (3.6 5.5 5.4) (3.6 5.5 5.4) 0.6{pm} 0.6{pm} |
+:8 (5.6 7.5 7.4) (5.6 7.5 7.4) 0.6{pm} 0.6{pm} (3.6 5.5 5.4) (3.6 5.5 5.4) :4 (0.6 2.5 2.4) |
+:8 (0.6 2.5 2.4) (0.6 2.5 2.4) 0.6{pm} 0.6{pm} (3.6 5.5 5.4) (3.6 5.5 5.4) 0.6{pm} 0.6{pm} |
+:4 (5.6 7.5 7.4) (3.6 5.5 5.4) :2 (0.6 2.5 2.4) |
+
+\track "Clean Guitar" { instrument electricguitarclean }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 0.6 2.5 2.4 0.3 0.2 0.3 2.4 2.5 | 3.6 2.5 0.4 0.3 3.2 0.3 0.4 2.5 |
+:8 0.6 2.5 2.4 0.3 0.2 0.3 2.4 2.5 | :4 5.2 3.2 :2 (0.3 0.2 0.1) |
+
+\track "Bass" { instrument electricbassfinger }
+\staff { tabs }
+\tuning (G2 D2 A1 E1)
+:8 0.4 0.4 0.4 0.4 3.4 3.4 0.4 0.4 | 5.4 5.4 0.4 0.4 3.4 3.4 :4 0.4 |
+:8 0.4 0.4 0.4 0.4 3.4 3.4 0.4 0.4 | :4 5.4 3.4 :2 0.4 |
+
+\track "Drums" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed |
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatOpen |
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed |
+:8 (KickHit CrashMediumHit) HiHatClosed (SnareHit HiHatClosed) HiHatClosed :16 SnareHit SnareHit HighTomHit LowTomHit :4 (KickHit CrashMediumHit) |

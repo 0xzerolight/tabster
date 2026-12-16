@@ -1,0 +1,12 @@
+// Distorted guitar: power chords cut short by rests and staccato, then held
+// ones. Written for Tabster's sound bench.
+\title "Power chords"
+\tempo 120
+
+\track "Rhythm Guitar" { instrument distortionguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:4 (0.6 2.5 2.4) r :8 (3.6 5.5 5.4) r (5.6 7.5 7.4) r |
+:8 (5.6{st} 7.5{st} 7.4{st}) (5.6{st} 7.5{st} 7.4{st}) r (3.6{st} 5.5{st} 5.4{st}) r (3.6{st} 5.5{st} 5.4{st}) :4 (0.6 2.5 2.4) |
+:2 (0.5 2.4 2.3) :4 (3.5 5.4 5.3) (5.5 7.4 7.3) |
+:1 (0.6 2.5 2.4) |

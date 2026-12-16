@@ -1,0 +1,11 @@
+// Distorted lead: unison bends (a bent string against a fretted one at the
+// same pitch) and a bent double stop. Written for Tabster's sound bench.
+\title "Unison bend"
+\tempo 90
+
+\track "Lead Guitar" { instrument distortionguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:2 (7.3{b (0 4)} 5.2) (7.3{b (0 4)} 5.2{v}) |
+:4 (9.3{b (0 4)} 7.2) (9.3{b (0 4 4 0)} 7.2) :2 (7.3{b (0 4)} 5.2 5.1) |
+:4 (7.4 7.3) (7.4{b (0 2)} 7.3) :2 (5.4{v} 5.3{v}) |

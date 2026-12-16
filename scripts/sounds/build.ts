@@ -720,7 +720,7 @@ async function compress(bank: BasicSoundBank, quality: number): Promise<void> {
 // --- Levelling ---------------------------------------------------------------
 
 /** The phrase a melodic program is measured with: single notes, then a chord, at its family's pitch. */
-function phrase(program: number): string {
+export function phrase(program: number): string {
 	const bass = program >= 32 && program <= 39;
 	const guitar = program >= 24 && program <= 31;
 	const tuning = bass ? '(G2 D2 A1 E1)' : guitar ? '(E4 B3 G3 D3 A2 E2)' : '(E5 B4 G4 D4 A3 E3)';
@@ -731,7 +731,7 @@ function phrase(program: number): string {
 }
 
 /** The groove the standard kit is measured with: kick, snare and hi-hat, then crash, ride and toms. */
-const GROOVE = `\\tempo 100
+export const GROOVE = `\\tempo 100
 \\track "Probe" { instrument percussion }
 \\staff { score }
 \\clef neutral

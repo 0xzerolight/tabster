@@ -6,14 +6,19 @@
 // Each name is one candidate: its files are loaded in order, later ones
 // replacing the earlier ones' presets. `:realism` plays it as the app does,
 // with technique sounds and ringing strings (src/lib/player/realism.ts): only
-// for a SoundFont built with the app's variant banks, or those notes are silent. Every demo here and every e2e fixture is
-// rendered with every candidate into <out-dir> as MP3 (needs `lame`), beside an
-// index.html to compare them. For each it prints what a browser would pay: the
-// samples alphaTab decodes for the song (Float32) and the time that takes.
+// for a SoundFont built with the app's variant banks, or those notes are
+// silent. Every demo here and every e2e fixture is rendered with every
+// candidate into <out-dir> as MP3 (needs `lame`), beside an index.html to
+// compare them. For each it prints what a browser would pay: the samples
+// alphaTab decodes for the song (Float32) and the time that takes.
+//
+// `<name>=@<dir>/<stored>` is a column rendered earlier: candidate <stored> of
+// the page in <dir>, copied as it is. That is how a page shows the sounds of
+// before a change beside today's: the code that made them is gone.
 
 import * as alphaTab from '@coderline/alphatab';
 import { execFile } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { VARIANTS } from '../../src/lib/player/sound-set.ts';
@@ -212,9 +217,15 @@ export async function render(
 	};
 }
 
-export function page(title: string, names: string[], rows: [Piece, Rendering[]][]): string {
-	const cell = (r: Rendering) =>
-		`<td><audio controls preload="none" src="${r.file}"></audio><small>${r.decoded.toFixed(0)} MB decoded · ${r.load.toFixed(0)} ms · ${r.loudness.toFixed(1)} LUFS, peak ${r.peak.toFixed(2)}</small></td>`;
+export function page(
+	title: string,
+	names: string[],
+	rows: [Piece, (Rendering | null)[]][]
+): string {
+	const cell = (r: Rendering | null) =>
+		r
+			? `<td><audio controls preload="none" src="${r.file}"></audio><small>${r.decoded.toFixed(0)} MB decoded · ${r.load.toFixed(0)} ms · ${r.loudness.toFixed(1)} LUFS, peak ${r.peak.toFixed(2)}</small></td>`
+			: '<td></td>';
 	return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>
 <style>
@@ -225,48 +236,75 @@ audio { display: block; width: 15rem; }
 small { color: #666; }
 </style></head><body>
 <h1>${title}</h1>
-<p>Each column is one SoundFont candidate, rendered by alphaTab's own synthesizer (what the browser plays).</p>
+<p>Each column is one candidate, rendered by the synthesizer the browser plays.</p>
 <table><tr><th>Tab</th>${names.map((name) => `<th>${name}</th>`).join('')}</tr>
 ${rows.map(([piece, renderings]) => `<tr><th>${piece.name}</th>${renderings.map(cell).join('')}</tr>`).join('\n')}
 </table></body></html>
 `;
 }
 
-/** node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] ... */
+/** What a page's candidates rendered, by candidate and piece: kept beside the page, for later pages. */
+type Stored = Record<string, Record<string, Rendering>>;
+const STORED = 'renderings.json';
+
+/** A column of the page: renders a piece into `out`, or has nothing for it. */
+interface Candidate {
+	name: string;
+	render(piece: Piece, out: string): Promise<Rendering | null>;
+}
+
+function candidate(spec: string): Candidate {
+	const [name, rest] = spec.split('=');
+	if (rest.startsWith('@')) {
+		const dir = path.dirname(rest.slice(1));
+		const stored = (JSON.parse(readFileSync(path.join(dir, STORED), 'utf8')) as Stored)[
+			path.basename(rest)
+		];
+		if (!stored) throw new Error(`${dir} has no candidate "${path.basename(rest)}"`);
+		return {
+			name,
+			render: (piece, out) => {
+				const rendering = stored[piece.name];
+				if (!rendering) return Promise.resolve(null);
+				copyFileSync(path.join(dir, rendering.file), out);
+				return Promise.resolve({ ...rendering, file: path.basename(out) });
+			}
+		};
+	}
+	const [files, flag] = rest.split(':');
+	const soundFonts = files.split('+').map((file) => new Uint8Array(readFileSync(file)));
+	return { name, render: (piece, out) => render(piece, soundFonts, out, flag === 'realism') };
+}
+
+/** node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] | <name>=@<dir>/<stored> ... */
 export async function main(args: string[]): Promise<void> {
 	const [out, ...specs] = args;
 	if (!out || specs.length === 0) {
 		throw new Error(
-			'usage: node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] ...'
+			'usage: node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] | <name>=@<dir>/<stored> ...'
 		);
 	}
 	mkdirSync(out, { recursive: true });
-	const candidates = specs.map((spec) => {
-		const [name, rest] = spec.split('=');
-		const [files, flag] = rest.split(':');
-		return {
-			name,
-			soundFonts: files.split('+').map((file) => new Uint8Array(readFileSync(file))),
-			realism: flag === 'realism'
-		};
-	});
-	const rows: [Piece, Rendering[]][] = [];
+	const candidates = specs.map(candidate);
+	const stored: Stored = Object.fromEntries(candidates.map((c) => [c.name, {}]));
+	const rows: [Piece, (Rendering | null)[]][] = [];
 	for (const piece of pieces()) {
-		const renderings: Rendering[] = [];
+		const renderings: (Rendering | null)[] = [];
 		for (const candidate of candidates) {
-			const rendering = await render(
+			const rendering = await candidate.render(
 				piece,
-				candidate.soundFonts,
-				path.join(out, `${piece.name}--${candidate.name}.mp3`),
-				candidate.realism
+				path.join(out, `${piece.name}--${candidate.name}.mp3`)
 			);
+			renderings.push(rendering);
+			if (!rendering) continue;
+			stored[candidate.name][piece.name] = rendering;
 			console.log(
 				`${piece.name.padEnd(20)} ${candidate.name.padEnd(12)} ${rendering.decoded.toFixed(1).padStart(6)} MB ${rendering.load.toFixed(0).padStart(6)} ms ${rendering.speed.toFixed(0).padStart(4)}x ${rendering.loudness.toFixed(1).padStart(6)} LUFS peak ${rendering.peak.toFixed(2)}`
 			);
-			renderings.push(rendering);
 		}
 		rows.push([piece, renderings]);
 	}
+	writeFileSync(path.join(out, STORED), JSON.stringify(stored, null, '\t'));
 	writeFileSync(
 		path.join(out, 'index.html'),
 		page(
