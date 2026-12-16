@@ -209,7 +209,9 @@ function find(
  * voice next plays its string or rests, else at the end of its bar. A note
  * that ties or legato slides carry on rings from the chain's last note. Null
  * for notes whose length is part of how they are played (muted, staccato, let
- * ring, bent, slid off, trilled, tremolo picked, strummed rasgueado).
+ * ring, bent, slid off, trilled, tremolo picked, strummed rasgueado), and for
+ * notes on a beat with a whammy bar or vibrato, whose bends move the whole
+ * channel and so would bend a note still ringing from it.
  */
 function ringEnd({ note, bar }: Played): number | null {
 	const chain = chainOf(note);
@@ -226,6 +228,8 @@ function ringEnd({ note, bar }: Played): number | null {
 			!link.isTrill &&
 			!link.beat.isTremolo &&
 			!link.beat.hasRasgueado &&
+			!link.beat.hasWhammyBar &&
+			link.beat.vibrato === alphaTab.model.VibratoType.None &&
 			link.isStringed
 	);
 	const last = chain[chain.length - 1];

@@ -94,6 +94,11 @@ describe('rewriteMidi: ringing strings', () => {
 		expect(notes[0].end).toBe(7 * Q);
 	});
 
+	it('keeps the written length of notes on a whammy or vibrato beat', () => {
+		expect(rewritten(27, ':4 0.6{tb (0 4 0)} 0.5 r r |')[0].end).toBe(Q);
+		expect(rewritten(27, ':4 (0.6){v} 0.5 r r |')[0].end).toBe(Q);
+	});
+
 	it('keeps the written length of distorted, muted and staccato notes', () => {
 		expect(rewritten(30, ':4 0.6 0.5 0.4 0.3 |').map((note) => note.end)).toEqual([
 			Q,
