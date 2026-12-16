@@ -1,0 +1,113 @@
+// What the page draws over alphaTab's notation, read from where alphaTab put
+// the bars and beats (its bounds lookup) after every render: the rhythm row
+// under each tab staff (rhythm.ts) and the song's words (lyrics.ts).
+
+import * as alphaTab from '@coderline/alphatab';
+import { LYRICS, placeLyrics, type LyricLine, type LyricWord } from './lyrics';
+import { beamGroup, RHYTHM, rhythmRow, type RhythmBar, type RhythmRow } from './rhythm';
+
+type Staff = alphaTab.model.Staff;
+type Beat = alphaTab.model.Beat;
+
+export interface Overlay {
+	rhythm: RhythmRow | null;
+	lyrics: LyricWord[];
+}
+
+export const NO_OVERLAY: Overlay = { rhythm: null, lyrics: [] };
+
+/** A staff drawn as tablature alone gets the rhythm row: with the sheet shown, the notes carry it. */
+export const showsRhythmRow = (staff: Staff) => staff.showTablature && !staff.showStandardNotation;
+
+/** The room to leave under a staff for what is drawn there, at 100% zoom. */
+export function roomUnder(rhythm: boolean, lyrics: boolean): number {
+	return (rhythm ? RHYTHM.height : 0) + (lyrics ? LYRICS.height : 0);
+}
+
+/** The beats that carry the rhythm: the first voice's, without grace notes, in order. */
+function mainBeats(bar: alphaTab.rendering.BarBounds): alphaTab.rendering.BeatBounds[] {
+	return bar.beats
+		.filter(
+			(bounds) =>
+				bounds.beat.voice.index === 0 && bounds.beat.graceType === alphaTab.model.GraceType.None
+		)
+		.sort((a, b) => a.beat.playbackStart - b.beat.playbackStart);
+}
+
+const isRest = (beat: Beat) => beat.isRest || beat.isEmpty;
+
+export interface OverlayOptions {
+	/** The zoom, 1 for 100%. */
+	scale: number;
+	/**
+	 * The room left under the lowest staff of a line (`roomUnder`), at 100%
+	 * zoom: the rhythm row and the words go there, under everything alphaTab
+	 * drew, which may reach below the staff's lines.
+	 */
+	room: number;
+	/** Whether a bar the track rests through shows its rests (the editor). */
+	restBars?: boolean;
+	/** The staff whose words go under each line; null for none. */
+	lyrics: Staff | null;
+	/** The width of a word as the page draws it. */
+	wordWidth: (text: string) => number;
+}
+
+export function readOverlay(
+	lookup: alphaTab.rendering.BoundsLookup,
+	options: OverlayOptions
+): Overlay {
+	const { scale } = options;
+	const rhythmBars: RhythmBar[] = [];
+	const lines: LyricLine[] = [];
+	for (const system of lookup.staffSystems) {
+		const line: LyricLine = { y: 0, bars: [] };
+		const whole = system.bars[0]?.visualBounds;
+		if (!whole) continue;
+		// A line's bounds end under the room left below its lowest staff.
+		const roomTop = whole.y + whole.h - options.room * scale;
+		let row = false;
+		for (const masterBar of system.bars) {
+			const lowest = masterBar.bars[masterBar.bars.length - 1];
+			for (const bar of masterBar.bars) {
+				if (!showsRhythmRow(bar.bar.staff)) continue;
+				if (bar === lowest) row = true;
+				const signature = bar.bar.masterBar;
+				rhythmBars.push({
+					bottom: bar === lowest ? roomTop : bar.visualBounds.y + bar.visualBounds.h,
+					group: beamGroup(signature.timeSignatureNumerator, signature.timeSignatureDenominator),
+					beats: mainBeats(bar).map(({ beat, onNotesX }) => ({
+						x: onNotesX,
+						start: beat.playbackStart,
+						duration: beat.duration,
+						dots: beat.dots,
+						rest: isRest(beat),
+						tuplet: beat.hasTuplet ? beat.tupletNumerator : 0
+					}))
+				});
+			}
+			// The words follow the lowest staff's beats.
+			const source = options.lyrics?.bars[masterBar.index];
+			if (!lowest || !source) continue;
+			line.bars.push({
+				left: lowest.visualBounds.x,
+				right: lowest.visualBounds.x + lowest.visualBounds.w,
+				duration: source.masterBar.calculateDuration(),
+				marks: mainBeats(lowest).map(({ beat, onNotesX }) => ({
+					tick: beat.playbackStart,
+					x: onNotesX
+				})),
+				words: (source.voices[0]?.beats ?? []).flatMap((beat) => {
+					const text = beat.lyrics?.[0]?.trim();
+					return text ? [{ tick: beat.playbackStart, text }] : [];
+				})
+			});
+		}
+		line.y = roomTop + ((row ? RHYTHM.height : 0) + LYRICS.baseline) * scale;
+		lines.push(line);
+	}
+	return {
+		rhythm: rhythmBars.length ? rhythmRow(rhythmBars, scale, options.restBars) : null,
+		lyrics: options.lyrics ? placeLyrics(lines, options.wordWidth, scale) : []
+	};
+}

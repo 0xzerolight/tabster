@@ -247,7 +247,7 @@
 		display: grid;
 		gap: 0.25rem;
 		font-size: 0.9rem;
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.dialog-form input {

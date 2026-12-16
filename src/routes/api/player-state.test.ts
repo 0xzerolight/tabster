@@ -1,11 +1,13 @@
 // The player state endpoints, called directly with a Request on a temp library.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_APPEARANCE } from '#lib/appearance.js';
 import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
 import { useLibrary, type Library } from '#lib/server/library.js';
 import { importFile } from '#lib/server/tabs.js';
 import { createTestLibrary, fixtureBytes, type TestLibrary } from '#lib/server/testing.js';
 import { DEFAULT_TUNER } from '#lib/tuner/settings.js';
+import * as appearance from './preferences/appearance/+server';
 import * as preferences from './preferences/player/+server';
 import * as tuner from './preferences/tuner/+server';
 import * as state from './tabs/[id]/state/+server';
@@ -50,6 +52,15 @@ function playerPreferences(init?: RequestInit) {
 		init?.method === 'PATCH'
 			? preferences.PATCH(event<Parameters<typeof preferences.PATCH>[0]>(request))
 			: preferences.GET(event<Parameters<typeof preferences.GET>[0]>(request))
+	);
+}
+
+function appearanceSettings(init?: RequestInit) {
+	const request = new Request('http://localhost/api/preferences/appearance', init);
+	return Promise.resolve(
+		init?.method === 'PATCH'
+			? appearance.PATCH(event<Parameters<typeof appearance.PATCH>[0]>(request))
+			: appearance.GET(event<Parameters<typeof appearance.GET>[0]>(request))
 	);
 }
 
@@ -157,5 +168,26 @@ describe('GET/PATCH /api/preferences/tuner', () => {
 		}
 		expect((await tunerSettings(patch({ mode: 'bass' }))).status).toBe(400);
 		expect((await tunerSettings(patch({ reference: 440 }, 'text/plain'))).status).toBe(415);
+	});
+});
+
+describe('GET/PATCH /api/preferences/appearance', () => {
+	it('answers the defaults, then what was saved', async () => {
+		expect(await (await appearanceSettings()).json()).toEqual(DEFAULT_APPEARANCE);
+		const saved = await appearanceSettings(patch({ theme: 'dark' }));
+		expect(saved.status).toBe(200);
+		expect(await saved.json()).toEqual({ theme: 'dark', accent: 'blue' });
+		await appearanceSettings(patch({ accent: 'green' }));
+		expect(await (await appearanceSettings()).json()).toEqual({ theme: 'dark', accent: 'green' });
+	});
+
+	it('refuses an unknown theme, colour or field, and a body that is not JSON', async () => {
+		for (const body of [{ theme: 'sepia' }, { accent: 'amber' }, { paper: 'dark' }, 'nope']) {
+			const response = await appearanceSettings(patch(body));
+			expect(response.status).toBe(400);
+			expect(await response.json()).toHaveProperty('message');
+		}
+		expect((await appearanceSettings(patch('{}', 'text/plain'))).status).toBe(415);
+		expect(await (await appearanceSettings()).json()).toEqual(DEFAULT_APPEARANCE);
 	});
 });

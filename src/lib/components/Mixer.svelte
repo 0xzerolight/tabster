@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import { VOLUME_LIMITS } from '#lib/player/state.js';
@@ -26,9 +27,14 @@
 	{onclose}
 	{disabled}
 	align="end"
-	hint={disabled ? 'Mixer (synth only)' : 'Mixer'}
+	label="Mixer"
+	hint={disabled ? 'Mixer (synth only)' : 'Volume, mute and solo for each track'}
+	kind="ghost"
 >
-	{#snippet button()}Mixer{/snippet}
+	{#snippet button()}
+		<Icon name="mixer" />
+		<span class="dock-label" aria-hidden="true">Mixer</span>
+	{/snippet}
 	<table>
 		<tbody>
 			{#each player.tracks as track (track.index)}
@@ -93,7 +99,7 @@
 
 	th,
 	td {
-		padding: 0.25rem 0.35rem;
+		padding: 0.1875rem 0.25rem;
 		border: 0;
 	}
 
@@ -101,13 +107,14 @@
 		max-width: 10rem;
 		overflow: hidden;
 		color: var(--text);
-		font-size: 0.9rem;
+		font-size: var(--size-m);
+		font-weight: 500;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
 	tr.silent th {
-		color: var(--muted);
+		color: var(--text-3);
 	}
 
 	input[type='range'] {
@@ -115,10 +122,11 @@
 	}
 
 	.toggle {
-		width: 2rem;
-		padding: 0.2rem;
-		font-family: var(--mono);
-		font-size: 0.8rem;
+		width: 1.75rem;
+		min-height: 1.625rem;
+		padding: 0;
+		font-size: var(--size-s);
+		font-weight: 600;
 	}
 
 	.master {
@@ -126,7 +134,8 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.5rem;
-		padding-top: 0.5rem;
+		padding: 0.5rem 0.25rem 0.125rem;
 		border-top: 1px solid var(--border);
+		color: var(--text-2);
 	}
 </style>

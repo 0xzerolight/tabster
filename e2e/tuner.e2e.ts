@@ -131,6 +131,7 @@ test('opens from the player on the shown track’s tuning', async ({ page, reque
 	const { id } = (await response.json()) as { id: number };
 	await page.goto(`/tab/${id}`);
 	await expect(page.locator('.player')).toHaveAttribute('data-status', 'ready');
+	await page.getByRole('button', { name: 'More', exact: true }).click();
 	await page.locator('.player').getByRole('link', { name: 'Tuner' }).click();
 	await expect(page).toHaveURL(/\/tuner\?tuning=38%2C45%2C50%2C55%2C57%2C62&name=/);
 

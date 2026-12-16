@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { DEFAULT_APPEARANCE } from '#lib/appearance.js';
 import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
 import { migrate } from './db';
 import type { Library } from './library';
 import {
+	getAppearance,
 	getPlayerPreferences,
 	getTabState,
+	saveAppearance,
 	savePlayerPreferences,
 	saveTabState
 } from './player-state';
@@ -110,5 +113,19 @@ describe('player preferences', () => {
 			layout: 'horizontal'
 		});
 		expect(getPlayerPreferences(library)).toMatchObject({ metronome: true, zoom: 150 });
+	});
+});
+
+describe('appearance', () => {
+	it('is the system’s theme in blue until something is saved', () => {
+		expect(getAppearance(library)).toEqual(DEFAULT_APPEARANCE);
+	});
+
+	it('merges saved changes', () => {
+		saveAppearance(library, { theme: 'dark' });
+		expect(saveAppearance(library, { accent: 'rust' })).toEqual({ theme: 'dark', accent: 'rust' });
+		expect(getAppearance(library)).toEqual({ theme: 'dark', accent: 'rust' });
+		// It is its own document: the player's preferences stay as they were.
+		expect(getPlayerPreferences(library)).toEqual(DEFAULT_PREFERENCES);
 	});
 });

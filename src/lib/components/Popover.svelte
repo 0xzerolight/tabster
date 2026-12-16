@@ -18,6 +18,10 @@
 		/** Tooltip, e.g. naming the key. */
 		hint?: string;
 		disabled?: boolean;
+		/** The button's look: framed, or quiet until pointed at. */
+		kind?: 'framed' | 'ghost';
+		/** The button is only an icon: square. */
+		icon?: boolean;
 		button: Snippet;
 		children: Snippet;
 	}
@@ -31,6 +35,8 @@
 		label,
 		hint,
 		disabled = false,
+		kind = 'framed',
+		icon = false,
 		button,
 		children
 	}: Props = $props();
@@ -79,6 +85,7 @@
 <div class="popover" bind:this={root}>
 	<button
 		type="button"
+		class={[kind === 'ghost' && 'ghost', icon && 'icon']}
 		aria-expanded={open}
 		aria-controls={`${id}-panel`}
 		aria-label={label}
@@ -109,21 +116,28 @@
 
 	.panel {
 		position: absolute;
-		top: calc(100% + 0.35rem);
+		top: calc(100% + 0.375rem);
 		z-index: 20;
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
-		min-width: 14rem;
+		min-width: 13rem;
 		max-width: calc(100vw - 1rem);
 		max-height: min(70vh, 32rem);
 		overflow: auto;
-		padding: 0.75rem;
+		padding: 0.5rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-l);
 		background: var(--surface);
 		color: var(--text);
-		box-shadow: 0 6px 24px color-mix(in srgb, var(--text) 18%, transparent);
+		font-weight: 400;
+		box-shadow: var(--shadow);
+	}
+
+	/* An open popover's button stays lit. */
+	.popover > button[aria-expanded='true'] {
+		background: var(--surface-2);
+		color: var(--text);
 	}
 
 	.panel.start {
@@ -137,7 +151,7 @@
 	/* Panels of the bottom bar open upwards. */
 	:global(.opens-up) .panel.below {
 		top: auto;
-		bottom: calc(100% + 0.35rem);
+		bottom: calc(100% + 0.5rem);
 	}
 
 	.panel.fixed {
@@ -158,7 +172,9 @@
 		min-width: 0;
 		max-width: none;
 		max-height: none;
-		margin-top: 0.35rem;
+		margin-top: 0.375rem;
+		border-radius: var(--radius);
+		background: var(--bg);
 		box-shadow: none;
 	}
 </style>

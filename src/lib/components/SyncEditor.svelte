@@ -223,7 +223,7 @@
 	}
 
 	.save {
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.failure {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import { drumLegend, staffPosition, type DrumPiece } from '#lib/player/drums.js';
 	import { keyLabel } from '#lib/player/keys.js';
@@ -47,9 +48,13 @@
 	{ontoggle}
 	{onclose}
 	align="end"
+	label="Legend"
 	hint={`Drum legend (${keyLabel('legend')})`}
 >
-	{#snippet button()}Legend{/snippet}
+	{#snippet button()}
+		<Icon name="drum" />
+		<span class="bar-label" aria-hidden="true">Legend</span>
+	{/snippet}
 	{#if pieces.length === 0}
 		<p class="muted">This track plays no drums.</p>
 	{:else}
@@ -90,7 +95,7 @@
 		flex-direction: column;
 		gap: 0.35rem;
 		margin: 0;
-		padding: 0;
+		padding: 0.25rem 0.5rem;
 		list-style: none;
 	}
 
@@ -114,16 +119,16 @@
 
 	.name {
 		align-self: end;
-		font-size: 0.9rem;
+		font-weight: 500;
 	}
 
 	.where {
 		align-self: start;
-		font-size: 0.8rem;
+		font-size: var(--size-s);
 	}
 
 	.staff {
-		stroke: var(--muted);
+		stroke: var(--text-2);
 		stroke-width: 1;
 	}
 

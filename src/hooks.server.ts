@@ -1,7 +1,8 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { ORIGIN, TABSTER_DATA_DIR, TABSTER_IMPORT_DIR } from '$app/env/private';
 import { isAllowedHost, isCrossSiteRequest } from '#lib/server/csrf.js';
-import { initLibrary } from '#lib/server/library.js';
+import { getLibrary, initLibrary } from '#lib/server/library.js';
+import { getAppearance } from '#lib/server/player-state.js';
 
 // Opens the database (migrating it) and the blob directory before the first request.
 export const init: ServerInit = () => {
@@ -10,6 +11,8 @@ export const init: ServerInit = () => {
 
 // Refuses host names a DNS-rebinding page could use (see csrf.ts), then
 // replaces SvelteKit's CSRF check, which refuses form submissions over plain http.
+// A page is sent with the saved theme and highlight colour on <html> (app.html),
+// so it is never drawn in other colours first, and with the text font preloaded.
 export const handle: Handle = ({ event, resolve }) => {
 	const host = event.request.headers.get('host');
 	if (!isAllowedHost(host, ORIGIN)) {
@@ -25,5 +28,15 @@ export const handle: Handle = ({ event, resolve }) => {
 			status: 403
 		});
 	}
-	return resolve(event);
+	return resolve(event, {
+		transformPageChunk: ({ html }) => {
+			if (!html.includes('%theme%')) return html;
+			const { theme, accent } = getAppearance(getLibrary());
+			return html.replace('%theme%', theme).replace('%accent%', accent);
+		},
+		preload: (file) =>
+			file.type === 'js' ||
+			file.type === 'css' ||
+			(file.type === 'font' && file.path.includes('inter-latin-wght-normal'))
+	});
 };

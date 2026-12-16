@@ -35,18 +35,20 @@
 <style>
 	dialog {
 		width: min(28rem, calc(100vw - 2rem));
-		padding: 1rem 1.25rem;
+		max-height: calc(100dvh - 2rem);
+		padding: 1.125rem 1.25rem 1.25rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-l);
 		background: var(--surface);
 		color: var(--text);
+		box-shadow: var(--shadow);
 	}
 
 	dialog::backdrop {
-		background: color-mix(in srgb, var(--bg) 70%, transparent);
+		background: var(--backdrop);
 	}
 
 	h2 {
-		margin-bottom: 0.75rem;
+		margin-bottom: 0.875rem;
 	}
 </style>

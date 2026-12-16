@@ -26,8 +26,11 @@ async function upload(request: APIRequestContext): Promise<number> {
 const player = (page: Page) => page.locator('.player');
 const notation = (page: Page) => page.locator('.alphatab .at-surface');
 /** A fret number drawn on the tab. */
+/** The fret numbers with a value: centred on their string, unlike the bar numbers above the staff. */
 const fret = (page: Page, value: number) =>
-	notation(page).locator('text', { hasText: new RegExp(`^${value}$`) });
+	notation(page).locator('text[style*="dominant-baseline: middle"]', {
+		hasText: new RegExp(`^${value}$`)
+	});
 const editorBar = (page: Page) => page.getByRole('region', { name: 'Tab editor' });
 
 /** Opens a tab and waits until it is drawn and the synthesizer is ready. */
@@ -123,8 +126,8 @@ test('edits a note, undoes and redoes it, and keeps the draft over a reload', as
 	await expect
 		.poll(async () => Number(await player(page).getAttribute('data-time')))
 		.toBeGreaterThan(0);
-	await page.getByRole('button', { name: 'Stop' }).click();
-	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('a draft made from another revision asks before it opens', async ({ page, request }) => {

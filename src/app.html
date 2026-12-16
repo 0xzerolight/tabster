@@ -1,15 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="%theme%" data-accent="%accent%">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="text-scale" content="scale" />
-		<!-- Installing the app: its manifest and icons (static/), and the browser's bar in
-		     the header's colour (--surface in src/app.css, light and dark). -->
+		<!-- The server writes the saved theme on <html> (hooks.server.ts): "system" becomes
+		     the system's light or dark here, before the first paint. The root layout keeps
+		     it up to date, and sets the browser's bar to the header's colour. -->
+		<script>
+			(function (root) {
+				if (root.dataset.theme === 'system') {
+					root.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches
+						? 'dark'
+						: 'light';
+				}
+			})(document.documentElement);
+		</script>
+		<!-- Installing the app: its manifest and icons (static/). -->
 		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/icons/apple-touch-icon.png" />
-		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-		<meta name="theme-color" content="#1d1d23" media="(prefers-color-scheme: dark)" />
+		<meta name="theme-color" content="#ffffff" />
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

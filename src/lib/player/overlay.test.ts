@@ -1,0 +1,133 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
+import { LYRICS } from './lyrics';
+import { applyNotation } from './notation';
+import { readOverlay, roomUnder, showsRhythmRow } from './overlay';
+import { RHYTHM } from './rhythm';
+
+type Lookup = alphaTab.rendering.BoundsLookup;
+type Staff = alphaTab.model.Staff;
+
+const load = () => alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('saints'));
+
+/**
+ * alphaTab's lookup for the first `count` bars of a staff on one line, as it
+ * would lay them out: bars 200 wide, the staff from 20 to 80, the line's
+ * bounds reaching `room` further, the beats spread evenly.
+ */
+function lineOf(staff: Staff, count: number, room: number): Lookup {
+	const bars = staff.bars.slice(0, count).map((bar, index) => {
+		const x = index * 200;
+		const beats = bar.voices[0].beats;
+		return {
+			index,
+			visualBounds: { x, y: 20, w: 200, h: 60 + room },
+			bars: [
+				{
+					bar,
+					visualBounds: { x, y: 20, w: 200, h: 60 },
+					beats: beats.map((beat, at) => ({ beat, onNotesX: x + 40 + at * 40 }))
+				}
+			]
+		};
+	});
+	return { staffSystems: [{ bars }] } as unknown as Lookup;
+}
+
+describe('showsRhythmRow and roomUnder', () => {
+	it('gives the row to a staff drawn as tablature alone', () => {
+		const score = load();
+		const staff = score.tracks[0].staves[0];
+		applyNotation(score, 'tab');
+		expect(showsRhythmRow(staff)).toBe(true);
+		applyNotation(score, 'both');
+		expect(showsRhythmRow(staff)).toBe(false);
+		applyNotation(score, 'score');
+		expect(showsRhythmRow(staff)).toBe(false);
+	});
+
+	it('leaves room for the row, the words, both or neither', () => {
+		expect(roomUnder(false, false)).toBe(0);
+		expect(roomUnder(true, false)).toBe(RHYTHM.height);
+		expect(roomUnder(false, true)).toBe(LYRICS.height);
+		expect(roomUnder(true, true)).toBe(RHYTHM.height + LYRICS.height);
+	});
+});
+
+describe('readOverlay', () => {
+	const wordWidth = (text: string) => text.length * 6;
+
+	it('draws the row under a tab staff and the words under the row', () => {
+		const score = load();
+		applyNotation(score, 'tab');
+		const staff = score.tracks[0].staves[0];
+		const room = roomUnder(true, true);
+		const overlay = readOverlay(lineOf(staff, 2, room), {
+			scale: 1,
+			room,
+			lyrics: staff,
+			wordWidth
+		});
+		// Bar 1: a rest and three quarter notes; bar 2: a whole note (no stem).
+		const top = 80 + RHYTHM.gap;
+		expect(overlay.rhythm?.stems).toBe(
+			[80, 120, 160].map((x) => `M${x} ${top}v${RHYTHM.stem}`).join('')
+		);
+		expect(overlay.rhythm?.rests).toHaveLength(1);
+		expect(overlay.lyrics.map((word) => word.text)).toEqual(['Oh', 'when', 'the', 'saints']);
+		const baseline = 80 + RHYTHM.height + LYRICS.baseline;
+		expect(overlay.lyrics.every((word) => word.y === baseline)).toBe(true);
+		// Each word is centred under its note.
+		expect(overlay.lyrics[0].x).toBe(80 - wordWidth('Oh') / 2);
+	});
+
+	it('draws no row with the sheet shown, and the words under everything alphaTab drew', () => {
+		const score = load();
+		applyNotation(score, 'score');
+		const staff = score.tracks[0].staves[0];
+		const room = roomUnder(false, true);
+		const overlay = readOverlay(lineOf(staff, 1, room), {
+			scale: 1,
+			room,
+			lyrics: staff,
+			wordWidth
+		});
+		expect(overlay.rhythm).toBeNull();
+		expect(overlay.lyrics[0].y).toBe(80 + LYRICS.baseline);
+	});
+
+	it('puts the lead’s words under another track, at the moments they are sung', () => {
+		const score = load();
+		applyNotation(score, 'tab');
+		const lead = score.tracks[0].staves[0];
+		const rhythm = score.tracks[1].staves[0];
+		const room = roomUnder(true, true);
+		const overlay = readOverlay(lineOf(rhythm, 1, room), {
+			scale: 1,
+			room,
+			lyrics: lead,
+			wordWidth
+		});
+		// The rhythm guitar plays one chord in the bar; the words spread across it.
+		const xs = overlay.lyrics.map((word) => word.x);
+		expect(overlay.lyrics.map((word) => word.text)).toEqual(['Oh', 'when', 'the']);
+		expect(xs).toEqual([...xs].sort((a, b) => a - b));
+		expect(xs[2]).toBeGreaterThan(100);
+	});
+
+	it('has no words without a staff to take them from', () => {
+		const score = load();
+		applyNotation(score, 'tab');
+		const staff = score.tracks[0].staves[0];
+		const room = roomUnder(true, false);
+		const overlay = readOverlay(lineOf(staff, 2, room), {
+			scale: 1,
+			room,
+			lyrics: null,
+			wordWidth
+		});
+		expect(overlay.lyrics).toEqual([]);
+		expect(overlay.rhythm).not.toBeNull();
+	});
+});

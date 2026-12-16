@@ -76,8 +76,8 @@
 		inset: 0;
 		z-index: 5;
 		overflow: auto;
-		padding: 1rem 1.25rem 2rem;
-		background: var(--bg);
+		padding: 1.5rem max(1.25rem, calc((100% - 60rem) / 2)) 2.5rem;
+		background: var(--tab-bg);
 		color: var(--text);
 	}
 
@@ -86,7 +86,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem var(--gap);
-		margin-bottom: 0.75rem;
+		margin-bottom: 1rem;
 	}
 
 	.title {
@@ -94,14 +94,14 @@
 		min-width: 0;
 	}
 
-	.title p {
-		margin: 0;
+	h2 {
+		font-size: var(--size-xl);
 	}
 
 	.note {
 		flex-basis: 100%;
-		margin: 0 0 0.75rem;
-		font-size: 0.9rem;
+		margin-bottom: 0.75rem;
+		font-size: var(--size-s);
 	}
 
 	header .note {
@@ -109,15 +109,18 @@
 	}
 
 	h3 {
-		margin: 1rem 0 0.35rem;
-		color: var(--muted);
-		font-size: 0.95rem;
+		margin: 1.25rem 0 0.375rem;
+		color: var(--text-3);
+		font-size: var(--size-xs);
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
 	}
 
 	.line {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-		margin: 0 0 0.6rem;
+		margin: 0 0 0.5rem;
 		padding: 0;
 		list-style: none;
 	}
@@ -125,34 +128,34 @@
 	.line li {
 		display: flex;
 		flex-direction: column;
-		gap: 0.15rem;
-		min-height: 3.2rem;
-		padding: 0.25rem 0.5rem;
-		border-left: 1px solid var(--border);
+		gap: 0.125rem;
+		min-height: 3.25rem;
+		padding: 0.25rem 0.625rem;
+		border-left: 1px solid var(--tab-line);
 	}
 
 	.line li:last-child {
-		border-right: 1px solid var(--border);
+		border-right: 1px solid var(--tab-line);
 	}
 
 	.line li.playing {
-		background: var(--surface-2);
+		background: var(--tab-cursor-bar);
 	}
 
 	.chords {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0 1rem;
-		min-height: 1.4rem;
+		min-height: 1.5rem;
 	}
 
 	.chord {
-		font-size: 1.1rem;
+		font-size: var(--size-l);
+		font-weight: 650;
 	}
 
 	.lyrics {
-		color: var(--muted);
-		font-size: 0.9rem;
+		color: var(--text-2);
 		overflow-wrap: anywhere;
 	}
 
@@ -162,13 +165,13 @@
 		}
 
 		.line li:nth-child(2n) {
-			border-right: 1px solid var(--border);
+			border-right: 1px solid var(--tab-line);
 		}
 	}
 
 	/*
-	 * Printed alone, on light paper whatever the theme: everything else on the
-	 * page goes, the boxes around the sheet let it flow from page to page.
+	 * Printed alone, in the print colours whatever the theme: everything else
+	 * on the page goes, the boxes around the sheet let it flow from page to page.
 	 */
 	@media print {
 		:global(html:has(.chord-view)),
@@ -191,8 +194,8 @@
 			position: static;
 			overflow: visible;
 			padding: 0;
-			background: var(--paper);
-			color: var(--paper-ink);
+			background: var(--print-bg);
+			color: var(--print-ink);
 		}
 
 		.capo {
@@ -202,13 +205,13 @@
 		h3,
 		.lyrics,
 		.muted {
-			color: var(--paper-ink);
+			color: var(--print-ink);
 		}
 
 		.line li,
 		.line li:last-child,
 		.line li:nth-child(2n) {
-			border-color: var(--paper-staff-line);
+			border-color: var(--print-line);
 		}
 
 		.line {

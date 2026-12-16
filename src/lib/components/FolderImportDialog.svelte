@@ -245,7 +245,7 @@
 
 	.reason {
 		flex-basis: 100%;
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.problem {

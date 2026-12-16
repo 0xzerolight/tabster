@@ -44,7 +44,7 @@
 	value={shown ?? ''}
 	{onchange}
 >
-	<option value="">Difficulty: not set</option>
+	<option value="">Not set</option>
 	{#each DIFFICULTIES as level (level)}
 		<option value={level}>{DIFFICULTY_LABELS[level]}</option>
 	{/each}

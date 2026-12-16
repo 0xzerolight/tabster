@@ -129,7 +129,11 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 
 	// The MP3 encoder's worker loads offline too.
-	await page.getByRole('button', { name: 'Download' }).click();
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'More' })
+		.getByRole('button', { name: 'Download' })
+		.click();
 	const [file] = await Promise.all([
 		page.waitForEvent('download'),
 		page
@@ -213,6 +217,8 @@ test('offline, moving within the app opens what was opened before', async ({
 	await page.getByRole('link', { name: tab.title }).click();
 	await ready(page);
 	await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
+	// A page never opened on this device is not there (the player has no app header: from the library).
+	await page.goBack();
 	await page.getByRole('link', { name: 'Artists' }).click();
 	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
 	await context.setOffline(false);

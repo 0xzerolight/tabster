@@ -86,6 +86,8 @@ test('favourites and learned marks from a library row and from the player', asyn
 	const playerStar = page.getByRole('button', { name: `Favourite ${ode.title}` });
 	const learned = page.getByRole('button', { name: `Learned ${ode.title}` });
 	await expect(playerStar).toHaveAttribute('aria-pressed', 'true');
+	// The star is beside the title; the learned mark is in the More menu.
+	await page.getByRole('button', { name: 'More', exact: true }).click();
 	await expect(learned).toHaveAttribute('aria-pressed', 'false');
 	await learned.click();
 	await expect(learned).toHaveAttribute('aria-pressed', 'true');
@@ -124,6 +126,8 @@ test('sets a difficulty from the edit dialog and from the player', async ({ page
 	await expect(row(page, grace.title)).toContainText('Beginner');
 
 	await openTab(page, grace.id);
+	const more = page.getByRole('button', { name: 'More', exact: true });
+	await more.click();
 	const difficulty = page.getByRole('combobox', { name: 'Difficulty' });
 	await expect(difficulty).toHaveValue('beginner');
 	const saved = page.waitForResponse(
@@ -132,6 +136,8 @@ test('sets a difficulty from the edit dialog and from the player', async ({ page
 	await difficulty.selectOption('advanced');
 	await saved;
 	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await more.click();
 	await expect(difficulty).toHaveValue('advanced');
 	await library(page, token);
 	await expect(row(page, grace.title)).toContainText('Advanced');
@@ -160,6 +166,8 @@ test('history lists opened tabs, newest first, once each, and clears', async ({
 	await openTab(page, fair.id);
 	await openTab(page, ode.id);
 
+	// The player has no app header: back to the library, then My tabs.
+	await page.getByRole('link', { name: 'Library' }).click();
 	await page
 		.getByRole('navigation', { name: 'Main' })
 		.getByRole('link', { name: 'My tabs' })
@@ -196,7 +204,8 @@ test('a playlist: add two tabs, reorder, open one and move to the next', async (
 
 	// The second from its player.
 	await openTab(page, grace.id);
-	await page.getByRole('button', { name: 'Playlists' }).click();
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page.getByRole('button', { name: 'Add to playlist…' }).click();
 	await dialog.getByRole('checkbox', { name }).check();
 	await expect(dialog.getByRole('checkbox', { name })).toBeChecked();
 	await expect(dialog.getByRole('listitem').filter({ hasText: name })).toContainText('2');
@@ -345,8 +354,11 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	const ode = await upload(request, 'ode-to-joy', token);
 	const stateBefore: unknown = await (await request.get(`/api/tabs/${ode.id}/state`)).json();
 	const preferencesBefore: unknown = await (await request.get('/api/preferences/player')).json();
+	const appearanceBefore: unknown = await (await request.get('/api/preferences/appearance')).json();
 
 	await openTab(page, ode.id);
+	const more = page.getByRole('button', { name: 'More', exact: true });
+	await more.click();
 	await page.getByRole('button', { name: 'Share', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Share this tab' });
 	await dialog.getByRole('button', { name: 'Create link' }).click();
@@ -355,7 +367,9 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	const url = await link.inputValue();
 	const prefix = new URL(url).pathname;
 	await dialog.getByRole('button', { name: 'Close' }).click();
+	await more.click();
 	await expect(page.getByRole('button', { name: 'Shared', exact: true })).toBeVisible();
+	await page.keyboard.press('Escape');
 
 	// A fresh browser: no cookies, nothing from the owner's session.
 	const visitor = await browser.newContext();
@@ -369,10 +383,16 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(shared.getByRole('heading', { name: ode.title, level: 1 })).toBeVisible();
 
 	// Read-only: no editor, no marks, no way into the library.
-	for (const name of ['Edit', 'Share', 'Playlists', `Favourite ${ode.title}`]) {
+	await expect(shared.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+	await expect(shared.getByRole('button', { name: `Favourite ${ode.title}` })).toHaveCount(0);
+	await shared.getByRole('button', { name: 'More', exact: true }).click();
+	const menu = shared.getByRole('dialog', { name: 'More' });
+	await expect(menu.getByRole('button', { name: 'Download' })).toBeVisible();
+	for (const name of ['Share', 'Add to playlist…', `Learned ${ode.title}`]) {
 		await expect(shared.getByRole('button', { name, exact: true })).toHaveCount(0);
 	}
 	await expect(shared.getByRole('link')).toHaveCount(0);
+	await shared.keyboard.press('Escape');
 	await expect(shared.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
 	await shared.keyboard.press('e');
 	await expect(view).toHaveAttribute('data-editor', 'off');
@@ -386,12 +406,13 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await shared.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(view).toHaveAttribute('data-playback', 'paused');
 
-	// So do the chord tools, auto-switch and the paper.
-	await shared.getByRole('button', { name: 'Chords', exact: true }).click();
-	const chords = shared.getByRole('dialog', { name: 'Chords' });
-	await chords.getByRole('button', { name: 'Detect chords' }).click();
+	// So do the chord tools, auto-switch and the theme.
+	const viewButton = shared.getByRole('button', { name: 'View', exact: true });
+	await viewButton.click();
+	const options = shared.getByRole('dialog', { name: 'View' });
+	await options.getByRole('button', { name: 'Detect chords' }).click();
 	await expect(view).toHaveAttribute('data-chords', 'on');
-	await chords.getByRole('button', { name: 'Chords view' }).click();
+	await options.getByRole('button', { name: 'Chords view' }).click();
 	await expect(shared.getByRole('region', { name: 'Chords view' })).toBeVisible();
 	await shared.keyboard.press('Escape');
 	await expect(view).toHaveAttribute('data-view', 'notation');
@@ -401,16 +422,22 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 		.getByRole('checkbox', { name: /Switch tracks automatically/ })
 		.check();
 	await shared.keyboard.press('Escape');
-	await shared.getByRole('combobox', { name: 'Paper' }).selectOption('dark');
-	await expect(view).toHaveAttribute('data-paper', 'dark');
+	await viewButton.click();
+	await options.getByRole('button', { name: 'Dark', exact: true }).click();
+	await expect(view).toHaveAttribute('data-theme', 'dark');
+	await expect(shared.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await options.getByRole('button', { name: 'Green', exact: true }).click();
+	await expect(shared.locator('html')).toHaveAttribute('data-accent', 'green');
 	expect(requested.filter((path) => path.startsWith('/api/'))).toEqual([]);
 	expect(
 		requested.filter((path) => !/^\/(_app|font|soundfont)\//.test(path) && !path.startsWith(prefix))
 	).toEqual([]);
 	expect(await (await request.get(`/api/tabs/${ode.id}/state`)).json()).toEqual(stateBefore);
 	expect(await (await request.get('/api/preferences/player')).json()).toEqual(preferencesBefore);
+	expect(await (await request.get('/api/preferences/appearance')).json()).toEqual(appearanceBefore);
 
 	// Revoked: the page and the file are gone.
+	await more.click();
 	await page.getByRole('button', { name: 'Shared', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Revoke link' }).click();
 	await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible();

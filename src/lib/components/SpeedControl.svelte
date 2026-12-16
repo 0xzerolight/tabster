@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import { keyLabel } from '#lib/player/keys.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
@@ -36,9 +37,12 @@
 	{onclose}
 	label={`Speed ${player.state.speed}%`}
 	hint={`Playback speed (${keyLabel('speed')})`}
+	kind="ghost"
 >
 	{#snippet button()}
-		<span aria-hidden="true">{player.state.speed}%</span>
+		<Icon name="speed" />
+		<span class="dock-label" aria-hidden="true">Speed</span>
+		<span class="dock-value" aria-hidden="true">{player.state.speed}%</span>
 	{/snippet}
 	<div class="slider">
 		<span>Speed <output>{player.state.speed}%</output></span>
@@ -74,11 +78,18 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.25rem;
+		padding: 0.25rem 0.25rem 0;
 	}
 
 	.slider span {
 		display: flex;
 		justify-content: space-between;
+		color: var(--text-2);
+	}
+
+	.slider output {
+		color: var(--text);
+		font-weight: 600;
 	}
 
 	.presets {
@@ -87,14 +98,15 @@
 		gap: 0.25rem;
 	}
 
-	.note {
-		margin: 0;
-		color: var(--muted);
-		font-size: 0.85rem;
+	.presets button {
+		min-height: 1.625rem;
+		padding: 0 0.5rem;
+		font-size: var(--size-s);
 	}
 
-	.presets button {
-		padding: 0.25rem 0.5rem;
-		font-size: 0.85rem;
+	.note {
+		padding: 0 0.25rem;
+		color: var(--text-2);
+		font-size: var(--size-s);
 	}
 </style>

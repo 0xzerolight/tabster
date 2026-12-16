@@ -4,7 +4,6 @@
 	import { resolve } from '$app/paths';
 	import { barList, compareScores, scoreJson, type TrackChanges } from '#lib/editor/compare.js';
 	import { parseScore } from '#lib/player/player.svelte.js';
-	import type { Paper } from '#lib/player/state.js';
 	import type { Revision } from '#lib/types.js';
 	import ScorePane from './ScorePane.svelte';
 
@@ -16,12 +15,10 @@
 		tabId: number;
 		older: Revision;
 		newer: Revision;
-		/** The player's paper choice. */
-		paper: Paper;
 		onclose: () => void;
 	}
 
-	let { tabId, older, newer, paper, onclose }: Props = $props();
+	let { tabId, older, newer, onclose }: Props = $props();
 
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let problem = $state('');
@@ -140,7 +137,6 @@
 						label={`Revision ${older.number}`}
 						score={loaded.older}
 						{track}
-						{paper}
 						changed={current?.older ?? []}
 					/>
 				{:else}
@@ -153,7 +149,6 @@
 						label={`Revision ${newer.number}`}
 						score={loaded.newer}
 						{track}
-						{paper}
 						changed={current?.newer ?? []}
 					/>
 				{:else}

@@ -369,11 +369,11 @@
 	}
 
 	.detail {
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.quiet .name {
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.in-tune .name,
@@ -393,7 +393,7 @@
 		inset: auto 0 0.2rem;
 		display: flex;
 		justify-content: space-between;
-		color: var(--muted);
+		color: var(--text-2);
 		font-family: var(--mono);
 		font-size: 0.75rem;
 	}

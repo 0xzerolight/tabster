@@ -54,6 +54,7 @@ async function currentRevision(request: APIRequestContext, id: number) {
 test('lists the revisions and compares one with the one before', async ({ page, request }) => {
 	const id = await tabWithTwoRevisions(request);
 	await page.goto(`/tab/${id}`);
+	await page.getByRole('button', { name: 'More', exact: true }).click();
 	await page.getByRole('link', { name: 'Revisions' }).click();
 	await expect(page).toHaveURL(new RegExp(`/tab/${id}/revisions$`));
 

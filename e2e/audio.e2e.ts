@@ -145,13 +145,19 @@ test('attaches an audio file, plays the tab against it and back on the synth', a
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await expect(page.getByRole('button', { name: 'Audio source: Original' })).toBeVisible();
 
-	// The synthesizer's tools stay in view, off, with a note.
-	for (const name of ['Pitch down', 'Pitch up', 'Count-in', 'Metronome', 'Mixer']) {
+	// The synthesizer's tools stay in view, off, and the source picker says why.
+	for (const name of ['Pitch 0', 'Count-in', 'Metronome', 'Mixer']) {
 		await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
 	}
+	await page.getByRole('button', { name: 'Audio source: Original' }).click();
 	await expect(page.getByText('Pitch, count-in, metronome and mixer: synth only')).toBeVisible();
+	await page.keyboard.press('Escape');
 	// The audio downloads are made with the synth.
-	await page.getByRole('button', { name: 'Download', exact: true }).click();
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'More' })
+		.getByRole('button', { name: 'Download' })
+		.click();
 	const downloads = page.getByRole('dialog', { name: 'Download' });
 	for (const name of ['WAV audio (.wav)', 'MP3 audio (.mp3)']) {
 		await expect(downloads.getByRole('button', { name })).toBeDisabled();
@@ -186,8 +192,8 @@ test('attaches an audio file, plays the tab against it and back on the synth', a
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(paused + 300);
-	await page.getByRole('button', { name: 'Stop' }).click();
-	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('remembers the source, and the editor plays the synth', async ({ page, request }) => {
@@ -309,7 +315,11 @@ test('syncs the audio: bar 1, points marked while listening, nudged and deleted'
 	await expect(editor).toHaveCount(0);
 
 	// A Guitar Pro download keeps the file's own sync points (none), not the source's.
-	await page.getByRole('button', { name: 'Download', exact: true }).click();
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'More' })
+		.getByRole('button', { name: 'Download' })
+		.click();
 	const [download] = await Promise.all([
 		page.waitForEvent('download'),
 		page

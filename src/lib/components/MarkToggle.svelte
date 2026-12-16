@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import Icon from '#lib/components/Icon.svelte';
 	import type { Mark } from '#lib/marks.js';
 
 	// A favourite (star) or learned (tick) toggle for one tab. It shows the new
@@ -12,7 +13,7 @@
 		on: boolean;
 		/** The tab's title, for the button's accessible name. */
 		title: string;
-		/** Show the word beside the symbol (the player page); rows show the symbol only. */
+		/** Show the word beside the symbol (a row of a menu); elsewhere the symbol stands alone. */
 		labelled?: boolean;
 		onchange?: () => unknown;
 	}
@@ -51,65 +52,33 @@
 
 <button
 	type="button"
-	class="mark {mark}"
-	class:labelled
-	class:failed
+	class={['mark', mark, labelled ? 'labelled' : 'ghost icon', failed && 'failed']}
 	aria-pressed={pressed}
 	aria-label="{WORDS[mark].label} {title}"
 	title={failed ? 'The server could not save this; try again.' : WORDS[mark].hint[pressed ? 1 : 0]}
 	onclick={toggle}
 >
-	<span aria-hidden="true" class="symbol">
-		{#if mark === 'favourite'}{pressed ? '★' : '☆'}{:else}✓{/if}
-	</span>
+	<Icon name={mark === 'learned' ? 'learned' : pressed ? 'star-on' : 'star'} />
 	{#if labelled}<span aria-hidden="true">{WORDS[mark].label}</span>{/if}
 </button>
 
 <style>
-	.mark {
-		padding: 0.2rem 0.45rem;
-		line-height: 1.1;
-	}
-
-	.symbol {
-		display: inline-block;
-		min-width: 1em;
-		text-align: center;
-	}
-
-	/* A star is coloured rather than filled like the other pressed buttons. */
-	.favourite[aria-pressed='true'] {
-		border-color: var(--border);
-		background: var(--surface);
-		color: var(--text);
-	}
-
-	.favourite[aria-pressed='true']:hover:not(:disabled) {
-		background: var(--surface-2);
-		filter: none;
-	}
-
-	.favourite .symbol {
-		color: var(--muted);
-	}
-
-	.favourite[aria-pressed='true'] .symbol {
+	/* Alone, a mark is coloured rather than filled like the other pressed buttons. */
+	.mark.icon[aria-pressed='true'],
+	.mark.icon[aria-pressed='true']:hover:not(:disabled) {
+		background: none;
 		color: var(--accent);
 	}
 
-	/* In a row the star stands alone, without a frame. */
-	.favourite:not(.labelled),
-	.favourite:not(.labelled)[aria-pressed='true'] {
-		border-color: transparent;
-		background: none;
-		font-size: 1.15rem;
+	.mark.icon[aria-pressed='true']:hover:not(:disabled) {
+		background: var(--surface-2);
 	}
 
-	.learned:not([aria-pressed='true']) .symbol {
-		color: var(--muted);
+	.mark.icon:not([aria-pressed='true']) {
+		color: var(--text-3);
 	}
 
 	.failed {
-		border-color: var(--danger);
+		outline: 1px solid var(--danger);
 	}
 </style>

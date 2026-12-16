@@ -1,18 +1,23 @@
 <script lang="ts">
 	import * as alphaTab from '@coderline/alphatab';
 	import { onMount, untrack } from 'svelte';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { getAppearance } from '#lib/appearance.svelte.js';
+	import NotationOverlay from '#lib/components/NotationOverlay.svelte';
+	import { narrowEmptyBars } from '#lib/player/empty-bars.js';
+	import { watchLabels } from '#lib/player/labels.js';
 	import { applyNotation } from '#lib/player/notation.js';
+	import { NO_OVERLAY, readOverlay, roomUnder, type Overlay } from '#lib/player/overlay.js';
 	import {
+		applyLettering,
 		applyPaperColours,
-		paperClass,
-		paperShade,
+		fontReady,
+		HIDDEN_ELEMENTS,
+		readFontFamily,
 		readPaperColours,
 		sameColours,
 		type PaperColours
 	} from '#lib/player/paper.js';
 	import { FONT_DIRECTORY, type Rect } from '#lib/player/player.svelte.js';
-	import type { Paper } from '#lib/player/state.js';
 
 	// One revision's notation in the comparison: a track drawn as tab, without
 	// audio, with its changed bars marked.
@@ -23,36 +28,25 @@
 		/** Parsed for this pane alone; drawn as tab. */
 		score: alphaTab.model.Score;
 		track: number;
-		/** The player's paper choice: the notation is drawn on the same paper. */
-		paper: Paper;
 		/** Changed bars, 0-based. */
 		changed: number[];
 	}
 
-	let { label, score, track, paper, changed }: Props = $props();
+	let { label, score, track, changed }: Props = $props();
 
-	const systemDark = new MediaQuery('(prefers-color-scheme: dark)');
-	let shade = $derived(paperShade(paper, systemDark.current));
+	const appearance = getAppearance();
+	const SCALE = 0.9;
+	/** Under each staff, for the rhythm row. */
+	const ROOM = roomUnder(true, false);
 	let sheet: HTMLDivElement;
 	let colours: PaperColours | null = null;
-
-	const HIDDEN = [
-		alphaTab.NotationElement.ScoreTitle,
-		alphaTab.NotationElement.ScoreSubTitle,
-		alphaTab.NotationElement.ScoreArtist,
-		alphaTab.NotationElement.ScoreAlbum,
-		alphaTab.NotationElement.ScoreWords,
-		alphaTab.NotationElement.ScoreMusic,
-		alphaTab.NotationElement.ScoreWordsAndMusic,
-		alphaTab.NotationElement.ScoreCopyright,
-		alphaTab.NotationElement.TrackNames
-	];
 
 	let element: HTMLDivElement;
 	/** Plain, never reactive. */
 	let api: alphaTab.AlphaTabApi | null = null;
 	let shownTrack = -1;
 	let renderCount = $state(0);
+	let overlay = $state.raw<Overlay>(NO_OVERLAY);
 
 	function show(index: number) {
 		if (!api || index === shownTrack) return;
@@ -61,33 +55,61 @@
 	}
 
 	onMount(() => {
+		let cleanup = () => {};
+		let gone = false;
 		applyNotation(score, 'tab');
-		const instance = new alphaTab.AlphaTabApi(element, {
-			core: { fontDirectory: FONT_DIRECTORY, logLevel: alphaTab.LogLevel.Warning },
-			// The page names the tab already: no title block in each pane.
-			notation: { elements: new Map(HIDDEN.map((element) => [element, false])) },
-			display: {
-				layoutMode: alphaTab.LayoutMode.Page,
-				scale: 0.9,
-				resources: { ...(colours = readPaperColours(sheet)) }
-			},
-			player: { playerMode: alphaTab.PlayerMode.Disabled }
+		narrowEmptyBars(score);
+		const family = readFontFamily(sheet);
+		// alphaTab measures its text as it starts: the font must be there by then.
+		void fontReady(family).then(() => {
+			if (gone) return;
+			const settings = new alphaTab.Settings();
+			settings.fillFromJson({
+				core: { fontDirectory: FONT_DIRECTORY, logLevel: alphaTab.LogLevel.Warning },
+				notation: {
+					rhythmMode: alphaTab.TabRhythmMode.Hidden,
+					elements: new Map(HIDDEN_ELEMENTS.map((hidden) => [hidden, false]))
+				},
+				display: {
+					layoutMode: alphaTab.LayoutMode.Page,
+					scale: SCALE,
+					padding: [12, 10],
+					notationStaffPaddingBottom: ROOM,
+					lastNotationStaffPaddingBottom: ROOM
+				},
+				player: { playerMode: alphaTab.PlayerMode.Disabled }
+			});
+			applyPaperColours(settings.display.resources, (colours = readPaperColours(sheet)));
+			applyLettering(settings.display.resources, family);
+			const instance = new alphaTab.AlphaTabApi(element, settings);
+			const unwatch = watchLabels(element);
+			const unsubscribe = instance.postRenderFinished.on(() => {
+				renderCount++;
+				const lookup = instance.boundsLookup;
+				overlay = lookup
+					? readOverlay(lookup, { scale: SCALE, room: ROOM, lyrics: null, wordWidth: () => 0 })
+					: NO_OVERLAY;
+			});
+			api = instance;
+			show(untrack(() => track));
+			cleanup = () => {
+				unsubscribe();
+				unwatch();
+				instance.destroy();
+				api = null;
+			};
 		});
-		const unsubscribe = instance.postRenderFinished.on(() => renderCount++);
-		api = instance;
-		show(track);
 		return () => {
-			unsubscribe();
-			instance.destroy();
-			api = null;
+			gone = true;
+			cleanup();
 		};
 	});
 
 	$effect(() => show(track));
 
-	// Redrawn in the paper's colours when the system switches between light and dark.
+	// Redrawn in the theme's colours when it changes (read from the pane's own `data-theme`).
 	$effect(() => {
-		void shade;
+		void appearance.shade;
 		untrack(() => {
 			const next = readPaperColours(sheet);
 			if (!api || sameColours(next, colours)) return;
@@ -116,7 +138,7 @@
 	data-changed-bars={changed.map((bar) => bar + 1).join(' ')}
 >
 	<figcaption>{label}</figcaption>
-	<div class={['paper', paperClass(shade)]} bind:this={sheet}>
+	<div class="paper" data-theme={appearance.shade} bind:this={sheet}>
 		<div class="marks" aria-hidden="true">
 			{#each marks as rect, index (index)}
 				<div
@@ -129,6 +151,7 @@
 			{/each}
 		</div>
 		<div class="alphatab" bind:this={element}></div>
+		<NotationOverlay {overlay} scale={SCALE} />
 	</div>
 </figure>
 
@@ -139,28 +162,27 @@
 		min-width: 0;
 		margin: 0;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-l);
 		overflow: hidden;
 	}
 
 	figcaption {
-		padding: 0.4rem 0.75rem;
+		padding: 0.5rem 0.75rem;
 		border-bottom: 1px solid var(--border);
 		background: var(--surface);
 		font-weight: 600;
-		font-size: 0.9rem;
 	}
 
 	.paper {
 		position: relative;
-		background: var(--paper);
-		color: var(--paper-ink);
+		background: var(--tab-bg);
+		color: var(--tab-ink);
 	}
 
 	.marks > div {
 		position: absolute;
-		border-bottom: 3px solid var(--paper-changed-edge);
-		background: var(--paper-changed);
+		border-bottom: 3px solid var(--tab-changed-edge);
+		background: var(--tab-changed);
 	}
 
 	.alphatab :global(.at-selection),

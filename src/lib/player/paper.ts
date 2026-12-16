@@ -1,38 +1,25 @@
-// The notation's paper: light or dark, chosen in the player (Light, Dark or
-// Follow system). The colours are the `--paper*` tokens of src/app.css: the
-// light set on :root, the dark one on `.paper-dark`. The page puts that class
-// on the notation's container, and alphaTab, which draws its own colours,
-// gets them read from there (`readPaperColours`). Print is always light.
+// The notation's colours and lettering. alphaTab draws its own, so it is
+// given the theme's: the `--tab-*` tokens of src/app.css, read from the
+// notation's container (`readPaperColours`) and read again when the theme
+// changes, and the app's text font for every word and number. Print is
+// always in the light theme's colours.
 
 import * as alphaTab from '@coderline/alphatab';
-import type { Paper } from './state';
-
-/** The paper actually shown. */
-export type PaperShade = 'light' | 'dark';
-
-/** The paper for a choice, given whether the system is in dark mode. */
-export function paperShade(choice: Paper, systemDark: boolean): PaperShade {
-	if (choice === 'system') return systemDark ? 'dark' : 'light';
-	return choice;
-}
-
-/** The class that gives an element the dark paper's tokens; null for the light paper. */
-export const paperClass = (shade: PaperShade) => (shade === 'dark' ? 'paper-dark' : null);
 
 /** alphaTab's colour settings and the tokens they come from. */
 const RESOURCE_TOKENS = {
-	mainGlyphColor: '--paper-ink',
-	scoreInfoColor: '--paper-ink',
-	secondaryGlyphColor: '--paper-ink-secondary',
-	staffLineColor: '--paper-staff-line',
-	barSeparatorColor: '--paper-bar-line',
-	barNumberColor: '--paper-bar-number'
+	mainGlyphColor: '--tab-ink',
+	scoreInfoColor: '--tab-ink',
+	secondaryGlyphColor: '--tab-ink-secondary',
+	staffLineColor: '--tab-line',
+	barSeparatorColor: '--tab-bar',
+	barNumberColor: '--tab-number'
 } as const;
 
 /** alphaTab's colours, as `#rrggbb` or `#rrggbbaa` strings. */
 export type PaperColours = Record<keyof typeof RESOURCE_TOKENS, string>;
 
-/** The paper colours an element has (its own class or an ancestor's, else :root's). */
+/** The notation colours an element has (its own theme or an ancestor's). */
 export function readPaperColours(element: Element): PaperColours {
 	const style = getComputedStyle(element);
 	const colours = {} as PaperColours;
@@ -42,8 +29,18 @@ export function readPaperColours(element: Element): PaperColours {
 	return colours;
 }
 
-/** The light paper's colours, which print uses. */
-export const lightPaperColours = () => readPaperColours(document.documentElement);
+/** The light theme's colours, which print uses whatever theme is shown. */
+export function lightPaperColours(): PaperColours {
+	const probe = document.createElement('div');
+	probe.dataset.theme = 'light';
+	probe.hidden = true;
+	document.body.append(probe);
+	try {
+		return readPaperColours(probe);
+	} finally {
+		probe.remove();
+	}
+}
 
 export function sameColours(a: PaperColours | null, b: PaperColours | null): boolean {
 	if (!a || !b) return a === b;
@@ -62,3 +59,62 @@ export function applyPaperColours(
 		if (colour) resources[name] = colour;
 	}
 }
+
+/** The text font of an element, as CSS writes a family list (`--font` of src/app.css). */
+export function readFontFamily(element: Element): string {
+	return getComputedStyle(element).getPropertyValue('--font').trim() || 'sans-serif';
+}
+
+/**
+ * Resolves once the notation's text font is ready to measure. alphaTab lays
+ * text out by widths it measures when it starts: measured before the font has
+ * loaded, they would be another font's. A font that fails to load is not
+ * waited for: the next family of the list is drawn.
+ */
+export async function fontReady(family: string): Promise<void> {
+	try {
+		await document.fonts.load(`12px ${family}`);
+	} catch {
+		// The fallback family is drawn.
+	}
+}
+
+const { NotationElement } = alphaTab;
+
+/** The sizes in pixels at 100% zoom of the lettering that is not alphaTab's default size. */
+const SIZES: [alphaTab.NotationElement, number, boolean][] = [
+	[NotationElement.BarNumber, 10, false],
+	[NotationElement.EffectMarker, 13, true],
+	[NotationElement.EffectChordNames, 12, true],
+	[NotationElement.EffectTempo, 12, true]
+];
+
+/**
+ * Every word and number of the notation in the given font family, upright,
+ * and the fret numbers bold, as Songsterr letters a tab. For the settings an
+ * AlphaTabApi is made with: alphaTab checks its fonts once, as it starts.
+ */
+export function applyLettering(resources: alphaTab.RenderingResources, family: string): void {
+	const font = (size: number, bold = false) =>
+		alphaTab.model.Font.fromJson(`${bold ? 'bold ' : ''}${size}px ${family}`)!;
+	for (const [element, current] of resources.elementFonts) {
+		resources.elementFonts.set(element, font(Math.min(current.size, 12)));
+	}
+	for (const [element, size, bold] of SIZES) resources.elementFonts.set(element, font(size, bold));
+	resources.tablatureFont = font(13, true);
+	resources.graceFont = font(10, true);
+}
+
+/** What alphaTab does not draw: the page names the tab and the track, and draws the words itself. */
+export const HIDDEN_ELEMENTS: readonly alphaTab.NotationElement[] = [
+	NotationElement.ScoreTitle,
+	NotationElement.ScoreSubTitle,
+	NotationElement.ScoreArtist,
+	NotationElement.ScoreAlbum,
+	NotationElement.ScoreWords,
+	NotationElement.ScoreMusic,
+	NotationElement.ScoreWordsAndMusic,
+	NotationElement.ScoreCopyright,
+	NotationElement.TrackNames,
+	NotationElement.EffectLyrics
+];

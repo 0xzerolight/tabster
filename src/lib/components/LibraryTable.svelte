@@ -204,7 +204,7 @@
 	.title a.inline-artist {
 		display: none;
 		font-weight: normal;
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.artist {
@@ -229,7 +229,7 @@
 
 	.added {
 		white-space: nowrap;
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.actions {

@@ -7,8 +7,6 @@
 
 export type Notation = 'tab' | 'score' | 'both';
 export type Layout = 'page' | 'horizontal';
-/** The notation's paper: light, dark, or as the system's light or dark mode. */
-export type Paper = 'light' | 'dark' | 'system';
 
 /**
  * What plays: the synthesizer, the audio a Guitar Pro 8 file carries, or an
@@ -18,7 +16,6 @@ export type SourceKey = 'synth' | 'builtin' | `audio:${number}`;
 
 export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
 export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
-export const PAPERS: readonly Paper[] = ['light', 'dark', 'system'];
 
 export const SPEED_LIMITS = { min: 25, max: 200 } as const;
 export const PITCH_LIMITS = { min: -12, max: 12 } as const;
@@ -56,8 +53,6 @@ export interface PlayerPreferences {
 	masterVolume: number;
 	/** The volume of real audio (attached or in the file) in percent. */
 	audioVolume: number;
-	/** The notation's paper (print is always light). */
-	paper: Paper;
 	/** Detected chord names shown above the tab (suggestions; never saved into the file). */
 	detectChords: boolean;
 	/** During playback, show another track of the same family while the shown one rests. */
@@ -78,7 +73,6 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
 	zoom: 100,
 	masterVolume: 100,
 	audioVolume: 100,
-	paper: 'system',
 	detectChords: false,
 	autoSwitch: false
 };
@@ -136,7 +130,6 @@ export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
 	zoom: whole(ZOOM_LIMITS.min, ZOOM_LIMITS.max),
 	masterVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
 	audioVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
-	paper: oneOf(PAPERS),
 	detectChords: flag,
 	autoSwitch: flag
 };

@@ -1,0 +1,192 @@
+// The rhythm row under a tab staff, as on Songsterr: a short stem under every
+// note, beams along the bottom joining the notes of one beat, a dot, a tuplet
+// number, and a small rest where the track rests. alphaTab can only draw tab
+// rhythm as stems that start at the fret numbers and run through the staff,
+// so its own is switched off and this row is drawn over the notation, from
+// where alphaTab put the beats. Geometry only: the page draws the result.
+
+/** One beat of the shown staff, in the order played. */
+export interface RhythmBeat {
+	/** Where its stem goes, in the notation's pixels. */
+	x: number;
+	/** Its start in the bar, in ticks. */
+	start: number;
+	/** The note value as a divisor: 1 whole, 2 half, 4 quarter, 8 eighth… */
+	duration: number;
+	dots: number;
+	rest: boolean;
+	/** The tuplet's number (3 for a triplet); 0 without one. */
+	tuplet: number;
+}
+
+/** One bar of one line of the notation. */
+export interface RhythmBar {
+	/** The bottom of the staff the row hangs under. */
+	bottom: number;
+	/** The ticks beamed together: a beat of the bar (a dotted quarter in 6/8). */
+	group: number;
+	beats: RhythmBeat[];
+}
+
+/** A glyph or number of the row, centred on `x` with its baseline at `y`. */
+export interface RhythmText {
+	x: number;
+	y: number;
+	text: string;
+}
+
+/** What to draw: path data for the lines, and the few texts. */
+export interface RhythmRow {
+	/** Stems, stroked thin. */
+	stems: string;
+	/** Beams and flags, stroked `beam × scale` thick. */
+	beams: string;
+	/** Augmentation dots, filled. */
+	dots: string;
+	/** Rests, in alphaTab's music font. */
+	rests: RhythmText[];
+	tuplets: RhythmText[];
+}
+
+/** The row's measures in pixels at 100% zoom. */
+export const RHYTHM = {
+	/** From the staff's bottom line to the stems. */
+	gap: 8,
+	stem: 14,
+	beam: 2.2,
+	/** Between the beams of a sixteenth and shorter. */
+	beamGap: 4.5,
+	/** A lone note's flag. */
+	flag: 6,
+	/** The room the row takes under the staff. */
+	height: 28
+} as const;
+
+/** The size of the row's rests and tuplet numbers at 100% zoom. */
+export const RHYTHM_TEXT = { rest: 17, tuplet: 9 } as const;
+
+/** SMuFL's rests by note value, whole to 64th. */
+const RESTS: Record<number, string> = {
+	1: '\uE4E3',
+	2: '\uE4E4',
+	4: '\uE4E5',
+	8: '\uE4E6',
+	16: '\uE4E7',
+	32: '\uE4E8',
+	64: '\uE4E9'
+};
+
+/** How many beams a note value has: none for a quarter and longer. */
+export function beamCount(duration: number): number {
+	if (duration >= 64) return 4;
+	if (duration >= 32) return 3;
+	if (duration >= 16) return 2;
+	return duration >= 8 ? 1 : 0;
+}
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
+interface Flagged {
+	x: number;
+	beams: number;
+	tuplet: number;
+}
+
+/**
+ * The row for the bars drawn, at a zoom (1 = 100%). A bar the track rests
+ * through shows nothing, as the staff above it, unless `restBars` asks for
+ * its rests (the editor, where a rest is a place to type a note).
+ */
+export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = false): RhythmRow {
+	const stem = RHYTHM.stem * scale;
+	const stems: string[] = [];
+	const beams: string[] = [];
+	const dots: string[] = [];
+	const rests: RhythmText[] = [];
+	const tuplets: RhythmText[] = [];
+
+	for (const bar of bars) {
+		if (!restBars && bar.beats.every((beat) => beat.rest)) continue;
+		const top = bar.bottom + RHYTHM.gap * scale;
+		const bottom = top + stem;
+		// The notes beamed together: those of one beat, until a rest or a longer note.
+		const runs: Flagged[][] = [];
+		let run: Flagged[] | null = null;
+		let slot = -1;
+		for (const beat of bar.beats) {
+			if (beat.rest) {
+				run = null;
+				const glyph = RESTS[beat.duration];
+				if (glyph) rests.push({ x: beat.x, y: round(top + stem * 0.62), text: glyph });
+				continue;
+			}
+			// A whole note has no stem, a half note a short one.
+			if (beat.duration >= 2) {
+				const length = beat.duration === 2 ? stem * 0.55 : stem;
+				stems.push(`M${round(beat.x)} ${round(top)}v${round(length)}`);
+			}
+			for (let dot = 0; dot < beat.dots; dot++) {
+				const r = 1.2 * scale;
+				const cx = beat.x + (4 + dot * 3.5) * scale;
+				const cy = bottom - 4 * scale;
+				dots.push(
+					`M${round(cx - r)} ${round(cy)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
+				);
+			}
+			const count = beamCount(beat.duration);
+			if (count === 0) {
+				run = null;
+				continue;
+			}
+			const beatSlot = Math.floor(beat.start / bar.group);
+			if (!run || beatSlot !== slot) {
+				run = [];
+				runs.push(run);
+				slot = beatSlot;
+			}
+			run.push({ x: beat.x, beams: count, tuplet: beat.tuplet });
+		}
+
+		for (const notes of runs) {
+			const levels = Math.max(...notes.map((note) => note.beams));
+			for (let level = 1; level <= levels; level++) {
+				const y = round(bottom - (level - 1) * RHYTHM.beamGap * scale - (RHYTHM.beam * scale) / 2);
+				let first = -1;
+				for (let index = 0; index <= notes.length; index++) {
+					const on = index < notes.length && notes[index].beams >= level;
+					if (on && first < 0) first = index;
+					if (on || first < 0) continue;
+					const last = index - 1;
+					let from = notes[first].x;
+					let to = notes[last].x;
+					if (first === last) {
+						// A lone flag points at the rest of its group: back when it ends it, on otherwise.
+						const back = first > 0 && first === notes.length - 1;
+						if (back) from -= RHYTHM.flag * scale;
+						else to += RHYTHM.flag * scale;
+					}
+					beams.push(`M${round(from)} ${y}H${round(to)}`);
+					first = -1;
+				}
+			}
+			// One number under the notes of a tuplet.
+			const grouped = notes.filter((note) => note.tuplet > 0);
+			if (grouped.length) {
+				tuplets.push({
+					x: round((grouped[0].x + grouped[grouped.length - 1].x) / 2),
+					y: round(bottom + 10 * scale),
+					text: String(grouped[0].tuplet)
+				});
+			}
+		}
+	}
+
+	return { stems: stems.join(''), beams: beams.join(''), dots: dots.join(''), rests, tuplets };
+}
+
+const QUARTER = 960;
+
+/** The ticks beamed together in a time signature: a dotted quarter in 6/8, 9/8, 12/8, a quarter otherwise. */
+export function beamGroup(numerator: number, denominator: number): number {
+	return denominator === 8 && numerator > 3 && numerator % 3 === 0 ? QUARTER * 1.5 : QUARTER;
+}

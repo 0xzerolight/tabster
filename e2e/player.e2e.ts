@@ -78,13 +78,35 @@ async function barBox(page: Page) {
 	return box;
 }
 
-/** A button of the Chords menu ("Detect chords", "Chords view"), with the menu open. */
-async function chordsMenu(page: Page, name: 'Detect chords' | 'Chords view') {
-	const menu = page.getByRole('dialog', { name: 'Chords' });
+/** The View menu (chords, layout, zoom, theme), opened. */
+async function viewMenu(page: Page) {
+	const menu = page.getByRole('dialog', { name: 'View' });
 	if (!(await menu.isVisible())) {
-		await page.getByRole('button', { name: 'Chords', exact: true }).click();
+		await page.getByRole('button', { name: 'View', exact: true }).click();
 	}
-	return menu.getByRole('button', { name });
+	return menu;
+}
+
+/** A button of the View menu's chords ("Detect chords", "Chords view"), with the menu open. */
+async function chordsMenu(page: Page, name: 'Detect chords' | 'Chords view') {
+	return (await viewMenu(page)).getByRole('button', { name });
+}
+
+/** The More menu (print, download, revisions…), opened. */
+async function moreMenu(page: Page) {
+	const menu = page.getByRole('dialog', { name: 'More' });
+	if (!(await menu.isVisible())) {
+		await page.getByRole('button', { name: 'More', exact: true }).click();
+	}
+	return menu;
+}
+
+/** The downloads, which the More menu shows in place of its rows. */
+async function openDownloads(page: Page) {
+	await (await moreMenu(page)).getByRole('button', { name: 'Download' }).click();
+	const downloads = page.getByRole('dialog', { name: 'Download' });
+	await expect(downloads).toBeVisible();
+	return downloads;
 }
 
 async function downloaded(
@@ -98,6 +120,15 @@ async function downloaded(
 	return { file, bytes: readFileSync(await file.path()) };
 }
 
+const resetAppearance = async (request: APIRequestContext) =>
+	expect(
+		(
+			await request.patch('/api/preferences/appearance', {
+				data: { theme: 'system', accent: 'blue' }
+			})
+		).status()
+	).toBe(200);
+
 test.beforeEach(async ({ request }) => {
 	const response = await request.patch('/api/preferences/player', {
 		data: {
@@ -106,15 +137,18 @@ test.beforeEach(async ({ request }) => {
 			layout: 'page',
 			zoom: 100,
 			masterVolume: 100,
-			paper: 'system',
 			detectChords: false,
 			autoSwitch: false
 		}
 	});
 	expect(response.status()).toBe(200);
+	await resetAppearance(request);
 });
 
-test('draws the tab and plays, pauses and stops it', async ({ page, request }) => {
+test('draws the tab, plays and pauses it with one button and goes back to the start', async ({
+	page,
+	request
+}) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
 	await expect(page.getByRole('heading', { name: tab.title })).toBeVisible();
@@ -129,9 +163,11 @@ test('draws the tab and plays, pauses and stops it', async ({ page, request }) =
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 	expect(await number(page, 'time')).toBeGreaterThan(0);
 
-	await page.getByRole('button', { name: 'Stop' }).click();
-	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	// One button plays and pauses; Backspace goes back to the start.
+	await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
+	await page.keyboard.press('Backspace');
 	await expect(player(page)).toHaveAttribute('data-time', '0');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
 });
 
 test('scrolls the notation to keep the playing line in view', async ({ page, request }) => {
@@ -282,6 +318,7 @@ test('the mixer mutes and solos tracks and sets volumes', async ({ page, request
 test('shifts the pitch and remembers it', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Pitch 0' }).click();
 	const shift = page.getByLabel('Pitch shift');
 	await expect(shift).toHaveText('0');
 	await page.getByRole('button', { name: 'Pitch up' }).click();
@@ -290,8 +327,10 @@ test('shifts the pitch and remembers it', async ({ page, request }) => {
 	await page.getByRole('button', { name: 'Pitch down' }).click();
 	await page.getByRole('button', { name: 'Pitch down' }).click();
 	await page.getByRole('button', { name: 'Pitch down' }).click();
-	await expect(shift).toHaveText('-1');
+	await expect(shift).toHaveText('−1');
 	await expect(player(page)).toHaveAttribute('data-pitch', '-1');
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('button', { name: 'Pitch −1' })).toBeVisible();
 
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
@@ -414,12 +453,79 @@ test('switches between tab, sheet and both', async ({ page, request }) => {
 	await expect(group.getByRole('button', { name: 'Tab' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('the tab view: tuning beside the strings, a rhythm row and the words under the staff, resting bars narrow', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	// The open strings are lettered beside the staff, the highest on top; the page
+	// names the tab, the notation does not.
+	const letters = await notation(page)
+		.locator('text', { hasText: /^[A-G]$/ })
+		.evaluateAll((texts) =>
+			texts
+				.map((text) => ({ y: text.getBoundingClientRect().y, letter: text.textContent }))
+				.sort((a, b) => a.y - b.y)
+				.map((text) => text.letter)
+		);
+	expect(letters).toEqual(['E', 'B', 'G', 'D', 'A', 'E']);
+	await expect(notation(page).locator('text', { hasText: tab.title })).toHaveCount(0);
+
+	// The rhythm row: a stem under each quarter note (bars 1, 5 and 7), none under a whole note.
+	const stems = page.locator('.overlay .rhythm .stems');
+	const stemCount = async () => ((await stems.getAttribute('d')) ?? '').split('M').length - 1;
+	await expect.poll(stemCount).toBe(10);
+	const staff = await notation(page).locator('svg').first().boundingBox();
+	const row = await stems.boundingBox();
+	expect(row!.y).toBeGreaterThan(staff!.y);
+
+	// The song's words under the row.
+	const sung = 'Oh when the saints go march ing in Oh when the saints go'.split(' ');
+	const words = page.locator('.overlay .lyrics text');
+	await expect(words).toHaveText(sung);
+	expect((await words.first().boundingBox())!.y).toBeGreaterThan(row!.y);
+
+	// Bars 3 and 4, which the lead rests through, are as narrow as they can be.
+	const barStart = async (bar: number) =>
+		(await notation(page)
+			.locator('text[style*="font:10px"]', { hasText: new RegExp(`^${bar}$`) })
+			.boundingBox())!.x;
+	const width = async (bar: number) => (await barStart(bar + 1)) - (await barStart(bar));
+	const played = await width(2);
+	const resting = await width(3);
+	expect(resting).toBeLessThan(played / 2);
+	expect(await width(4)).toBeLessThan(played / 2);
+
+	// In the editor they get their width back: a rest is a place to type a note.
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect.poll(() => width(3)).toBeGreaterThan(resting * 1.5);
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect.poll(() => width(3)).toBeLessThan(played / 2);
+
+	// The words show under a track that carries none, and the sheet has no rhythm row.
+	await page.getByRole('button', { name: /Track:/ }).click();
+	await redraw(page, () =>
+		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click()
+	);
+	await expect(words).toHaveText(sung);
+	await expect.poll(stemCount).toBeGreaterThan(0);
+	await redraw(page, () =>
+		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Sheet' }).click()
+	);
+	await expect(stems).toHaveCount(0);
+	await expect(words).toHaveText(sung);
+});
+
 test('changes layout and zoom', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
-	await redraw(page, () => page.getByLabel('Layout').selectOption('horizontal'));
+	const view = await viewMenu(page);
+	await redraw(page, () => view.getByLabel('Layout').selectOption('horizontal'));
 	await expect(player(page)).toHaveAttribute('data-layout', 'horizontal');
-	await redraw(page, () => page.getByLabel('Zoom').selectOption('150'));
+	await redraw(page, () => view.getByLabel('Zoom').selectOption('150'));
 	await expect(player(page)).toHaveAttribute('data-zoom', '150');
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
 	expect(await (await request.get('/api/preferences/player')).json()).toMatchObject({
@@ -431,7 +537,8 @@ test('changes layout and zoom', async ({ page, request }) => {
 test('shows the lyrics and chord names in the file', async ({ page, request }) => {
 	const tab = await upload(request, 'amazing-grace');
 	await open(page, tab.id);
-	await expect(notation(page).locator('text', { hasText: 'grace' }).first()).toBeVisible();
+	// The words are the page's own, under the staff; the chord names alphaTab's.
+	await expect(page.locator('.overlay .lyrics text', { hasText: 'grace' }).first()).toBeVisible();
 	await expect(notation(page).locator('text', { hasText: /^D7$/ }).first()).toBeVisible();
 	// Detected chords leave the file's own names as they are.
 	const toggle = await chordsMenu(page, 'Detect chords');
@@ -445,7 +552,7 @@ test('Detect chords suggests chord names above the tab and leaves the file alone
 }) => {
 	const tab = await upload(request, 'saints');
 	await open(page, tab.id);
-	await page.getByRole('button', { name: 'Download' }).click();
+	await openDownloads(page);
 	const before = await downloaded(page, 'Guitar Pro (.gp)');
 	await page.keyboard.press('Escape');
 
@@ -471,7 +578,7 @@ test('Detect chords suggests chord names above the tab and leaves the file alone
 	});
 
 	// The suggestions are not in the score: the Guitar Pro file is the same.
-	await page.getByRole('button', { name: 'Download' }).click();
+	await openDownloads(page);
 	const after = await downloaded(page, 'Guitar Pro (.gp)');
 	await page.keyboard.press('Escape');
 	expect(after.bytes.equals(before.bytes)).toBe(true);
@@ -495,7 +602,7 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await open(page, tab.id);
 	await (await chordsMenu(page, 'Chords view')).click();
 	await expect(player(page)).toHaveAttribute('data-view', 'chords');
-	await expect(page.getByRole('dialog', { name: 'Chords' })).toHaveCount(0);
+	await expect(page.getByRole('dialog', { name: 'View' })).toHaveCount(0);
 	const view = page.getByRole('region', { name: 'Chords view' });
 	const chords = view.locator('.chord');
 	// Detected (the file names none), with its sections and lyrics.
@@ -515,7 +622,7 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 		counted.printed = 0;
 		window.print = () => void counted.printed++;
 	});
-	await page.getByRole('button', { name: 'Print' }).click();
+	await (await moreMenu(page)).getByRole('button', { name: 'Print' }).click();
 	await expect
 		.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
 		.toBe(1);
@@ -744,10 +851,8 @@ test('auto-switch shows another guitar while the chosen one rests, during playba
 test('prints through alphaTab’s print view', async ({ page, request }) => {
 	const tab = await upload(request, 'scarborough-fair');
 	await open(page, tab.id);
-	const [popup] = await Promise.all([
-		page.waitForEvent('popup'),
-		page.getByRole('button', { name: 'Print' }).click()
-	]);
+	const print = (await moreMenu(page)).getByRole('button', { name: 'Print' });
+	const [popup] = await Promise.all([page.waitForEvent('popup'), print.click()]);
 	await expect(popup).toHaveTitle(`${tab.title} - Traditional`);
 	await expect(popup.locator('.at-surface svg').first()).toBeAttached();
 	await popup.close();
@@ -756,7 +861,7 @@ test('prints through alphaTab’s print view', async ({ page, request }) => {
 test('downloads Guitar Pro, MIDI, WAV and the original file', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
-	await page.getByRole('button', { name: 'Download' }).click();
+	await openDownloads(page);
 
 	const gp = await downloaded(page, 'Guitar Pro (.gp)');
 	expect(gp.file.suggestedFilename()).toBe(`Ludwig van Beethoven - ${tab.title}.gp`);
@@ -797,8 +902,7 @@ test('downloads Guitar Pro, MIDI, WAV and the original file', async ({ page, req
 test('downloads an MP3 of the synth’s audio', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
-	await page.getByRole('button', { name: 'Download' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Download' });
+	const dialog = await openDownloads(page);
 	const [file] = await Promise.all([
 		page.waitForEvent('download'),
 		dialog.getByRole('button', { name: 'MP3 audio (.mp3)' }).click()
@@ -828,60 +932,74 @@ test('downloads an MP3 of the synth’s audio', async ({ page, request }) => {
 	expect(decoded.peak).toBeGreaterThan(0.01);
 });
 
-test('dark paper follows the choice or the system, is remembered and never printed', async ({
+test('the theme follows the choice or the system, colours the notation, is remembered and never printed', async ({
 	page,
 	request
 }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await page.emulateMedia({ colorScheme: 'light' });
 	await open(page, tab.id);
-	const paper = page.getByRole('combobox', { name: 'Paper' });
+	const html = page.locator('html');
 	const background = () =>
 		page.locator('.viewport').evaluate((element) => getComputedStyle(element).backgroundColor);
 	/**
-	 * Notation drawn in the dark paper's ink (alphaTab writes no fill for black);
+	 * Notation drawn in the dark theme's ink (alphaTab writes no fill for black);
 	 * polled, since alphaTab puts a finished render into the page a little later.
 	 */
-	const lightInk = (surface = notation(page)) => surface.locator('[fill="#e6e6ec" i]').count();
-	await expect(paper).toHaveValue('system');
-	await expect(player(page)).toHaveAttribute('data-paper', 'light');
+	const lightInk = (surface = notation(page)) => surface.locator('[fill="#e8eaed" i]').count();
+	let view = await viewMenu(page);
+	const theme = (name: string) => view.getByRole('button', { name, exact: true });
+	await expect(theme('System')).toHaveAttribute('aria-pressed', 'true');
+	await expect(html).toHaveAttribute('data-theme', 'light');
 	await expect.poll(background).toBe('rgb(255, 255, 255)');
 	await expect.poll(() => lightInk()).toBe(0);
 
 	// Following the system: dark when it is.
 	await redraw(page, () => page.emulateMedia({ colorScheme: 'dark' }));
-	await expect(player(page)).toHaveAttribute('data-paper', 'dark');
-	await expect.poll(background).toBe('rgb(27, 27, 33)');
+	await expect(html).toHaveAttribute('data-theme', 'dark');
+	await expect.poll(background).toBe('rgb(22, 23, 26)');
 	await expect.poll(() => lightInk()).toBeGreaterThan(10);
-	await redraw(page, () => paper.selectOption('light'));
-	await expect(player(page)).toHaveAttribute('data-paper', 'light');
+	await redraw(page, () => theme('Light').click());
+	await expect(html).toHaveAttribute('data-theme', 'light');
 	await expect.poll(() => lightInk()).toBe(0);
 
-	// Chosen dark on a light system, remembered.
+	// Chosen dark on a light system, remembered for every browser.
 	await page.emulateMedia({ colorScheme: 'light' });
-	await redraw(page, () => paper.selectOption('dark'));
-	await expect(player(page)).toHaveAttribute('data-paper', 'dark');
+	await redraw(page, () => theme('Dark').click());
+	await expect(html).toHaveAttribute('data-theme', 'dark');
 	await expect.poll(() => lightInk()).toBeGreaterThan(10);
-	await expect(player(page)).toHaveAttribute('data-save', 'idle');
-	expect(await (await request.get('/api/preferences/player')).json()).toMatchObject({
-		paper: 'dark'
-	});
+	await expect
+		.poll(async () => (await (await request.get('/api/preferences/appearance')).json()) as unknown)
+		.toEqual({ theme: 'dark', accent: 'blue' });
 	await page.reload();
+	await expect(html).toHaveAttribute('data-theme', 'dark');
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await expect(player(page)).toHaveAttribute('data-paper', 'dark');
-	await expect(paper).toHaveValue('dark');
 	await expect.poll(() => lightInk()).toBeGreaterThan(10);
+	view = await viewMenu(page);
+	await expect(theme('Dark')).toHaveAttribute('aria-pressed', 'true');
 
-	// Print is on light paper.
-	const [popup] = await Promise.all([
-		page.waitForEvent('popup'),
-		page.getByRole('button', { name: 'Print' }).click()
-	]);
+	// The highlight colour is a choice too: the play button and the cursor take it.
+	const play = page.getByRole('button', { name: 'Play', exact: true });
+	const colour = () => play.evaluate((element) => getComputedStyle(element).backgroundColor);
+	await expect.poll(colour).toBe('rgb(91, 157, 255)');
+	await view.getByRole('button', { name: 'Rust', exact: true }).click();
+	await expect(html).toHaveAttribute('data-accent', 'rust');
+	await expect.poll(colour).toBe('rgb(229, 138, 90)');
+	await expect
+		.poll(async () => (await (await request.get('/api/preferences/appearance')).json()) as unknown)
+		.toEqual({ theme: 'dark', accent: 'rust' });
+	await page.keyboard.press('Escape');
+
+	// Print is in the light theme's colours.
+	const print = (await moreMenu(page)).getByRole('button', { name: 'Print' });
+	const [popup] = await Promise.all([page.waitForEvent('popup'), print.click()]);
 	const printed = popup.locator('.at-surface');
 	await expect(printed.locator('svg').first()).toBeAttached();
 	await expect(printed.locator('text').first()).toBeAttached();
 	expect(await lightInk(printed)).toBe(0);
 	await popup.close();
+	// The theme is the server's: the other tests get the default one back.
+	await resetAppearance(request);
 });
 
 test('remembers the track, speed and preferences after a reload', async ({ page, request }) => {
@@ -934,6 +1052,7 @@ test('plays over plain http on a host that is not localhost', async ({
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 
 	// Saving works from this host too.
+	await page.getByRole('button', { name: 'Pitch 0' }).click();
 	await page.getByRole('button', { name: 'Pitch up' }).click();
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
 	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toMatchObject({ pitch: 1 });

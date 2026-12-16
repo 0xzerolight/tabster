@@ -4,13 +4,34 @@
 	import { afterNavigate, beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { setAppearance } from '#lib/appearance.svelte.js';
 	import favicon from '#lib/assets/favicon.svg';
+	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
+	import Icon from '#lib/components/Icon.svelte';
+	import Popover from '#lib/components/Popover.svelte';
 	import { connection, keep } from '#lib/offline/connection.svelte.js';
 	import type { LayoutProps } from './$types';
 
-	let { children }: LayoutProps = $props();
+	let { data, children }: LayoutProps = $props();
 
 	onMount(() => connection.start());
+
+	// The theme and the highlight colour, on <html> where the tokens of
+	// src/app.css read them, and the browser's bar in the header's colour.
+	// A shared tab's page changes nothing on the server.
+	const appearance = setAppearance(
+		() => data.appearance,
+		() => !page.route.id?.startsWith('/s/')
+	);
+	$effect(() => {
+		const root = document.documentElement;
+		root.dataset.theme = appearance.shade;
+		root.dataset.accent = appearance.accent;
+		document
+			.querySelector('meta[name="theme-color"]')
+			?.setAttribute('content', getComputedStyle(root).getPropertyValue('--surface').trim());
+	});
+	let appearanceOpen = $state(false);
 
 	// A page reached within the app fetched only its data: the service worker
 	// stores the page itself too, so it opens offline after a reload.
@@ -28,8 +49,11 @@
 		location.assign(to.href);
 	});
 
-	/** A shared tab's read-only player (/s/<token>) shows no way into the library. */
-	let shared = $derived(page.route.id?.startsWith('/s/') ?? false);
+	/**
+	 * The players have the window to themselves: the owner's has its own bar
+	 * with a way back, a shared tab's (/s/<token>) shows no way into the library.
+	 */
+	let bare = $derived(page.route.id === '/tab/[id]' || (page.route.id?.startsWith('/s/') ?? false));
 
 	/** Which header link is the current section: the library includes the players. */
 	let section = $derived.by(() => {
@@ -45,8 +69,8 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<div class={['app', page.route.id === '/tab/[id]' && 'player-page']}>
-	{#if !shared}
+<div class="app">
+	{#if !bare}
 		<header>
 			<a class="brand" href={resolve('/')}>tabster</a>
 			<nav aria-label="Main">
@@ -61,29 +85,48 @@
 					Tuner
 				</a>
 			</nav>
-			{#if connection.insecureNote}
-				<p class="insecure">
-					Offline use and installing need HTTPS or localhost.
+			<div class="end">
+				{#if connection.insecureNote}
+					<p class="insecure">
+						Offline use and installing need HTTPS or localhost.
+						<button
+							type="button"
+							class="ghost icon"
+							aria-label="Dismiss the note on offline use"
+							title="Dismiss"
+							onclick={() => connection.dismissInsecureNote()}
+						>
+							<Icon name="x" size={14} />
+						</button>
+					</p>
+				{/if}
+				{#if connection.install}
 					<button
 						type="button"
-						aria-label="Dismiss the note on offline use"
-						title="Dismiss"
-						onclick={() => connection.dismissInsecureNote()}
+						title="Install tabster as an app on this device"
+						onclick={() => connection.promptInstall()}
 					>
-						×
+						<Icon name="download" />
+						Install app
 					</button>
-				</p>
-			{/if}
-			{#if connection.install}
-				<button
-					type="button"
-					class="install"
-					title="Install tabster as an app on this device"
-					onclick={() => connection.promptInstall()}
+				{/if}
+				<Popover
+					title="Appearance"
+					label="Appearance"
+					hint="Theme and highlight colour"
+					kind="ghost"
+					icon
+					align="end"
+					open={appearanceOpen}
+					ontoggle={() => (appearanceOpen = !appearanceOpen)}
+					onclose={() => (appearanceOpen = false)}
 				>
-					Install app
-				</button>
-			{/if}
+					{#snippet button()}
+						<Icon name={appearance.shade === 'dark' ? 'moon' : 'sun'} />
+					{/snippet}
+					<AppearanceControls />
+				</Popover>
+			</div>
 		</header>
 	{/if}
 	{#if !connection.online}
@@ -99,7 +142,7 @@
 </div>
 
 <style>
-	/* Exactly the window's height: a page can fill it (the player) or overflow it (the library).
+	/* Exactly the window's height: a page can fill it (the player) or scroll inside it (`.page`).
 	   On a phone it keeps clear of the notch and the home indicator (viewport-fit=cover). */
 	.app {
 		display: flex;
@@ -109,39 +152,43 @@
 			env(safe-area-inset-left);
 	}
 
-	/* On a phone the player has the screen: its back link leads to the library. */
-	@media (max-width: 640px), (max-height: 500px) {
-		.player-page > header {
-			display: none;
-		}
-	}
-
 	header {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.25rem 1.25rem;
-		padding: 0.6rem 1rem;
+		gap: 1.5rem;
+		min-height: 3.25rem;
+		padding: 0 1.5rem;
 		border-bottom: 1px solid var(--border);
 		background: var(--surface);
 	}
 
 	.brand {
 		color: var(--text);
+		font-size: var(--size-l);
 		font-weight: 700;
-		font-size: 1.1rem;
-		letter-spacing: 0.01em;
+		letter-spacing: -0.02em;
+	}
+
+	.brand:hover {
+		text-decoration: none;
 	}
 
 	nav {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem 1rem;
+		align-self: stretch;
+		gap: 1.125rem;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
 	}
 
 	nav a {
-		color: var(--muted);
-		font-weight: 550;
+		display: flex;
+		align-items: center;
+		border-block: 2px solid transparent;
+		color: var(--text-2);
+		font-weight: 500;
+		white-space: nowrap;
 	}
 
 	nav a:hover {
@@ -150,43 +197,53 @@
 	}
 
 	nav a[aria-current='page'] {
+		border-bottom-color: var(--accent);
 		color: var(--text);
-		text-decoration: underline;
-		text-decoration-color: var(--accent);
-		text-decoration-thickness: 2px;
-		text-underline-offset: 0.35em;
+	}
+
+	.end {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-left: auto;
 	}
 
 	.insecure {
 		display: flex;
 		align-items: center;
 		gap: 0.25rem;
-		margin: 0 0 0 auto;
-		color: var(--muted);
-		font-size: 0.8rem;
-	}
-
-	.insecure button {
-		padding: 0 0.4rem;
-		line-height: 1.3;
-	}
-
-	.install {
-		margin-left: auto;
-		padding: 0.25rem 0.7rem;
-		font-size: 0.9rem;
+		color: var(--text-3);
+		font-size: var(--size-s);
 	}
 
 	.offline {
-		margin: 0;
-		padding: 0.4rem 1rem;
+		padding: 0.5rem 1.5rem;
 		border-bottom: 1px solid var(--border);
 		background: var(--surface-2);
-		font-size: 0.9rem;
 	}
 
 	main {
 		flex: 1;
 		min-height: 0;
+	}
+
+	@media (max-width: 640px) {
+		header {
+			gap: 1rem;
+			padding: 0 0.75rem;
+		}
+
+		.offline {
+			padding-inline: 0.75rem;
+		}
+
+		/* The note takes a line of its own under the links. */
+		header:has(.insecure) {
+			flex-wrap: wrap;
+		}
+
+		.insecure {
+			order: 1;
+		}
 	}
 </style>

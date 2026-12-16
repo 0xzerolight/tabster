@@ -196,8 +196,8 @@ for (const { name, viewport } of sizes) {
 			await page.getByRole('button', { name: 'Pause', exact: true }).tap();
 			await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 			expect(await number(page, 'bar')).toBeGreaterThanOrEqual(1);
-			// Back to the top of the notation, where the first bars are.
-			await page.getByRole('button', { name: 'Stop', exact: true }).tap();
+			// Back to the start, at the top of the notation, where the first bars are.
+			await page.keyboard.press('Backspace');
 			await expect(player(page)).toHaveAttribute('data-time', '0');
 			await page.locator('.viewport').evaluate((element) => element.scrollTo(0, 0));
 

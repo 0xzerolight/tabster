@@ -182,7 +182,7 @@
 		gap: 0.25rem;
 		min-width: 10rem;
 		font-size: 0.9rem;
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	form input {

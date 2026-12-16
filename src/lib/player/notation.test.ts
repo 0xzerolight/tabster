@@ -100,6 +100,42 @@ describe('applyNotation and withFileNotation', () => {
 	});
 });
 
+describe('the view’s stylesheet', () => {
+	const { TuningDisplayMode, BarNumberDisplay } = alphaTab.model;
+
+	it('shows the tuning beside the strings, a number on every bar, no TAB clef, rests or dynamics', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
+		applyNotation(score, 'tab');
+		const sheet = score.stylesheet;
+		expect(sheet.tuningDisplayMode).toBe(TuningDisplayMode.Staff);
+		expect(sheet.hideDynamics).toBe(true);
+		expect(sheet.tabConfig?.clef?.isVisible).toBe(false);
+		expect(sheet.tabConfig?.rests?.isVisible).toBe(false);
+		expect(sheet.tabConfig?.barNumber).toBe(BarNumberDisplay.AllBars);
+	});
+
+	it('is not written into an export: the file’s own stylesheet is', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
+		const file = {
+			tuningDisplayMode: score.stylesheet.tuningDisplayMode,
+			hideDynamics: score.stylesheet.hideDynamics,
+			tabConfig: score.stylesheet.tabConfig
+		};
+		applyNotation(score, 'tab');
+		applyNotation(score, 'both');
+		const during = withFileNotation(score, () => ({
+			tuningDisplayMode: score.stylesheet.tuningDisplayMode,
+			hideDynamics: score.stylesheet.hideDynamics,
+			tabConfig: score.stylesheet.tabConfig
+		}));
+		expect(during).toEqual(file);
+		expect(during.tabConfig).toBe(file.tabConfig);
+		// And the view is back afterwards.
+		expect(score.stylesheet.tuningDisplayMode).toBe(TuningDisplayMode.Staff);
+		expect(score.stylesheet.hideDynamics).toBe(true);
+	});
+});
+
 describe('nextNotation', () => {
 	it('swaps Tab and Sheet; Both goes to Tab', () => {
 		expect(nextNotation('tab')).toBe('score');

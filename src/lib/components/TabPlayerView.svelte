@@ -5,14 +5,18 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
+	import { getAppearance } from '#lib/appearance.svelte.js';
+	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import AudioDialog from '#lib/components/AudioDialog.svelte';
 	import ChordSheet from '#lib/components/ChordSheet.svelte';
-	import ChordsMenu from '#lib/components/ChordsMenu.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
+	import DownloadList from '#lib/components/DownloadList.svelte';
 	import DrumLegend from '#lib/components/DrumLegend.svelte';
 	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import Mixer from '#lib/components/Mixer.svelte';
+	import NotationOverlay from '#lib/components/NotationOverlay.svelte';
+	import Popover from '#lib/components/Popover.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
 	import SpeedControl from '#lib/components/SpeedControl.svelte';
@@ -22,26 +26,25 @@
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
 	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
-	import { paperClass, paperShade, readPaperColours } from '#lib/player/paper.js';
+	import { fontReady, readFontFamily, readPaperColours } from '#lib/player/paper.js';
 	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
 	import { YouTubeMedia } from '#lib/player/youtube-media.js';
 	import { tunerQuery } from '#lib/tuner/settings.js';
 	import {
 		LAYOUTS,
-		PAPERS,
 		PITCH_LIMITS,
 		VOLUME_LIMITS,
 		type Layout,
 		type Notation,
-		type Paper,
 		type PlayerPreferences,
 		type TabState
 	} from '#lib/player/state.js';
 	import type { AudioSource, Draft, SyncPoint, Tab } from '#lib/types.js';
 
-	// The player screen: notation, the transport and every practice tool. The
-	// owner's page (/tab/[id]) adds the editor and saves what the player
+	// The player screen: a top bar for the tab (title, track, view, edit, more),
+	// the notation over the whole width, and playback in a dock along the bottom.
+	// The owner's page (/tab/[id]) adds the editor and saves what the player
 	// remembers; a shared page (/s/[token], `owner` null) is read-only: no
 	// editor, nothing saved, no link into the library, and no request outside
 	// the file and audio URLs it is given (and YouTube, for a video). The page
@@ -70,8 +73,13 @@
 		audioHref: (audio: AudioSource) => string;
 		/** The owner's page; null for a shared, read-only player. */
 		owner: Owner | null;
-		/** Owner controls beside the heading (favourite, playlists, share). */
-		extras?: Snippet;
+		/** The owner's favourite star, beside the heading. */
+		star?: Snippet;
+		/**
+		 * The owner's rows of the More menu (learned, difficulty, playlists, share);
+		 * given what closes the menu, for a row that opens a dialog.
+		 */
+		extras?: Snippet<[() => void]>;
 		/** A bar under the header, e.g. playlist navigation. */
 		notice?: Snippet;
 	}
@@ -85,6 +93,7 @@
 		audio,
 		audioHref,
 		owner,
+		star,
 		extras,
 		notice
 	}: Props = $props();
@@ -100,10 +109,18 @@
 	let video: HTMLDivElement;
 
 	type Panel =
-		'tracks' | 'speed' | 'mixer' | 'download' | 'source' | 'legend' | 'chords' | EditorPanel;
+		'tracks' | 'speed' | 'mixer' | 'source' | 'legend' | 'view' | 'more' | 'pitch' | EditorPanel;
 	let panel = $state<Panel | null>(null);
-	const toggle = (name: Panel) => (panel = panel === name ? null : name);
-	const close = () => (panel = null);
+	/** The More menu shows the downloads in place of its rows. */
+	let downloads = $state(false);
+	const toggle = (name: Panel) => {
+		panel = panel === name ? null : name;
+		downloads = false;
+	};
+	const close = () => {
+		panel = null;
+		downloads = false;
+	};
 
 	let stateSave = $state<SaveState>('idle');
 	let preferenceSave = $state<SaveState>('idle');
@@ -125,21 +142,11 @@
 
 	const NOTATION_LABELS: Record<Notation, string> = { tab: 'Tab', score: 'Sheet', both: 'Both' };
 	const LAYOUT_LABELS: Record<Layout, string> = { page: 'Page', horizontal: 'Horizontal' };
-	const PAPER_LABELS: Record<Paper, string> = {
-		light: 'Light',
-		dark: 'Dark',
-		system: 'Follow system'
-	};
-
-	// The notation's paper: chosen, or the system's light or dark mode.
-	const systemDark = new MediaQuery('(prefers-color-scheme: dark)');
-	let shade = $derived(
-		paperShade(player?.preferences.paper ?? startPreferences.paper, systemDark.current)
-	);
+	const appearance = getAppearance();
 	const ZOOMS = [50, 75, 90, 100, 110, 125, 150, 175, 200];
 
 	// A phone, upright or on its side: a short header, the transport along the
-	// bottom (play, stop, loop, speed) and the other controls in a sheet, so the
+	// bottom (play, loop, speed) and the other controls in a sheet, so the
 	// notation keeps most of the screen. The same query is in the styles below
 	// and in the root layout, which hides the app's header here.
 	const compact = new MediaQuery('(max-width: 640px), (max-height: 500px)');
@@ -158,6 +165,21 @@
 	let editOnLoad = false;
 
 	onMount(() => {
+		let dispose = () => {};
+		let gone = false;
+		const family = readFontFamily(viewport);
+		// alphaTab measures its text as it starts: the font must be there by then.
+		void fontReady(family).then(() => {
+			if (!gone) dispose = start(family);
+		});
+		return () => {
+			gone = true;
+			dispose();
+		};
+	});
+
+	/** Makes the player and loads the tab; returns the cleanup. */
+	function start(font: string): () => void {
 		const id = String(tab.id);
 		// A shared page remembers nothing: its savers drop every change.
 		const states = owner
@@ -190,6 +212,7 @@
 			state: startState,
 			preferences: startPreferences,
 			paper: readPaperColours(viewport),
+			font,
 			saveState: (patch) => states?.save(patch),
 			savePreferences: (patch) => preferences?.save(patch),
 			audio: untrack(() => audio),
@@ -235,7 +258,7 @@
 			instance.destroy();
 			player = null;
 		};
-	});
+	}
 
 	$effect(() => {
 		const current = session;
@@ -255,9 +278,10 @@
 		if (syncing && (!player?.syncSource || session?.open)) syncing = false;
 	});
 
-	// alphaTab draws in the paper's colours, read once the paper's class is on the viewport.
+	// alphaTab draws in the theme's colours, read again when the theme changes:
+	// from the player's own `data-theme`, which is on the page before any effect runs.
 	$effect(() => {
-		void shade;
+		void appearance.shade;
 		const current = player;
 		if (current) untrack(() => current.paint(readPaperColours(viewport)));
 	});
@@ -385,6 +409,10 @@
 			: resolve('/tuner');
 	});
 
+	/** "+2", "0", "−3". */
+	const signed = (semitones: number) =>
+		semitones > 0 ? `+${semitones}` : semitones < 0 ? `−${-semitones}` : '0';
+
 	const minutes = (ms: number) => {
 		const seconds = Math.max(0, Math.floor(ms / 1000));
 		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -443,54 +471,87 @@
 	data-media-rate={player?.status.mediaRate ?? 1}
 	data-sync-count={player?.syncSource?.sync.length ?? 0}
 	data-sync-save={syncSave}
-	data-paper={shade}
+	data-theme={appearance.shade}
 	data-chords={(player?.preferences.detectChords ?? startPreferences.detectChords) ? 'on' : 'off'}
 	data-view={chordsView ? 'chords' : 'notation'}
 >
-	<header class="bar top">
+	<header class="top">
 		{#if owner}
-			<a class="back" href={resolve('/')} aria-label="Library">←</a>
+			<a class="button ghost icon" href={resolve('/')} aria-label="Library" title="Library">
+				<Icon name="arrow-left" />
+			</a>
 		{/if}
 		<div class="heading">
 			<h1>{tab.title}</h1>
 			{#if owner?.artistHref}
 				<a class="artist" href={owner.artistHref}>{tab.artist}</a>
 			{:else if tab.artist}
-				<p class="muted artist">{tab.artist}</p>
+				<p class="artist">{tab.artist}</p>
 			{/if}
 		</div>
 		{#if !compact.current}
-			{@render extras?.()}
+			{@render star?.()}
 		{/if}
 		{#if player}
-			<div class="controls">
+			<div class="track">
 				<TrackPicker
 					{player}
 					open={panel === 'tracks'}
 					ontoggle={() => toggle('tracks')}
 					onclose={close}
 				/>
-				{#if !compact.current}
-					{@render drumLegend(player)}
-					{@render viewControls(player)}
-					{@render tabControls(player)}
-				{/if}
 			</div>
+			{#if !compact.current}
+				<div class="tools">
+					{@render notationSwitch(player)}
+					<Popover
+						title="View"
+						open={panel === 'view'}
+						ontoggle={() => toggle('view')}
+						onclose={close}
+						align="end"
+						label="View"
+						hint="Chords, layout, zoom and theme"
+					>
+						{#snippet button()}
+							<Icon name="view" />
+							<span class="bar-label" aria-hidden="true">View</span>
+							<Icon name="chevron-down" size={14} />
+						{/snippet}
+						{@render viewOptions(player)}
+					</Popover>
+					{@render drumLegend(player)}
+					{@render editButton(player)}
+					<Popover
+						title={downloads ? 'Download' : 'More'}
+						open={panel === 'more'}
+						ontoggle={() => toggle('more')}
+						onclose={close}
+						align="end"
+						label="More"
+						hint="Print, download, revisions and more"
+						icon
+					>
+						{#snippet button()}<Icon name="more" />{/snippet}
+						{@render tabMenu(player)}
+					</Popover>
+				</div>
+			{/if}
 		{/if}
 	</header>
 
 	{@render notice?.()}
 
 	{#if player?.sourceNotice}
-		<p class="source-notice" role="alert">
+		<p class="band problem" role="alert">
 			{player.sourceNotice}
 			<button
 				type="button"
-				class="clear"
+				class="ghost icon"
 				aria-label="Dismiss"
 				onclick={() => player && (player.sourceNotice = null)}
 			>
-				×
+				<Icon name="x" />
 			</button>
 		</p>
 	{/if}
@@ -509,7 +570,7 @@
 			compact={compact.current}
 		/>
 	{:else if session?.hasDraft || session?.error}
-		<p class="draft-notice" role="status">
+		<p class="band" role="status">
 			{#if session.hasDraft}
 				This tab has an unsaved draft{#if session.olderDraft}
 					{session.olderDraft.number === null
@@ -525,7 +586,7 @@
 	{/if}
 
 	<div class="stage">
-		<div class={['viewport', paperClass(shade)]} bind:this={viewport}>
+		<div class="viewport" bind:this={viewport}>
 			<div class="sheet">
 				<div class="selection" aria-hidden="true">
 					{#each player?.selectionRects ?? [] as rect, index (index)}
@@ -570,13 +631,16 @@
 					</div>
 				{/if}
 				<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
+				{#if player}
+					<NotationOverlay overlay={player.overlay} scale={player.preferences.zoom / 100} />
+				{/if}
 				{#if player?.chordLabels.length}
 					<ol class="suggestions" aria-label="Detected chords">
 						{#each player.chordLabels as label (`${label.bar}:${label.x}`)}
 							<li
 								style:left="{label.x}px"
 								style:top="{label.y}px"
-								style:font-size="{(13 * player.preferences.zoom) / 100}px"
+								style:font-size="{(12 * player.preferences.zoom) / 100}px"
 							>
 								{label.name}
 							</li>
@@ -604,15 +668,19 @@
 		></div>
 	</div>
 
-	<footer class="bar transport opens-up">
+	<footer class="dock opens-up">
 		{#if player && compact.current}
-			<div class="readout">
+			{#if player.selection || player.status.audio !== 'ready'}
+				<div class="readout">
+					{@render selected(player)}
+					{@render audioStatus(player)}
+				</div>
+			{/if}
+			<div class="group left">
+				{@render playButton(player)}
 				{@render position(player)}
-				{@render selected(player)}
-				{@render audioStatus(player)}
 			</div>
-			<div class="buttons">
-				{@render transport(player)}
+			<div class="group right">
 				{@render loop(player)}
 				<SpeedControl
 					{player}
@@ -622,22 +690,25 @@
 				/>
 				<button
 					type="button"
+					class="ghost icon"
 					aria-haspopup="dialog"
+					aria-label="More"
 					title="Sound, view and tab controls"
 					onclick={() => {
 						close();
 						more = true;
 					}}
 				>
-					More
+					<Icon name="sliders" />
 				</button>
 			</div>
 		{:else if player}
-			{@render transport(player)}
-			{@render position(player)}
-			{@render soundSource(player)}
-			{@render audioStatus(player)}
-			<div class="controls">
+			<div class="group left">
+				{@render playButton(player)}
+				{@render position(player)}
+				{@render audioStatus(player)}
+			</div>
+			<div class="group centre">
 				{@render loop(player)}
 				{@render selected(player)}
 				<SpeedControl
@@ -648,6 +719,11 @@
 				/>
 				{@render practiceControls(player)}
 			</div>
+			<div class="group right">
+				{@render volume(player)}
+				{@render soundSource(player)}
+				{@render mixer(player)}
+			</div>
 		{/if}
 	</footer>
 </div>
@@ -655,48 +731,55 @@
 {#if more && player}
 	<Sheet title="Player controls" onclose={closeMore}>
 		<section aria-label="Sound">
-			<h3>Sound</h3>
+			<h3 class="overline">Sound</h3>
 			<div class="controls">
 				{@render soundSource(player)}
+				{@render volume(player)}
 				{@render practiceControls(player)}
+				{@render mixer(player)}
 			</div>
 		</section>
 		<section aria-label="View">
-			<h3>View</h3>
+			<h3 class="overline">View</h3>
 			<div class="controls">
-				{@render viewControls(player)}
+				{@render notationSwitch(player)}
 				{@render drumLegend(player)}
 			</div>
+			{@render viewOptions(player)}
 		</section>
 		<section aria-label="This tab">
-			<h3>This tab</h3>
-			{@render extras?.()}
-			<div class="controls">
-				{@render tabControls(player)}
-			</div>
+			<h3 class="overline">This tab</h3>
+			{#if star || owner}
+				<div class="controls">
+					{@render star?.()}
+					{@render editButton(player)}
+				</div>
+			{/if}
+			{@render tabMenu(player)}
 		</section>
 	</Sheet>
 {/if}
 
-{#snippet transport(current: TabPlayer)}
+{#snippet playButton(current: TabPlayer)}
+	{@const playing = current.status.playback === 'playing'}
 	<button
 		type="button"
-		class="primary play"
-		title={`Play or pause (${keyLabel('playPause')})`}
+		class="play"
+		aria-label={playing ? 'Pause' : 'Play'}
+		title={`Play or pause (${keyLabel('playPause')}); ${keyLabel('toLoopStart')} goes back to the start`}
 		disabled={current.status.audio !== 'ready'}
 		onclick={() => current.playPause()}
 	>
-		{current.status.playback === 'playing' ? 'Pause' : 'Play'}
-	</button>
-	<button type="button" disabled={current.status.audio !== 'ready'} onclick={() => current.stop()}>
-		Stop
+		<Icon name={playing ? 'pause' : 'play'} size={18} />
 	</button>
 {/snippet}
 
 {#snippet position(current: TabPlayer)}
 	<p class="position" aria-label="Position">
-		<span>{minutes(current.status.time)} / {minutes(current.status.endTime)}</span>
-		<span class="muted">
+		<span class="time">
+			<strong>{minutes(current.status.time)}</strong> / {minutes(current.status.endTime)}
+		</span>
+		<span class="bars">
 			Bar {Math.min(current.status.bar + 1, current.status.barCount)} / {current.status.barCount}
 		</span>
 	</p>
@@ -704,7 +787,7 @@
 
 {#snippet audioStatus(current: TabPlayer)}
 	{#if current.status.audio === 'loading'}
-		<span class="muted audio" role="status">
+		<span class="audio" role="status">
 			{#if current.onSynth}
 				Loading sounds… {Math.round(current.status.soundFont * 100)}%
 			{:else}
@@ -719,13 +802,16 @@
 {#snippet loop(current: TabPlayer)}
 	<button
 		type="button"
+		class="ghost"
+		aria-label="Loop"
 		aria-pressed={current.looping}
 		title={compact.current
 			? 'Loop; hold a bar, then drag, to select bars'
 			: `Loop (${keyLabel('loop')}); drag across bars to select them`}
 		onclick={() => current.setLooping(!current.looping)}
 	>
-		Loop
+		<Icon name="loop" />
+		<span class="dock-label" aria-hidden="true">Loop</span>
 	</button>
 {/snippet}
 
@@ -735,12 +821,12 @@
 			Bars {current.selection.start + 1}–{current.selection.end + 1}
 			<button
 				type="button"
-				class="clear"
+				class="ghost icon"
 				aria-label="Clear the selection"
 				title={`Clear the selection (${keyLabel('close')})`}
 				onclick={() => current.select(null)}
 			>
-				×
+				<Icon name="x" size={14} />
 			</button>
 		</span>
 	{/if}
@@ -757,8 +843,7 @@
 	{/if}
 {/snippet}
 
-<!-- How the notation looks: notation, chords, layout, zoom, paper. -->
-{#snippet viewControls(current: TabPlayer)}
+{#snippet notationSwitch(current: TabPlayer)}
 	<div class="segmented" role="group" aria-label="Notation">
 		{#each ['tab', 'score', 'both'] as const as notation (notation)}
 			<button
@@ -773,50 +858,73 @@
 			</button>
 		{/each}
 	</div>
-	<ChordsMenu
-		player={current}
-		view={chordsView}
-		viewDisabled={current.status.phase !== 'ready' || (session?.open ?? false)}
-		onview={() => (chordsView = !chordsView)}
-		open={panel === 'chords'}
-		ontoggle={() => toggle('chords')}
-		onclose={close}
-	/>
-	<select
-		aria-label="Layout"
-		value={current.preferences.layout}
-		onchange={(event) => current.setLayout(event.currentTarget.value as Layout)}
-	>
-		{#each LAYOUTS as layout (layout)}
-			<option value={layout}>{LAYOUT_LABELS[layout]}</option>
-		{/each}
-	</select>
-	<select
-		aria-label="Zoom"
-		value={current.preferences.zoom}
-		onchange={(event) => current.setZoom(Number(event.currentTarget.value))}
-	>
-		{#each ZOOMS as zoom (zoom)}
-			<option value={zoom}>{zoom}%</option>
-		{/each}
-	</select>
-	<select
-		aria-label="Paper"
-		title="The notation's paper (print is always light)"
-		value={current.preferences.paper}
-		onchange={(event) => current.setPaper(event.currentTarget.value as Paper)}
-	>
-		{#each PAPERS as paper (paper)}
-			<option value={paper}>Paper: {PAPER_LABELS[paper]}</option>
-		{/each}
-	</select>
 {/snippet}
 
-<!-- What to do with the tab: edit, print, revisions, tuner, downloads. -->
-{#snippet tabControls(current: TabPlayer)}
+<!-- How the notation looks: chords, layout, zoom, theme. -->
+{#snippet viewOptions(current: TabPlayer)}
+	{@const viewDisabled = current.status.phase !== 'ready' || (session?.open ?? false)}
+	<ul class="menu" aria-label="Chords">
+		<li>
+			<button
+				type="button"
+				aria-pressed={current.preferences.detectChords}
+				title="Chord names above the tab, from the notes every track plays"
+				onclick={() => current.setDetectChords(!current.preferences.detectChords)}
+			>
+				<Icon name="chords" />
+				Detect chords
+			</button>
+		</li>
+		<li>
+			<button
+				type="button"
+				aria-pressed={chordsView}
+				title="The song's chords and lyrics, with a capo and print"
+				disabled={viewDisabled}
+				onclick={() => {
+					chordsView = !chordsView;
+					closeMore();
+				}}
+			>
+				<Icon name="list" />
+				Chords view
+			</button>
+		</li>
+	</ul>
+	<hr class="menu-rule" />
+	<label class="field">
+		<span>Layout</span>
+		<select
+			aria-label="Layout"
+			value={current.preferences.layout}
+			onchange={(event) => current.setLayout(event.currentTarget.value as Layout)}
+		>
+			{#each LAYOUTS as layout (layout)}
+				<option value={layout}>{LAYOUT_LABELS[layout]}</option>
+			{/each}
+		</select>
+	</label>
+	<label class="field">
+		<span>Zoom</span>
+		<select
+			aria-label="Zoom"
+			value={current.preferences.zoom}
+			onchange={(event) => current.setZoom(Number(event.currentTarget.value))}
+		>
+			{#each ZOOMS as zoom (zoom)}
+				<option value={zoom}>{zoom}%</option>
+			{/each}
+		</select>
+	</label>
+	<hr class="menu-rule" />
+	<AppearanceControls />
+{/snippet}
+
+{#snippet editButton(current: TabPlayer)}
 	{#if owner}
 		<button
 			type="button"
+			aria-label="Edit"
 			aria-pressed={session?.open ?? false}
 			title={`Tab editor (${keyLabel('editor')})`}
 			disabled={!session || current.status.phase !== 'ready' || session.loading}
@@ -825,40 +933,83 @@
 				void session?.toggle();
 			}}
 		>
-			Edit
+			<Icon name="edit" />
+			<span class="bar-label" aria-hidden="true">Edit</span>
 		</button>
 	{/if}
-	<button
-		type="button"
-		title={chordsView ? `Print the chords (${keyLabel('print')})` : `Print (${keyLabel('print')})`}
-		disabled={current.status.phase !== 'ready'}
-		onclick={() => {
-			closeMore();
-			print(current);
-		}}
-	>
-		Print
-	</button>
-	{#if owner}
-		<a
-			class="button"
-			href={resolve('/tab/[id]/revisions', { id: String(tab.id) })}
-			title="Every revision of this tab: compare, restore, download, delete"
-		>
-			Revisions
-		</a>
-		<a class="button" href={tunerHref} title="Tune to this track’s strings">Tuner</a>
+{/snippet}
+
+<!-- What to do with the tab: print, downloads, revisions, tuner, and the owner's rows. -->
+{#snippet tabMenu(current: TabPlayer)}
+	{#if downloads}
+		<div class="drill">
+			<button
+				type="button"
+				class="ghost icon"
+				aria-label="Back"
+				onclick={() => (downloads = false)}
+			>
+				<Icon name="chevron-left" />
+			</button>
+			<span>Download</span>
+		</div>
+		<DownloadList
+			player={current}
+			title={tab.title}
+			artist={tab.artist}
+			originalHref={fileHref}
+			originalExtension={extension}
+		/>
+	{:else}
+		<ul class="menu">
+			<li>
+				<button
+					type="button"
+					title={chordsView ? 'Print the chords' : 'Print the notation'}
+					disabled={current.status.phase !== 'ready'}
+					onclick={() => {
+						closeMore();
+						print(current);
+					}}
+				>
+					<Icon name="print" />
+					Print
+					{#if !compact.current}
+						<kbd class="end" aria-hidden="true">{keyLabel('print')}</kbd>
+					{/if}
+				</button>
+			</li>
+			<li>
+				<button type="button" onclick={() => (downloads = true)}>
+					<Icon name="download" />
+					Download
+					<span class="end" aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
+				</button>
+			</li>
+			{#if owner}
+				<li>
+					<a
+						class="button"
+						href={resolve('/tab/[id]/revisions', { id: String(tab.id) })}
+						title="Every revision of this tab: compare, restore, download, delete"
+					>
+						<Icon name="history" />
+						Revisions
+					</a>
+				</li>
+				<li>
+					<a class="button" href={tunerHref} title="Tune to this track’s strings">
+						<Icon name="tuner" />
+						Tuner
+					</a>
+				</li>
+			{/if}
+		</ul>
+		{#if extras}
+			<hr class="menu-rule" />
+			{@render extras(closeMore)}
+		{/if}
 	{/if}
-	<DownloadMenu
-		player={current}
-		title={tab.title}
-		artist={tab.artist}
-		originalHref={fileHref}
-		originalExtension={extension}
-		open={panel === 'download'}
-		ontoggle={() => toggle('download')}
-		onclose={close}
-	/>
 {/snippet}
 
 <!-- What plays: the synth, the file's audio or attached audio, and its sync. -->
@@ -878,6 +1029,8 @@
 	{#if owner && current.syncSource && !session?.open}
 		<button
 			type="button"
+			class="ghost"
+			aria-label="Sync"
 			aria-pressed={syncing}
 			title="Sync this audio with the tab"
 			onclick={() => {
@@ -885,16 +1038,16 @@
 				syncing = !syncing;
 			}}
 		>
-			Sync
+			<Icon name="sync" />
+			<span class="dock-label" aria-hidden="true">Sync</span>
 		</button>
 	{/if}
 {/snippet}
 
-<!-- Practice: volume or pitch, count-in, metronome, mixer. -->
-{#snippet practiceControls(current: TabPlayer)}
+{#snippet volume(current: TabPlayer)}
 	{#if !current.onSynth}
-		<label class="volume">
-			Volume
+		<label class="volume" title="Audio volume">
+			<Icon name="volume" />
 			<input
 				type="range"
 				aria-label="Audio volume"
@@ -904,49 +1057,88 @@
 				oninput={(event) => current.setAudioVolume(Number(event.currentTarget.value))}
 			/>
 		</label>
-		<span class="muted synth-only">Pitch, count-in, metronome and mixer: synth only</span>
 	{/if}
-	<div class="pitch" role="group" aria-label="Pitch">
-		<button
-			type="button"
-			aria-label="Pitch down"
-			title="Pitch down a semitone"
-			disabled={!current.onSynth || current.state.pitch <= PITCH_LIMITS.min}
-			onclick={() => current.setPitch(current.state.pitch - 1)}
-		>
-			−
-		</button>
-		<output aria-label="Pitch shift" title="Pitch shift in semitones">
-			{current.state.pitch > 0 ? '+' : ''}{current.state.pitch}
-		</output>
-		<button
-			type="button"
-			aria-label="Pitch up"
-			title="Pitch up a semitone"
-			disabled={!current.onSynth || current.state.pitch >= PITCH_LIMITS.max}
-			onclick={() => current.setPitch(current.state.pitch + 1)}
-		>
-			+
-		</button>
-	</div>
+{/snippet}
+
+<!-- Practice with the synth: count-in, metronome, pitch. -->
+{#snippet practiceControls(current: TabPlayer)}
+	{@const synthOnly = current.onSynth ? '' : ' (synth only)'}
 	<button
 		type="button"
+		class="ghost"
+		aria-label="Count-in"
 		aria-pressed={current.preferences.countIn}
-		title={`Count-in (${keyLabel('countIn')})`}
+		title={`Count-in (${keyLabel('countIn')})${synthOnly}`}
 		disabled={!current.onSynth}
 		onclick={() => current.setCountIn(!current.preferences.countIn)}
 	>
-		Count-in
+		<Icon name="count-in" />
+		<span class="dock-label" aria-hidden="true">Count-in</span>
 	</button>
 	<button
 		type="button"
+		class="ghost"
+		aria-label="Metronome"
 		aria-pressed={current.preferences.metronome}
-		title={`Metronome (${keyLabel('metronome')})`}
+		title={`Metronome (${keyLabel('metronome')})${synthOnly}`}
 		disabled={!current.onSynth}
 		onclick={() => current.setMetronome(!current.preferences.metronome)}
 	>
-		Metronome
+		<Icon name="metronome" />
+		<span class="dock-label" aria-hidden="true">Metronome</span>
 	</button>
+	<Popover
+		title="Pitch"
+		open={panel === 'pitch' && current.onSynth}
+		ontoggle={() => toggle('pitch')}
+		onclose={close}
+		label={`Pitch ${signed(current.state.pitch)}`}
+		hint={`Pitch shift in semitones${synthOnly}`}
+		disabled={!current.onSynth}
+		kind="ghost"
+	>
+		{#snippet button()}
+			<Icon name="pitch" />
+			<span class="dock-label" aria-hidden="true">Pitch</span>
+			<span class="dock-value" aria-hidden="true">{signed(current.state.pitch)}</span>
+		{/snippet}
+		<div class="pitch" role="group" aria-label="Pitch">
+			<button
+				type="button"
+				class="icon"
+				aria-label="Pitch down"
+				title="Pitch down a semitone"
+				disabled={current.state.pitch <= PITCH_LIMITS.min}
+				onclick={() => current.setPitch(current.state.pitch - 1)}
+			>
+				<Icon name="minus" />
+			</button>
+			<output aria-label="Pitch shift" title="Pitch shift in semitones">
+				{signed(current.state.pitch)}
+			</output>
+			<button
+				type="button"
+				class="icon"
+				aria-label="Pitch up"
+				title="Pitch up a semitone"
+				disabled={current.state.pitch >= PITCH_LIMITS.max}
+				onclick={() => current.setPitch(current.state.pitch + 1)}
+			>
+				<Icon name="plus" />
+			</button>
+			<button
+				type="button"
+				class="ghost"
+				disabled={current.state.pitch === 0}
+				onclick={() => current.setPitch(0)}
+			>
+				Reset
+			</button>
+		</div>
+	</Popover>
+{/snippet}
+
+{#snippet mixer(current: TabPlayer)}
 	<Mixer
 		player={current}
 		open={panel === 'mixer' && current.onSynth}
@@ -993,86 +1185,84 @@
 		min-height: 20rem;
 	}
 
-	.bar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5rem var(--gap);
-		padding: 0.5rem 1rem;
-		background: var(--surface);
-	}
-
+	/* ---- The top bar: the tab, its track, how it is shown ---- */
 	.top {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 3.25rem;
+		padding: 0.375rem 0.75rem;
 		border-bottom: 1px solid var(--border);
-	}
-
-	.transport {
-		border-top: 1px solid var(--border);
-	}
-
-	.back {
-		font-size: 1.2rem;
+		background: var(--surface);
 	}
 
 	.heading {
 		display: flex;
-		flex: 1 1 12rem;
+		flex: 0 1 auto;
 		flex-direction: column;
-		min-width: 0;
+		min-width: 4rem;
+		margin-left: 0.25rem;
+		line-height: 1.25;
 	}
 
 	h1 {
 		overflow: hidden;
-		font-size: 1.15rem;
+		font-size: var(--size-l);
+		font-weight: 600;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
 	.artist {
-		margin: 0;
-		font-size: 0.85rem;
-	}
-
-	a.artist {
 		align-self: flex-start;
+		max-width: 100%;
+		overflow: hidden;
+		color: var(--text-2);
+		font-size: var(--size-s);
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
-	.controls {
+	a.artist:hover {
+		color: var(--accent);
+		text-decoration: none;
+	}
+
+	.track {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem;
+		margin-left: 0.75rem;
 	}
 
-	.transport .controls {
+	.tools {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 0.5rem;
 		margin-left: auto;
 	}
 
-	.controls .button {
-		color: var(--text);
+	/* ---- Notices under the top bar ---- */
+	.band {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.375rem var(--gap);
+		padding: 0.375rem 0.75rem 0.375rem 1rem;
+		border-bottom: 1px solid var(--border);
+		background: var(--surface-2);
+		color: var(--text-2);
 	}
 
-	.segmented {
-		display: inline-flex;
+	.band.problem {
+		justify-content: space-between;
+		color: var(--danger);
 	}
 
-	.segmented button {
-		border-radius: 0;
+	.failure {
+		color: var(--danger);
 	}
 
-	.segmented button:first-child {
-		border-radius: var(--radius) 0 0 var(--radius);
-	}
-
-	.segmented button:last-child {
-		border-radius: 0 var(--radius) var(--radius) 0;
-	}
-
-	.segmented button + button {
-		margin-left: -1px;
-	}
-
-	/* The notation, with a YouTube video over its corner. */
+	/* ---- The notation, with a YouTube video over its corner ---- */
 	.stage {
 		position: relative;
 		display: flex;
@@ -1088,8 +1278,8 @@
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
-		background: var(--paper);
-		color: var(--paper-ink);
+		background: var(--tab-bg);
+		color: var(--tab-ink);
 	}
 
 	.sheet {
@@ -1103,7 +1293,9 @@
 
 	.selection > div {
 		position: absolute;
-		background: var(--paper-selection);
+		border-radius: var(--radius-s);
+		background: var(--tab-selection);
+		box-shadow: inset 0 -2px 0 var(--tab-selection-edge);
 	}
 
 	.editing > div {
@@ -1120,7 +1312,7 @@
 
 	.suggestions li {
 		position: absolute;
-		color: var(--paper-chord);
+		color: var(--tab-chord);
 		font-family: var(--font);
 		font-weight: 600;
 		line-height: 1;
@@ -1128,74 +1320,34 @@
 	}
 
 	.mark {
-		background: var(--paper-bar-warning);
+		background: var(--tab-bar-warning);
 	}
 
 	.caret-beat {
-		border-radius: 3px;
-		background: var(--paper-caret-beat);
+		border-radius: var(--radius-s);
+		background: var(--tab-caret-beat);
 	}
 
 	.caret-string {
-		border: 2px solid var(--paper-caret);
-		border-radius: 3px;
-		background: var(--paper-caret-string);
-	}
-
-	.draft-notice {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.4rem var(--gap);
-		margin: 0;
-		padding: 0.4rem 1rem;
-		border-bottom: 1px solid var(--border);
-		background: var(--surface-2);
-		font-size: 0.9rem;
-	}
-
-	.older {
-		margin-bottom: 1rem;
-	}
-
-	.choices {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: 0.5rem;
-	}
-
-	.draft-notice button {
-		padding: 0.2rem 0.6rem;
+		border: 2px solid var(--tab-caret);
+		border-radius: var(--radius-s);
+		background: var(--tab-caret-string);
 	}
 
 	.notice {
 		position: absolute;
 		top: 1rem;
 		left: 50%;
-		margin: 0;
-		padding: 0.5rem 0.9rem;
+		padding: 0.5rem 0.875rem;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		background: var(--surface);
-		color: var(--text);
+		color: var(--text-2);
 		transform: translateX(-50%);
 	}
 
 	.notice.error {
 		color: var(--danger);
-	}
-
-	.source-notice {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		margin: 0;
-		padding: 0.4rem 1rem;
-		border-bottom: 1px solid var(--border);
-		background: var(--surface-2);
-		color: var(--danger);
-		font-size: 0.9rem;
 	}
 
 	/* YouTube asks for a player of 200 by 200 pixels at least. */
@@ -1209,8 +1361,9 @@
 		height: 200px;
 		overflow: hidden;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-l);
 		background: var(--surface-2);
+		box-shadow: var(--shadow);
 	}
 
 	.video[hidden] {
@@ -1224,132 +1377,261 @@
 		border: 0;
 	}
 
-	.volume {
-		display: inline-flex;
+	/* ---- The dock: playback ---- */
+	.dock {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.4rem;
-		font-size: 0.9rem;
+		justify-content: space-between;
+		gap: 0.25rem 1rem;
+		min-height: 3.75rem;
+		padding: 0.5rem 1rem;
+		border-top: 1px solid var(--border);
+		background: var(--surface);
 	}
 
-	.volume input {
-		width: 6rem;
+	.group {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
 	}
 
-	.synth-only {
-		font-size: 0.8rem;
+	.group.left,
+	.group.right {
+		flex: 1 1 0;
+	}
+
+	.group.right {
+		justify-content: flex-end;
 	}
 
 	.play {
-		min-width: 5rem;
+		flex: none;
+		width: 2.5rem;
+		height: 2.5rem;
+		min-height: 0;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: var(--accent);
+		color: var(--accent-text);
+	}
+
+	.play:hover:not(:disabled) {
+		background: var(--accent-hover);
 	}
 
 	.position {
 		display: flex;
-		gap: 0.6rem;
-		margin: 0;
-		font-family: var(--mono);
-		font-size: 0.9rem;
+		flex-direction: column;
+		margin-left: 0.625rem;
+		color: var(--text-3);
+		line-height: 1.25;
 		white-space: nowrap;
 	}
 
-	.audio {
-		font-size: 0.85rem;
+	.position strong {
+		color: var(--text);
+		font-size: var(--size-l);
+		font-weight: 600;
 	}
 
-	.failure {
-		color: var(--danger);
+	.bars {
+		font-size: var(--size-s);
+	}
+
+	.audio {
+		margin-left: 0.75rem;
+		color: var(--text-2);
+		font-size: var(--size-s);
 	}
 
 	.selected {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.25rem;
-		font-size: 0.9rem;
+		gap: 0.125rem;
+		padding-left: 0.5rem;
+		border-radius: var(--radius);
+		background: var(--accent-soft);
+		color: var(--accent);
+		font-size: var(--size-s);
+		font-weight: 600;
+		white-space: nowrap;
 	}
 
-	.clear {
-		padding: 0.1rem 0.45rem;
+	.selected button {
+		width: 1.5rem;
+		min-height: 1.5rem;
+		color: inherit;
+	}
+
+	/* What a dock button says and shows beside its icon. */
+	.dock :global(.dock-value),
+	section :global(.dock-value) {
+		color: var(--text);
+		font-weight: 600;
+	}
+
+	.dock :global([aria-pressed='true'] .dock-value) {
+		color: inherit;
+	}
+
+	.volume {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		margin-right: 0.25rem;
+		color: var(--text-2);
+	}
+
+	.volume input {
+		width: 5.5rem;
 	}
 
 	.pitch {
-		display: inline-flex;
+		display: flex;
 		align-items: center;
-		gap: 0.25rem;
+		gap: 0.375rem;
 	}
 
 	.pitch output {
-		min-width: 2rem;
-		font-family: var(--mono);
+		min-width: 2.25rem;
+		font-size: var(--size-l);
+		font-weight: 600;
 		text-align: center;
 	}
 
-	.pitch button {
-		padding: 0.3rem 0.6rem;
+	.pitch .ghost {
+		margin-left: 0.5rem;
+	}
+
+	/* ---- Menus ---- */
+	.field {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1.5rem;
+		padding-left: 0.5rem;
+	}
+
+	.field select {
+		min-width: 7.5rem;
+	}
+
+	.drill {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		font-weight: 600;
+	}
+
+	.older {
+		margin-bottom: 1rem;
+	}
+
+	.choices {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.5rem;
+	}
+
+	/* The sheet's sections (a phone). */
+	section {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	.controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.375rem;
+	}
+
+	section .controls :global(button.ghost) {
+		border-color: var(--border);
+		color: var(--text);
+	}
+
+	/* A narrower window: the buttons keep their icons and lose their words. */
+	@media (max-width: 1180px) {
+		.dock :global(.dock-label) {
+			display: none;
+		}
+	}
+
+	@media (max-width: 900px) {
+		.top :global(.bar-label) {
+			display: none;
+		}
+
+		.track {
+			margin-left: 0.25rem;
+		}
+
+		.track :global(.name) {
+			max-width: 8rem;
+		}
 	}
 
 	/* Compact (a phone, see `compact`): one header row, the transport's main
 	   buttons along the bottom where a thumb reaches, the rest in the sheet. */
 	.compact .top {
-		flex-wrap: nowrap;
-		gap: 0.6rem;
-		padding: 0.3rem 0.75rem;
+		min-height: 2.75rem;
+		padding: 0.25rem 0.5rem;
 	}
 
 	.compact .heading {
 		flex: 1 1 0;
 	}
 
-	.compact h1 {
-		font-size: 1rem;
+	.compact .track {
+		flex: none;
 	}
 
-	.compact .artist {
-		max-width: 100%;
-		overflow: hidden;
-		font-size: 0.8rem;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	.compact .dock {
+		flex-wrap: wrap;
+		min-height: 0;
+		padding: 0.375rem 0.75rem calc(0.375rem + env(safe-area-inset-bottom));
 	}
 
-	.compact .top .controls {
-		flex-wrap: nowrap;
+	.compact .group.left {
+		flex: 1 1 auto;
 	}
 
-	.compact .top .controls :global(.name) {
-		max-width: 8rem;
-	}
-
-	.compact .transport {
-		gap: 0.3rem 0.75rem;
-		padding: 0.35rem 0.75rem;
+	.compact .group.right {
+		flex: 0 0 auto;
 	}
 
 	.readout {
 		display: flex;
-		flex: 1 1 auto;
+		flex: 1 0 100%;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.25rem 0.75rem;
 		min-width: 0;
 	}
 
-	.buttons {
-		display: flex;
-		flex: 0 1 auto;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.4rem;
-		margin-left: auto;
+	.readout .audio {
+		margin-left: 0;
 	}
 
 	/* Room for a finger: 44 pixels. */
-	.buttons > button,
-	.buttons > :global(.popover > button) {
+	.compact .dock .group > button,
+	.compact .dock .group > :global(.popover > button) {
+		min-width: 2.75rem;
 		min-height: 2.75rem;
 	}
 
 	.compact .play {
-		min-width: 4.5rem;
+		width: 2.75rem;
+		height: 2.75rem;
+	}
+
+	.compact .dock :global(.dock-label) {
+		display: none;
 	}
 
 	/* The video above the notation, or beside it on a phone on its side; never over the transport. */
@@ -1368,12 +1650,7 @@
 		aspect-ratio: 16 / 9;
 		border-width: 0 0 1px;
 		border-radius: 0;
-	}
-
-	@media (max-width: 640px) {
-		.buttons {
-			flex-basis: 100%;
-		}
+		box-shadow: none;
 	}
 
 	@media (min-width: 641px) {
@@ -1389,30 +1666,19 @@
 		}
 	}
 
-	section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	section h3 {
-		color: var(--muted);
-		font-size: 0.85rem;
-	}
-
 	/* alphaTab's playback cursor and highlight; its own selection is replaced by .selection. */
 	.alphatab :global(.at-cursor-bar) {
-		background: var(--paper-cursor-bar);
+		background: var(--tab-cursor-bar);
 	}
 
 	.alphatab :global(.at-cursor-beat) {
-		width: 3px;
-		background: var(--paper-cursor);
+		width: 2px;
+		background: var(--tab-cursor);
 	}
 
 	.alphatab :global(.at-highlight *) {
-		fill: var(--paper-cursor);
-		stroke: var(--paper-cursor);
+		fill: var(--tab-cursor);
+		stroke: var(--tab-cursor);
 	}
 
 	.alphatab :global(.at-selection) {

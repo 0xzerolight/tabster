@@ -213,7 +213,7 @@
 
 	.kind,
 	.hint {
-		color: var(--muted);
+		color: var(--text-2);
 		font-size: 0.85rem;
 	}
 
@@ -231,7 +231,7 @@
 	label {
 		display: grid;
 		gap: 0.25rem;
-		color: var(--muted);
+		color: var(--text-2);
 		font-size: 0.9rem;
 	}
 

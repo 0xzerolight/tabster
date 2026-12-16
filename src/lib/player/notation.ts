@@ -1,9 +1,12 @@
-// The Tab / Sheet switch. alphaTab draws a staff's tablature or standard
-// notation according to flags on the staff (the docs advise against the global
-// stave profile), so the view is applied by setting those flags. The file's
-// own flags are remembered, so an export writes the file as it was.
+// The Tab / Sheet switch and how a tab is laid out. alphaTab draws a staff's
+// tablature or standard notation according to flags on the staff (the docs
+// advise against the global stave profile), so the view is applied by setting
+// those flags. The rest of the view is in the score's stylesheet: the tuning
+// beside the strings, no "TAB" clef, no rests on the tab staff (the rhythm
+// row has them, see rhythm.ts), a number on every bar, no dynamics. The file's
+// own flags and stylesheet are remembered, so an export writes the file as it was.
 
-import type * as alphaTab from '@coderline/alphatab';
+import * as alphaTab from '@coderline/alphatab';
 import { isFretted, type StaffShape } from '#lib/tunings.js';
 import type { Notation } from './state';
 
@@ -18,6 +21,36 @@ interface StaffFlags {
 }
 
 const original = new WeakMap<Staff, StaffFlags>();
+
+type Stylesheet = alphaTab.model.RenderStylesheet;
+type Layout = Pick<
+	Stylesheet,
+	'tuningDisplayMode' | 'globalDisplayTuning' | 'hideDynamics' | 'tabConfig'
+>;
+
+const fileLayout = new WeakMap<Score, Layout>();
+
+const layoutOf = (sheet: Stylesheet): Layout => ({
+	tuningDisplayMode: sheet.tuningDisplayMode,
+	globalDisplayTuning: sheet.globalDisplayTuning,
+	hideDynamics: sheet.hideDynamics,
+	tabConfig: sheet.tabConfig
+});
+
+/** The stylesheet values of the view, over the file's own for the tab staff. */
+function viewLayout(file: Layout): Layout {
+	return {
+		tuningDisplayMode: alphaTab.model.TuningDisplayMode.Staff,
+		globalDisplayTuning: true,
+		hideDynamics: true,
+		tabConfig: {
+			...file.tabConfig,
+			clef: { isVisible: false },
+			rests: { isVisible: false },
+			barNumber: alphaTab.model.BarNumberDisplay.AllBars
+		}
+	};
+}
 
 function flagsOf(staff: Staff): StaffFlags {
 	const { showTablature, showStandardNotation, showSlash, showNumbered } = staff;
@@ -43,8 +76,10 @@ export function viewFlags(staff: StaffShape, notation: Notation): StaffFlags {
 	};
 }
 
-/** Sets every staff's flags for the view; call `api.render()` afterwards. */
+/** Sets every staff's flags and the stylesheet for the view; call `api.render()` afterwards. */
 export function applyNotation(score: Score, notation: Notation): void {
+	if (!fileLayout.has(score)) fileLayout.set(score, layoutOf(score.stylesheet));
+	Object.assign(score.stylesheet, viewLayout(fileLayout.get(score)!));
 	for (const track of score.tracks) {
 		for (const staff of track.staves) {
 			if (!original.has(staff)) original.set(staff, flagsOf(staff));
@@ -54,10 +89,13 @@ export function applyNotation(score: Score, notation: Notation): void {
 }
 
 /**
- * Runs `work` with every staff's flags as the file had them, then puts the
- * view's flags back: for exporting the score as it was written.
+ * Runs `work` with every staff's flags and the stylesheet as the file had
+ * them, then puts the view's back: for exporting the score as it was written.
  */
 export function withFileNotation<T>(score: Score, work: () => T): T {
+	const layout = fileLayout.get(score);
+	const viewed = layout ? layoutOf(score.stylesheet) : null;
+	if (layout) Object.assign(score.stylesheet, layout);
 	const current = new Map<Staff, StaffFlags>();
 	for (const track of score.tracks) {
 		for (const staff of track.staves) {
@@ -71,6 +109,7 @@ export function withFileNotation<T>(score: Score, work: () => T): T {
 		return work();
 	} finally {
 		for (const [staff, flags] of current) Object.assign(staff, flags);
+		if (viewed) Object.assign(score.stylesheet, viewed);
 	}
 }
 

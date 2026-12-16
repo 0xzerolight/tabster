@@ -54,16 +54,13 @@ describe('validatePatch', () => {
 		expect(validatePatch(PREFERENCE_RULES, { audioVolume: 101 })).toHaveProperty('error');
 	});
 
-	it('takes the paper: light, dark or the system’s', () => {
-		for (const paper of ['light', 'dark', 'system']) {
-			expect(validatePatch(PREFERENCE_RULES, { paper })).toEqual({ patch: { paper } });
-		}
-		expect(validatePatch(PREFERENCE_RULES, { paper: 'sepia' })).toEqual({
-			error: 'paper must be one of "light", "dark", "system".'
+	it('no longer takes a paper: the theme is the app’s (#lib/appearance.ts)', () => {
+		expect(validatePatch(PREFERENCE_RULES, { paper: 'dark' })).toHaveProperty('error');
+		// A document saved while there was one still reads.
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { paper: 'dark', zoom: 150 })).toEqual({
+			...DEFAULT_PREFERENCES,
+			zoom: 150
 		});
-		expect(DEFAULT_PREFERENCES.paper).toBe('system');
-		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { paper: 'dark' }).paper).toBe('dark');
-		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { paper: 1 }).paper).toBe('system');
 	});
 
 	it('takes chord detection on or off, off by default', () => {

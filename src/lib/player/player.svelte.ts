@@ -7,8 +7,8 @@
 // synthesizer with the mixer, pitch and selection kept.
 //
 // The reactive fields (`status`, `state`, `preferences`, `tracks`, `mixer`,
-// `selection`, `looping`, `selectionRects`, `chordLabels`, `sources`, `source`) are what the
-// page renders; change them only through the methods, which apply the change
+// `selection`, `looping`, `selectionRects`, `chordLabels`, `overlay`, `sources`, `source`) are
+// what the page renders; change them only through the methods, which apply the change
 // to alphaTab and save what is remembered on the server.
 //
 // What plays is the synthesizer or real audio (`setSource`): an attached file
@@ -18,6 +18,10 @@
 // pause, seek, speed and volume. alphaTab plays one source at a time; the
 // score carries the playing source's sync points (the file's own otherwise,
 // so exports and drafts never pick up an attached source's).
+//
+// The notation is alphaTab's with the app's look (paper.ts, notation.ts), and
+// two things drawn over it by the page (`overlay`): the rhythm row under a
+// tab staff and the song's words (overlay.ts).
 
 import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
@@ -26,11 +30,22 @@ import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.
 import { planSwitches, trackActivity } from './autoswitch';
 import { CHORD_ROOM, placeChords, type ChordLabel } from './chord-labels';
 import { detectChords, suggestedChords, trackChords, type ChordMark } from './chords';
+import { narrowEmptyBars, widenBars } from './empty-bars';
+import { watchLabels } from './labels';
 import { lineStep } from './lines';
 import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
+import { LYRICS, lyricStaff } from './lyrics';
 import { applyNotation, nextNotation } from './notation';
-import { applyPaperColours, lightPaperColours, sameColours, type PaperColours } from './paper';
+import { NO_OVERLAY, readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay';
+import {
+	applyLettering,
+	applyPaperColours,
+	HIDDEN_ELEMENTS,
+	lightPaperColours,
+	sameColours,
+	type PaperColours
+} from './paper';
 import { TouchGestures, type Point } from './touch';
 import {
 	audioKey,
@@ -44,7 +59,6 @@ import {
 	ZOOM_LIMITS,
 	type Layout,
 	type Notation,
-	type Paper,
 	type PlayerPreferences,
 	type SourceKey,
 	type TabState
@@ -65,6 +79,9 @@ export type Beat = alphaTab.model.Beat;
 /** Where alphaTab loads its music font and SoundFont from (copied there by its Vite plugin). */
 export const FONT_DIRECTORY = '/font/';
 export const SOUNDFONT = '/soundfont/sonivox.sf2';
+
+/** The room around the notation, sideways and above and below: it runs nearly edge to edge. */
+const NOTATION_PADDING = [20, 16];
 
 /** Count-in and metronome clicks are on/off toggles; this is their volume when on. */
 const CLICK_VOLUME = 1;
@@ -144,8 +161,9 @@ export interface PlayerOptions {
 	/** The remembered per-tab state and global preferences to start from. */
 	state: TabState;
 	preferences: PlayerPreferences;
-	/** The paper's colours to draw with (see paper.ts). */
+	/** The theme's colours to draw with, and the text font's family list (see paper.ts). */
 	paper: PaperColours;
+	font: string;
 	/** Called with every change to remember; debounce in the caller (see persist.ts). */
 	saveState: (patch: Partial<TabState>) => void;
 	savePreferences: (patch: Partial<PlayerPreferences>) => void;
@@ -236,6 +254,8 @@ export class TabPlayer {
 	played = $state.raw<PlayedBar[]>([]);
 	/** Detected chord names to draw above the shown track ("Detect chords"); empty while off. */
 	chordLabels = $state.raw<ChordLabel[]>([]);
+	/** The rhythm row and the words to draw over the notation as last drawn. */
+	overlay = $state.raw<Overlay>(NO_OVERLAY);
 
 	#options: PlayerOptions;
 	#unsubscribe: (() => void)[] = [];
@@ -268,6 +288,10 @@ export class TabPlayer {
 	#plan: number[] | null = null;
 	/** While set (the editor is open), the chosen track stays drawn. */
 	#holdTrack = false;
+	/** Measures the words under the staff (see `#drawOverlay`). */
+	#ruler: CanvasRenderingContext2D | null = null;
+	/** The room left under a line's lowest staff (`#leaveRoom`), at 100% zoom. */
+	#room = 0;
 
 	constructor(options: PlayerOptions) {
 		this.#options = options;
@@ -279,17 +303,19 @@ export class TabPlayer {
 		const { element, viewport } = options;
 		const initial = this.#targetSource();
 
-		this.api = new alphaTab.AlphaTabApi(element, {
+		const settings = new alphaTab.Settings();
+		settings.fillFromJson({
 			core: { fontDirectory: FONT_DIRECTORY, logLevel: alphaTab.LogLevel.Warning },
-			// One track is shown at a time and the track picker names it.
 			notation: {
+				// The page draws the rhythm under a tab staff itself (rhythm.ts).
+				rhythmMode: alphaTab.TabRhythmMode.Hidden,
 				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- alphaTab's settings, not state
-				elements: new Map([[alphaTab.NotationElement.TrackNames, false]])
+				elements: new Map(HIDDEN_ELEMENTS.map((hidden) => [hidden, false]))
 			},
 			display: {
 				layoutMode: this.#layoutMode(this.preferences.layout),
 				scale: this.preferences.zoom / 100,
-				resources: { ...options.paper },
+				padding: NOTATION_PADDING,
 				firstNotationStaffPaddingTop: this.#chordRoom()
 			},
 			player: {
@@ -305,6 +331,10 @@ export class TabPlayer {
 				enablePlaybackRangeSelection: false
 			}
 		});
+		applyPaperColours(settings.display.resources, options.paper);
+		applyLettering(settings.display.resources, options.font);
+		this.api = new alphaTab.AlphaTabApi(element, settings);
+		this.#unsubscribe.push(watchLabels(element));
 		const api = this.api;
 		const on = <T>(emitter: alphaTab.IEventEmitterOfT<T>, handler: (value: T) => void) =>
 			this.#unsubscribe.push(emitter.on(handler));
@@ -352,6 +382,7 @@ export class TabPlayer {
 			this.status.renderCount++;
 			this.#drawSelection();
 			this.#drawChords();
+			this.#drawOverlay();
 		});
 		on(api.error, (error) => {
 			if (this.status.phase === 'loading') this.status.phase = 'error';
@@ -404,7 +435,9 @@ export class TabPlayer {
 		if (this.#attached()) score.applyFlatSyncPoints(this.#attachedSync());
 		this.#readScore(score);
 		applyNotation(score, this.state.notation);
+		if (!this.#holdTrack) narrowEmptyBars(score);
 		this.shown = this.state.track;
+		this.#leaveRoom(score);
 		this.api.renderScore(score, [this.state.track]);
 	}
 
@@ -433,8 +466,10 @@ export class TabPlayer {
 		}
 		if (this.selection && this.selection.end >= this.status.barCount) this.select(null);
 		applyNotation(score, this.state.notation);
+		if (!this.#holdTrack) narrowEmptyBars(score);
 		const target = score.tracks[this.state.track];
 		this.shown = this.state.track;
+		this.#leaveRoom(score);
 		if (track !== undefined || target !== shown) this.api.renderTracks([target]);
 		else this.api.render(hints);
 		this.api.loadMidiForScore();
@@ -451,10 +486,6 @@ export class TabPlayer {
 
 	playPause(): void {
 		if (this.status.audio === 'ready') this.api.playPause();
-	}
-
-	stop(): void {
-		if (this.status.audio === 'ready') this.api.stop();
 	}
 
 	/** Backspace: to the start of the selection, or of the song. */
@@ -544,9 +575,20 @@ export class TabPlayer {
 		this.#follow();
 	}
 
-	/** While on (the tab editor is open), the chosen track stays drawn whatever plays. */
+	/**
+	 * While on (the tab editor is open), the chosen track stays drawn whatever
+	 * plays, and bars without notes keep their full width: there is room to
+	 * enter notes, and the score is as the file has it while it is edited.
+	 */
 	holdTrack(on: boolean): void {
+		if (on === this.#holdTrack) return;
 		this.#holdTrack = on;
+		const score = this.score;
+		if (score) {
+			if (on) widenBars(score);
+			else narrowEmptyBars(score);
+			this.api.render();
+		}
 		this.#follow();
 	}
 
@@ -709,6 +751,7 @@ export class TabPlayer {
 		const score = this.score;
 		if (!score) return;
 		applyNotation(score, notation);
+		this.#leaveRoom(score);
 		this.api.render();
 	}
 
@@ -734,14 +777,7 @@ export class TabPlayer {
 		this.#rerender();
 	}
 
-	/** The paper choice; the page works out the colours and hands them to `paint`. */
-	setPaper(paper: Paper): void {
-		if (paper === this.preferences.paper) return;
-		this.preferences.paper = paper;
-		this.#options.savePreferences({ paper });
-	}
-
-	/** Redraws the notation in the paper's colours (when they changed). */
+	/** Redraws the notation in the theme's colours (when they changed). */
 	paint(colours: PaperColours): void {
 		if (sameColours(colours, this.#paper)) return;
 		this.#paper = colours;
@@ -758,14 +794,25 @@ export class TabPlayer {
 		this.#rerender();
 	}
 
-	/** alphaTab's print view of the shown track, on A4 pages, on light paper whatever is shown. */
+	/**
+	 * alphaTab's print view of the shown track, on A4 pages, in the light
+	 * theme's colours whatever is shown. Nothing is drawn over it there, so
+	 * alphaTab draws the title, the words and the tab's rhythm itself.
+	 */
 	print(): void {
 		if (this.status.phase !== 'ready') return;
 		this.api.print(undefined, {
+			notation: {
+				rhythmMode: alphaTab.TabRhythmMode.Automatic,
+				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- alphaTab's settings, not state
+				elements: new Map([[alphaTab.NotationElement.TrackNames, false]])
+			},
 			display: {
 				layoutMode: alphaTab.LayoutMode.Page,
 				resources: lightPaperColours(),
-				firstNotationStaffPaddingTop: 0
+				firstNotationStaffPaddingTop: 0,
+				notationStaffPaddingBottom: 0,
+				lastNotationStaffPaddingBottom: 0
 			}
 		});
 	}
@@ -859,10 +906,54 @@ export class TabPlayer {
 	}
 
 	#draw(index: number): void {
-		const track = this.score?.tracks[index];
-		if (!track) return;
+		const score = this.score;
+		const track = score?.tracks[index];
+		if (!score || !track) return;
 		this.shown = index;
+		this.#leaveRoom(score);
 		this.api.renderTracks([track]);
+	}
+
+	/**
+	 * Leaves room under the shown track's staves for what the page draws
+	 * there: the rhythm row under a tab staff, the words under the last one.
+	 * Call before a render.
+	 */
+	#leaveRoom(score: Score): void {
+		const display = this.api.settings.display;
+		const rhythm = score.tracks[this.shown]?.staves.some(showsRhythmRow) ?? false;
+		const between = roomUnder(rhythm, false);
+		const last = roomUnder(rhythm, lyricStaff(score, this.shown) !== null);
+		this.#room = last;
+		if (
+			display.notationStaffPaddingBottom === between &&
+			display.lastNotationStaffPaddingBottom === last
+		) {
+			return;
+		}
+		display.notationStaffPaddingBottom = between;
+		display.lastNotationStaffPaddingBottom = last;
+		this.api.updateSettings();
+	}
+
+	/** The rhythm row and the words for the notation just drawn. */
+	#drawOverlay(): void {
+		const score = this.score;
+		const lookup = this.api.boundsLookup;
+		if (!score || !lookup) {
+			this.overlay = NO_OVERLAY;
+			return;
+		}
+		const scale = this.api.settings.display.scale;
+		const ruler = (this.#ruler ??= document.createElement('canvas').getContext('2d'));
+		if (ruler) ruler.font = `${LYRICS.size * scale}px ${this.#options.font}`;
+		this.overlay = readOverlay(lookup, {
+			scale,
+			room: this.#room,
+			restBars: this.#holdTrack,
+			lyrics: lyricStaff(score, this.shown),
+			wordWidth: (text) => ruler?.measureText(text).width ?? text.length * LYRICS.size * 0.5 * scale
+		});
 	}
 
 	/** The bar playing at a tick (playedBeatChanged does not fire on seeks while paused). */

@@ -1,92 +1,169 @@
 /*
  * Design tokens and base element styles. Components use these variables and
- * add only layout of their own: no new colours, radii or font stacks elsewhere.
- * Light and dark follow the system setting.
+ * classes and add only layout of their own: no new colours, radii or font
+ * stacks elsewhere.
+ *
+ * The greys are one set ("graphite"), light and dark. <html data-theme> picks
+ * one: the server writes the saved choice there and a line in app.html turns
+ * "system" into light or dark before the first paint. `data-theme` works on
+ * any element, so a part of the page can be read in the other theme (print).
+ * <html data-accent> picks the highlight colour: blue (the default), green or
+ * rust. See #lib/appearance.ts.
  */
-:root {
-	color-scheme: light dark;
+@import '@fontsource-variable/inter/wght.css';
 
-	--bg: #f6f6f8;
+:root,
+[data-theme='light'] {
+	color-scheme: light;
+
+	--bg: #f4f5f6;
 	--surface: #ffffff;
-	--surface-2: #ededf1;
-	--border: #d8d8e0;
-	--text: #1b1b20;
-	--muted: #686874;
-	--accent: #b85a08;
-	--accent-text: #ffffff;
-	--danger: #b93426;
-	--ok: #2b7a4b;
-	--focus: #2f6fed;
+	--surface-2: #eceef0;
+	--surface-3: #e0e3e6;
+	--border: #dde0e4;
+	--border-strong: #c2c7cd;
+	--text: #1a1c1f;
+	--text-2: #596068;
+	--text-3: #8a9098;
+	--danger: #c43c2c;
+	--ok: #17804f;
+	--shadow: 0 8px 28px #1a1c1f24, 0 1px 2px #1a1c1f1f;
+	--backdrop: #1a1c1f59;
+
+	/* The highlight colours to choose from, each with its hover and the text on it. */
+	--blue: #2563eb;
+	--blue-hover: #1d54d1;
+	--blue-text: #ffffff;
+	--green: #0d8a63;
+	--green-hover: #0a7955;
+	--green-text: #ffffff;
+	--rust: #b2481e;
+	--rust-hover: #9c3d17;
+	--rust-text: #ffffff;
 
 	/*
-	 * The notation's paper, light here and dark on `.paper-dark` (the player's
-	 * Paper setting picks one; print is always light). The playback cursor, the
-	 * loop selection, the editor's caret and the chord suggestions are drawn on it.
-	 * The ink, staff line, bar line and bar number colours are alphaTab's own
-	 * (it draws them itself, reading these as #rrggbb or #rrggbbaa).
+	 * The notation. alphaTab draws the ink, the staff lines, the bar lines and
+	 * the bar numbers itself and reads these as #rrggbb or #rrggbbaa
+	 * (player/paper.ts); the rest is drawn over it by the page.
 	 */
-	--paper: #ffffff;
-	--paper-ink: #000000;
-	--paper-ink-secondary: #00000066;
-	--paper-staff-line: #a5a5a5;
-	--paper-bar-line: #222211;
-	--paper-bar-number: #c80000;
-	--paper-cursor: #b85a08;
-	--paper-cursor-bar: rgb(184 90 8 / 0.12);
-	--paper-selection: rgb(47 111 237 / 0.16);
-	--paper-caret: #2f6fed;
-	--paper-caret-beat: rgb(47 111 237 / 0.1);
-	--paper-caret-string: rgb(47 111 237 / 0.22);
-	/* Bars whose beats do not add up to the time signature (Guitar Pro marks them too). */
-	--paper-bar-warning: rgb(185 52 38 / 0.09);
-	/* Bars that differ between two compared revisions. */
-	--paper-changed: rgb(184 90 8 / 0.16);
-	--paper-changed-edge: #b85a08;
-	/* Detected chord names, green as Songsterr's suggestions. */
-	--paper-chord: #1d7a43;
+	--tab-bg: #ffffff;
+	--tab-ink: #1a1c1f;
+	--tab-ink-secondary: #1a1c1f73;
+	--tab-line: #b4b9c0;
+	--tab-bar: #7a8088;
+	--tab-number: #8a9098;
+	/* The rhythm row and the words under the staff. */
+	--tab-rhythm: #4c5259;
+	--tab-muted: #6b7178;
+}
 
-	--radius: 8px;
+[data-theme='dark'] {
+	color-scheme: dark;
+
+	--bg: #16171a;
+	--surface: #1e2024;
+	--surface-2: #272a2f;
+	--surface-3: #32363c;
+	--border: #2d3036;
+	--border-strong: #41454d;
+	--text: #e8eaed;
+	--text-2: #a6abb3;
+	--text-3: #737981;
+	--danger: #f0705f;
+	--ok: #4cc38a;
+	--shadow: 0 8px 28px #00000073, 0 1px 2px #0000004d;
+	--backdrop: #00000080;
+
+	--blue: #5b9dff;
+	--blue-hover: #78afff;
+	--blue-text: #06132a;
+	--green: #2fbf8f;
+	--green-hover: #45cc9e;
+	--green-text: #06140f;
+	--rust: #e58a5a;
+	--rust-hover: #ee9d72;
+	--rust-text: #22100a;
+
+	--tab-bg: #16171a;
+	--tab-ink: #e8eaed;
+	--tab-ink-secondary: #e8eaed73;
+	--tab-line: #454950;
+	--tab-bar: #6c7179;
+	--tab-number: #7f858d;
+	--tab-rhythm: #b3b8bf;
+	--tab-muted: #8e949c;
+}
+
+/* The highlight colour: blue unless another is chosen. */
+:root {
+	--accent: var(--blue);
+	--accent-hover: var(--blue-hover);
+	--accent-text: var(--blue-text);
+}
+
+:root[data-accent='green'] {
+	--accent: var(--green);
+	--accent-hover: var(--green-hover);
+	--accent-text: var(--green-text);
+}
+
+:root[data-accent='rust'] {
+	--accent: var(--rust);
+	--accent-hover: var(--rust-hover);
+	--accent-text: var(--rust-text);
+}
+
+:root {
+	/* What follows the highlight colour. */
+	--accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+	--focus: var(--accent);
+	/* On the notation: the playback cursor, the looped bars, the editor's caret. */
+	--tab-cursor: var(--accent);
+	--tab-cursor-bar: color-mix(in srgb, var(--accent) 12%, transparent);
+	--tab-selection: color-mix(in srgb, var(--accent) 9%, transparent);
+	--tab-selection-edge: var(--accent);
+	--tab-caret: var(--accent);
+	--tab-caret-beat: color-mix(in srgb, var(--accent) 12%, transparent);
+	--tab-caret-string: color-mix(in srgb, var(--accent) 26%, transparent);
+	/* Bars whose beats do not add up to the time signature (Guitar Pro marks them too). */
+	--tab-bar-warning: color-mix(in srgb, var(--danger) 11%, transparent);
+	/* Bars that differ between two compared revisions. */
+	--tab-changed: color-mix(in srgb, var(--accent) 15%, transparent);
+	--tab-changed-edge: var(--accent);
+	/* Detected chord names: suggestions, so not in the ink's colour. */
+	--tab-chord: var(--ok);
+
+	/* Print is on white paper whatever the theme. */
+	--print-bg: #ffffff;
+	--print-ink: #1a1c1f;
+	--print-line: #b4b9c0;
+
+	--radius-s: 4px;
+	--radius: 6px;
+	--radius-l: 10px;
 	--gap: 0.75rem;
-	--font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+
+	--font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 	--mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 	/* alphaTab's music font (SMuFL), which alphaTab registers once a player is on the page. */
 	--music-font: alphaTab;
+
+	--size-xs: 0.6875rem;
+	--size-s: 0.75rem;
+	--size-m: 0.8125rem;
+	--size-l: 0.9375rem;
+	--size-xl: 1.125rem;
+	--size-2xl: 1.5rem;
+
+	/* The height of a button, an input, a row of a menu. */
+	--control: 1.875rem;
 }
 
-@media (prefers-color-scheme: dark) {
+/* Room for a finger. */
+@media (pointer: coarse) {
 	:root {
-		--bg: #141418;
-		--surface: #1d1d23;
-		--surface-2: #282830;
-		--border: #34343e;
-		--text: #ececf1;
-		--muted: #9a9aa6;
-		--accent: #ffb454;
-		--accent-text: #1b1b20;
-		--danger: #ff6b5e;
-		--ok: #5fd08a;
-		--focus: #7aa7ff;
+		--control: 2.25rem;
 	}
-}
-
-/* The dark paper (see the light one on :root). */
-.paper-dark {
-	--paper: #1b1b21;
-	--paper-ink: #e6e6ec;
-	--paper-ink-secondary: #e6e6ec73;
-	--paper-staff-line: #6c6c78;
-	--paper-bar-line: #c4c4cc;
-	--paper-bar-number: #ff8a7e;
-	--paper-cursor: #ffb454;
-	--paper-cursor-bar: rgb(255 180 84 / 0.14);
-	--paper-selection: rgb(122 167 255 / 0.22);
-	--paper-caret: #7aa7ff;
-	--paper-caret-beat: rgb(122 167 255 / 0.14);
-	--paper-caret-string: rgb(122 167 255 / 0.3);
-	--paper-bar-warning: rgb(255 107 94 / 0.16);
-	--paper-changed: rgb(255 180 84 / 0.18);
-	--paper-changed-edge: #ffb454;
-	--paper-chord: #5fd08a;
 }
 
 *,
@@ -105,28 +182,35 @@ body {
 	background: var(--bg);
 	color: var(--text);
 	font-family: var(--font);
-	font-size: 15px;
+	font-size: var(--size-m);
+	font-feature-settings: 'tnum', 'cv11';
 	line-height: 1.45;
+	-webkit-font-smoothing: antialiased;
 }
 
 h1,
 h2,
 h3 {
 	margin: 0;
-	line-height: 1.2;
 	font-weight: 650;
+	line-height: 1.25;
+	letter-spacing: -0.01em;
 }
 
 h1 {
-	font-size: 1.4rem;
+	font-size: var(--size-xl);
 }
 
 h2 {
-	font-size: 1.15rem;
+	font-size: var(--size-l);
 }
 
 h3 {
-	font-size: 1rem;
+	font-size: var(--size-m);
+}
+
+p {
+	margin: 0;
 }
 
 a {
@@ -146,18 +230,23 @@ textarea {
 	color: inherit;
 }
 
+/* ---- Buttons ---- */
 button,
 .button {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 0.4rem;
-	padding: 0.4rem 0.8rem;
+	gap: 0.375rem;
+	min-height: var(--control);
+	padding: 0 0.625rem;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
-	cursor: pointer;
+	color: var(--text);
+	font-weight: 500;
+	line-height: 1.2;
 	white-space: nowrap;
+	cursor: pointer;
 }
 
 button:hover:not(:disabled),
@@ -167,20 +256,41 @@ button:hover:not(:disabled),
 }
 
 button:disabled {
-	opacity: 0.5;
+	opacity: 0.45;
 	cursor: not-allowed;
 }
 
 button.primary,
 .button.primary {
+	border-color: transparent;
 	background: var(--accent);
-	border-color: var(--accent);
 	color: var(--accent-text);
 }
 
-button.primary:hover:not(:disabled) {
-	background: var(--accent);
-	filter: brightness(1.08);
+button.primary:hover:not(:disabled),
+.button.primary:hover {
+	background: var(--accent-hover);
+}
+
+/* A quiet button: no frame until it is pointed at. */
+button.ghost,
+.button.ghost {
+	border-color: transparent;
+	background: none;
+	color: var(--text-2);
+}
+
+button.ghost:hover:not(:disabled),
+.button.ghost:hover {
+	background: var(--surface-2);
+	color: var(--text);
+}
+
+/* A button that is only an icon. */
+button.icon,
+.button.icon {
+	width: var(--control);
+	padding: 0;
 }
 
 button.danger {
@@ -188,30 +298,103 @@ button.danger {
 }
 
 button[aria-pressed='true'] {
-	background: var(--accent);
-	border-color: var(--accent);
-	color: var(--accent-text);
+	border-color: transparent;
+	background: var(--accent-soft);
+	color: var(--accent);
 }
 
 button[aria-pressed='true']:hover:not(:disabled) {
-	background: var(--accent);
-	filter: brightness(1.08);
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
+/* One choice of a few: buttons side by side on a shared track. */
+.segmented {
+	display: inline-flex;
+	gap: 2px;
+	padding: 2px;
+	border-radius: var(--radius);
+	background: var(--surface-2);
+}
+
+.segmented button {
+	min-height: calc(var(--control) - 4px);
+	border: 0;
+	border-radius: var(--radius-s);
+	background: none;
+	color: var(--text-2);
+}
+
+.segmented button:hover:not(:disabled) {
+	background: none;
+	color: var(--text);
+}
+
+.segmented button[aria-pressed='true'] {
+	background: var(--surface);
+	color: var(--text);
+	box-shadow: 0 1px 2px #0000002e;
+}
+
+[data-theme='dark'] .segmented button[aria-pressed='true'] {
+	background: var(--surface-3);
+}
+
+/* ---- Fields ---- */
 input[type='text'],
 input[type='search'],
 input[type='number'],
 input[type='url'],
 select,
 textarea {
-	padding: 0.4rem 0.6rem;
+	min-height: var(--control);
+	padding: 0 0.625rem;
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
 }
 
-input[type='range'] {
+textarea {
+	padding: 0.375rem 0.625rem;
+}
+
+input::placeholder,
+textarea::placeholder {
+	color: var(--text-3);
+}
+
+select {
+	padding-right: 1.75rem;
+	appearance: none;
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
+		linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+	background-position:
+		calc(100% - 0.8125rem) 50%,
+		calc(100% - 0.5rem) 50%;
+	background-size:
+		0.3125rem 0.3125rem,
+		0.3125rem 0.3125rem;
+	background-repeat: no-repeat;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+input[type='range'],
+input[type='checkbox'],
+input[type='radio'] {
 	accent-color: var(--accent);
+}
+
+/* iOS zooms into a field whose text is smaller than this. */
+@media (pointer: coarse) {
+	input[type='text'],
+	input[type='search'],
+	input[type='number'],
+	input[type='url'],
+	select,
+	textarea {
+		font-size: 1rem;
+	}
 }
 
 :focus-visible {
@@ -219,6 +402,7 @@ input[type='range'] {
 	outline-offset: 2px;
 }
 
+/* ---- Tables ---- */
 table {
 	width: 100%;
 	border-collapse: collapse;
@@ -232,13 +416,63 @@ td {
 }
 
 th {
-	color: var(--muted);
-	font-size: 0.85rem;
-	font-weight: 600;
+	color: var(--text-3);
+	font-size: var(--size-s);
+	font-weight: 500;
 }
 
+/* ---- Small pieces ---- */
 .muted {
-	color: var(--muted);
+	color: var(--text-2);
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	min-height: 1.25rem;
+	padding: 0 0.4375rem;
+	border-radius: 999px;
+	background: var(--surface-2);
+	color: var(--text-2);
+	font-size: var(--size-s);
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+kbd {
+	padding: 0.0625rem 0.3125rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-s);
+	color: var(--text-3);
+	font-family: var(--mono);
+	font-size: var(--size-xs);
+}
+
+/* A panel's small heading. */
+.overline {
+	color: var(--text-3);
+	font-size: var(--size-xs);
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+/* A page that scrolls inside the app: one centred column. */
+.page {
+	height: 100%;
+	overflow: auto;
+	padding: 1.5rem;
+}
+
+.page > * {
+	max-width: 75rem;
+	margin-inline: auto;
+}
+
+@media (max-width: 640px) {
+	.page {
+		padding: 1rem 0.75rem;
+	}
 }
 
 .visually-hidden {
@@ -248,4 +482,70 @@ th {
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+/* ---- Menus: a list of actions in a popover or a sheet ---- */
+.menu {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.menu button,
+.menu .button {
+	justify-content: flex-start;
+	gap: 0.625rem;
+	width: 100%;
+	padding: 0 0.5rem;
+	border-color: transparent;
+	border-radius: var(--radius-s);
+	background: none;
+	color: var(--text);
+	font-weight: 450;
+	text-align: left;
+}
+
+.menu button:hover:not(:disabled),
+.menu .button:hover {
+	background: var(--surface-2);
+}
+
+.menu button[aria-pressed='true'],
+.menu [aria-current='true'] {
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+
+.menu :is(button, .button) > .icon {
+	color: var(--text-2);
+}
+
+.menu button.danger,
+.menu button.danger > .icon {
+	color: var(--danger);
+}
+
+/* What stands at a menu row's right edge: a value, a key, an arrow. */
+.menu .end {
+	margin-left: auto;
+	padding-left: 0.75rem;
+	color: var(--text-3);
+	font-size: var(--size-s);
+}
+
+.menu-rule {
+	width: 100%;
+	height: 1px;
+	margin: 0.25rem 0;
+	border: 0;
+	background: var(--border);
+}
+
+.menu-label {
+	padding: 0.25rem 0.5rem;
+	color: var(--text-3);
+	font-size: var(--size-s);
 }

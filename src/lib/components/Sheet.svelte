@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import { placePanels } from '#lib/components/placement.js';
 
 	// A modal sheet along the bottom of a small screen, for controls that do
@@ -42,7 +43,9 @@
 	<div class="content">
 		<header>
 			<h2 id={`${id}-title`}>{title}</h2>
-			<button type="button" onclick={onclose}>Close</button>
+			<button type="button" class="ghost icon" aria-label="Close" onclick={onclose}>
+				<Icon name="x" />
+			</button>
 		</header>
 		{@render children()}
 	</div>
@@ -57,20 +60,21 @@
 		padding: 0;
 		border: 1px solid var(--border);
 		border-bottom: 0;
-		border-radius: var(--radius) var(--radius) 0 0;
+		border-radius: var(--radius-l) var(--radius-l) 0 0;
 		background: var(--surface);
 		color: var(--text);
+		box-shadow: var(--shadow);
 	}
 
 	.sheet::backdrop {
-		background: color-mix(in srgb, var(--bg) 60%, transparent);
+		background: var(--backdrop);
 	}
 
 	.content {
 		display: flex;
 		flex-direction: column;
-		gap: 1rem;
-		padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+		gap: 1.25rem;
+		padding: 0.75rem 1rem calc(1.25rem + env(safe-area-inset-bottom));
 	}
 
 	header {

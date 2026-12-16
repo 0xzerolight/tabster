@@ -2,6 +2,7 @@
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import DifficultySelect from '#lib/components/DifficultySelect.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import MarkToggle from '#lib/components/MarkToggle.svelte';
 	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
@@ -50,56 +51,86 @@
 			artistHref: data.tab.artist ? artistHref(data.tab.artist) : null
 		}}
 	>
-		{#snippet extras()}
-			<div class="marks">
-				<MarkToggle
-					tabId={data.tab.id}
-					mark="favourite"
-					on={data.tab.favourite}
-					title={data.tab.title}
-					labelled
-				/>
-				<MarkToggle
-					tabId={data.tab.id}
-					mark="learned"
-					on={data.tab.learned}
-					title={data.tab.title}
-					labelled
-				/>
+		{#snippet star()}
+			<MarkToggle
+				tabId={data.tab.id}
+				mark="favourite"
+				on={data.tab.favourite}
+				title={data.tab.title}
+			/>
+		{/snippet}
+		{#snippet extras(close: () => void)}
+			<ul class="menu">
+				<li>
+					<MarkToggle
+						tabId={data.tab.id}
+						mark="learned"
+						on={data.tab.learned}
+						title={data.tab.title}
+						labelled
+					/>
+				</li>
+				<li>
+					<button
+						type="button"
+						onclick={() => {
+							close();
+							collecting = true;
+						}}
+					>
+						<Icon name="playlist" />
+						Add to playlist…
+					</button>
+				</li>
+				<li>
+					<button
+						type="button"
+						title={data.share ? 'Shared: see or revoke the link' : 'Share a read-only link'}
+						onclick={() => {
+							close();
+							sharing = true;
+						}}
+					>
+						<Icon name="share" />
+						{data.share ? 'Shared' : 'Share'}
+					</button>
+				</li>
+			</ul>
+			<label class="difficulty">
+				<span><Icon name="gauge" /> Difficulty</span>
 				<DifficultySelect tabId={data.tab.id} value={data.tab.difficulty} />
-				<button type="button" title="Add to playlist" onclick={() => (collecting = true)}>
-					Playlists
-				</button>
-				<button
-					type="button"
-					title={data.share ? 'Shared: see or revoke the link' : 'Share a read-only link'}
-					onclick={() => (sharing = true)}
-				>
-					{data.share ? 'Shared' : 'Share'}
-				</button>
-			</div>
+			</label>
 		{/snippet}
 		{#snippet notice()}
 			{#if data.playlist}
 				{@const { playlist, position, count, previous, next } = data.playlist}
 				<nav class="playlist" aria-label="Playlist">
+					<Icon name="playlist" />
 					<a class="name" href={resolve('/playlists/[id]', { id: String(playlist.id) })}>
 						{playlist.name}
 					</a>
-					<span class="muted" data-position="{position}/{count}">{position} of {count}</span>
+					<span class="count" data-position="{position}/{count}">{position} of {count}</span>
 					<span class="steps">
 						{#if previous}
 							<a
+								class="button ghost"
 								rel="prev"
 								href={inPlaylist(previous.id, playlist.id)}
 								aria-label="Previous: {previous.title}"
 							>
-								← {previous.title}
+								<Icon name="chevron-left" />
+								<span>{previous.title}</span>
 							</a>
 						{/if}
 						{#if next}
-							<a rel="next" href={inPlaylist(next.id, playlist.id)} aria-label="Next: {next.title}">
-								{next.title} →
+							<a
+								class="button ghost"
+								rel="next"
+								href={inPlaylist(next.id, playlist.id)}
+								aria-label="Next: {next.title}"
+							>
+								<span>{next.title}</span>
+								<Icon name="chevron-right" />
 							</a>
 						{/if}
 					</span>
@@ -123,39 +154,65 @@
 {/if}
 
 <style>
-	.marks {
+	.difficulty {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.4rem;
+		justify-content: space-between;
+		gap: 1.5rem;
+		padding: 0.125rem 0 0 0.5rem;
+	}
+
+	.difficulty span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.625rem;
+		color: var(--text);
+	}
+
+	.difficulty span :global(.icon) {
+		color: var(--text-2);
 	}
 
 	.playlist {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.3rem var(--gap);
-		padding: 0.35rem 1rem;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 2.25rem;
+		padding: 0 0.5rem 0 1rem;
 		border-bottom: 1px solid var(--border);
 		background: var(--surface-2);
-		font-size: 0.9rem;
+		color: var(--text-2);
 	}
 
 	.name {
+		color: var(--text);
 		font-weight: 600;
+	}
+
+	.count {
+		color: var(--text-3);
+		font-size: var(--size-s);
 	}
 
 	.steps {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.3rem var(--gap);
+		min-width: 0;
 		margin-left: auto;
 	}
 
 	.steps a {
-		max-width: 20rem;
+		min-width: 0;
+	}
+
+	.steps a span {
+		max-width: 16rem;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		white-space: nowrap;
+	}
+
+	@media (max-width: 640px) {
+		.steps a span {
+			max-width: 6rem;
+		}
 	}
 </style>

@@ -107,12 +107,12 @@
 
 	.reason {
 		flex-basis: 100%;
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.waiting .state,
 	.uploading .state {
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.imported .state {

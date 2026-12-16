@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import type { SourceOption, TabPlayer } from '#lib/player/player.svelte.js';
 
@@ -34,13 +35,17 @@
 	{open}
 	{ontoggle}
 	{onclose}
+	align="end"
 	label={`Audio source: ${current.label}`}
 	hint="What plays: the synth or real audio"
+	kind="ghost"
 >
 	{#snippet button()}
+		<Icon name="source" />
 		<span aria-hidden="true" class="current">{current.label}</span>
+		<Icon name="chevron-down" size={14} />
 	{/snippet}
-	<ul class="sources">
+	<ul class="menu">
 		{#each player.sources as option (option.key)}
 			<li>
 				<button
@@ -60,17 +65,25 @@
 	</ul>
 	{#if player.synthOnly}
 		<p class="note">The editor plays the synth.</p>
+	{:else if !player.onSynth}
+		<p class="note">Pitch, count-in, metronome and mixer: synth only</p>
 	{/if}
 	{#if onmanage}
-		<button
-			type="button"
-			onclick={() => {
-				onclose();
-				onmanage();
-			}}
-		>
-			Attach or manage audio…
-		</button>
+		<hr class="menu-rule" />
+		<ul class="menu">
+			<li>
+				<button
+					type="button"
+					onclick={() => {
+						onclose();
+						onmanage();
+					}}
+				>
+					<Icon name="sliders" />
+					Attach or manage audio…
+				</button>
+			</li>
+		</ul>
 	{/if}
 </Popover>
 
@@ -81,22 +94,17 @@
 		text-overflow: ellipsis;
 	}
 
-	.sources {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-		margin: 0;
-		padding: 0;
-		list-style: none;
+	.menu {
+		min-width: 14rem;
 	}
 
-	.sources button {
+	.menu button:has(.kind) {
 		flex-direction: column;
 		align-items: flex-start;
+		justify-content: center;
 		gap: 0;
-		width: 100%;
 		max-width: 18rem;
-		text-align: left;
+		min-height: 2.625rem;
 	}
 
 	.label {
@@ -106,13 +114,15 @@
 	}
 
 	.kind {
-		font-size: 0.8rem;
-		opacity: 0.75;
+		color: var(--text-3);
+		font-size: var(--size-s);
+		font-weight: 400;
 	}
 
 	.note {
-		margin: 0;
-		color: var(--muted);
-		font-size: 0.85rem;
+		max-width: 18rem;
+		padding: 0.25rem 0.5rem 0;
+		color: var(--text-2);
+		font-size: var(--size-s);
 	}
 </style>

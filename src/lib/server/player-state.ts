@@ -1,7 +1,9 @@
 // What the player remembers: per-tab state and the global player preferences,
-// stored as JSON documents (see #lib/player/state.ts for the fields); and the
-// tuner's settings, another preferences document (#lib/tuner/settings.ts).
+// stored as JSON documents (see #lib/player/state.ts for the fields); and two
+// more preferences documents: the tuner's settings (#lib/tuner/settings.ts)
+// and the app's appearance (#lib/appearance.ts).
 
+import { APPEARANCE_RULES, DEFAULT_APPEARANCE, type Appearance } from '#lib/appearance.js';
 import {
 	DEFAULT_PREFERENCES,
 	DEFAULT_TAB_STATE,
@@ -97,6 +99,7 @@ function writePreferences<T extends object>(
 
 const PLAYER = 'player';
 const TUNER = 'tuner';
+const APPEARANCE = 'appearance';
 
 /** The global player preferences (the defaults until something is saved). */
 export function getPlayerPreferences(library: Library): PlayerPreferences {
@@ -119,4 +122,14 @@ export function getTunerSettings(library: Library): TunerSettings {
 /** Applies a validated patch and returns all the tuner's settings. */
 export function saveTunerSettings(library: Library, patch: Partial<TunerSettings>): TunerSettings {
 	return writePreferences(library, TUNER, TUNER_RULES, DEFAULT_TUNER, patch);
+}
+
+/** The app's theme and highlight colour (the defaults until something is saved). */
+export function getAppearance(library: Library): Appearance {
+	return readPreferences(library, APPEARANCE, APPEARANCE_RULES, DEFAULT_APPEARANCE);
+}
+
+/** Applies a validated patch and returns the whole appearance. */
+export function saveAppearance(library: Library, patch: Partial<Appearance>): Appearance {
+	return writePreferences(library, APPEARANCE, APPEARANCE_RULES, DEFAULT_APPEARANCE, patch);
 }

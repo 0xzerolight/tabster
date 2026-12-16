@@ -214,7 +214,6 @@
 				tabId={tab.id}
 				older={pair.older}
 				newer={pair.newer}
-				paper={data.paper}
 				onclose={() => (comparing = null)}
 			/>
 		{/key}
@@ -304,7 +303,7 @@
 	.date,
 	.size {
 		white-space: nowrap;
-		color: var(--muted);
+		color: var(--text-2);
 	}
 
 	.row-buttons {
