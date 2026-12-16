@@ -6,7 +6,33 @@
 // https://<host>. tabster is served over plain http by design (localhost, a LAN
 // address), where that check refuses every upload and delete from the page. So
 // the built-in check is off (`csrf.trustedOrigins: ['*']` in vite.config.ts)
-// and this one applies the same rule comparing hosts, not schemes.
+// and this one applies the same rule comparing hosts, not schemes. The hook
+// first refuses Host names a rebinding attacker could own (`isAllowedHost`).
+
+import { isIP } from 'node:net';
+
+/** Name endings that never resolve through public DNS. */
+const LOCAL_SUFFIXES = ['.localhost', '.local', '.lan', '.home.arpa', '.internal', '.test'];
+
+/**
+ * Whether the server answers a request sent with this Host header: an IP
+ * address, localhost, a name public DNS cannot hand out (one label, or a local
+ * ending), or the host name of ORIGIN when that is set.
+ *
+ * This stops DNS rebinding: a page on a public name that the attacker points
+ * at this server is same-origin with it, so the browser lets it read answers
+ * and send anything; only its Host header gives it away. Check the header the
+ * browser sent, not `event.url`, which adapter-node builds from ORIGIN.
+ */
+export function isAllowedHost(host: string | null, origin: string | undefined): boolean {
+	const match = host?.match(/^(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::\d+)?$/i);
+	if (!match) return false;
+	const name = match[1].toLowerCase().replace(/\.$/, '');
+	if (name.startsWith('[') || isIP(name)) return true;
+	if (name === 'localhost' || !name.includes('.')) return true;
+	if (LOCAL_SUFFIXES.some((suffix) => name.endsWith(suffix))) return true;
+	return origin !== undefined && new URL(origin).hostname.toLowerCase() === name;
+}
 
 /** Request types a page on another site can send without a CORS preflight. */
 const SIMPLE_TYPES = new Set([

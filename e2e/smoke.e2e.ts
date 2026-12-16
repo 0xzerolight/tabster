@@ -17,3 +17,16 @@ test('the build ships the notation font and the SoundFont alphaTab needs', async
 		expect((await response.body()).byteLength, path).toBeGreaterThan(100_000);
 	}
 });
+
+test('the server refuses a public host name a DNS-rebinding page could own', async ({
+	request
+}) => {
+	const port = new URL(test.info().project.use.baseURL!).port;
+	for (const path of ['/api/tabs', '/healthz', '/']) {
+		const refused = await request.get(path, { headers: { host: `attacker.example:${port}` } });
+		expect(refused.status(), path).toBe(403);
+		expect(await refused.text(), path).toContain('ORIGIN');
+	}
+	const local = await request.get('/healthz', { headers: { host: `tabster.test:${port}` } });
+	expect(local.status()).toBe(200);
+});

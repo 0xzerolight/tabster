@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isCrossSiteRequest } from './csrf';
+import { isAllowedHost, isCrossSiteRequest } from './csrf';
 
 const url = new URL('http://192.168.1.20:3000/api/tabs');
 
@@ -40,5 +40,54 @@ describe('isCrossSiteRequest', () => {
 				url
 			)
 		).toBe(false);
+	});
+});
+
+describe('isAllowedHost', () => {
+	it('answers IP addresses, localhost and names public DNS cannot hand out', () => {
+		for (const host of [
+			'192.168.1.20:3000',
+			'127.0.0.1',
+			'[::1]:3000',
+			'[fe80::1]',
+			'localhost:5173',
+			'LOCALHOST',
+			'tabster.localhost:3000',
+			'nas',
+			'nas:3000',
+			'tabster.local',
+			'tabster.lan:3000',
+			'tabster.home.arpa',
+			'tabster.internal',
+			'tabster.test:4173',
+			'tabster.local.'
+		]) {
+			expect(isAllowedHost(host, undefined), host).toBe(true);
+		}
+	});
+
+	it('refuses public names a rebinding page could own, and missing or odd headers', () => {
+		for (const host of [
+			'attacker.example:4391',
+			'attacker.example',
+			'localhost.attacker.example',
+			'tabster.local.attacker.example',
+			'1.2.3.4.nip.io',
+			'evil.example@127.0.0.1',
+			'127.0.0.1/x',
+			'',
+			null
+		]) {
+			expect(isAllowedHost(host, undefined), String(host)).toBe(false);
+		}
+	});
+
+	it("answers ORIGIN's host name, whatever the port, and only that public name", () => {
+		const origin = 'https://Tabs.Example.com';
+		expect(isAllowedHost('tabs.example.com', origin)).toBe(true);
+		expect(isAllowedHost('tabs.example.com:8443', origin)).toBe(true);
+		expect(isAllowedHost('192.168.1.20:3000', origin)).toBe(true);
+		expect(isAllowedHost('attacker.example', origin)).toBe(false);
+		expect(isAllowedHost('example.com', origin)).toBe(false);
 	});
 });
