@@ -75,6 +75,16 @@
 		"sha256": "0ed99135d955940c1200e09ca9e36e261dfebbe8767ae58da6f298fe29fdd146",
 		"file": "EGuitarFSBS-dist2 SF2-20220911/EGuitarFSBS-dist2 bridge 20220911.sf2"
 	},
+	"fsbs-direct": {
+		"name": "FreePats Electric Guitar FSBS Direct (2022-09-11)",
+		"author": "FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/freepats/electric-guitar-FSBS-direct",
+		"url": "https://github.com/freepats/electric-guitar-FSBS-direct/releases/download/2022-09-11/EGuitarFSBS-direct-SF2-20220911.7z",
+		"sha256": "dcdadeab31c7aff67ace2556ede4021897743b7ae88c187f2d12988483403295",
+		"file": "EGuitarFSBS-direct SF2-20220911/EGuitarFSBS-direct bridge 20220911.sf2"
+	},
 	"nylon": {
 		"name": "FreePats Spanish Classical Guitar (2019-06-18)",
 		"author": "FreePats project",

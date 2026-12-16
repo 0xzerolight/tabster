@@ -20,44 +20,38 @@
 			"release": 0.15
 		},
 		{
-			"source": "fsbs-jazz",
-			"programs": [26],
-			"name": "Jazz Guitar",
+			"source": "fsbs-direct",
+			"programs": [26, 27],
+			"name": "Electric Guitar",
 			"keys": [28, 108],
 			"tail": 6,
 			"takes": [6, 3, 3],
 			"layers": 2,
-			"release": 0.12
+			"release": 0.12,
+			"direct": true
 		},
 		{
-			"source": "fsbs-clean",
-			"programs": [27],
-			"name": "Clean Guitar",
+			"source": "fsbs-direct",
+			"programs": [28],
+			"name": "Muted Guitar",
 			"keys": [28, 108],
 			"tail": 6,
 			"takes": [6, 3, 3],
 			"layers": 2,
-			"release": 0.12
+			"release": 0.12,
+			"direct": true,
+			"technique": "palmMute"
 		},
 		{
-			"source": "fsbs-dist1",
-			"programs": [29],
-			"name": "Overdrive Guitar",
+			"source": "fsbs-direct",
+			"programs": [29, 30],
+			"name": "Driven Guitar",
 			"keys": [28, 108],
-			"tail": 5,
-			"takes": [5, 3, 3],
+			"tail": 6,
+			"takes": [6, 3, 3],
 			"layers": 2,
-			"release": 0.06
-		},
-		{
-			"source": "fsbs-dist2",
-			"programs": [30],
-			"name": "Distortion Guitar",
-			"keys": [28, 108],
-			"tail": 5,
-			"takes": [5, 3, 3],
-			"layers": 2,
-			"release": 0.06
+			"release": 0.035,
+			"direct": true
 		},
 		{
 			"source": "bass-finger",

@@ -1,7 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SOUNDFONT, SOUNDS } from '../sound-set';
+import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
 import { effectsOf, installEffects, silentOutput } from './hook';
 import { CEILING } from './limiter';
@@ -38,9 +38,14 @@ function song(alphaTex: string) {
 	return { settings, score: alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings) };
 }
 
+/** The same, the guitar an acoustic one: no amp, so nothing but the effects' own doing changes its sound. */
+const ACOUSTIC_DUO = DUO.replace('instrument 30', 'instrument 25');
+
 function exporterOf(alphaTex: string, dry = false, volume = 1): SongExporter {
 	const { score, settings } = song(alphaTex);
-	return songExporter(score, settings, [soundFont], { ...mix, masterVolume: volume }, SOUNDS, dry);
+	return songExporter(score, settings, [soundFont], { ...mix, masterVolume: volume }, SOUNDS, {
+		dry
+	});
 }
 
 function join(chunks: Float32Array[]): Float32Array {
@@ -73,10 +78,10 @@ function farthest(a: Float32Array, b: Float32Array): number {
 
 describe('the synthesizer’s effects', () => {
 	it('gather each track’s voices without changing the sound', () => {
-		const plain = exporterOf(DUO, true);
+		const plain = exporterOf(ACOUSTIC_DUO, true);
 		effectsOf(plain.synthesizer).enabled = false;
 		const untouched = rendered(plain);
-		const gathered = rendered(exporterOf(DUO, true));
+		const gathered = rendered(exporterOf(ACOUSTIC_DUO, true));
 		expect(peak(untouched)).toBeGreaterThan(0.05);
 		expect(gathered.length).toBe(untouched.length);
 		expect(farthest(gathered, untouched)).toBeLessThan(1e-6);
@@ -171,5 +176,111 @@ describe('the synthesizer’s effects', () => {
 		installEffects(alphaTab);
 		installEffects(alphaTab);
 		expect(rendered(exporterOf(DUO))).toEqual(before);
+	});
+});
+
+/** A distorted guitar alone, playing `notes`. */
+const driven = (notes: string, properties = '') => `\\tempo 120
+\\track "Guitar" { instrument 30 ${properties} }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+${notes}`;
+/** A3 and the E4 above it: a fifth, whose difference tone is the A an octave below (110 Hz). */
+const ROOT = '2.3';
+const FIFTH = '0.1';
+const GROWL = 110;
+
+/** One side of interleaved stereo (0 left, 1 right). */
+const side = (audio: Float32Array, which: number) => audio.filter((_, i) => i % 2 === which);
+
+/** The level of one frequency in the left side, from 0.15 s to 0.9 s, in decibels. */
+function levelAt(audio: Float32Array, hertz: number): number {
+	const left = side(audio, 0);
+	const from = Math.round(0.15 * SAMPLE_RATE);
+	const to = Math.min(left.length, Math.round(0.9 * SAMPLE_RATE));
+	let re = 0;
+	let im = 0;
+	for (let i = from; i < to; i++) {
+		re += left[i] * Math.cos((2 * Math.PI * hertz * i) / SAMPLE_RATE);
+		im += left[i] * Math.sin((2 * Math.PI * hertz * i) / SAMPLE_RATE);
+	}
+	return 20 * Math.log10((2 * Math.hypot(re, im)) / (to - from) + 1e-12);
+}
+
+describe('an electric guitar’s amp', () => {
+	const chord = rendered(exporterOf(driven(`:2 (${ROOT} ${FIFTH}) r |`), true));
+	/** The same two notes from two guitars, each through an amp of its own. */
+	const apart = rendered(
+		exporterOf(
+			`${driven(`:2 ${ROOT} r |`)}\n${driven(`:2 ${FIFTH} r |`).replace('\\tempo 120\n', '')}`,
+			true
+		)
+	);
+
+	it('distorts a track’s notes together, as one guitar’s', () => {
+		expect(peak(chord)).toBeGreaterThan(0.05);
+		expect(levelAt(chord, GROWL)).toBeGreaterThan(levelAt(apart, GROWL) + 10);
+	});
+
+	it('takes a bent note with the notes held beside it, though alphaTab plays it on another channel', () => {
+		const tab = driven(`:2 (${ROOT} ${FIFTH}{b (0 0)}) r |`);
+		const { score, settings } = song(tab);
+		const channels = new Set<number>();
+		for (const event of songMidi(score, settings, SOUNDS).midi.tracks[0].events) {
+			if (event instanceof alphaTab.midi.NoteOnEvent) channels.add(event.channel);
+		}
+		expect(channels.size).toBe(2);
+		const bent = rendered(exporterOf(tab, true));
+		expect(levelAt(bent, GROWL)).toBeGreaterThan(levelAt(apart, GROWL) + 10);
+	});
+
+	it('comes before the volumes: turning a track or the song down changes nothing but the level', () => {
+		const tab = driven(`:2 (${ROOT} ${FIFTH}) r |`);
+		const quiet = (trackVolume: number, masterVolume: number) => {
+			const { score, settings } = song(tab);
+			return rendered(
+				songExporter(
+					score,
+					settings,
+					[soundFont],
+					{ ...mix, masterVolume, trackVolume: new Map([[0, trackVolume]]) },
+					SOUNDS,
+					{ dry: true }
+				)
+			);
+		};
+		const full = quiet(1, 1);
+		const scaled = (audio: Float32Array, by: number) => audio.map((value) => value * by);
+		expect(farthest(scaled(quiet(0.25, 1), 4), full)).toBeLessThan(peak(full) * 1e-3);
+		expect(farthest(scaled(quiet(1, 0.5), 2), full)).toBeLessThan(peak(full) * 1e-3);
+		expect(full).toEqual(chord);
+	});
+
+	it('comes before the track’s place between the speakers', () => {
+		const left = rendered(exporterOf(driven(`:2 (${ROOT} ${FIFTH}) r |`, 'balance 0'), true));
+		expect(peak(side(left, 1))).toBeLessThan(peak(side(left, 0)) * 1e-3);
+		const centred = side(chord, 0).map((value) => value * Math.SQRT2);
+		expect(farthest(side(left, 0), centred)).toBeLessThan(peak(centred) * 1e-3);
+	});
+
+	it('is silent for a muted track', () => {
+		const exporter = exporterOf(driven(`:2 (${ROOT} ${FIFTH}) r |`), true);
+		const synthesizer = exporter.synthesizer as {
+			channelSetMute(channel: number, mute: boolean): void;
+		};
+		for (let channel = 0; channel < 16; channel++) synthesizer.channelSetMute(channel, true);
+		expect(peak(rendered(exporter))).toBe(0);
+	});
+
+	it('is levelled after it, by the SoundFont’s trim for its program', () => {
+		const { score, settings } = song(driven(`:2 (${ROOT} ${FIFTH}) r |`));
+		const louder = rendered(
+			songExporter(score, settings, [soundFont], mix, SOUNDS, {
+				dry: true,
+				trims: { 30: (TRIMS[30] ?? 0) + 6.0206 }
+			})
+		);
+		const doubled = chord.map((value) => value * 2);
+		expect(farthest(louder, doubled)).toBeLessThan(peak(doubled) * 1e-3);
 	});
 });

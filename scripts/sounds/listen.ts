@@ -31,8 +31,8 @@ import {
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { SoundTable } from '../../src/lib/player/realism.ts';
-import { SOUNDS } from '../../src/lib/player/sound-set.ts';
-import { songExporter } from '../../src/lib/player/synth-export.ts';
+import { SOUNDS, TRIMS } from '../../src/lib/player/sound-set.ts';
+import { songExporter, type RenderOptions } from '../../src/lib/player/synth-export.ts';
 import { encodeWav } from '../../src/lib/player/wav.ts';
 
 const run = promisify(execFile);
@@ -96,14 +96,13 @@ export interface Audio {
 /**
  * Renders an alphaTex tab with the given SoundFonts, as the browser's
  * synthesizer would play it: with the app's playing realism for a SoundFont
- * with these `sounds`, or as alphaTab makes its MIDI. `dry` leaves out the
- * room and the limiter.
+ * with these `sounds`, or as alphaTab makes its MIDI.
  */
 export function renderAudio(
 	alphaTex: string,
 	soundFonts: Uint8Array[],
 	sounds: SoundTable | null = null,
-	dry = false
+	options: RenderOptions = {}
 ): Audio {
 	const settings = new alphaTab.Settings();
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings);
@@ -114,7 +113,7 @@ export function renderAudio(
 		trackPitch: new Map()
 	};
 	const loadStart = performance.now();
-	const exporter = songExporter(score, settings, soundFonts, mix, sounds, dry);
+	const exporter = songExporter(score, settings, soundFonts, mix, sounds, options);
 	const load = performance.now() - loadStart;
 
 	const renderStart = performance.now();
@@ -215,9 +214,10 @@ export async function render(
 	piece: Piece,
 	soundFonts: Uint8Array[],
 	out: string,
-	sounds: SoundTable | null = null
+	sounds: SoundTable | null = null,
+	trims: Readonly<Record<number, number>> = TRIMS
 ): Promise<Rendering> {
-	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, sounds);
+	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, sounds, { trims });
 	const wav = out.replace(/\.mp3$/, '.wav');
 	writeFileSync(wav, encodeWav(audio.chunks, { sampleRate: SAMPLE_RATE, channels: 2 }));
 	await run('lame', ['--quiet', '-V', '2', wav, out]);
@@ -290,12 +290,16 @@ function candidate(spec: string): Candidate {
 	const files = list.split('+');
 	const soundFonts = files.map((file) => new Uint8Array(readFileSync(file)));
 	const table = files[files.length - 1].replace(/\.sf3$/, '.json');
-	const sounds = existsSync(table)
-		? (JSON.parse(readFileSync(table, 'utf8')) as SoundTable)
-		: SOUNDS;
+	const { sounds, trims } = existsSync(table)
+		? (JSON.parse(readFileSync(table, 'utf8')) as {
+				sounds: SoundTable;
+				trims: Record<number, number>;
+			})
+		: { sounds: SOUNDS, trims: TRIMS };
 	return {
 		name,
-		render: (piece, out) => render(piece, soundFonts, out, flag === 'realism' ? sounds : null)
+		render: (piece, out) =>
+			render(piece, soundFonts, out, flag === 'realism' ? sounds : null, trims)
 	};
 }
 

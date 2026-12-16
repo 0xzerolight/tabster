@@ -69,6 +69,14 @@ export interface SongExporter {
 	synthesizer: unknown;
 }
 
+/** How a render differs from what the player plays. */
+export interface RenderOptions {
+	/** Leaves out the room and the limiter, for measuring a sound. */
+	dry?: boolean;
+	/** The levels of the programs with an amp (sound-set.ts `TRIMS`), for another SoundFont than the app's. */
+	trims?: Readonly<Record<number, number>>;
+}
+
 /** Seconds rendered after the song's end: the room dying away. */
 const TAIL = 1;
 /** Frames alphaTab's synthesizer makes at a time. */
@@ -76,7 +84,7 @@ const BLOCK = 64;
 
 /**
  * Renders the song (see `songMidi`) with the given SoundFonts and mix, chunk
- * by chunk. `dry` leaves out the room and the limiter, for measuring a sound.
+ * by chunk.
  */
 export function songExporter(
 	score: alphaTab.model.Score,
@@ -84,7 +92,7 @@ export function songExporter(
 	soundFonts: Uint8Array[],
 	mix: SynthMix,
 	sounds: SoundTable | null,
-	dry = false
+	{ dry = false, trims }: RenderOptions = {}
 ): SongExporter {
 	const { midi, generator } = songMidi(score, settings, sounds);
 	const options = new alphaTab.synth.AudioExportOptions();
@@ -119,6 +127,7 @@ export function songExporter(
 	const effects = effectsOf(synthesizer);
 	effects.room = !dry;
 	effects.limiter = !dry;
+	if (trims) effects.trims = trims;
 
 	let end = 0;
 	let tail = dry ? 0 : Math.ceil((TAIL * mix.sampleRate) / BLOCK);

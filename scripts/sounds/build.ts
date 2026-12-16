@@ -24,6 +24,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { format, resolveConfig } from 'prettier';
+import { SOFT_LAYER, voicingOf } from '../../src/lib/player/effects/voicings.ts';
 import { renderAudio } from './listen.ts';
 import {
 	audioToWav,
@@ -90,6 +91,15 @@ export interface MelodicPart {
 	layers: number;
 	/** Seconds a note takes to die away once it ends. */
 	release: number;
+	/**
+	 * The source is a guitar's own signal, which the player puts through an
+	 * amp (src/lib/player/effects/): each of its programs must have one there.
+	 * It is levelled after the amp (`level`), and its soft layer goes in lower
+	 * than its loud one (effects/voicings.ts `SOFT_LAYER`).
+	 */
+	direct?: boolean;
+	/** Plays this technique's sound (the recipe's `variants`) as its own, like General MIDI's muted guitar. */
+	technique?: 'palmMute';
 }
 
 /** A source drum key played at a General MIDI key. */
@@ -733,7 +743,8 @@ function melodicPart(
 	maker: SampleMaker,
 	part: MelodicPart,
 	from: BasicSoundBank,
-	loudFrom: number
+	loudFrom: number,
+	muting?: Muting
 ) {
 	const source = sourceZones(from);
 	const tails = [part.tail, ...(part.takes ?? [])];
@@ -757,11 +768,21 @@ function melodicPart(
 			if (zone.keyRange.max === highest)
 				zone.keyRange = { min: zone.keyRange.min, max: Math.max(highest, part.keys[1]) };
 			zone.setGenerator(G.releaseVolEnv, null);
+			// Both layers are stored at full level: an amp must get the soft one lower.
+			if (part.direct && zone.velRange.max < loudFrom)
+				zone.setGenerator(G.initialAttenuation, Math.round(-SOFT_LAYER * 10 * 0.4), false);
 		}
 		instrument.globalZone.setGenerator(G.releaseVolEnv, timecents(part.release));
 		hoist(instrument);
-		for (const program of part.programs)
-			addPreset(bank, instrument, part.name, program, bankOf('plain', take));
+		const presets = part.programs.map((program) =>
+			addPreset(bank, instrument, part.name, program, bankOf('plain', take))
+		);
+		if (!muting) return;
+		const muted = mutedInstrument(bank, presets[0], presets[0].zones[0], muting, 'pm');
+		for (const preset of presets) {
+			bank.deletePreset(preset);
+			addPreset(bank, muted, part.name, preset.program, preset.bankMSB);
+		}
 	});
 }
 
@@ -925,8 +946,9 @@ export const GROOVE = `\\tempo 100
 
 /** How loud alphaTab plays an alphaTex probe with a SoundFont, in LUFS. */
 function measure(soundFont: Uint8Array, alphaTex: string, what: string): number {
-	// The sound alone: a room would add to it, and a limiter hold it down.
-	const audio = renderAudio(alphaTex, [soundFont], null, true);
+	// The sound alone: a room would add to it, and a limiter hold it down. A
+	// program with an amp as the amp puts it out, not yet turned up or down.
+	const audio = renderAudio(alphaTex, [soundFont], null, { dry: true, trims: {} });
 	if (!Number.isFinite(audio.loudness))
 		throw new Error(`${what} renders as ${audio.loudness} LUFS`);
 	return audio.loudness;
@@ -956,16 +978,21 @@ function attenuate(preset: BasicPreset, zones: BasicZone[], decibels: number): v
  * effects (programs 120 to 127) stay as the base bank has them: a phrase of
  * notes says nothing about how loud a helicopter is. Runs before the technique
  * sounds are added: only bank 0 and the banks of takes are there.
+ *
+ * A program the player puts through an amp is levelled after it: turning its
+ * samples down would clean its sound up and hardly quieten it. Returns the
+ * decibels each of those is to be turned up there.
  */
 function level(
 	bank: BasicSoundBank,
 	target: number,
 	kitZones: BasicZone[],
 	baseKit?: number
-): void {
+): Record<number, number> {
 	const soundFont = new Uint8Array(
 		bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false })
 	);
+	const trims: Record<number, number> = {};
 	for (const preset of bank.presets) {
 		if (preset.isGMGSDrum) {
 			const kit = measure(soundFont, GROOVE, 'The standard kit');
@@ -978,22 +1005,39 @@ function level(
 			);
 		} else if (preset.bankMSB === 0 && preset.program < 120) {
 			const program = measure(soundFont, phrase(preset.program), `Program ${preset.program}`);
-			// Its further takes with it: the same instrument, played again.
-			for (const take of bank.presets) {
-				if (!take.isGMGSDrum && take.program === preset.program)
-					attenuate(take, take.zones, program - target);
+			if (voicingOf(preset.program, false).amp) {
+				trims[preset.program] = Math.round((target - program) * 10) / 10;
+			} else {
+				// Its further takes with it: the same instrument, played again.
+				for (const take of bank.presets) {
+					if (!take.isGMGSDrum && take.program === preset.program)
+						attenuate(take, take.zones, program - target);
+				}
 			}
 			console.log(
 				`  ${String(preset.program).padStart(3)} ${preset.name.padEnd(20)} ${program.toFixed(1)} LUFS`
 			);
 		}
 	}
+	return trims;
 }
 
-export async function build(
-	recipe: Recipe
-): Promise<{ bank: BasicSoundBank; sounds: Record<number, ProgramSounds> }> {
+export async function build(recipe: Recipe): Promise<{
+	bank: BasicSoundBank;
+	sounds: Record<number, ProgramSounds>;
+	trims: Record<number, number>;
+}> {
 	await BasicSoundBank.ready;
+	// The player's amps and the recipe must agree on which programs are a guitar's own signal.
+	const direct = new Set(
+		recipe.melodic.filter((part) => part.direct).flatMap((part) => part.programs)
+	);
+	for (let program = 0; program < 128; program++) {
+		if (direct.has(program) !== (voicingOf(program, false).amp !== undefined))
+			throw new Error(
+				`program ${program} is ${direct.has(program) ? '' : 'not '}direct in the recipe, which the player's voicings.ts does not match`
+			);
+	}
 	const bank = await openSource(recipe.base);
 	const replaced = new Set(recipe.melodic.flatMap((part) => part.programs));
 	// Only the General MIDI presets stay: alphaTab decodes every bank's preset of
@@ -1011,7 +1055,16 @@ export async function build(
 	const maker = new SampleMaker(bank);
 	for (const part of recipe.melodic) {
 		console.log(`${part.name} from ${part.source}`);
-		melodicPart(bank, maker, part, await openSource(part.source), recipe.loudFrom);
+		if (part.technique && !recipe.variants)
+			throw new Error(`${part.name} plays a technique's sound, and the recipe has none`);
+		melodicPart(
+			bank,
+			maker,
+			part,
+			await openSource(part.source),
+			recipe.loudFrom,
+			part.technique && recipe.variants?.[part.technique]
+		);
 	}
 	let kitZones: BasicZone[] = [];
 	if (recipe.drums) {
@@ -1027,7 +1080,7 @@ export async function build(
 	console.log(`Compressing ${bank.samples.length} samples`);
 	await compress(bank, recipe.quality);
 	console.log(`Levelling to ${recipe.loudness} LUFS`);
-	level(bank, recipe.loudness, kitZones, baseKit);
+	const trims = level(bank, recipe.loudness, kitZones, baseKit);
 	const sounds: Record<number, ProgramSounds> = {};
 	for (const part of recipe.melodic) {
 		if (!part.takes) continue;
@@ -1039,7 +1092,7 @@ export async function build(
 	bank.soundBankInfo.name = 'Tabster';
 	// A fixed date, for the same bytes every time.
 	bank.soundBankInfo.creationDate = new Date(0);
-	return { bank, sounds };
+	return { bank, sounds, trims };
 }
 
 // --- Technique sounds --------------------------------------------------------
@@ -1133,7 +1186,11 @@ function mutedInstrument(
 		copy.setGenerator(G.decayVolEnv, timecents(muting.decay));
 		// Down to silence: the decay does not stop at a sustain level.
 		copy.setGenerator(G.sustainVolEnv, 1000);
-		copy.setGenerator(G.releaseVolEnv, timecents(muting.release));
+		// Never ringing on longer than the open note does.
+		copy.setGenerator(
+			G.releaseVolEnv,
+			Math.min(copy.getGenerator(G.releaseVolEnv, 12000), timecents(muting.release))
+		);
 	}
 	hoist(muted);
 	bank.addInstruments(muted);
@@ -1362,7 +1419,8 @@ function wrap(text: string, width: number): string[] {
 async function install(
 	recipe: Recipe,
 	bytes: Uint8Array,
-	sounds: Record<number, ProgramSounds>
+	sounds: Record<number, ProgramSounds>,
+	trims: Record<number, number>
 ): Promise<void> {
 	const name = `tabster-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.sf3`;
 	rmSync(SOUNDS, { recursive: true, force: true });
@@ -1379,6 +1437,9 @@ import type { SoundTable } from './realism';
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
 export const SOUNDFONT = '/sounds/${name}';
+
+/** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */
+export const TRIMS: Record<number, number> = ${JSON.stringify(trims)};
 
 /** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */
 export const SOUNDS: SoundTable = ${JSON.stringify(sounds)};
@@ -1425,12 +1486,12 @@ export async function main(args: string[]): Promise<void> {
 	const recipe = JSON.parse(
 		readFileSync(recipeFile ?? path.join(import.meta.dirname, 'tabster.json'), 'utf8')
 	) as Recipe;
-	const { bank, sounds } = await build(recipe);
+	const { bank, sounds, trims } = await build(recipe);
 	// Fails past what the format's 16-bit indices hold.
 	const bytes = new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
 	console.log(records(bytes));
-	if (!out) return install(recipe, bytes, sounds);
+	if (!out) return install(recipe, bytes, sounds, trims);
 	writeFileSync(out, bytes);
-	writeFileSync(out.replace(/\.sf3$/, '.json'), JSON.stringify(sounds));
+	writeFileSync(out.replace(/\.sf3$/, '.json'), JSON.stringify({ sounds, trims }));
 	console.log(`${out}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }

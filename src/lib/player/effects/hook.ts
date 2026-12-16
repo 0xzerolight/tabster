@@ -4,6 +4,12 @@
 // (voicings.ts), sends the buses to one room (reverb.ts) and limits the sum
 // (limiter.ts). The metronome and the count-in stay as alphaTab plays them.
 //
+// An electric guitar's bus goes through an amp (amp.ts). Its voices play into
+// it as the guitar gives them, in mono and at the level of the note alone;
+// the track's volume, its place between the speakers and the master volume
+// come after the amp, as a mixing desk's would: turning a track down must not
+// clean its sound up.
+//
 // alphaTab has no extension point for this: it wraps methods of its internal
 // synthesizer (a TinySoundFont port) and voice classes, found through a
 // synthesizer made for the purpose. `installEffects` fails if one is missing,
@@ -16,6 +22,8 @@
 // alphaTab it is handed.
 
 import type * as AlphaTab from '@coderline/alphatab';
+import { TRIMS } from '../sound-set';
+import { Amp } from './amp';
 import { Limiter } from './limiter';
 import { Reverb } from './reverb';
 import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
@@ -31,6 +39,10 @@ interface Preset {
 interface Voice {
 	playingPreset: number;
 	playingChannel: number;
+	noteGainDb: number;
+	panFactorLeft: number;
+	panFactorRight: number;
+	mixVolume: number;
 	render: (
 		this: Voice,
 		synth: Synth,
@@ -41,10 +53,19 @@ interface Voice {
 	) => void;
 }
 
+/** A channel's volume (in decibels, and the mixer's as a gain) and its place between the speakers (-0.5 to 0.5). */
+interface Channel {
+	gainDb: number;
+	panOffset: number;
+	mixVolume: number;
+}
+
 /** alphaTab's TinySoundFont, as far as this reaches into it. */
 interface Synth {
 	outSampleRate: number;
+	globalGainDb: number;
 	presets: Preset[] | null;
+	_channels: { channelList: Channel[] } | null;
 	_voices: Voice[];
 	_metronomeChannel: number;
 	_fillWorkingBuffer: (
@@ -59,14 +80,42 @@ interface Synth {
 
 /** alphaTab's bank for drum kits. */
 const PERCUSSION_BANK = 128;
+/** What a bus is told apart by, beside its channel: its program, or this for a kit. */
+const KIT = 128;
+const SOUNDS = 256;
 
-/** A track's voices, gathered before they join the mix. */
+/**
+ * The gain into an amp. Its settings are fitted to samples at full level, and
+ * alphaTab plays a forte note (velocity 95, the most common) at 95/127 of
+ * that: a forte note goes in as the amp was fitted, softer and louder ones
+ * below and above it.
+ */
+const FORTE = 127 / 95;
+/** Seconds an amp goes on after its last note: what its filters and its gate still hold. */
+const RING = 0.25;
+/** Below this many decibels alphaTab plays nothing. */
+const SILENT = -100;
+
+/** A track's voices of one sound, gathered before they join the mix. */
 class Bus {
 	buffer = new Float32Array(0);
 	/** Whether a voice played into it in this block. */
 	used = false;
-	preset = -1;
-	voicing: Voicing = voicingOf(0, false);
+	/** With an amp: the frames it still sounds for without a voice, and whether its track is muted. */
+	ringing = 0;
+	muted = false;
+	readonly channel: number;
+	readonly voicing: Voicing;
+	readonly amp: Amp | null;
+	/** With an amp: the gain that levels its program beside the others. */
+	readonly trim: number;
+
+	constructor(channel: number, voicing: Voicing, sampleRate: number, trim: number) {
+		this.channel = channel;
+		this.voicing = voicing;
+		this.amp = voicing.amp ? new Amp(sampleRate, voicing.amp) : null;
+		this.trim = trim;
+	}
 }
 
 /** One synthesizer's effects. */
@@ -75,15 +124,27 @@ export class Effects {
 	enabled = true;
 	room = true;
 	limiter = true;
+	/**
+	 * Decibels each program with an amp is turned up after it, by program: the
+	 * SoundFont's (sound-set.ts), unless another one's are set before a note
+	 * plays.
+	 */
+	trims: Readonly<Record<number, number>> = TRIMS;
 
+	readonly #sampleRate: number;
 	readonly #reverb: Reverb;
 	readonly #limiter: Limiter;
 	readonly #buses = new Map<number, Bus>();
 	/** The channel each channel's track gathers on (BUS_CONTROLLER). */
 	readonly #gathers = new Map<number, number>();
+	/** The sound of each of the synthesizer's presets: its program, or KIT. */
+	#presets: Preset[] | null = null;
+	#sounds: number[] = [];
 	#send = new Float32Array(0);
+	#mono = new Float64Array(0);
 
 	constructor(sampleRate: number) {
+		this.#sampleRate = sampleRate;
 		this.#reverb = new Reverb(sampleRate);
 		this.#limiter = new Limiter(sampleRate);
 	}
@@ -99,32 +160,49 @@ export class Effects {
 		for (const bus of this.#buses.values()) {
 			bus.buffer.fill(0);
 			bus.used = false;
+			bus.ringing = 0;
+			bus.amp?.clear();
 		}
 	}
 
 	/** The bus a voice plays into, sized for a block of `frames`. */
 	busOf(synth: Synth, voice: Voice, frames: number): Bus {
+		if (this.#presets !== synth.presets) {
+			this.#presets = synth.presets;
+			this.#sounds = [];
+		}
+		let sound = this.#sounds[voice.playingPreset];
+		if (sound === undefined) {
+			const preset = synth.presets?.[voice.playingPreset];
+			sound = !preset ? 0 : preset.bank === PERCUSSION_BANK ? KIT : preset.presetNumber;
+			this.#sounds[voice.playingPreset] = sound;
+		}
 		const channel = this.#gathers.get(voice.playingChannel) ?? voice.playingChannel;
-		let bus = this.#buses.get(channel);
+		const key = channel * SOUNDS + sound;
+		let bus = this.#buses.get(key);
 		if (!bus) {
-			bus = new Bus();
-			this.#buses.set(channel, bus);
+			bus = new Bus(
+				channel,
+				voicingOf(sound, sound === KIT),
+				this.#sampleRate,
+				10 ** ((this.trims[sound] ?? 0) / 20)
+			);
+			this.#buses.set(key, bus);
 		}
 		if (bus.buffer.length < 2 * frames) bus.buffer = new Float32Array(2 * frames);
-		if (bus.preset !== voice.playingPreset) {
-			bus.preset = voice.playingPreset;
-			const preset = synth.presets?.[voice.playingPreset];
-			if (preset) bus.voicing = voicingOf(preset.presetNumber, preset.bank === PERCUSSION_BANK);
-		}
 		bus.used = true;
 		return bus;
 	}
 
 	/** Adds the buses, the room's answer to them and the limiter to a block alphaTab has filled. */
-	mix(out: Float32Array, offset: number, frames: number): void {
+	mix(synth: Synth, out: Float32Array, offset: number, frames: number): void {
 		if (this.#send.length < 2 * frames) this.#send = new Float32Array(2 * frames);
 		const send = this.#send;
 		for (const bus of this.#buses.values()) {
+			if (bus.amp) {
+				this.#amplify(synth, bus, bus.amp, out, offset, frames);
+				continue;
+			}
 			if (!bus.used) continue;
 			bus.used = false;
 			const buffer = bus.buffer;
@@ -139,6 +217,50 @@ export class Effects {
 		if (this.room) this.#reverb.process(send, out, offset, frames);
 		send.fill(0, 0, 2 * frames);
 		if (this.limiter) this.#limiter.process(out, offset, frames);
+	}
+
+	/** A bus through its amp, then at its track's volume and place into the mix. */
+	#amplify(
+		synth: Synth,
+		bus: Bus,
+		amp: Amp,
+		out: Float32Array,
+		offset: number,
+		frames: number
+	): void {
+		if (bus.used) bus.ringing = Math.round(RING * this.#sampleRate);
+		else if (bus.ringing <= 0) return;
+		else bus.ringing -= frames;
+		bus.used = false;
+		if (bus.buffer.length < 2 * frames) bus.buffer = new Float32Array(2 * frames);
+		if (this.#mono.length < frames) this.#mono = new Float64Array(frames);
+		const buffer = bus.buffer;
+		const mono = this.#mono;
+		// Its voices played into the left half alone.
+		for (let i = 0; i < frames; i++) {
+			mono[i] = buffer[2 * i] * FORTE;
+			buffer[2 * i] = 0;
+		}
+		amp.run(mono, frames);
+
+		const channel = synth._channels?.channelList[bus.channel];
+		const decibels = synth.globalGainDb + (channel?.gainDb ?? 0);
+		const gain =
+			bus.muted || decibels <= SILENT
+				? 0
+				: 10 ** (decibels / 20) * (channel?.mixVolume ?? 1) * bus.trim;
+		const pan = Math.max(-0.5, Math.min(0.5, channel?.panOffset ?? 0));
+		const left = gain * Math.sqrt(0.5 - pan);
+		const right = gain * Math.sqrt(0.5 + pan);
+		const send = this.#send;
+		const level = bus.voicing.send;
+		for (let i = 0; i < frames; i++) {
+			const value = mono[i];
+			out[offset + 2 * i] += value * left;
+			out[offset + 2 * i + 1] += value * right;
+			send[2 * i] += value * left * level;
+			send[2 * i + 1] += value * right * level;
+		}
 	}
 }
 
@@ -181,7 +303,7 @@ function patchSynth(proto: Synth): void {
 		} finally {
 			filling = null;
 		}
-		effects.mix(buffer, offset, frames);
+		effects.mix(this, buffer, offset, frames);
 		return processed;
 	};
 
@@ -214,7 +336,28 @@ function patchVoice(proto: Voice): void {
 			render.call(this, synth, out, offset, frames, muted);
 			return;
 		}
-		render.call(this, synth, filling.busOf(synth, this, frames).buffer, 0, frames, muted);
+		const bus = filling.busOf(synth, this, frames);
+		if (!bus.amp) {
+			render.call(this, synth, bus.buffer, 0, frames, muted);
+			return;
+		}
+		// Into an amp: the note alone, in the left half. What its channel and the
+		// master volume added to it comes after the amp (Effects.mix).
+		const { noteGainDb, panFactorLeft, panFactorRight, mixVolume } = this;
+		const channel = synth._channels?.channelList[this.playingChannel];
+		this.noteGainDb = noteGainDb - synth.globalGainDb - (channel?.gainDb ?? 0);
+		this.panFactorLeft = 1;
+		this.panFactorRight = 0;
+		this.mixVolume = 1;
+		bus.muted = muted;
+		try {
+			render.call(this, synth, bus.buffer, 0, frames, muted);
+		} finally {
+			this.noteGainDb = noteGainDb;
+			this.panFactorLeft = panFactorLeft;
+			this.panFactorRight = panFactorRight;
+			this.mixVolume = mixVolume;
+		}
 	};
 }
 

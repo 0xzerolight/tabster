@@ -132,7 +132,8 @@ export async function main(): Promise<void> {
 	const soundFont = new Uint8Array(readFileSync(file));
 	const bank = loadBank(file);
 	// The instrument alone: no room, whose tail would cover a stop.
-	const play = (alphaTex: string) => mono(renderAudio(alphaTex, [soundFont], SOUNDS, true));
+	const play = (alphaTex: string) =>
+		mono(renderAudio(alphaTex, [soundFont], SOUNDS, { dry: true }));
 	console.log(`${SOUNDFONT}: ${(soundFont.length / 1e6).toFixed(1)} MB\n`);
 
 	for (const [program, name] of PROGRAMS) {
@@ -192,7 +193,7 @@ export async function main(): Promise<void> {
 	console.log();
 
 	for (const [program, name] of PROGRAMS) {
-		const level = renderAudio(phrase(program), [soundFont], null, true).loudness;
+		const level = renderAudio(phrase(program), [soundFont], null, { dry: true }).loudness;
 		fact(
 			`${name}: loudness`,
 			`${level.toFixed(1)} LUFS`,
@@ -200,7 +201,7 @@ export async function main(): Promise<void> {
 			`${RECIPE.loudness} ±1`
 		);
 	}
-	const kit = renderAudio(GROOVE, [soundFont], null, true).loudness;
+	const kit = renderAudio(GROOVE, [soundFont], null, { dry: true }).loudness;
 	fact(
 		'kit: loudness',
 		`${kit.toFixed(1)} LUFS`,
