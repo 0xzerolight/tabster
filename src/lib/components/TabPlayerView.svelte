@@ -1666,14 +1666,31 @@
 		}
 	}
 
-	/* alphaTab's playback cursor and highlight; its own selection is replaced by .selection. */
+	/*
+	 * The playback cursor (player/cursor.ts): alphaTab's bar cursor is the tint, the pill
+	 * stands in for its beat cursor. alphaTab's own selection is replaced by .selection.
+	 */
 	.alphatab :global(.at-cursor-bar) {
 		background: var(--tab-cursor-bar);
 	}
 
 	.alphatab :global(.at-cursor-beat) {
-		width: 2px;
-		background: var(--tab-cursor);
+		display: none;
+	}
+
+	.alphatab :global(.cursor-pill) {
+		position: absolute;
+		top: 0;
+		left: 0;
+		box-sizing: border-box;
+		border: 2px solid var(--tab-cursor);
+		border-radius: 999px;
+		will-change: transform;
+	}
+
+	/* In the editor the caret marks the beat; the pill is for playback. */
+	.player[data-editor='on']:not([data-playback='playing']) .alphatab :global(.cursor-pill) {
+		display: none;
 	}
 
 	.alphatab :global(.at-highlight *) {

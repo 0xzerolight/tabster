@@ -519,6 +519,53 @@ test('the tab view: tuning beside the strings, a rhythm row and the words under 
 	await expect(words).toHaveText(sung);
 });
 
+test('the cursor tints its bar over the staff lines and rings the beat; a loop covers the same lines', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(1);
+
+	// The tint stays between the tempo above the staff and the words under its rhythm row.
+	const bar = await barBox(page);
+	const tempo = await notation(page).locator('text', { hasText: '= 160' }).first().boundingBox();
+	const words = await page.locator('.overlay .lyrics text').first().boundingBox();
+	expect(bar.y).toBeGreaterThan(tempo!.y + tempo!.height);
+	expect(bar.y + bar.height).toBeLessThan(words!.y);
+
+	// The pill is as tall as the tint and stands on the bar's first beat.
+	const pill = page.locator('.cursor-pill');
+	const ring = (await pill.boundingBox())!;
+	near(ring.y, bar.y);
+	near(ring.height, bar.height);
+	expect(ring.x).toBeGreaterThan(bar.x);
+	expect(ring.x + ring.width).toBeLessThan(bar.x + bar.width / 2);
+	await expect(page.locator('.at-cursor-beat')).toBeHidden();
+
+	// It moves along the bar as the tab plays.
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(async () => (await pill.boundingBox())!.x).toBeGreaterThan(ring.x + ring.width);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+	// A loop's band covers the same lines.
+	const middle = bar.y + bar.height / 2;
+	await page.mouse.move(bar.x + bar.width * 0.3, middle);
+	await page.mouse.down();
+	await page.mouse.move(bar.x + bar.width * 0.9, middle, { steps: 4 });
+	await page.mouse.move(bar.x + bar.width * 1.5, middle, { steps: 4 });
+	await page.mouse.up();
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+	const band = (await page.locator('.selection > div').first().boundingBox())!;
+	near(band.y, bar.y);
+	near(band.height, bar.height);
+
+	// In the editor the caret marks the beat, so the pill shows only while playing.
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(pill).toBeHidden();
+});
+
 test('changes layout and zoom', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

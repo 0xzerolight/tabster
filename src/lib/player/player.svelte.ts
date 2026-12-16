@@ -30,6 +30,7 @@ import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.
 import { planSwitches, trackActivity } from './autoswitch';
 import { CHORD_ROOM, placeChords, type ChordLabel } from './chord-labels';
 import { detectChords, suggestedChords, trackChords, type ChordMark } from './chords';
+import { cursorHandler, staffSpan } from './cursor';
 import { narrowEmptyBars, widenBars } from './empty-bars';
 import { watchLabels } from './labels';
 import { lineStep } from './lines';
@@ -334,6 +335,7 @@ export class TabPlayer {
 		applyPaperColours(settings.display.resources, options.paper);
 		applyLettering(settings.display.resources, options.font);
 		this.api = new alphaTab.AlphaTabApi(element, settings);
+		this.api.customCursorHandler = cursorHandler(() => this.api.settings.display.scale);
 		this.#unsubscribe.push(watchLabels(element));
 		const api = this.api;
 		const on = <T>(emitter: alphaTab.IEventEmitterOfT<T>, handler: (value: T) => void) =>
@@ -1407,24 +1409,22 @@ export class TabPlayer {
 		this.selectionRects = this.selection ? this.#rects(this.selection) : [];
 	}
 
-	/** One rectangle per line of the notation that the bars cover. */
+	/** One rectangle per line of the notation that the bars cover, over their staff lines. */
 	#rects(range: BarRange): Rect[] {
 		const lookup = this.api.boundsLookup;
 		if (!lookup) return [];
+		const scale = this.api.settings.display.scale;
 		const rects: Rect[] = [];
 		for (let bar = range.start; bar <= range.end; bar++) {
-			const bounds = lookup.findMasterBarByIndex(bar)?.visualBounds;
-			if (!bounds) continue;
+			const found = lookup.findMasterBarByIndex(bar);
+			if (!found) continue;
+			const { x, w } = found.visualBounds;
+			const { y, h } = staffSpan(found, scale);
 			const last = rects.at(-1);
-			if (
-				last &&
-				last.y === bounds.y &&
-				last.h === bounds.h &&
-				Math.abs(last.x + last.w - bounds.x) < 1
-			) {
-				last.w = bounds.x + bounds.w - last.x;
+			if (last && last.y === y && last.h === h && Math.abs(last.x + last.w - x) < 1) {
+				last.w = x + w - last.x;
 			} else {
-				rects.push({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
+				rects.push({ x, y, w, h });
 			}
 		}
 		return rects;
