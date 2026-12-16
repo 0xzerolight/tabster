@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import type { ResolvedPathname } from '$app/types';
 	import Popover from '#lib/components/Popover.svelte';
 	import { EXPORTS, saveFile, type ExportFormat } from '#lib/player/export.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
@@ -11,7 +11,8 @@
 		player: TabPlayer;
 		title: string;
 		artist: string;
-		tabId: number;
+		/** The original file, sent by the server as an attachment. */
+		originalHref: ResolvedPathname;
 		/** "alphatex", "gp5": the original file's extension. */
 		originalExtension: string;
 		open: boolean;
@@ -19,7 +20,7 @@
 		onclose: () => void;
 	}
 
-	let { player, title, artist, tabId, originalExtension, open, ontoggle, onclose }: Props =
+	let { player, title, artist, originalHref, originalExtension, open, ontoggle, onclose }: Props =
 		$props();
 
 	const FORMATS = Object.entries(EXPORTS) as [ExportFormat, (typeof EXPORTS)[ExportFormat]][];
@@ -67,7 +68,7 @@
 		{/each}
 		<li>
 			<!-- The server sends the current revision's file as an attachment. -->
-			<a class="button" href={resolve('/api/tabs/[id]/file', { id: String(tabId) })} download>
+			<a class="button" href={originalHref} download>
 				Original file (.{originalExtension})
 			</a>
 		</li>
