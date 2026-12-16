@@ -35,6 +35,8 @@ export default defineConfig({
 			PORT: String(port),
 			HOST: '127.0.0.1',
 			TABSTER_DATA_DIR: '.e2e-data',
+			// The folder "Import folder" reads; e2e/folders.e2e.ts fills it.
+			TABSTER_IMPORT_DIR: '.e2e-data/import',
 			BODY_SIZE_LIMIT: '50M'
 		}
 	}

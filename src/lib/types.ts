@@ -178,6 +178,39 @@ export interface Share {
 	createdAt: string;
 }
 
+/** A file of a folder import that did not become a new tab. */
+export interface FolderImportEntry {
+	/** Relative to the import folder. */
+	path: string;
+	status: 'duplicate' | 'rejected';
+	reason: string;
+	/** The tab a duplicate is already in. */
+	id?: number;
+}
+
+/** A folder import run on the server (`GET /api/import-folder`). */
+export interface FolderImport {
+	state: 'scanning' | 'importing' | 'done' | 'failed';
+	/** ISO 8601, UTC. */
+	startedAt: string;
+	finishedAt: string | null;
+	/** Tab files found (known once the scan is over). */
+	total: number;
+	/** Tab files handled so far. */
+	done: number;
+	imported: number;
+	duplicates: number;
+	rejected: number;
+	/** Other files in the folder, left alone. */
+	skipped: number;
+	/** The file being imported, relative to the folder. */
+	current: string | null;
+	/** Why the import stopped, when it failed. */
+	error: string | null;
+	/** Once finished: the duplicates and rejected files, in folder order. */
+	entries?: FolderImportEntry[];
+}
+
 /** Error body of the JSON endpoints. */
 export interface ApiError {
 	message: string;

@@ -1,5 +1,6 @@
 // Browser side of uploading: one POST /api/tabs per file.
 
+import { TAB_EXTENSIONS } from '#lib/extensions.js';
 import { MAX_FILE_BYTES, tooLargeReason } from '#lib/limits.js';
 import type { UploadResult } from '#lib/types.js';
 
@@ -16,21 +17,7 @@ export interface UploadEntry {
 }
 
 /** What the library accepts, for the file picker; any file can still be chosen. */
-export const ACCEPTED_FILES = [
-	'.gp',
-	'.gp3',
-	'.gp4',
-	'.gp5',
-	'.gpx',
-	'.musicxml',
-	'.mxl',
-	'.xml',
-	'.capx',
-	'.alphatex',
-	'.atex',
-	'.tex',
-	'.txt'
-].join(',');
+export const ACCEPTED_FILES = TAB_EXTENSIONS.join(',');
 
 /**
  * Uploads one file and returns what the server made of it. A file over the

@@ -12,10 +12,13 @@ export interface Library {
 	dataDir: string;
 	blobDir: string;
 	maxFileBytes: number;
+	/** The folder "Import folder" reads (TABSTER_IMPORT_DIR), absolute; null when not set. */
+	importDir: string | null;
 }
 
 export interface LibraryOptions {
 	maxFileBytes?: number;
+	importDir?: string | null;
 }
 
 /** Opens `<dataDir>/tabster.db` (migrating it) and `<dataDir>/blobs/`, creating both if needed. */
@@ -23,7 +26,13 @@ export function openLibrary(dataDir: string, options: LibraryOptions = {}): Libr
 	const blobDir = path.join(dataDir, 'blobs');
 	mkdirSync(blobDir, { recursive: true });
 	const db = openDatabase(path.join(dataDir, 'tabster.db'));
-	return { db, dataDir, blobDir, maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES };
+	return {
+		db,
+		dataDir,
+		blobDir,
+		maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES,
+		importDir: options.importDir ? path.resolve(options.importDir) : null
+	};
 }
 
 export function closeLibrary(library: Library): void {
@@ -33,9 +42,9 @@ export function closeLibrary(library: Library): void {
 let current: Library | null = null;
 
 /** Opens the process-wide library; called once by the server's init hook. */
-export function initLibrary(dataDir: string): Library {
+export function initLibrary(dataDir: string, options: LibraryOptions = {}): Library {
 	if (current) closeLibrary(current);
-	current = openLibrary(dataDir);
+	current = openLibrary(dataDir, options);
 	return current;
 }
 

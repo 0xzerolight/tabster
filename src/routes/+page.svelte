@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import DeleteTabDialog from '#lib/components/DeleteTabDialog.svelte';
 	import EditTabDialog from '#lib/components/EditTabDialog.svelte';
+	import FolderImportDialog from '#lib/components/FolderImportDialog.svelte';
 	import LibraryFilters from '#lib/components/LibraryFilters.svelte';
 	import LibraryTable from '#lib/components/LibraryTable.svelte';
 	import NewTabDialog from '#lib/components/NewTabDialog.svelte';
@@ -22,6 +23,7 @@
 	let deleting = $state<LibraryItem | null>(null);
 	let collecting = $state<LibraryItem | null>(null);
 	let creating = $state(false);
+	let importing = $state(false);
 	let fileInput: HTMLInputElement;
 
 	// Uploads run one file at a time, in the order they were added.
@@ -99,6 +101,13 @@
 		{/if}
 		<div class="upload">
 			<button type="button" onclick={() => (creating = true)}>New tab</button>
+			<button
+				type="button"
+				title="Import the tab files of a folder on the server"
+				onclick={() => (importing = true)}
+			>
+				Import folder
+			</button>
 			<button type="button" class="primary" onclick={() => fileInput.click()}>Upload</button>
 			<span class="muted hint">or drop files here</span>
 		</div>
@@ -170,6 +179,10 @@
 	<div class="drop" aria-hidden="true">
 		<p>Drop tab files to upload them</p>
 	</div>
+{/if}
+
+{#if importing}
+	<FolderImportDialog onclose={() => (importing = false)} onfinished={refresh} />
 {/if}
 
 {#if creating}

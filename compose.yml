@@ -10,4 +10,7 @@ services:
         required: false
     volumes:
       - ./data:/data
+      # A folder of tab files for the library's "Import folder"; read-only is
+      # enough. Set TABSTER_IMPORT_DIR=/import in .env to match.
+      # - /path/to/your/tabs:/import:ro
     restart: unless-stopped
