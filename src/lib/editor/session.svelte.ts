@@ -213,6 +213,8 @@ export class EditorSession {
 	async enter(): Promise<void> {
 		if (this.open || this.loading || !this.#player.score) return;
 		this.error = null;
+		// The editor plays what it edits: the synth, whatever audio was chosen.
+		this.#player.useSynthOnly(true);
 		const api = this.#player.api;
 		const noteBounds = !api.settings.core.includeNoteBounds;
 		if (noteBounds) {
@@ -228,6 +230,7 @@ export class EditorSession {
 				this.source = 'draft';
 			} catch (error) {
 				this.error = `The draft could not be loaded: ${(error as Error).message}.`;
+				this.#player.useSynthOnly(false);
 				return;
 			} finally {
 				this.loading = false;
@@ -262,6 +265,7 @@ export class EditorSession {
 		this.#holdScroll();
 		this.#update();
 		if (this.source === 'draft') await this.#loadRevision();
+		this.#player.useSynthOnly(false);
 	}
 
 	/** The shown track changed: the caret follows it. */

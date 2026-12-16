@@ -54,11 +54,14 @@
 					type="button"
 					disabled={busy !== null ||
 						player.status.phase !== 'ready' ||
-						(info.needsAudio && player.status.audio !== 'ready')}
+						(info.needsAudio && (!player.onSynth || player.status.audio !== 'ready'))}
 					onclick={() => download(format)}
 				>
 					{info.label} (.{info.extension})
 				</button>
+				{#if info.needsAudio && !player.onSynth}
+					<span class="muted progress">Made with the synth: choose it as the source</span>
+				{/if}
 				{#if busy?.format === format}
 					<span class="muted progress" role="status">
 						Making… {Math.round(busy.progress * 100)}%

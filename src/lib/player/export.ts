@@ -31,8 +31,11 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		needsAudio: false,
 		build: (player) => {
 			const score = requireScore(player);
+			// The file keeps its own sync points, not an attached source's.
 			const bytes = withFileNotation(score, () =>
-				new alphaTab.exporter.Gp7Exporter().export(score, player.api.settings)
+				player.withFileSyncPoints(() =>
+					new alphaTab.exporter.Gp7Exporter().export(score, player.api.settings)
+				)
 			);
 			return Promise.resolve(new Uint8Array(bytes));
 		}

@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import TabPlayerView from '#lib/components/TabPlayerView.svelte';
 	import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
+	import type { AudioSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -14,5 +15,8 @@
 	extension={data.extension}
 	state={DEFAULT_TAB_STATE}
 	preferences={DEFAULT_PREFERENCES}
+	audio={data.audio}
+	audioHref={(audio: AudioSource) =>
+		resolve('/s/[token]/audio/[audioId]', { token: data.token, audioId: String(audio.id) })}
 	owner={null}
 />

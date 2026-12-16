@@ -38,6 +38,21 @@ describe('validatePatch', () => {
 		expect(validatePatch(TAB_STATE_RULES, body)).toEqual({ error });
 	});
 
+	it('takes a source: the synth, the file’s audio or an attached source', () => {
+		for (const source of ['synth', 'builtin', 'audio:1', 'audio:9007199254740991']) {
+			expect(validatePatch(TAB_STATE_RULES, { source })).toEqual({ patch: { source } });
+		}
+		for (const source of ['', 'audio:0', 'audio:01', 'audio:x', 'audio', 'youtube', 1]) {
+			expect(validatePatch(TAB_STATE_RULES, { source })).toEqual({
+				error: 'source must be "synth", "builtin" or "audio:<id>".'
+			});
+		}
+		expect(validatePatch(PREFERENCE_RULES, { audioVolume: 40 })).toEqual({
+			patch: { audioVolume: 40 }
+		});
+		expect(validatePatch(PREFERENCE_RULES, { audioVolume: 101 })).toHaveProperty('error');
+	});
+
 	it('refuses wrong preference values', () => {
 		expect(validatePatch(PREFERENCE_RULES, { metronome: 1 })).toEqual({
 			error: 'metronome must be true or false.'
@@ -52,11 +67,11 @@ describe('validatePatch', () => {
 
 	it('refuses unknown fields, empty patches and non-objects', () => {
 		expect(validatePatch(TAB_STATE_RULES, { tempo: 90 })).toEqual({
-			error: 'Unknown field "tempo"; the fields are track, speed, pitch, notation.'
+			error: 'Unknown field "tempo"; the fields are track, speed, pitch, notation, source.'
 		});
 		expect(validatePatch(TAB_STATE_RULES, { toString: 1 })).toHaveProperty('error');
 		expect(validatePatch(TAB_STATE_RULES, {})).toEqual({
-			error: 'Nothing to change: send any of track, speed, pitch, notation.'
+			error: 'Nothing to change: send any of track, speed, pitch, notation, source.'
 		});
 		for (const body of [null, [], 'speed', 3]) {
 			expect(validatePatch(TAB_STATE_RULES, body)).toEqual({

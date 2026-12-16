@@ -1,0 +1,273 @@
+<script lang="ts">
+	import type { SaveState } from '#lib/player/persist.js';
+	import type { TabPlayer } from '#lib/player/player.svelte.js';
+	import {
+		barOneTime,
+		inPlayOrder,
+		movePoint,
+		nudgePoint,
+		placePoint,
+		removePoint,
+		syncKey
+	} from '#lib/player/sync.js';
+	import type { SyncPoint } from '#lib/types.js';
+
+	// Syncs the playing attached source with the tab: where bar 1 starts in the
+	// audio, and more points while listening ("Bar starts now" marks the barline
+	// nearest the cursor at the audio's current time), listed to nudge or
+	// delete. Each change applies at once and is saved with the source.
+
+	interface Props {
+		player: TabPlayer;
+		/** The sync points' save to the server. */
+		saving: SaveState;
+		onclose: () => void;
+	}
+
+	let { player, saving, onclose }: Props = $props();
+
+	/** One click of the nudge buttons, in milliseconds. */
+	const NUDGE = 10;
+
+	let audio = $derived(player.syncSource);
+	let points = $derived(inPlayOrder(audio?.sync ?? [], player.played));
+	let first = $derived(player.played[0]);
+	let barOne = $derived(barOneTime(points));
+	/** Every point but bar 1's first time, which has its own field. */
+	let listed = $derived(
+		points.filter((point) => !(first && point.bar === first.bar && point.occurrence === 0))
+	);
+	let ready = $derived(player.status.audio === 'ready');
+
+	const seconds = (ms: number) => (ms / 1000).toFixed(3);
+	const ordinal = (n: number) =>
+		`${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
+	const barName = (point: SyncPoint) =>
+		`Bar ${point.bar + 1}${point.occurrence > 0 ? ` (${ordinal(point.occurrence + 1)} time)` : ''}`;
+
+	/** The typed time in seconds as milliseconds; null when it is not a time. */
+	function typed(input: HTMLInputElement): number | null {
+		const value = input.valueAsNumber;
+		return Number.isFinite(value) && value >= 0 ? Math.round(value * 1000) : null;
+	}
+
+	function setBarOne(input: HTMLInputElement) {
+		const time = typed(input);
+		if (time === null || !first) {
+			input.value = seconds(barOne);
+			return;
+		}
+		const point = { bar: first.bar, occurrence: first.occurrence, time };
+		player.setSync(placePoint(points, point, player.played));
+	}
+
+	function nudgeBarOne(delta: number) {
+		if (!first) return;
+		const key = syncKey(first);
+		const current = points.some((point) => syncKey(point) === key)
+			? points
+			: placePoint(
+					points,
+					{ bar: first.bar, occurrence: first.occurrence, time: 0 },
+					player.played
+				);
+		player.setSync(nudgePoint(current, key, delta, player.played));
+	}
+
+	function move(point: SyncPoint, input: HTMLInputElement) {
+		const time = typed(input);
+		if (time === null) {
+			input.value = seconds(point.time);
+			return;
+		}
+		player.setSync(movePoint(points, syncKey(point), time, player.played));
+	}
+
+	const SAVE_TEXT: Record<SaveState, string> = {
+		idle: 'Saved',
+		pending: 'Saving…',
+		error: 'Not saved: the server could not be reached'
+	};
+</script>
+
+{#if audio}
+	<section class="sync" aria-label="Sync editor">
+		<header>
+			<h2>Sync “{audio.label}”</h2>
+			<p class="muted">
+				Set where bar 1 starts. If the cursor drifts, play and press “Bar starts now” as a bar
+				begins; then nudge the points until the cursor sits on the music.
+			</p>
+			<span class="save" class:failure={saving === 'error'} role="status">{SAVE_TEXT[saving]}</span>
+			<button type="button" onclick={onclose}>Done</button>
+		</header>
+		<div class="tools">
+			<label class="time">
+				Bar 1 starts at
+				<input
+					type="number"
+					min="0"
+					step="0.001"
+					aria-label="Bar 1 starts at (seconds)"
+					value={seconds(barOne)}
+					onchange={(event) => setBarOne(event.currentTarget)}
+				/>
+				s
+			</label>
+			<button
+				type="button"
+				aria-label="Bar 1 earlier"
+				title={`${NUDGE} ms earlier`}
+				onclick={() => nudgeBarOne(-NUDGE)}
+			>
+				−
+			</button>
+			<button
+				type="button"
+				aria-label="Bar 1 later"
+				title={`${NUDGE} ms later`}
+				onclick={() => nudgeBarOne(NUDGE)}
+			>
+				+
+			</button>
+			<button
+				type="button"
+				disabled={!ready}
+				title="Bar 1 starts at the audio’s current time"
+				onclick={() => player.markBar(true)}
+			>
+				Bar 1 starts now
+			</button>
+			<button
+				type="button"
+				class="primary"
+				disabled={!ready}
+				title="The barline nearest the cursor is at the audio’s current time (Enter repeats it)"
+				onclick={() => player.markBar()}
+			>
+				Bar starts now
+			</button>
+		</div>
+		{#if listed.length}
+			<ol class="points" aria-label="Sync points">
+				{#each listed as point (syncKey(point))}
+					<li>
+						<span class="bar">{barName(point)}</span>
+						<input
+							type="number"
+							min="0"
+							step="0.001"
+							aria-label={`${barName(point)} starts at (seconds)`}
+							value={seconds(point.time)}
+							onchange={(event) => move(point, event.currentTarget)}
+						/>
+						<button
+							type="button"
+							aria-label={`${barName(point)} earlier`}
+							title={`${NUDGE} ms earlier`}
+							onclick={() =>
+								player.setSync(nudgePoint(points, syncKey(point), -NUDGE, player.played))}
+						>
+							−
+						</button>
+						<button
+							type="button"
+							aria-label={`${barName(point)} later`}
+							title={`${NUDGE} ms later`}
+							onclick={() =>
+								player.setSync(nudgePoint(points, syncKey(point), NUDGE, player.played))}
+						>
+							+
+						</button>
+						<button
+							type="button"
+							class="danger"
+							aria-label={`Delete ${barName(point)}`}
+							onclick={() => player.setSync(removePoint(points, syncKey(point)))}
+						>
+							Delete
+						</button>
+					</li>
+				{/each}
+			</ol>
+		{:else}
+			<p class="muted empty">No more points: the tab’s tempo is assumed from bar 1 on.</p>
+		{/if}
+	</section>
+{/if}
+
+<style>
+	.sync {
+		display: grid;
+		gap: 0.5rem;
+		padding: 0.5rem 1rem;
+		border-bottom: 1px solid var(--border);
+		background: var(--surface-2);
+		font-size: 0.9rem;
+	}
+
+	header {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0.25rem var(--gap);
+	}
+
+	h2 {
+		font-size: 1rem;
+	}
+
+	header p {
+		flex: 1 1 20rem;
+		margin: 0;
+	}
+
+	.save {
+		color: var(--muted);
+	}
+
+	.failure {
+		color: var(--danger);
+	}
+
+	.tools,
+	.points li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	.time {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	input[type='number'] {
+		width: 7rem;
+		font-family: var(--mono);
+	}
+
+	button {
+		padding: 0.25rem 0.6rem;
+	}
+
+	.points {
+		display: grid;
+		gap: 0.3rem;
+		max-height: 9rem;
+		margin: 0;
+		padding: 0;
+		overflow: auto;
+		list-style: none;
+	}
+
+	.bar {
+		min-width: 8.5rem;
+	}
+
+	.empty {
+		margin: 0;
+	}
+</style>

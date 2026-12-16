@@ -4,7 +4,8 @@
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import { SPEED_LIMITS } from '#lib/player/state.js';
 
-	// Playback speed, 25% to 200%; the synthesizer keeps the pitch.
+	// Playback speed, 25% to 200%, pitch kept. A YouTube video plays only its
+	// own rates, so its speeds replace the presets and the slider snaps to them.
 
 	interface Props {
 		player: TabPlayer;
@@ -16,6 +17,12 @@
 	let { player, open, ontoggle, onclose }: Props = $props();
 
 	const PRESETS = [25, 50, 75, 100, 125, 150, 200];
+
+	let presets = $derived(
+		player.speeds?.filter((speed) => speed >= SPEED_LIMITS.min && speed <= SPEED_LIMITS.max) ??
+			PRESETS
+	);
+	let snapped = $derived(player.speeds !== null);
 
 	function focus(node: HTMLElement) {
 		node.focus();
@@ -38,16 +45,16 @@
 		<input
 			type="range"
 			aria-label="Speed"
-			min={SPEED_LIMITS.min}
-			max={SPEED_LIMITS.max}
-			step="5"
+			min={snapped ? presets[0] : SPEED_LIMITS.min}
+			max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
+			step={snapped ? 25 : 5}
 			value={player.state.speed}
 			oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
 			use:focus
 		/>
 	</div>
 	<div class="presets" role="group" aria-label="Preset speeds">
-		{#each PRESETS as preset (preset)}
+		{#each presets as preset (preset)}
 			<button
 				type="button"
 				aria-pressed={player.state.speed === preset}
@@ -57,6 +64,9 @@
 			</button>
 		{/each}
 	</div>
+	{#if snapped}
+		<p class="note">YouTube plays these speeds only.</p>
+	{/if}
 </Popover>
 
 <style>
@@ -75,6 +85,12 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.25rem;
+	}
+
+	.note {
+		margin: 0;
+		color: var(--muted);
+		font-size: 0.85rem;
 	}
 
 	.presets button {

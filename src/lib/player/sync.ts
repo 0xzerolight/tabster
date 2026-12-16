@@ -247,3 +247,11 @@ export function flatSyncPoints(points: readonly SyncPoint[], played: readonly Pl
 	}
 	return flat;
 }
+
+/** Whether two lists of alphaTab sync points are the same, in any order. */
+export function sameFlatPoints(a: readonly FlatPoint[], b: readonly FlatPoint[]): boolean {
+	const key = (point: FlatPoint) =>
+		`${point.barIndex}:${point.barOccurence}:${point.barPosition}:${point.millisecondOffset}`;
+	const keys = (points: readonly FlatPoint[]) => points.map(key).sort().join(' ');
+	return a.length === b.length && keys(a) === keys(b);
+}

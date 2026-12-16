@@ -1,36 +1,42 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
-	import { beforeNavigate, invalidateAll } from '$app/navigation';
+	import { beforeNavigate, invalidate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
+	import AudioDialog from '#lib/components/AudioDialog.svelte';
 	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
 	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
 	import Mixer from '#lib/components/Mixer.svelte';
+	import SourcePicker from '#lib/components/SourcePicker.svelte';
 	import SpeedControl from '#lib/components/SpeedControl.svelte';
+	import SyncEditor from '#lib/components/SyncEditor.svelte';
 	import TrackPicker from '#lib/components/TrackPicker.svelte';
 	import { editorBindingFor } from '#lib/editor/keys.js';
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
 	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
-	import { createSaver, type SaveState } from '#lib/player/persist.js';
+	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
+	import { YouTubeMedia } from '#lib/player/youtube-media.js';
 	import {
 		LAYOUTS,
 		PITCH_LIMITS,
+		VOLUME_LIMITS,
 		type Layout,
 		type Notation,
 		type PlayerPreferences,
 		type TabState
 	} from '#lib/player/state.js';
-	import type { Draft, Tab } from '#lib/types.js';
+	import type { AudioSource, Draft, SyncPoint, Tab } from '#lib/types.js';
 
 	// The player screen: notation, the transport and every practice tool. The
 	// owner's page (/tab/[id]) adds the editor and saves what the player
 	// remembers; a shared page (/s/[token], `owner` null) is read-only: no
 	// editor, nothing saved, no link into the library, and no request outside
-	// the file URL it is given. The page mounts one per tab (`{#key}` on the
-	// id), because the player is created once in onMount.
+	// the file and audio URLs it is given (and YouTube, for a video). The page
+	// mounts one per tab (`{#key}` on the id), because the player is created
+	// once in onMount.
 
 	interface Owner {
 		/** The editor's unsaved draft, if the tab has one. */
@@ -48,6 +54,10 @@
 		/** The remembered per-tab state and global preferences to start from. */
 		state: TabState;
 		preferences: PlayerPreferences;
+		/** Audio attached to the tab, to play it against. */
+		audio: AudioSource[];
+		/** Where an attached audio file is served. */
+		audioHref: (audio: AudioSource) => string;
 		/** The owner's page; null for a shared, read-only player. */
 		owner: Owner | null;
 		/** Owner controls beside the heading (favourite, playlists, share). */
@@ -62,6 +72,8 @@
 		extension,
 		state: startState,
 		preferences: startPreferences,
+		audio,
+		audioHref,
 		owner,
 		extras,
 		notice
@@ -74,14 +86,22 @@
 	let session = $state.raw<EditorSession | null>(null);
 	let element: HTMLDivElement;
 	let viewport: HTMLDivElement;
+	/** Where a YouTube video shows while it is the source. */
+	let video: HTMLDivElement;
 
-	type Panel = 'tracks' | 'speed' | 'mixer' | 'download' | EditorPanel;
+	type Panel = 'tracks' | 'speed' | 'mixer' | 'download' | 'source' | EditorPanel;
 	let panel = $state<Panel | null>(null);
 	const toggle = (name: Panel) => (panel = panel === name ? null : name);
 	const close = () => (panel = null);
 
 	let stateSave = $state<SaveState>('idle');
 	let preferenceSave = $state<SaveState>('idle');
+	/** The sync points' saves (the owner's page). */
+	let syncSave = $state<SaveState>('idle');
+	/** The sync editor (the owner's page, an attached source playing, the tab editor closed). */
+	let syncing = $state(false);
+	/** The attached audio's dialog (the owner's page). */
+	let managing = $state(false);
 	let saving = $derived(
 		stateSave === 'pending' || preferenceSave === 'pending'
 			? 'pending'
@@ -111,13 +131,31 @@
 					onstate: (state) => (preferenceSave = state)
 				})
 			: null;
+		// One saver per source edited, so quick nudges merge into one PATCH.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- savers, not state
+		const syncSavers = new Map<number, Saver<{ sync: SyncPoint[] }>>();
+		const saveSync = (audioId: number, sync: SyncPoint[]) => {
+			let saver = syncSavers.get(audioId);
+			if (!saver) {
+				saver = createSaver<{ sync: SyncPoint[] }>(
+					resolve('/api/tabs/[id]/audio/[audioId]', { id, audioId: String(audioId) }),
+					{ onstate: (state) => (syncSave = state) }
+				);
+				syncSavers.set(audioId, saver);
+			}
+			saver.save({ sync });
+		};
 		const instance = new TabPlayer({
 			element,
 			viewport,
 			state: startState,
 			preferences: startPreferences,
 			saveState: (patch) => states?.save(patch),
-			savePreferences: (patch) => preferences?.save(patch)
+			savePreferences: (patch) => preferences?.save(patch),
+			audio: untrack(() => audio),
+			audioHref,
+			youtube: (videoId, events) => new YouTubeMedia(videoId, video, events),
+			saveSync: owner ? saveSync : null
 		});
 		player = instance;
 		editOnLoad = owner !== null && page.url.searchParams.has('edit');
@@ -143,15 +181,15 @@
 			);
 
 		// Leaving or closing the page sends what is still waiting.
-		const onpagehide = () => {
+		const flush = () => {
 			void states?.flush(true);
 			void preferences?.flush(true);
+			for (const saver of syncSavers.values()) void saver.flush(true);
 		};
-		window.addEventListener('pagehide', onpagehide);
+		window.addEventListener('pagehide', flush);
 		return () => {
-			window.removeEventListener('pagehide', onpagehide);
-			void states?.flush(true);
-			void preferences?.flush(true);
+			window.removeEventListener('pagehide', flush);
+			flush();
 			editor?.destroy();
 			session = null;
 			instance.destroy();
@@ -164,6 +202,17 @@
 		if (!editOnLoad || !current || player?.status.phase !== 'ready') return;
 		editOnLoad = false;
 		untrack(() => void current.enter());
+	});
+
+	// Attached, renamed or removed audio (the page's data again).
+	$effect(() => {
+		const list = audio;
+		untrack(() => player?.setAudio(list));
+	});
+
+	// The sync editor is for an attached source, with the tab editor closed.
+	$effect(() => {
+		if (syncing && (!player?.syncSource || session?.open)) syncing = false;
 	});
 
 	// The editor's caret follows the shown track.
@@ -204,13 +253,18 @@
 				return toggle('speed');
 			case 'loop':
 				return current.setLooping(!current.looping);
+			// The mixer and the clicks are the synthesizer's.
 			case 'mute':
+				if (!current.onSynth) return;
 				return current.setMute(track, !current.mixer[track]?.mute);
 			case 'solo':
+				if (!current.onSynth) return;
 				return current.setSolo(track, !current.mixer[track]?.solo);
 			case 'countIn':
+				if (!current.onSynth) return;
 				return current.setCountIn(!current.preferences.countIn);
 			case 'metronome':
+				if (!current.onSynth) return;
 				return current.setMetronome(!current.preferences.metronome);
 			case 'notation':
 				return current.toggleNotation();
@@ -303,6 +357,11 @@
 	data-draft={session?.draftState ?? (owner?.draft ? 'saved' : 'none')}
 	data-source={session?.source ?? 'revision'}
 	data-revision={session?.revision.number ?? tab.revision.number}
+	data-audio-source={player?.source ?? 'synth'}
+	data-media-time={player?.status.mediaTime ?? 0}
+	data-media-rate={player?.status.mediaRate ?? 1}
+	data-sync-count={player?.syncSource?.sync.length ?? 0}
+	data-sync-save={syncSave}
 >
 	<header class="bar top">
 		{#if owner}
@@ -401,6 +460,24 @@
 
 	{@render notice?.()}
 
+	{#if player?.sourceNotice}
+		<p class="source-notice" role="alert">
+			{player.sourceNotice}
+			<button
+				type="button"
+				class="clear"
+				aria-label="Dismiss"
+				onclick={() => player && (player.sourceNotice = null)}
+			>
+				×
+			</button>
+		</p>
+	{/if}
+
+	{#if syncing && player && !session?.open}
+		<SyncEditor {player} saving={syncSave} onclose={() => (syncing = false)} />
+	{/if}
+
 	{#if session?.open}
 		<EditorToolbar
 			{session}
@@ -421,57 +498,68 @@
 		</p>
 	{/if}
 
-	<div class="viewport" bind:this={viewport}>
-		<div class="sheet">
-			<div class="selection" aria-hidden="true">
-				{#each player?.selectionRects ?? [] as rect, index (index)}
-					<div
-						style:left="{rect.x}px"
-						style:top="{rect.y}px"
-						style:width="{rect.w}px"
-						style:height="{rect.h}px"
-					></div>
-				{/each}
-			</div>
-			{#if session?.open}
-				<div class="editing" aria-hidden="true">
-					{#each session.marks as rect, index (index)}
+	<div class="stage">
+		<div class="viewport" bind:this={viewport}>
+			<div class="sheet">
+				<div class="selection" aria-hidden="true">
+					{#each player?.selectionRects ?? [] as rect, index (index)}
 						<div
-							class="mark"
 							style:left="{rect.x}px"
 							style:top="{rect.y}px"
 							style:width="{rect.w}px"
 							style:height="{rect.h}px"
 						></div>
 					{/each}
-					{#if session.caretRects}
-						{@const { column, string } = session.caretRects}
-						<div
-							class="caret-beat"
-							style:left="{column.x}px"
-							style:top="{column.y}px"
-							style:width="{column.w}px"
-							style:height="{column.h}px"
-						></div>
-						{#if string}
-							<div
-								class="caret-string"
-								style:left="{string.x}px"
-								style:top="{string.y}px"
-								style:width="{string.w}px"
-								style:height="{string.h}px"
-							></div>
-						{/if}
-					{/if}
 				</div>
+				{#if session?.open}
+					<div class="editing" aria-hidden="true">
+						{#each session.marks as rect, index (index)}
+							<div
+								class="mark"
+								style:left="{rect.x}px"
+								style:top="{rect.y}px"
+								style:width="{rect.w}px"
+								style:height="{rect.h}px"
+							></div>
+						{/each}
+						{#if session.caretRects}
+							{@const { column, string } = session.caretRects}
+							<div
+								class="caret-beat"
+								style:left="{column.x}px"
+								style:top="{column.y}px"
+								style:width="{column.w}px"
+								style:height="{column.h}px"
+							></div>
+							{#if string}
+								<div
+									class="caret-string"
+									style:left="{string.x}px"
+									style:top="{string.y}px"
+									style:width="{string.w}px"
+									style:height="{string.h}px"
+								></div>
+							{/if}
+						{/if}
+					</div>
+				{/if}
+				<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
+			</div>
+			{#if player?.status.phase === 'error'}
+				<p class="notice error" role="alert">{player.status.error}</p>
+			{:else if player?.status.phase !== 'ready'}
+				<p class="notice" role="status">Loading the tab…</p>
 			{/if}
-			<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
 		</div>
-		{#if player?.status.phase === 'error'}
-			<p class="notice error" role="alert">{player.status.error}</p>
-		{:else if player?.status.phase !== 'ready'}
-			<p class="notice" role="status">Loading the tab…</p>
-		{/if}
+		<div
+			class="video"
+			bind:this={video}
+			hidden={!player?.sources.some(
+				(option) => option.key === player?.source && option.kind === 'youtube'
+			)}
+			aria-label="Video"
+			role="region"
+		></div>
 	</div>
 
 	<footer class="bar transport opens-up">
@@ -498,9 +586,30 @@
 					Bar {Math.min(player.status.bar + 1, player.status.barCount)} / {player.status.barCount}
 				</span>
 			</p>
+			<SourcePicker
+				{player}
+				open={panel === 'source'}
+				ontoggle={() => toggle('source')}
+				onclose={close}
+				onmanage={owner ? () => (managing = true) : undefined}
+			/>
+			{#if owner && player.syncSource && !session?.open}
+				<button
+					type="button"
+					aria-pressed={syncing}
+					title="Sync this audio with the tab"
+					onclick={() => (syncing = !syncing)}
+				>
+					Sync
+				</button>
+			{/if}
 			{#if player.status.audio === 'loading'}
 				<span class="muted audio" role="status">
-					Loading sounds… {Math.round(player.status.soundFont * 100)}%
+					{#if player.onSynth}
+						Loading sounds… {Math.round(player.status.soundFont * 100)}%
+					{:else}
+						Loading the audio…
+					{/if}
 				</span>
 			{:else if player.status.audio === 'error'}
 				<span class="audio failure" role="alert">{player.status.error}</span>
@@ -534,12 +643,26 @@
 					ontoggle={() => toggle('speed')}
 					onclose={close}
 				/>
+				{#if !player.onSynth}
+					<label class="volume">
+						Volume
+						<input
+							type="range"
+							aria-label="Audio volume"
+							min={VOLUME_LIMITS.min}
+							max={VOLUME_LIMITS.max}
+							value={player.preferences.audioVolume}
+							oninput={(event) => player?.setAudioVolume(Number(event.currentTarget.value))}
+						/>
+					</label>
+					<span class="muted synth-only">Pitch, count-in, metronome and mixer: synth only</span>
+				{/if}
 				<div class="pitch" role="group" aria-label="Pitch">
 					<button
 						type="button"
 						aria-label="Pitch down"
 						title="Pitch down a semitone"
-						disabled={player.state.pitch <= PITCH_LIMITS.min}
+						disabled={!player.onSynth || player.state.pitch <= PITCH_LIMITS.min}
 						onclick={() => player?.setPitch(player.state.pitch - 1)}
 					>
 						−
@@ -551,7 +674,7 @@
 						type="button"
 						aria-label="Pitch up"
 						title="Pitch up a semitone"
-						disabled={player.state.pitch >= PITCH_LIMITS.max}
+						disabled={!player.onSynth || player.state.pitch >= PITCH_LIMITS.max}
 						onclick={() => player?.setPitch(player.state.pitch + 1)}
 					>
 						+
@@ -561,6 +684,7 @@
 					type="button"
 					aria-pressed={player.preferences.countIn}
 					title={`Count-in (${keyLabel('countIn')})`}
+					disabled={!player.onSynth}
 					onclick={() => player?.setCountIn(!player.preferences.countIn)}
 				>
 					Count-in
@@ -569,15 +693,31 @@
 					type="button"
 					aria-pressed={player.preferences.metronome}
 					title={`Metronome (${keyLabel('metronome')})`}
+					disabled={!player.onSynth}
 					onclick={() => player?.setMetronome(!player.preferences.metronome)}
 				>
 					Metronome
 				</button>
-				<Mixer {player} open={panel === 'mixer'} ontoggle={() => toggle('mixer')} onclose={close} />
+				<Mixer
+					{player}
+					open={panel === 'mixer' && player.onSynth}
+					ontoggle={() => toggle('mixer')}
+					onclose={close}
+					disabled={!player.onSynth}
+				/>
 			</div>
 		{/if}
 	</footer>
 </div>
+
+{#if managing && owner}
+	<AudioDialog
+		tabId={tab.id}
+		{audio}
+		onclose={() => (managing = false)}
+		onchange={() => invalidate('app:audio')}
+	/>
+{/if}
 
 <style>
 	.player {
@@ -666,6 +806,15 @@
 		margin-left: -1px;
 	}
 
+	/* The notation, with a YouTube video over its corner. */
+	.stage {
+		position: relative;
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-height: 0;
+	}
+
 	.viewport {
 		position: relative;
 		flex: 1;
@@ -736,6 +885,59 @@
 
 	.notice.error {
 		color: var(--danger);
+	}
+
+	.source-notice {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0.4rem 1rem;
+		border-bottom: 1px solid var(--border);
+		background: var(--surface-2);
+		color: var(--danger);
+		font-size: 0.9rem;
+	}
+
+	/* YouTube asks for a player of 200 by 200 pixels at least. */
+	.video {
+		position: absolute;
+		right: 1rem;
+		bottom: 1rem;
+		z-index: 10;
+		width: 356px;
+		max-width: calc(100% - 2rem);
+		height: 200px;
+		overflow: hidden;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface-2);
+	}
+
+	.video[hidden] {
+		display: none;
+	}
+
+	.video :global(.youtube),
+	.video :global(iframe) {
+		width: 100%;
+		height: 100%;
+		border: 0;
+	}
+
+	.volume {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-size: 0.9rem;
+	}
+
+	.volume input {
+		width: 6rem;
+	}
+
+	.synth-only {
+		font-size: 0.8rem;
 	}
 
 	.play {

@@ -7,16 +7,26 @@
 // synthesizer with the mixer, pitch and selection kept.
 //
 // The reactive fields (`status`, `state`, `preferences`, `tracks`, `mixer`,
-// `selection`, `looping`, `selectionRects`) are what the page renders; change
-// them only through the methods, which apply the change to alphaTab and save
-// what is remembered on the server.
+// `selection`, `looping`, `selectionRects`, `sources`, `source`) are what the
+// page renders; change them only through the methods, which apply the change
+// to alphaTab and save what is remembered on the server.
+//
+// What plays is the synthesizer or real audio (`setSource`): an attached file
+// or YouTube video, or the audio a Guitar Pro 8 file carries. Real audio runs
+// alphaTab in external-media mode: a Media (media.ts) plays, alphaTab follows
+// its position through the sync points (sync.ts) and drives it for play,
+// pause, seek, speed and volume. alphaTab plays one source at a time; the
+// score carries the playing source's sync points (the file's own otherwise,
+// so exports and drafts never pick up an attached source's).
 
 import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
-import type { ScoreFormat } from '#lib/types.js';
+import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
 import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
+import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
 import { applyNotation, nextNotation } from './notation';
 import {
+	audioKey,
 	clampWhole,
 	DEFAULT_PREFERENCES,
 	DEFAULT_TAB_STATE,
@@ -27,8 +37,18 @@ import {
 	type Layout,
 	type Notation,
 	type PlayerPreferences,
+	type SourceKey,
 	type TabState
 } from './state';
+import {
+	flatSyncPoints,
+	nearestBarStart,
+	placePoint,
+	playedBars,
+	sameFlatPoints,
+	type FlatPoint,
+	type PlayedBar
+} from './sync';
 
 export type Score = alphaTab.model.Score;
 export type Beat = alphaTab.model.Beat;
@@ -58,7 +78,30 @@ export interface PlayerStatus {
 	barCount: number;
 	/** Increases after every finished render, so a redraw can be awaited. */
 	renderCount: number;
+	/** Real audio's position in milliseconds and its playback rate (0 and 1 with the synth). */
+	mediaTime: number;
+	mediaRate: number;
 }
+
+/** A source the player can play. */
+export interface SourceOption {
+	key: SourceKey;
+	label: string;
+	kind: 'synth' | 'builtin' | AudioKind;
+	/** The attached source; null for the synth and the file's own audio. */
+	audio: AudioSource | null;
+}
+
+const SYNTH: SourceOption = { key: 'synth', label: 'Synth', kind: 'synth', audio: null };
+const BUILTIN: SourceOption = {
+	key: 'builtin',
+	label: 'Audio in the file',
+	kind: 'builtin',
+	audio: null
+};
+
+/** How often real audio's position is handed to alphaTab while it plays. */
+const POSITION_INTERVAL = 50;
 
 export interface TrackInfo {
 	index: number;
@@ -93,6 +136,14 @@ export interface PlayerOptions {
 	/** Called with every change to remember; debounce in the caller (see persist.ts). */
 	saveState: (patch: Partial<TabState>) => void;
 	savePreferences: (patch: Partial<PlayerPreferences>) => void;
+	/** Audio attached to the tab. */
+	audio: AudioSource[];
+	/** Where an attached file is served. */
+	audioHref: (audio: AudioSource) => string;
+	/** Makes the Media for an attached YouTube video (loaded only when one is chosen). */
+	youtube: (videoId: string, events: MediaEvents) => Media;
+	/** Saves an attached source's sync points; null where nothing is saved. */
+	saveSync: ((audioId: number, sync: SyncPoint[]) => void) | null;
 }
 
 const isPercussion = (track: alphaTab.model.Track) =>
@@ -135,7 +186,9 @@ export class TabPlayer {
 		endTime: 0,
 		bar: 0,
 		barCount: 0,
-		renderCount: 0
+		renderCount: 0,
+		mediaTime: 0,
+		mediaRate: 1
 	});
 	/** Remembered per tab. */
 	state = $state<TabState>({ ...DEFAULT_TAB_STATE });
@@ -149,6 +202,18 @@ export class TabPlayer {
 	looping = $state(false);
 	/** Where to draw the selection (or the bars being dragged over), relative to the element. */
 	selectionRects = $state.raw<Rect[]>([]);
+	/** What can play: the synth, the file's own audio if it has some, and the attached sources. */
+	sources = $state.raw<SourceOption[]>([SYNTH]);
+	/** What plays now (`state.source` is what was chosen). */
+	source = $state<SourceKey>('synth');
+	/** While set (the editor is open) the synth plays, whatever was chosen. */
+	synthOnly = $state(false);
+	/** Why the chosen source is not playing, for the page to show; null when it is. */
+	sourceNotice = $state<string | null>(null);
+	/** Speeds in percent that the playing media offers; null when any speed works. */
+	speeds = $state.raw<number[] | null>(null);
+	/** The bars in playing order, repeats included (for the sync editor). */
+	played = $state.raw<PlayedBar[]>([]);
 
 	#options: PlayerOptions;
 	#unsubscribe: (() => void)[] = [];
@@ -156,12 +221,32 @@ export class TabPlayer {
 	/** The tracks `mixer` was last read for, in its order. */
 	#mixed: alphaTab.model.Track[] = [];
 	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
+	#audio: AudioSource[] = [];
+	/** The audio bytes the loaded file carries (Guitar Pro 8), if any. */
+	#builtinAudio: Uint8Array | null = null;
+	/** The loaded file's own sync points, put back whenever an attached source stops playing. */
+	#fileSync: FlatPoint[] = [];
+	/** The real audio playing, and whether it is ready; alphaTab's player and whether it is. */
+	#media: Media | null = null;
+	#mediaReady = false;
+	#mediaUrl: string | null = null;
+	#playerReady = false;
+	#ticker: ReturnType<typeof setInterval> | null = null;
+	/** Set while alphaTab must not move the playing media (sync points changing mid-play). */
+	#holdMedia = false;
+	/** The source that failed to play; the synth stands in until another is chosen. */
+	#failed: SourceKey | null = null;
+	/** The cursor to restore once a new source is ready. */
+	#resumeTick: number | null = null;
 
 	constructor(options: PlayerOptions) {
 		this.#options = options;
 		this.state = { ...options.state };
 		this.preferences = { ...options.preferences };
+		this.#audio = options.audio;
+		this.sources = this.#sourceOptions();
 		const { element, viewport } = options;
+		const initial = this.#targetSource();
 
 		this.api = new alphaTab.AlphaTabApi(element, {
 			core: { fontDirectory: FONT_DIRECTORY, logLevel: alphaTab.LogLevel.Warning },
@@ -175,7 +260,10 @@ export class TabPlayer {
 				scale: this.preferences.zoom / 100
 			},
 			player: {
-				playerMode: alphaTab.PlayerMode.EnabledSynthesizer,
+				playerMode:
+					initial === 'synth'
+						? alphaTab.PlayerMode.EnabledSynthesizer
+						: alphaTab.PlayerMode.EnabledExternalMedia,
 				soundFont: SOUNDFONT,
 				scrollElement: viewport,
 				scrollMode: alphaTab.ScrollMode.Continuous,
@@ -194,11 +282,23 @@ export class TabPlayer {
 			if (event.total > 0) this.status.soundFont = Math.min(1, event.loaded / event.total);
 		});
 		onEvent(api.playerReady, () => {
+			this.#playerReady = true;
+			if (this.source !== 'synth') {
+				this.#connect();
+				return;
+			}
 			this.status.audio = 'ready';
 			this.status.soundFont = 1;
 			this.#applyPlayback();
+			this.#resume();
 		});
-		on(api.midiLoaded, () => this.#applyMix());
+		on(api.midiLoaded, () => {
+			this.played = this.#readPlayed();
+			this.#applyMix();
+			// The new MIDI took the sync points the score had; now the bar order is
+			// known, the attached source's can be checked against it.
+			if (this.#attached()) queueMicrotask(() => this.#refreshSync());
+		});
 		on(api.playerStateChanged, (event) => {
 			this.status.playback =
 				event.state === alphaTab.synth.PlayerState.Playing
@@ -237,6 +337,9 @@ export class TabPlayer {
 			() => window.removeEventListener('mouseup', release),
 			() => element.removeEventListener('dblclick', doubleClick)
 		);
+
+		this.source = initial;
+		if (initial !== 'synth') this.#openMedia(initial);
 	}
 
 	/** The loaded score; null until `load`. */
@@ -253,6 +356,15 @@ export class TabPlayer {
 			this.fail('alphaTab could not read this file.');
 			return;
 		}
+		this.#fileSync = score.exportFlatSyncPoints();
+		const builtin = score.backingTrack?.rawAudioFile ?? null;
+		if ((builtin === null) !== (this.#builtinAudio === null)) {
+			this.#builtinAudio = builtin;
+			this.sources = this.#sourceOptions();
+		}
+		this.#builtinAudio = builtin;
+		this.#switch();
+		if (this.#attached()) score.applyFlatSyncPoints(this.#attachedSync());
 		this.#readScore(score);
 		applyNotation(score, this.state.notation);
 		this.api.renderScore(score, [this.state.track]);
@@ -292,6 +404,7 @@ export class TabPlayer {
 	destroy(): void {
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		this.#unsubscribe = [];
+		this.#closeMedia();
 		this.api.destroy();
 	}
 
@@ -363,8 +476,9 @@ export class TabPlayer {
 
 	// Speed, pitch, clicks, volume
 
+	/** The speed in percent, as near as the playing media offers (YouTube has a few rates). */
 	setSpeed(percent: number): void {
-		this.state.speed = clampWhole(percent, SPEED_LIMITS);
+		this.state.speed = this.#snapSpeed(clampWhole(percent, SPEED_LIMITS));
 		this.api.playbackSpeed = this.state.speed / 100;
 		this.#options.saveState({ speed: this.state.speed });
 	}
@@ -375,22 +489,115 @@ export class TabPlayer {
 		this.#options.saveState({ pitch: this.state.pitch });
 	}
 
+	/** Metronome and count-in are the synthesizer's: with real audio they wait for it. */
 	setMetronome(on: boolean): void {
 		this.preferences.metronome = on;
-		this.api.metronomeVolume = on ? CLICK_VOLUME : 0;
+		if (this.onSynth) this.api.metronomeVolume = on ? CLICK_VOLUME : 0;
 		this.#options.savePreferences({ metronome: on });
 	}
 
 	setCountIn(on: boolean): void {
 		this.preferences.countIn = on;
-		this.api.countInVolume = on ? CLICK_VOLUME : 0;
+		if (this.onSynth) this.api.countInVolume = on ? CLICK_VOLUME : 0;
 		this.#options.savePreferences({ countIn: on });
 	}
 
+	/** The synthesizer's volume (the mixer's master). */
 	setMasterVolume(percent: number): void {
 		this.preferences.masterVolume = clampWhole(percent, VOLUME_LIMITS);
-		this.api.masterVolume = this.preferences.masterVolume / 100;
+		if (this.onSynth) this.api.masterVolume = this.preferences.masterVolume / 100;
 		this.#options.savePreferences({ masterVolume: this.preferences.masterVolume });
+	}
+
+	/** The volume of real audio. */
+	setAudioVolume(percent: number): void {
+		this.preferences.audioVolume = clampWhole(percent, VOLUME_LIMITS);
+		if (!this.onSynth) this.api.masterVolume = this.preferences.audioVolume / 100;
+		this.#options.savePreferences({ audioVolume: this.preferences.audioVolume });
+	}
+
+	// Sources
+
+	/** Whether the synthesizer plays (the mixer, pitch, metronome and count-in apply). */
+	get onSynth(): boolean {
+		return this.source === 'synth';
+	}
+
+	/** The attached source playing, whose sync points can be edited; null otherwise. */
+	get syncSource(): AudioSource | null {
+		const source = this.source;
+		return this.sources.find((option) => option.key === source)?.audio ?? null;
+	}
+
+	/** Chooses what plays, and remembers it. A source that failed gets another try. */
+	setSource(key: SourceKey): void {
+		if (!this.sources.some((option) => option.key === key)) return;
+		this.sourceNotice = null;
+		this.#failed = null;
+		if (key !== this.state.source) {
+			this.state.source = key;
+			this.#options.saveState({ source: key });
+		}
+		this.#switch();
+	}
+
+	/** The page's list of attached sources changed (attached, renamed, removed). */
+	setAudio(audio: AudioSource[]): void {
+		// Sync points edited here are newer than the page's copy, which may predate their save.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, not state
+		const local = new Map(this.#audio.map((entry) => [entry.id, entry.sync]));
+		this.#audio = audio.map((entry) => ({ ...entry, sync: local.get(entry.id) ?? entry.sync }));
+		this.sources = this.#sourceOptions();
+		this.#switch();
+	}
+
+	/** While on (the editor is open), the synth plays; off, the chosen source again. */
+	useSynthOnly(on: boolean): void {
+		if (on === this.synthOnly) return;
+		this.synthOnly = on;
+		this.#switch();
+	}
+
+	/** Replaces the playing attached source's sync points: the cursor follows at once. */
+	setSync(points: SyncPoint[]): void {
+		const audio = this.syncSource;
+		if (!audio) return;
+		this.#audio = this.#audio.map((entry) =>
+			entry.id === audio.id ? { ...entry, sync: points } : entry
+		);
+		this.sources = this.#sourceOptions();
+		this.#refreshSync();
+		this.#options.saveSync?.(audio.id, points);
+	}
+
+	/**
+	 * "This bar starts now": the barline nearest the cursor starts at the audio's
+	 * current time (`bar1`: bar 1 does). Points out of order with it go.
+	 */
+	markBar(bar1 = false): void {
+		const audio = this.syncSource;
+		const media = this.#media;
+		if (!audio || !media || this.status.audio !== 'ready') return;
+		const target = bar1 ? this.played[0] : nearestBarStart(this.played, this.api.tickPosition);
+		if (!target) return;
+		const point = { bar: target.bar, occurrence: target.occurrence, time: media.time };
+		this.setSync(placePoint(audio.sync, point, this.played));
+	}
+
+	/**
+	 * Runs `build` with the file's own sync points on the score, for exports
+	 * that write them (Guitar Pro).
+	 */
+	withFileSyncPoints<T>(build: () => T): T {
+		const score = this.score;
+		if (!score || !this.#attached()) return build();
+		const current = score.exportFlatSyncPoints();
+		score.applyFlatSyncPoints(this.#fileSync);
+		try {
+			return build();
+		} finally {
+			score.applyFlatSyncPoints(current);
+		}
 	}
 
 	// View
@@ -533,14 +740,270 @@ export class TabPlayer {
 		this.#trackLookup = trackLookup(this.state.track);
 	}
 
-	/** Speed, clicks and volume: settings of the synthesizer, applied once it is ready. */
+	/** Speed, clicks and volume, applied once the player (and real audio) is ready. */
 	#applyPlayback(): void {
+		const synth = this.onSynth;
 		this.api.playbackSpeed = this.state.speed / 100;
-		this.api.masterVolume = this.preferences.masterVolume / 100;
-		this.api.metronomeVolume = this.preferences.metronome ? CLICK_VOLUME : 0;
-		this.api.countInVolume = this.preferences.countIn ? CLICK_VOLUME : 0;
+		this.api.masterVolume =
+			(synth ? this.preferences.masterVolume : this.preferences.audioVolume) / 100;
+		this.api.metronomeVolume = synth && this.preferences.metronome ? CLICK_VOLUME : 0;
+		this.api.countInVolume = synth && this.preferences.countIn ? CLICK_VOLUME : 0;
 		this.api.isLooping = this.looping;
 		this.#applyMix();
+	}
+
+	// Sources: internals
+
+	#sourceOptions(): SourceOption[] {
+		const attached = this.#audio.map((audio): SourceOption => ({
+			key: audioKey(audio.id),
+			label: audio.label,
+			kind: audio.kind,
+			audio
+		}));
+		return [SYNTH, ...(this.#builtinAudio ? [BUILTIN] : []), ...attached];
+	}
+
+	/** What should play: the chosen source while it can, the synth otherwise. */
+	#targetSource(): SourceKey {
+		const chosen = this.state.source;
+		if (this.synthOnly || chosen === this.#failed) return 'synth';
+		return this.sources.some((option) => option.key === chosen) ? chosen : 'synth';
+	}
+
+	/** Whether an attached source plays (its sync points are on the score). */
+	#attached(): boolean {
+		return this.source.startsWith('audio:');
+	}
+
+	/** The playing attached source's sync points, as alphaTab takes them. */
+	#attachedSync(): FlatPoint[] {
+		return flatSyncPoints(this.syncSource?.sync ?? [], this.played);
+	}
+
+	/** Moves playback to the source that should play, keeping the cursor where it is. */
+	#switch(): void {
+		const target = this.#targetSource();
+		if (target === this.source) return;
+		if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
+		this.#resumeTick = this.api.tickPosition;
+		this.#closeMedia();
+		this.source = target;
+		const score = this.score;
+		if (target === 'synth') {
+			score?.applyFlatSyncPoints(this.#fileSync);
+			this.#setMode(alphaTab.PlayerMode.EnabledSynthesizer);
+			return;
+		}
+		score?.applyFlatSyncPoints(this.#attached() ? this.#attachedSync() : this.#fileSync);
+		if (!this.#setMode(alphaTab.PlayerMode.EnabledExternalMedia)) {
+			// The same player follows another media: the old one's handler goes,
+			// the new sync points apply, and the media connects once ready.
+			this.status.audio = 'loading';
+			if (score) this.api.updateSyncPoints();
+		}
+		this.#openMedia(target);
+	}
+
+	/** Switches alphaTab's player; false when it is in that mode already. */
+	#setMode(mode: alphaTab.PlayerMode): boolean {
+		const settings = this.api.settings.player;
+		if (settings.playerMode === mode) return false;
+		this.#playerReady = false;
+		this.status.audio = 'loading';
+		if (mode === alphaTab.PlayerMode.EnabledSynthesizer) this.status.soundFont = 0;
+		else {
+			// The new player takes these over; the synthesizer's clicks have no place there.
+			this.api.metronomeVolume = 0;
+			this.api.countInVolume = 0;
+		}
+		settings.playerMode = mode;
+		this.api.updateSettings();
+		return true;
+	}
+
+	#openMedia(key: SourceKey): void {
+		const events: MediaEvents = {
+			onready: () => {
+				if (this.#media !== media) return;
+				this.#mediaReady = true;
+				this.#connect();
+			},
+			onplay: () => {
+				if (this.#media !== media || this.status.audio !== 'ready') return;
+				if (this.api.playerState !== alphaTab.synth.PlayerState.Playing) this.api.play();
+			},
+			onpause: () => {
+				if (this.#media !== media) return;
+				if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
+			},
+			onerror: (message) => {
+				if (this.#media !== media) return;
+				this.sourceNotice = `${message} The synth plays instead.`;
+				this.#failed = key;
+				this.#switch();
+			},
+			onrate: (rate) => {
+				if (this.#media === media && Math.round(rate * 100) !== this.state.speed) {
+					this.setSpeed(rate * 100);
+				}
+			}
+		};
+		const media = this.#createMedia(key, events);
+		this.#media = media;
+		this.#mediaReady = false;
+	}
+
+	#createMedia(key: SourceKey, events: MediaEvents): Media {
+		if (key === 'builtin') {
+			this.#mediaUrl = URL.createObjectURL(
+				new Blob([this.#builtinAudio as Uint8Array<ArrayBuffer>])
+			);
+			return new AudioFileMedia(this.#mediaUrl, events);
+		}
+		const audio = this.sources.find((option) => option.key === key)?.audio;
+		if (audio?.kind === 'youtube' && audio.videoId) {
+			return this.#options.youtube(audio.videoId, events);
+		}
+		return new AudioFileMedia(this.#options.audioHref(audio!), events);
+	}
+
+	#closeMedia(): void {
+		this.#stopTicker();
+		const output = this.#externalOutput();
+		if (output) output.handler = undefined;
+		this.#media?.destroy();
+		this.#media = null;
+		this.#mediaReady = false;
+		if (this.#mediaUrl) URL.revokeObjectURL(this.#mediaUrl);
+		this.#mediaUrl = null;
+		this.speeds = null;
+		this.status.mediaTime = 0;
+		this.status.mediaRate = 1;
+	}
+
+	/** alphaTab's external-media output; null in the synthesizer's mode. */
+	#externalOutput(): alphaTab.synth.IExternalMediaSynthOutput | null {
+		if (this.api.actualPlayerMode !== alphaTab.PlayerMode.EnabledExternalMedia) return null;
+		return (this.api.player?.output as alphaTab.synth.IExternalMediaSynthOutput) ?? null;
+	}
+
+	/** Hands the media to alphaTab once both are ready; playback can start then. */
+	#connect(): void {
+		const media = this.#media;
+		const output = this.#externalOutput();
+		if (!media || !output || !this.#mediaReady || !this.#playerReady) return;
+		output.handler = this.#handler(media);
+		this.speeds = media.rates?.map((rate) => Math.round(rate * 100)) ?? null;
+		this.status.audio = 'ready';
+		const speed = this.#snapSpeed(this.state.speed);
+		if (speed !== this.state.speed) this.setSpeed(speed);
+		this.#applyPlayback();
+		this.#resume();
+	}
+
+	/** alphaTab's side of the media: it plays, pauses, seeks and sets rate and volume. */
+	#handler(media: Media): alphaTab.synth.IExternalMediaHandler {
+		const status = this.status;
+		const hold = () => this.#holdMedia;
+		return {
+			get backingTrackDuration() {
+				return media.duration;
+			},
+			get playbackRate() {
+				return media.rate;
+			},
+			set playbackRate(value) {
+				media.rate = value;
+				status.mediaRate = media.rate;
+			},
+			get masterVolume() {
+				return media.volume;
+			},
+			set masterVolume(value) {
+				media.volume = value;
+			},
+			seekTo(time) {
+				if (hold()) return;
+				media.seek(time);
+				status.mediaTime = Math.round(Math.max(0, time));
+			},
+			play: () => {
+				media.play();
+				this.#startTicker(media);
+			},
+			pause: () => {
+				media.pause();
+				this.#stopTicker();
+			}
+		};
+	}
+
+	/** While real audio plays, alphaTab follows its position. */
+	#startTicker(media: Media): void {
+		this.#stopTicker();
+		this.#ticker = setInterval(() => {
+			const output = this.#externalOutput();
+			if (!output || this.#media !== media) return;
+			const time = media.time;
+			output.updatePosition(time);
+			this.status.mediaTime = Math.round(time);
+		}, POSITION_INTERVAL);
+	}
+
+	#stopTicker(): void {
+		if (this.#ticker !== null) clearInterval(this.#ticker);
+		this.#ticker = null;
+	}
+
+	/**
+	 * The cursor back where it was before the source changed. Real audio moves
+	 * to the cursor too, so it starts at bar 1 (past any intro), not at 0:00.
+	 */
+	#resume(): void {
+		const tick = this.#resumeTick;
+		this.#resumeTick = null;
+		if (!this.onSynth) this.#seekTick(tick ?? this.api.tickPosition);
+		else if (tick !== null && tick > 0) this.#seekTick(tick);
+	}
+
+	#snapSpeed(percent: number): number {
+		const rates = this.#media?.rates ?? null;
+		if (!rates) return percent;
+		return clampWhole(snapRate(percent / 100, rates) * 100, SPEED_LIMITS);
+	}
+
+	#readPlayed(): PlayedBar[] {
+		const lookups = this.api.tickCache?.masterBars ?? [];
+		return playedBars(
+			lookups.map((lookup) => ({
+				bar: lookup.masterBar.index,
+				start: lookup.start,
+				end: lookup.end
+			}))
+		);
+	}
+
+	/**
+	 * Puts the attached source's sync points on the score and has alphaTab use
+	 * them. While the audio plays it keeps playing and the cursor moves to it;
+	 * paused, the audio moves to where the cursor is.
+	 */
+	#refreshSync(): void {
+		const score = this.score;
+		if (!score || !this.#attached()) return;
+		const points = this.#attachedSync();
+		if (sameFlatPoints(points, score.exportFlatSyncPoints())) return;
+		score.applyFlatSyncPoints(points);
+		const playing = this.api.playerState === alphaTab.synth.PlayerState.Playing;
+		this.#holdMedia = playing;
+		try {
+			this.api.updateSyncPoints();
+		} finally {
+			this.#holdMedia = false;
+		}
+		const media = this.#media;
+		if (playing && media) this.#externalOutput()?.updatePosition(media.time);
 	}
 
 	/** Per-track volume, mute, solo and pitch: reset whenever alphaTab loads new MIDI. */

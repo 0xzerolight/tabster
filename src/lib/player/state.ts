@@ -1,12 +1,18 @@
 // What the player remembers, saved on the server (single-user, so every
-// browser sees the same): per tab, the shown track, speed, pitch and notation;
-// globally, the player preferences. Shared by the server (validation, storage)
-// and the browser (defaults, limits). To remember something new, add a field
-// to the interface, its default and its rule below: storage is a JSON
-// document, so no migration is needed.
+// browser sees the same): per tab, the shown track, speed, pitch, notation
+// and audio source; globally, the player preferences. Shared by the server
+// (validation, storage) and the browser (defaults, limits). To remember
+// something new, add a field to the interface, its default and its rule
+// below: storage is a JSON document, so no migration is needed.
 
 export type Notation = 'tab' | 'score' | 'both';
 export type Layout = 'page' | 'horizontal';
+
+/**
+ * What plays: the synthesizer, the audio a Guitar Pro 8 file carries, or an
+ * attached audio source by its id.
+ */
+export type SourceKey = 'synth' | 'builtin' | `audio:${number}`;
 
 export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
 export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
@@ -28,6 +34,8 @@ export interface TabState {
 	pitch: number;
 	/** Tablature, standard notation ("sheet"), or both. */
 	notation: Notation;
+	/** The chosen audio source; the synthesizer plays while it is missing or failing. */
+	source: SourceKey;
 }
 
 /** Global player preferences: `GET/PATCH /api/preferences/player`. */
@@ -39,16 +47,25 @@ export interface PlayerPreferences {
 	zoom: number;
 	/** Master volume in percent. */
 	masterVolume: number;
+	/** The volume of real audio (attached or in the file) in percent. */
+	audioVolume: number;
 }
 
-export const DEFAULT_TAB_STATE: TabState = { track: 0, speed: 100, pitch: 0, notation: 'tab' };
+export const DEFAULT_TAB_STATE: TabState = {
+	track: 0,
+	speed: 100,
+	pitch: 0,
+	notation: 'tab',
+	source: 'synth'
+};
 
 export const DEFAULT_PREFERENCES: PlayerPreferences = {
 	metronome: false,
 	countIn: false,
 	layout: 'page',
 	zoom: 100,
-	masterVolume: 100
+	masterVolume: 100,
+	audioVolume: 100
 };
 
 /** Checks one field's value; `describe` completes "<field> must be ...". */
@@ -69,13 +86,24 @@ const oneOf = (values: readonly string[]): Rule => ({
 
 const flag: Rule = { check: (value) => typeof value === 'boolean', describe: 'true or false' };
 
+const SOURCE_KEY = /^(synth|builtin|audio:[1-9]\d{0,15})$/;
+
+const sourceKey: Rule = {
+	check: (value) => typeof value === 'string' && SOURCE_KEY.test(value),
+	describe: '"synth", "builtin" or "audio:<id>"'
+};
+
+/** The key of an attached audio source. */
+export const audioKey = (id: number): SourceKey => `audio:${id}`;
+
 export type Rules<T> = { readonly [K in keyof T]: Rule };
 
 export const TAB_STATE_RULES: Rules<TabState> = {
 	track: whole(0, MAX_TRACK_INDEX),
 	speed: whole(SPEED_LIMITS.min, SPEED_LIMITS.max),
 	pitch: whole(PITCH_LIMITS.min, PITCH_LIMITS.max),
-	notation: oneOf(NOTATIONS)
+	notation: oneOf(NOTATIONS),
+	source: sourceKey
 };
 
 export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
@@ -83,7 +111,8 @@ export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
 	countIn: flag,
 	layout: oneOf(LAYOUTS),
 	zoom: whole(ZOOM_LIMITS.min, ZOOM_LIMITS.max),
-	masterVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max)
+	masterVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
+	audioVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max)
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

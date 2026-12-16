@@ -10,14 +10,24 @@
 		open: boolean;
 		ontoggle: () => void;
 		onclose: () => void;
+		/** While audio other than the synth plays: the mixer has nothing to mix. */
+		disabled?: boolean;
 	}
 
-	let { player, open, ontoggle, onclose }: Props = $props();
+	let { player, open, ontoggle, onclose, disabled = false }: Props = $props();
 
 	let soloed = $derived(player.mixer.some((mix) => mix.solo));
 </script>
 
-<Popover title="Mixer" {open} {ontoggle} {onclose} align="end" hint="Mixer">
+<Popover
+	title="Mixer"
+	{open}
+	{ontoggle}
+	{onclose}
+	{disabled}
+	align="end"
+	hint={disabled ? 'Mixer (synth only)' : 'Mixer'}
+>
 	{#snippet button()}Mixer{/snippet}
 	<table>
 		<tbody>

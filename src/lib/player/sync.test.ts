@@ -12,6 +12,7 @@ import {
 	playedBars,
 	readSync,
 	removePoint,
+	sameFlatPoints,
 	syncKey
 } from './sync';
 
@@ -157,5 +158,12 @@ describe('flatSyncPoints', () => {
 		).toEqual([flat(0, 0, 0), flat(2, 0, 5000), flat(3, 0, 12_000)]);
 		// A first point at 0:00 leaves no room for the assumed bar 1.
 		expect(flatSyncPoints([point(1, 0, 0)], played)).toEqual([flat(1, 0, 0)]);
+	});
+
+	it('compares lists in any order and field order', () => {
+		const exported = { barIndex: 2, barOccurence: 0, barPosition: 0, millisecondOffset: 4000 };
+		expect(sameFlatPoints([flat(0, 0, 0), flat(2, 0, 4000)], [exported, flat(0, 0, 0)])).toBe(true);
+		expect(sameFlatPoints([flat(0, 0, 0)], [flat(0, 0, 1)])).toBe(false);
+		expect(sameFlatPoints([flat(0, 0, 0)], [])).toBe(false);
 	});
 });

@@ -7,6 +7,7 @@
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import TabPlayerView from '#lib/components/TabPlayerView.svelte';
 	import { artistHref } from '#lib/links.js';
+	import type { AudioSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -38,6 +39,12 @@
 		extension={data.extension}
 		state={data.state}
 		preferences={data.preferences}
+		audio={data.audio}
+		audioHref={(audio: AudioSource) =>
+			resolve('/api/tabs/[id]/audio/[audioId]/file', {
+				id: String(audio.tabId),
+				audioId: String(audio.id)
+			})}
 		owner={{
 			draft: data.draft,
 			artistHref: data.tab.artist ? artistHref(data.tab.artist) : null
