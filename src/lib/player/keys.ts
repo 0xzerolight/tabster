@@ -2,8 +2,7 @@
 // (plus exact Shift/Alt) to an action name; the page maps action names to what
 // they do. To add a key, add a binding here and handle its action on the page.
 // E opens the tab editor, whose own keys (#lib/editor/keys.ts) take precedence
-// while it is open (Up and Down move between strings there). Kept free for
-// later stages: Alt+L.
+// while it is open (Up and Down move between strings there).
 
 export type PlayerAction =
 	| 'playPause'
@@ -22,6 +21,7 @@ export type PlayerAction =
 	| 'countIn'
 	| 'metronome'
 	| 'print'
+	| 'legend'
 	| 'notation'
 	| 'editor'
 	| 'close';
@@ -58,6 +58,7 @@ export const PLAYER_KEYS: readonly KeyBinding[] = [
 	{ key: 'n', action: 'metronome', label: 'N' },
 	{ key: 'n', shift: true, action: 'notation', label: 'Shift+N' },
 	{ key: 'p', action: 'print', label: 'P' },
+	{ key: 'l', alt: true, action: 'legend', label: 'Alt+L' },
 	{ key: 'e', action: 'editor', label: 'E' },
 	{ key: 'Escape', inFields: true, action: 'close', label: 'Esc' }
 ];

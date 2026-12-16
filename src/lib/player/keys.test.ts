@@ -38,6 +38,8 @@ describe('bindingFor', () => {
 		expect(action('n')).toBe('metronome');
 		expect(action('N', { shiftKey: true })).toBe('notation');
 		expect(action('p')).toBe('print');
+		expect(action('l', { altKey: true })).toBe('legend');
+		expect(action('¬', { altKey: true, code: 'KeyL' })).toBe('legend');
 		expect(action('e')).toBe('editor');
 		expect(action('Escape')).toBe('close');
 	});
@@ -51,10 +53,6 @@ describe('bindingFor', () => {
 		expect(action('p', { ctrlKey: true })).toBeUndefined();
 		expect(action('p', { metaKey: true })).toBeUndefined();
 		expect(action(' ', { ctrlKey: true })).toBeUndefined();
-	});
-
-	it('leaves Alt+L free for later tools', () => {
-		expect(action('l', { altKey: true })).toBeUndefined();
 	});
 
 	it('repeats cursor moves on a held key, but not toggles', () => {

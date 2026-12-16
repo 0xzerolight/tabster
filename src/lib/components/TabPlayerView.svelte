@@ -7,6 +7,7 @@
 	import type { ResolvedPathname } from '$app/types';
 	import AudioDialog from '#lib/components/AudioDialog.svelte';
 	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
+	import DrumLegend from '#lib/components/DrumLegend.svelte';
 	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
 	import Mixer from '#lib/components/Mixer.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
@@ -93,7 +94,7 @@
 	/** Where a YouTube video shows while it is the source. */
 	let video: HTMLDivElement;
 
-	type Panel = 'tracks' | 'speed' | 'mixer' | 'download' | 'source' | EditorPanel;
+	type Panel = 'tracks' | 'speed' | 'mixer' | 'download' | 'source' | 'legend' | EditorPanel;
 	let panel = $state<Panel | null>(null);
 	const toggle = (name: Panel) => (panel = panel === name ? null : name);
 	const close = () => (panel = null);
@@ -238,6 +239,11 @@
 		if (current) untrack(() => current.paint(readPaperColours(viewport)));
 	});
 
+	// The drum legend goes with the drum track it was opened on.
+	$effect(() => {
+		if (panel === 'legend' && player && !player.tracks[player.state.track]?.isPercussion) close();
+	});
+
 	// The editor's caret follows the shown track.
 	$effect(() => {
 		const track = player?.state.track;
@@ -297,6 +303,10 @@
 				return current.toggleNotation();
 			case 'print':
 				return current.print();
+			// The drum legend is there while a drum track is shown.
+			case 'legend':
+				if (!current.tracks[track]?.isPercussion) return;
+				return toggle('legend');
 			case 'editor':
 				return void session?.toggle();
 			case 'close':
@@ -412,6 +422,14 @@
 					ontoggle={() => toggle('tracks')}
 					onclose={close}
 				/>
+				{#if player.tracks[player.state.track]?.isPercussion}
+					<DrumLegend
+						{player}
+						open={panel === 'legend'}
+						ontoggle={() => toggle('legend')}
+						onclose={close}
+					/>
+				{/if}
 				<div class="segmented" role="group" aria-label="Notation">
 					{#each ['tab', 'score', 'both'] as const as notation (notation)}
 						<button
@@ -855,6 +873,8 @@
 
 	.viewport {
 		position: relative;
+		/* alphaTab's cursor sits at z-index 1000: keep it under the panels. */
+		isolation: isolate;
 		flex: 1;
 		min-height: 0;
 		overflow: auto;

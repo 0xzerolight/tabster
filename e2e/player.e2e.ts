@@ -310,6 +310,61 @@ test('switching the track redraws it, drums included', async ({ page, request })
 	await page.keyboard.press('Space');
 });
 
+test('Alt+L and the Legend button show the drum legend of a drum track', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const legend = page.getByRole('dialog', { name: 'Drum legend' });
+	await expect(page.getByRole('button', { name: 'Legend' })).toHaveCount(0);
+	await page.keyboard.press('Alt+l');
+	await expect(legend).toHaveCount(0);
+
+	await redraw(page, async () => {
+		await page.keyboard.press('t');
+		await page
+			.getByRole('dialog', { name: 'Tracks' })
+			.getByRole('button', { name: /Drums/ })
+			.click();
+	});
+	await page.keyboard.press('Alt+l');
+	await expect(legend).toBeVisible();
+	const pieces = legend.getByRole('listitem');
+	await expect(pieces).toHaveText([
+		/Crash medium \(hit\)\s*Above the staff/,
+		/Hi-Hat \(closed\)\s*Above the staff/,
+		/Snare \(hit\)\s*2nd space from the top/,
+		/Kick \(hit\)\s*Bottom line/
+	]);
+	// Each piece is drawn on a small staff, in alphaTab's music font.
+	await expect(pieces.first().locator('svg line')).toHaveCount(5);
+	expect(
+		await pieces
+			.first()
+			.locator('text')
+			.evaluate((element) => getComputedStyle(element).fontFamily)
+	).toContain('alphaTab');
+	await page.keyboard.press('Alt+l');
+	await expect(legend).toBeHidden();
+	await page.getByRole('button', { name: 'Legend' }).click();
+	await expect(legend).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(legend).toBeHidden();
+
+	// Back on a guitar track the legend goes.
+	await page.getByRole('button', { name: 'Legend' }).click();
+	await redraw(page, async () => {
+		await page.getByRole('button', { name: 'Track: Drums' }).click();
+		await page
+			.getByRole('dialog', { name: 'Tracks' })
+			.getByRole('button', { name: /Bass/ })
+			.click();
+	});
+	await expect(legend).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Legend' })).toHaveCount(0);
+});
+
 test('switches between tab, sheet and both', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
