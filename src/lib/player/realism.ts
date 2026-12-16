@@ -17,6 +17,7 @@
 // (synth-export.ts), so it imports alphaTab's core module, as that does.
 
 import * as alphaTab from '@coderline/alphatab/core';
+import { rewriteBends } from './bends';
 
 type Beat = alphaTab.model.Beat;
 type Note = alphaTab.model.Note;
@@ -33,7 +34,7 @@ export type VariantTable = Readonly<Record<number, Readonly<Partial<Record<Techn
 export const RINGING_PROGRAMS: ReadonlySet<number> = new Set([24, 25, 26, 27]);
 
 /** A note-on traced back to the note it plays, in one pass of its bar. */
-interface Played {
+export interface Played {
 	note: Note;
 	beat: Beat;
 	bar: BarLookup;
@@ -74,6 +75,15 @@ function rewriteEvents(
 	lookup: alphaTab.midi.MidiTickLookup,
 	variants: VariantTable
 ): MidiEvent[] {
+	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
+	for (const event of events) {
+		if (!(event instanceof alphaTab.midi.NoteOnEvent) || event.noteVelocity === 0) continue;
+		const track = owners.get(event.channel);
+		const played = track && find(lookup, track, event.tick - tickShift, event.noteKey);
+		if (played) traced.set(event, played);
+	}
+	rewriteBends(events, traced, tickShift);
+
 	const programs = new Map<number, number>();
 	const banks = new Map<number, number>();
 	/** Bank and program to switch to around a note-on, by its index. */
@@ -87,8 +97,7 @@ function rewriteEvents(
 		} else if (event instanceof alphaTab.midi.ControlChangeEvent) {
 			banks.set(event.channel, bankAfter(banks.get(event.channel) ?? 0, event));
 		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
-			const track = owners.get(event.channel);
-			const played = track && find(lookup, track, event.tick - tickShift, event.noteKey);
+			const played = traced.get(event);
 			if (!played) return;
 			const program = programs.get(event.channel) ?? 0;
 			const technique = techniqueOf(played.note);

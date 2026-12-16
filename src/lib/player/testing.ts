@@ -1,0 +1,125 @@
+// Helpers for the tests of the player's MIDI (realism.ts, bends.ts): the MIDI
+// alphaTab's player makes for a one-track alphaTex tab, rewritten as playback
+// rewrites it, and what the synthesizer then plays.
+
+import * as alphaTab from '@coderline/alphatab';
+import { BEND_CENTRE, SEMITONE } from './bends';
+import { rewriteMidi, type VariantTable } from './realism';
+
+export const VARIANTS: VariantTable = {
+	25: { palmMute: 101, dead: 102, harmonic: 103 },
+	27: { palmMute: 101, dead: 102, harmonic: 103 },
+	30: { palmMute: 101, dead: 102, harmonic: 103 }
+};
+
+/** A quarter note, in MIDI ticks. */
+export const Q = 960;
+
+/** The player's MIDI for a one-track guitar tab, rewritten. */
+export function rewrittenMidi(
+	program: number,
+	notes: string,
+	{ variants = VARIANTS, bank = 0, tempo = 120 } = {}
+): alphaTab.midi.MidiFile {
+	const tex = `\\tempo ${tempo}
+\\track "Guitar" { instrument ${program} bank ${bank} }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+${notes}`;
+	const settings = new alphaTab.Settings();
+	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
+	const midi = new alphaTab.midi.MidiFile();
+	const generator = new alphaTab.midi.MidiFileGenerator(
+		score,
+		settings,
+		new alphaTab.midi.AlphaSynthMidiFileHandler(midi)
+	);
+	generator.applyTranspositionPitches = false;
+	generator.generate();
+	rewriteMidi(midi, score, generator.tickLookup, variants);
+	return midi;
+}
+
+/** Each note as the synthesizer plays it: when, which key, with which bank and program, until when. */
+export function played(midi: alphaTab.midi.MidiFile) {
+	const banks = new Map<number, number>();
+	const programs = new Map<number, number>();
+	const notes: {
+		tick: number;
+		key: number;
+		bank: number;
+		program: number;
+		end: number;
+		channel: number;
+	}[] = [];
+	for (const event of midi.events) {
+		if (event instanceof alphaTab.midi.ProgramChangeEvent)
+			programs.set(event.channel, event.program);
+		else if (event instanceof alphaTab.midi.ControlChangeEvent) {
+			// As alphaTab's synthesizer reads bank selects: coarse alone, or coarse * 128 + fine.
+			const state = banks.get(event.channel) ?? 0;
+			const { BankSelectCoarse, BankSelectFine } = alphaTab.midi.ControllerType;
+			if (event.controller === BankSelectCoarse) banks.set(event.channel, 0x8000 | event.value);
+			if (event.controller === BankSelectFine) {
+				banks.set(event.channel, (state & 0x8000 ? (state & 127) << 7 : 0) | event.value);
+			}
+		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
+			notes.push({
+				tick: event.tick - midi.tickShift,
+				key: event.noteKey,
+				bank: (banks.get(event.channel) ?? 0) & 2047,
+				program: programs.get(event.channel) ?? 0,
+				end: -1,
+				channel: event.channel
+			});
+		} else if (event instanceof alphaTab.midi.NoteEvent) {
+			const open = notes.find(
+				(note) => note.end < 0 && note.channel === event.channel && note.key === event.noteKey
+			);
+			if (open) open.end = event.tick - midi.tickShift;
+		}
+	}
+	return notes;
+}
+
+/**
+ * The pitches (in semitones, to the hundredth) of the notes sounding at a
+ * tick, lowest first, as alphaTab's synthesizer tunes them: each note-on's key
+ * moved by the latest per-note bend of its channel and key, which a note-off
+ * of that key clears.
+ */
+export function pitchesAt(midi: alphaTab.midi.MidiFile, tick: number): number[] {
+	const lane = (channel: number, key: number) => `${channel}:${key}`;
+	const wheels = new Map<string, number>();
+	const sounding: { channel: number; key: number }[] = [];
+	for (const event of midi.events) {
+		if (event.tick - midi.tickShift > tick) break;
+		if (event instanceof alphaTab.midi.NoteBendEvent) {
+			wheels.set(lane(event.channel, event.noteKey), event.value);
+		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
+			sounding.push({ channel: event.channel, key: event.noteKey });
+		} else if (event instanceof alphaTab.midi.NoteEvent) {
+			const index = sounding.findIndex(
+				(note) => note.channel === event.channel && note.key === event.noteKey
+			);
+			if (index >= 0) sounding.splice(index, 1);
+			wheels.delete(lane(event.channel, event.noteKey));
+		}
+	}
+	return sounding
+		.map((note) => {
+			const wheel = wheels.get(lane(note.channel, note.key)) ?? BEND_CENTRE;
+			return Math.round((note.key + (wheel - BEND_CENTRE) / SEMITONE) * 100) / 100;
+		})
+		.sort((a, b) => a - b);
+}
+
+/** The per-note bend events left on a channel and key. */
+export function bendsOn(midi: alphaTab.midi.MidiFile, channel: number, key: number) {
+	return midi.events.filter(
+		(event): event is alphaTab.midi.NoteBendEvent =>
+			event instanceof alphaTab.midi.NoteBendEvent &&
+			event.channel === channel &&
+			event.noteKey === key
+	);
+}

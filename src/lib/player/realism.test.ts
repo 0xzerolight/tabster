@@ -1,77 +1,9 @@
-import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { rewriteMidi, type VariantTable } from './realism';
+import { played, Q, rewrittenMidi, VARIANTS } from './testing';
 
-const VARIANTS: VariantTable = {
-	25: { palmMute: 101, dead: 102, harmonic: 103 },
-	27: { palmMute: 101, dead: 102, harmonic: 103 },
-	30: { palmMute: 101, dead: 102, harmonic: 103 }
-};
-
-/** A quarter note, in MIDI ticks. */
-const Q = 960;
-
-/** The MIDI alphaTab's player makes for a one-track tab, rewritten. */
-function rewritten(program: number, notes: string, variants = VARIANTS, bank = 0) {
-	const tex = `\\track "Guitar" { instrument ${program} bank ${bank} }
-\\staff { tabs }
-\\tuning (E4 B3 G3 D3 A2 E2)
-${notes}`;
-	const settings = new alphaTab.Settings();
-	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
-	const midi = new alphaTab.midi.MidiFile();
-	const generator = new alphaTab.midi.MidiFileGenerator(
-		score,
-		settings,
-		new alphaTab.midi.AlphaSynthMidiFileHandler(midi)
-	);
-	generator.applyTranspositionPitches = false;
-	generator.generate();
-	rewriteMidi(midi, score, generator.tickLookup, variants);
-	return played(midi);
-}
-
-/** Each note as the synthesizer plays it: when, which key, with which bank and program, until when. */
-function played(midi: alphaTab.midi.MidiFile) {
-	const banks = new Map<number, number>();
-	const programs = new Map<number, number>();
-	const notes: {
-		tick: number;
-		key: number;
-		bank: number;
-		program: number;
-		end: number;
-		channel: number;
-	}[] = [];
-	for (const event of midi.events) {
-		if (event instanceof alphaTab.midi.ProgramChangeEvent)
-			programs.set(event.channel, event.program);
-		else if (event instanceof alphaTab.midi.ControlChangeEvent) {
-			// As alphaTab's synthesizer reads bank selects: coarse alone, or coarse * 128 + fine.
-			const state = banks.get(event.channel) ?? 0;
-			const { BankSelectCoarse, BankSelectFine } = alphaTab.midi.ControllerType;
-			if (event.controller === BankSelectCoarse) banks.set(event.channel, 0x8000 | event.value);
-			if (event.controller === BankSelectFine) {
-				banks.set(event.channel, (state & 0x8000 ? (state & 127) << 7 : 0) | event.value);
-			}
-		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
-			notes.push({
-				tick: event.tick - midi.tickShift,
-				key: event.noteKey,
-				bank: (banks.get(event.channel) ?? 0) & 2047,
-				program: programs.get(event.channel) ?? 0,
-				end: -1,
-				channel: event.channel
-			});
-		} else if (event instanceof alphaTab.midi.NoteEvent) {
-			const open = notes.find(
-				(note) => note.end < 0 && note.channel === event.channel && note.key === event.noteKey
-			);
-			if (open) open.end = event.tick - midi.tickShift;
-		}
-	}
-	return notes;
-}
+/** Each note of a one-track tab as the synthesizer plays it, after the rewrite. */
+const rewritten = (program: number, notes: string, variants = VARIANTS, bank = 0) =>
+	played(rewrittenMidi(program, notes, { variants, bank }));
 
 const banksOf = (notes: { bank: number }[]) => notes.map((note) => note.bank);
 
