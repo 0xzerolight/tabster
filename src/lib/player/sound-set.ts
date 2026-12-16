@@ -1,7 +1,7 @@
 // Written by scripts/sounds/build.ts: do not edit.
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
-export const SOUNDFONT = '/sounds/tabster-d082d688.sf3';
+export const SOUNDFONT = '/sounds/tabster-5b7aaf19.sf3';
 
 /** The banks holding each program's technique sounds, which realism.ts switches to. */
 export const VARIANTS: Readonly<
@@ -12,8 +12,8 @@ export const VARIANTS: Readonly<
 	'26': { palmMute: 101, dead: 102, harmonic: 103 },
 	'27': { palmMute: 101, dead: 102, harmonic: 103 },
 	'28': { palmMute: 101, dead: 102, harmonic: 103 },
-	'29': { palmMute: 101, dead: 102, harmonic: 103 },
-	'30': { palmMute: 101, dead: 102, harmonic: 103 },
+	'29': { palmMute: 101, dead: 102 },
+	'30': { palmMute: 101, dead: 102 },
 	'31': { palmMute: 101, dead: 102 },
 	'32': { palmMute: 101, dead: 102, harmonic: 103 },
 	'33': { palmMute: 101, dead: 102, harmonic: 103 },

@@ -37,6 +37,7 @@ import {
 	ModulatorTransformTypes,
 	SampleTypes,
 	SoundBankLoader,
+	GeneratorLimits,
 	type BasicInstrumentZone,
 	type ModulatorSource,
 	type BasicZone,
@@ -102,9 +103,16 @@ export interface DrumPart {
 	chokes: number[][];
 }
 
-/** A playing technique's sound: the program's own samples, muffled and dying away fast. */
+/**
+ * A playing technique's sound: the program's own samples, the pick's attack
+ * bright, then muffled and dying away fast. (A zone's own lower cutoff stays.)
+ */
 export interface Muting {
-	/** The low-pass filter's cutoff in hertz (a zone's own lower cutoff stays). */
+	/** The low-pass filter's cutoff in hertz at the pick. */
+	open: number;
+	/** Seconds the filter takes to close, for a forte note (louder ones close faster). */
+	close: number;
+	/** The cutoff in hertz once closed. */
 	cutoff: number;
 	/** Seconds at full level first, so the pick's attack sounds before the string is choked. */
 	hold: number;
@@ -112,6 +120,18 @@ export interface Muting {
 	decay: number;
 	/** Seconds it takes once the note ends. */
 	release: number;
+	/** Decibels louder than the program's own sound. */
+	gain: number;
+}
+
+/** Harmonics: the program's own sound, filtered down to little more than the note's fundamental. */
+export interface Harmonic {
+	/** The low-pass filter's cutoff, in multiples of the note's frequency. */
+	ratio: number;
+	/** Decibels louder than the program's own sound. */
+	gain: number;
+	/** Programs whose harmonics play their own sound unfiltered, like a distorted guitar's squeal. */
+	plain: number[];
 }
 
 /** Technique sounds for some programs, in banks of their own (VARIANT_BANKS) that realism.ts switches to. */
@@ -119,8 +139,7 @@ export interface Variants {
 	programs: number[];
 	palmMute: Muting;
 	dead: Muting;
-	/** The program whose sound plays harmonics (General MIDI's Guitar Harmonics, 31). */
-	harmonic: number;
+	harmonic: Harmonic;
 }
 
 /** The banks of the technique sounds: banks no General MIDI, GS or XG file uses for a melodic program. */
@@ -151,6 +170,15 @@ const G = {
 	overridingRootKey: 58 as GeneratorType,
 	coarseTune: 51 as GeneratorType,
 	initialFilterFc: 8 as GeneratorType,
+	modEnvToPitch: 7 as GeneratorType,
+	modEnvToFilterFc: 11 as GeneratorType,
+	delayModEnv: 25 as GeneratorType,
+	attackModEnv: 26 as GeneratorType,
+	holdModEnv: 27 as GeneratorType,
+	decayModEnv: 28 as GeneratorType,
+	sustainModEnv: 29 as GeneratorType,
+	keynumToModEnvHold: 31 as GeneratorType,
+	keynumToModEnvDecay: 32 as GeneratorType,
 	holdVolEnv: 35 as GeneratorType,
 	decayVolEnv: 36 as GeneratorType,
 	sustainVolEnv: 37 as GeneratorType,
@@ -821,35 +849,87 @@ export async function build(
 
 const cents = (hertz: number) => Math.round(1200 * Math.log2(hertz / 8.176));
 const timecents = (seconds: number) => Math.round(1200 * Math.log2(seconds));
+const frequency = (key: number) => 440 * 2 ** ((key - 69) / 12);
 
-/** A zone's copy in another instrument or preset: every generator but the ones linking it to its sample or instrument. */
-function copyZone(from: BasicZone, to: BasicZone): void {
+/** The velocity alphaTab plays a forte note at, the most common. */
+const FORTE = 95;
+
+type PresetZone = BasicPreset['zones'][number];
+
+/** Generators that shape the filter and the envelopes, which a variant sets itself. */
+const SHAPING = [8, 11, ...Array.from({ length: 16 }, (_, i) => 25 + i)] as GeneratorType[];
+/** Generators that shape the filter, which a harmonic sets itself. */
+const FILTERING = [G.initialFilterFc, G.modEnvToFilterFc];
+
+/** A zone's copy in another instrument or preset: every generator but the ones linking it to its sample or instrument, and those left out. */
+function copyZone(from: BasicZone, to: BasicZone, leaveOut: readonly GeneratorType[] = []): void {
 	for (const generator of from.generators) {
 		if (generator.type === G.instrument || generator.type === G.sampleID) continue;
+		if (leaveOut.includes(generator.type)) continue;
 		to.setGenerator(generator.type, generator.value, false);
 	}
 	if (from.hasKeyRange) to.keyRange = { ...from.keyRange };
 	if (from.hasVelRange) to.velRange = { ...from.velRange };
 }
 
-/** An instrument's copy that plays its samples muffled and short; the samples are shared, so it costs no memory. */
+/**
+ * An instrument zone's copy for a variant of one preset zone: the preset's
+ * offsets of some generators (a synthesizer adds them to the instrument's)
+ * moved into it, as the variant preset leaves them out. Some presets rely on
+ * theirs, like Synth Bass 1, whose instrument waits 0.1 s before it sounds.
+ */
+function movedZone(
+	to: BasicInstrument,
+	preset: BasicPreset,
+	presetZone: PresetZone,
+	zone: BasicInstrumentZone,
+	moved: readonly GeneratorType[]
+): BasicInstrumentZone {
+	const copy = to.createZone(zone.sample);
+	copyZone(zone, copy);
+	const global = presetZone.instrument.globalZone;
+	for (const type of moved) {
+		const own = zone.getGenerator(type, global.getGenerator(type, GeneratorLimits[type].def));
+		const offset = presetZone.getGenerator(type, preset.globalZone.getGenerator(type, 0));
+		copy.setGenerator(type, own + offset, false);
+	}
+	return copy;
+}
+
+/**
+ * A preset zone's instrument copied to play its samples muffled and short;
+ * the samples are shared, so it costs no memory. The filter closes with the
+ * modulation envelope's attack: alphaTab's synthesizer moves an envelope only
+ * while it rises, so a falling one (its decay) would hold, then drop at once.
+ */
 function mutedInstrument(
 	bank: BasicSoundBank,
-	instrument: BasicInstrument,
+	preset: BasicPreset,
+	presetZone: PresetZone,
 	muting: Muting,
 	label: string
 ): BasicInstrument {
+	const instrument = presetZone.instrument;
 	const muted = new BasicInstrument();
 	muted.name = `${instrument.name.slice(0, 15)} ${label}`;
 	copyZone(instrument.globalZone, muted.globalZone);
+	// alphaTab scales a modulation attack by velocity, (145 - velocity) / 144.
+	const attack = muting.close / ((145 - FORTE) / 144);
 	for (const zone of instrument.zones) {
-		const copy = muted.createZone(zone.sample);
-		copyZone(zone, copy);
-		const cutoff = copy.getGenerator(
-			G.initialFilterFc,
-			muted.globalZone.getGenerator(G.initialFilterFc, 13500)
-		);
-		copy.setGenerator(G.initialFilterFc, Math.min(cutoff, cents(muting.cutoff)));
+		const copy = movedZone(muted, preset, presetZone, zone, SHAPING);
+		const own = copy.getGenerator(G.initialFilterFc, 13500);
+		const open = Math.min(own, cents(muting.open));
+		copy.setGenerator(G.initialFilterFc, open);
+		copy.setGenerator(G.modEnvToFilterFc, Math.min(own, cents(muting.cutoff)) - open);
+		copy.setGenerator(G.modEnvToPitch, 0);
+		copy.setGenerator(G.delayModEnv, -12000);
+		copy.setGenerator(G.attackModEnv, timecents(attack));
+		copy.setGenerator(G.holdModEnv, -12000);
+		copy.setGenerator(G.decayModEnv, -12000);
+		// Held closed: no fall from the top of the envelope.
+		copy.setGenerator(G.sustainModEnv, 0);
+		copy.setGenerator(G.keynumToModEnvHold, 0);
+		copy.setGenerator(G.keynumToModEnvDecay, 0);
 		copy.setGenerator(G.holdVolEnv, timecents(muting.hold));
 		copy.setGenerator(G.keynumToVolEnvHold, 0);
 		copy.setGenerator(G.keynumToVolEnvDecay, 0);
@@ -862,28 +942,68 @@ function mutedInstrument(
 	return muted;
 }
 
-/** A preset's copy in a variant bank, playing other instruments (or the same ones). */
+/**
+ * A preset zone's instrument copied for harmonics: a zone per key, each
+ * filtered at a multiple of its key's frequency (no generator follows the key,
+ * and alphaTab ignores modulators), the highest reaching the top key, where
+ * harmonics go.
+ */
+function harmonicInstrument(
+	bank: BasicSoundBank,
+	preset: BasicPreset,
+	presetZone: PresetZone,
+	harmonic: Harmonic
+): BasicInstrument {
+	const instrument = presetZone.instrument;
+	const ringing = new BasicInstrument();
+	ringing.name = `${instrument.name.slice(0, 15)} harm`;
+	copyZone(instrument.globalZone, ringing.globalZone, FILTERING);
+	const top = Math.max(...instrument.zones.map((zone) => zone.keyRange.max));
+	for (const zone of instrument.zones) {
+		const max = zone.keyRange.max === top ? 127 : zone.keyRange.max;
+		for (let key = Math.max(0, zone.keyRange.min); key <= max; key++) {
+			const copy = movedZone(ringing, preset, presetZone, zone, FILTERING);
+			copy.keyRange = { min: key, max: key };
+			const own = copy.getGenerator(G.initialFilterFc, 13500);
+			copy.setGenerator(G.initialFilterFc, Math.min(own, cents(harmonic.ratio * frequency(key))));
+			copy.setGenerator(G.modEnvToFilterFc, 0);
+		}
+	}
+	bank.addInstruments(ringing);
+	return ringing;
+}
+
+/** A preset's copy in a variant bank: other instruments, its generators but those its instruments took, some decibels louder. */
 function variantPreset(
 	bank: BasicSoundBank,
 	from: BasicPreset,
-	program: number,
 	technique: Technique,
-	instrumentFor: (instrument: BasicInstrument) => BasicInstrument
-): void {
+	moved: readonly GeneratorType[],
+	gain: number,
+	instrumentFor: (zone: PresetZone) => BasicInstrument
+): BasicPreset {
 	const preset = new BasicPreset(bank);
 	preset.name = `${from.name.slice(0, 13)} ${technique}`.slice(0, 20);
-	preset.program = program;
+	preset.program = from.program;
 	preset.bankMSB = VARIANT_BANKS[technique];
 	preset.bankLSB = 0;
-	copyZone(from.globalZone, preset.globalZone);
-	for (const zone of from.zones) copyZone(zone, preset.createZone(instrumentFor(zone.instrument)));
+	copyZone(from.globalZone, preset.globalZone, moved);
+	for (const zone of from.zones) copyZone(zone, preset.createZone(instrumentFor(zone)), moved);
+	attenuate(preset, preset.zones, -gain);
 	bank.addPresets(preset);
+	return preset;
+}
+
+/** Fails the build unless a variant plays every key it must. */
+function checkKeys(preset: BasicPreset, keys: number[]): void {
+	const missing = keys.find((key) => !plays(preset, key));
+	if (missing !== undefined) throw new Error(`${preset.name} does not play key ${missing}`);
 }
 
 /**
- * Adds the technique sounds: palm-muted and dead notes are each program's own
- * samples, muffled and short (no free bank has real ones); harmonics play the
- * harmonic program's sound. Variants copy their program's levelled
+ * Adds the technique sounds, each program's own samples (no free bank has
+ * real ones): palm-muted and dead notes muffled and short, harmonics filtered
+ * down to their fundamental. Variants copy their program's levelled
  * attenuation. Returns the banks each program has, for realism.ts.
  */
 function addVariants(
@@ -895,32 +1015,39 @@ function addVariants(
 			.filter((preset) => !preset.isGMGSDrum && preset.bankMSB === 0)
 			.map((preset) => [preset.program, preset])
 	);
-	const harmonic = melodic.get(variants.harmonic);
 	const table: Record<number, Partial<Record<Technique, number>>> = {};
 	for (const program of variants.programs) {
 		const preset = melodic.get(program);
 		if (!preset) continue;
+		const keys = Array.from({ length: 128 }, (_, key) => key).filter((key) => plays(preset, key));
 		const banks: Partial<Record<Technique, number>> = {};
 		for (const technique of ['palmMute', 'dead'] as const) {
-			const muted = new Map<BasicInstrument, BasicInstrument>();
-			variantPreset(bank, preset, program, technique, (instrument) => {
-				if (!muted.has(instrument)) {
-					muted.set(
-						instrument,
-						mutedInstrument(
-							bank,
-							instrument,
-							variants[technique],
-							technique === 'dead' ? 'dead' : 'pm'
-						)
-					);
-				}
-				return muted.get(instrument)!;
-			});
+			const muting = variants[technique];
+			const label = technique === 'dead' ? 'dead' : 'pm';
+			const muted = variantPreset(bank, preset, technique, SHAPING, muting.gain, (zone) =>
+				mutedInstrument(bank, preset, zone, muting, label)
+			);
+			checkKeys(muted, keys);
 			banks[technique] = VARIANT_BANKS[technique];
 		}
-		if (harmonic && program !== variants.harmonic) {
-			variantPreset(bank, harmonic, program, 'harmonic', (instrument) => instrument);
+		if (!variants.harmonic.plain.includes(program)) {
+			const harmonic = variantPreset(
+				bank,
+				preset,
+				'harmonic',
+				FILTERING,
+				variants.harmonic.gain,
+				(zone) => harmonicInstrument(bank, preset, zone, variants.harmonic)
+			);
+			// Harmonics sound above the notes fretted: up to the top key.
+			const top = Math.max(...harmonic.zones.map((zone) => zone.keyRange.max));
+			for (const zone of harmonic.zones) {
+				if (zone.keyRange.max === top) zone.keyRange = { min: zone.keyRange.min, max: 127 };
+			}
+			checkKeys(
+				harmonic,
+				Array.from({ length: 128 - keys[0] }, (_, i) => keys[0] + i)
+			);
 			banks.harmonic = VARIANT_BANKS.harmonic;
 		}
 		table[program] = banks;

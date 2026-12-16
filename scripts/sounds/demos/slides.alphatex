@@ -1,0 +1,22 @@
+// Steel-string guitar: chains of legato slides (one across a bar line, into
+// a vibrato), a shift slide, slides in and out, vibrato on chords, dead-note
+// strums and natural harmonics; then a finger bass with dead, palm-muted,
+// slid and harmonic notes. Written for Tabster's sound bench.
+\title "Slides"
+\tempo 96
+
+\track "Steel Guitar" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 5.3{sl} 7.3{sl} 9.3 7.2 5.2{sl} 7.2{sl} :4 9.2{sl} |
+:4 10.2{v} :8 8.2 7.3{ss} 9.3 0.1 :4 (0.4{v} 2.3{v} 3.2{v}) |
+:8 7.4{sib} 9.3 0.2 7.4 5.3{sl} :4 7.3{v} :8 9.3{sod} |
+:8 (x.6 x.5 x.4 x.3) (x.6 x.5 x.4 x.3) (3.6 2.5 0.4 0.3) (x.6 x.5 x.4 x.3) :4 12.3{nh} (12.2{nh} 12.1{nh}) |
+:1 r | :1 r |
+
+\track "Finger Bass" { instrument electricbassfinger }
+\staff { tabs }
+\tuning (G2 D2 A1 E1)
+:1 r | :1 r | :1 r | :1 r |
+:8 x.4 0.4{pm} 0.4{pm} 3.4 5.3{sl} 7.3{sl} :4 9.3{v} |
+:8 x.4 x.4 0.4 12.3{nh} :4 7.3{nh} 5.3{nh} |

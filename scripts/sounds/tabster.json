@@ -152,17 +152,27 @@
 	"variants": {
 		"programs": [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39],
 		"palmMute": {
-			"cutoff": 1500,
+			"open": 6000,
+			"close": 0.06,
+			"cutoff": 1200,
 			"hold": 0.05,
 			"decay": 0.8,
-			"release": 0.3
+			"release": 0.3,
+			"gain": 0
 		},
 		"dead": {
-			"cutoff": 1000,
-			"hold": 0.03,
-			"decay": 0.12,
-			"release": 0.08
+			"open": 5000,
+			"close": 0.05,
+			"cutoff": 900,
+			"hold": 0.04,
+			"decay": 0.1,
+			"release": 0.06,
+			"gain": 1
 		},
-		"harmonic": 31
+		"harmonic": {
+			"ratio": 2.5,
+			"gain": 2,
+			"plain": [29, 30, 31]
+		}
 	}
 }
