@@ -7,6 +7,7 @@
 // which belong to the build that rendered them; `data` the API's answers and
 // tab files, and `media` full copies of attached audio files that played,
 // both kept across versions. Writes are never queued: offline, they fail.
+// Deleting a tab, an attached audio or a share drops the copies it made stale.
 
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
@@ -18,7 +19,11 @@ import {
 	pageDataUrl,
 	precacheList,
 	rangeResponse,
-	strategyFor
+	removalFor,
+	sharePath,
+	staleAfter,
+	strategyFor,
+	type Removal
 } from '#lib/offline/strategy.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
 
@@ -50,6 +55,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
 	const request = event.request;
 	const url = new URL(request.url);
+	const removal = removalFor(url, request.method, self.location.origin);
+	if (removal) {
+		event.respondWith(remove(request, removal));
+		return;
+	}
 	switch (strategyFor(url, request.method, self.location.origin)) {
 		case 'immutable':
 		case 'static':
@@ -140,6 +150,35 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 			stored.headers.get('content-type') ?? 'application/octet-stream'
 		);
 	}
+}
+
+/**
+ * Sends a delete the stored copies depend on (a tab, an attached audio, a
+ * share); once the server has done it, drops every copy it made stale before
+ * the page hears back, so nothing deleted opens offline and a reused id never
+ * gets the old copy.
+ */
+async function remove(request: Request, removal: Removal): Promise<Response> {
+	const response = await fetch(request);
+	if (response.ok) await forget(removal);
+	return response;
+}
+
+async function forget(removal: Removal): Promise<void> {
+	const token = await storedShareToken(removal.tab);
+	for (const name of [DATA, MEDIA, PAGES]) {
+		const cache = await caches.open(name);
+		for (const key of await cache.keys()) {
+			if (staleAfter(removal, new URL(key.url).pathname, token)) await cache.delete(key);
+		}
+	}
+}
+
+/** The tab's share token, from its stored share link (`{ token }`): it names the share's pages. */
+async function storedShareToken(tab: number): Promise<string | null> {
+	const url = new URL(sharePath(tab), self.location.origin);
+	const stored = await (await caches.open(DATA)).match(cacheKey(url));
+	return stored ? ((await stored.json()) as { token: string }).token : null;
 }
 
 /** Stores pages and data fetched past the worker; a page's data too, for moving to it within the app. */

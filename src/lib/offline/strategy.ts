@@ -13,7 +13,8 @@
 //   time one plays, and offline the browser's Range requests are answered
 //   from that copy.
 // - Everything else (writes, other sites, the folder import's progress, the
-//   app's version check) passes through untouched.
+//   app's version check) passes through untouched; a delete of a tab, an
+//   attached audio or a share drops the stored copies it made stale.
 
 export type Strategy = 'immutable' | 'static' | 'network' | 'media' | 'pass';
 
@@ -189,4 +190,49 @@ export function offlinePage(path: string): string {
 <p>Tabs you have opened here still open and play: <a href="/">go to the library</a>.</p>
 </body>
 </html>`;
+}
+
+/** A delete that makes stored copies stale once the server has done it. */
+export type Removal =
+	| { kind: 'tab'; tab: number }
+	| { kind: 'audio'; tab: number; audio: number }
+	| { kind: 'share'; tab: number };
+
+/** What a request removes on the server: a tab, an attached audio or a share; null for anything else. */
+export function removalFor(url: URL, method: string, origin: string): Removal | null {
+	if (method !== 'DELETE' || url.origin !== origin) return null;
+	const path = url.pathname;
+	let match = /^\/api\/tabs\/(\d+)$/.exec(path);
+	if (match) return { kind: 'tab', tab: Number(match[1]) };
+	match = /^\/api\/tabs\/(\d+)\/audio\/(\d+)$/.exec(path);
+	if (match) return { kind: 'audio', tab: Number(match[1]), audio: Number(match[2]) };
+	match = /^\/api\/tabs\/(\d+)\/share$/.exec(path);
+	if (match) return { kind: 'share', tab: Number(match[1]) };
+	return null;
+}
+
+/** Where a tab's share link is stored (`{ token }`), which names the share's pages. */
+export const sharePath = (tab: number) => `/api/tabs/${tab}/share`;
+
+/**
+ * Whether the stored copy of `path` is stale once `removal` is done: a
+ * deleted tab's pages, data, files and audio; a removed audio's details and
+ * files; a revoked share's link and pages. `token` is the tab's share token,
+ * when one was stored. Ids are used again, so a stale copy could otherwise
+ * stand in for a new tab or audio offline.
+ */
+export function staleAfter(removal: Removal, path: string, token: string | null): boolean {
+	const under = (prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
+	const shared = token !== null && under(`/s/${token}`);
+	switch (removal.kind) {
+		case 'tab':
+			return under(`/api/tabs/${removal.tab}`) || under(`/tab/${removal.tab}`) || shared;
+		case 'audio':
+			return (
+				under(`/api/tabs/${removal.tab}/audio/${removal.audio}`) ||
+				new RegExp(`^/s/[^/]+/audio/${removal.audio}$`).test(path)
+			);
+		case 'share':
+			return path === sharePath(removal.tab) || shared;
+	}
 }

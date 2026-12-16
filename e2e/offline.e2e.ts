@@ -298,3 +298,70 @@ test('over plain http at another address there is no offline use and no install,
 	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
 	await expect(note).toHaveCount(0);
 });
+
+test('a deleted tab, audio or share leaves no stored copy to open offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: { file: { name: 'take.wav', mimeType: 'audio/wav', buffer: wav(5) }, label: 'Take' }
+	});
+	expect(attached.status()).toBe(201);
+	const audio = (await attached.json()) as { id: number };
+	await request.patch(`/api/tabs/${tab.id}/state`, { data: { source: `audio:${audio.id}` } });
+	const shared = await request.post(`/api/tabs/${tab.id}/share`);
+	const { token } = (await shared.json()) as { token: string };
+	const audioFile = `/api/tabs/${tab.id}/audio/${audio.id}/file`;
+
+	// Through the worker: the tab, its audio file, its share link and the shared page.
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	await expect.poll(() => stored(page, [`/tab/${tab.id}`]), { timeout: 20_000 }).toBe(true);
+	await page.reload();
+	await ready(page);
+	await page.evaluate((url) => fetch(url), `/api/tabs/${tab.id}/share`);
+	await page.goto(`/s/${token}`);
+	await ready(page);
+	await expect
+		.poll(
+			() =>
+				stored(page, [
+					`/tab/${tab.id}`,
+					`/api/tabs/${tab.id}/file`,
+					audioFile,
+					`/api/tabs/${tab.id}/share`,
+					`/s/${token}`,
+					`/s/${token}/file`
+				]),
+			{ timeout: 20_000 }
+		)
+		.toBe(true);
+
+	/** Deletes through the page, so through the worker. */
+	const remove = (url: string) =>
+		page.evaluate(async (path) => (await fetch(path, { method: 'DELETE' })).status, url);
+	const kept = (paths: string[]) =>
+		page.evaluate(async (list) => {
+			const found = await Promise.all(
+				list.map((path) => caches.match(new URL(path, location.href).href))
+			);
+			return list.filter((_, index) => found[index]);
+		}, paths);
+
+	expect(await remove(`/api/tabs/${tab.id}/audio/${audio.id}`)).toBe(204);
+	expect(await kept([audioFile])).toEqual([]);
+	expect(await remove(`/api/tabs/${tab.id}/share`)).toBe(204);
+	expect(await kept([`/api/tabs/${tab.id}/share`, `/s/${token}`, `/s/${token}/file`])).toEqual([]);
+	expect(await remove(`/api/tabs/${tab.id}`)).toBe(204);
+	expect(
+		await kept([`/tab/${tab.id}`, `/tab/${tab.id}/__data.json`, `/api/tabs/${tab.id}/file`])
+	).toEqual([]);
+
+	// Offline, the deleted tab does not open.
+	await context.setOffline(true);
+	await page.goto(`/tab/${tab.id}`);
+	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
+	await context.setOffline(false);
+});

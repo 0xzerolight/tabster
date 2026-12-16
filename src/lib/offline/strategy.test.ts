@@ -7,7 +7,10 @@ import {
 	parseRange,
 	precacheList,
 	rangeResponse,
-	strategyFor
+	removalFor,
+	staleAfter,
+	strategyFor,
+	type Removal
 } from './strategy';
 
 const ORIGIN = 'https://tabs.example';
@@ -226,5 +229,86 @@ describe('offlinePage', () => {
 		const html = offlinePage('/my?<x>');
 		expect(html).toContain('/my?&#60;x&#62; has not been opened on this device before');
 		expect(html).toContain('<a href="/">');
+	});
+});
+
+describe('removalFor and staleAfter', () => {
+	const removal = (path: string, method = 'DELETE') => removalFor(at(path), method, ORIGIN);
+	const stale = (done: Removal, paths: string[], token: string | null = null) =>
+		paths.filter((path) => staleAfter(done, path, token));
+
+	it('knows the deletes stored copies depend on, and nothing else', () => {
+		expect(removal('/api/tabs/12')).toEqual({ kind: 'tab', tab: 12 });
+		expect(removal('/api/tabs/12/audio/3')).toEqual({ kind: 'audio', tab: 12, audio: 3 });
+		expect(removal('/api/tabs/12/share')).toEqual({ kind: 'share', tab: 12 });
+		expect(removal('/api/tabs/12', 'GET')).toBeNull();
+		expect(removal('/api/tabs/12/draft')).toBeNull();
+		expect(removal('/api/tabs/12/revisions/2')).toBeNull();
+		expect(removal('/api/playlists/12')).toBeNull();
+		expect(removalFor(new URL('https://elsewhere.example/api/tabs/12'), 'DELETE', ORIGIN)).toBe(
+			null
+		);
+	});
+
+	const stored = [
+		'/tab/12',
+		'/tab/12/__data.json',
+		'/tab/12/revisions',
+		'/tab/120',
+		'/api/tabs/12',
+		'/api/tabs/12/file',
+		'/api/tabs/12/audio',
+		'/api/tabs/12/audio/3',
+		'/api/tabs/12/audio/3/file',
+		'/api/tabs/12/audio/30/file',
+		'/api/tabs/12/share',
+		'/api/tabs/120/file',
+		'/s/tok12',
+		'/s/tok12/__data.json',
+		'/s/tok12/file',
+		'/s/tok12/audio/3',
+		'/s/other/audio/3',
+		'/s/other/audio/30',
+		'/s/other/file',
+		'/'
+	];
+
+	it("drops a deleted tab's pages, data, files and share pages, not another tab's", () => {
+		expect(stale({ kind: 'tab', tab: 12 }, stored, 'tok12')).toEqual([
+			'/tab/12',
+			'/tab/12/__data.json',
+			'/tab/12/revisions',
+			'/api/tabs/12',
+			'/api/tabs/12/file',
+			'/api/tabs/12/audio',
+			'/api/tabs/12/audio/3',
+			'/api/tabs/12/audio/3/file',
+			'/api/tabs/12/audio/30/file',
+			'/api/tabs/12/share',
+			'/s/tok12',
+			'/s/tok12/__data.json',
+			'/s/tok12/file',
+			'/s/tok12/audio/3'
+		]);
+		expect(stale({ kind: 'tab', tab: 12 }, stored)).not.toContain('/s/tok12');
+	});
+
+	it("drops a removed audio's details and files, shared ones too", () => {
+		expect(stale({ kind: 'audio', tab: 12, audio: 3 }, stored)).toEqual([
+			'/api/tabs/12/audio/3',
+			'/api/tabs/12/audio/3/file',
+			'/s/tok12/audio/3',
+			'/s/other/audio/3'
+		]);
+	});
+
+	it("drops a revoked share's link and pages", () => {
+		expect(stale({ kind: 'share', tab: 12 }, stored, 'tok12')).toEqual([
+			'/api/tabs/12/share',
+			'/s/tok12',
+			'/s/tok12/__data.json',
+			'/s/tok12/file',
+			'/s/tok12/audio/3'
+		]);
 	});
 });
