@@ -1,8 +1,10 @@
 // Revisions: each is one stored file of a tab. A tab's current revision is the
 // one the player loads, and its tracks fill the `tracks` table. Revisions can
-// be restored (copied as the newest) and deleted, never the last one.
+// be restored (copied as the newest) and deleted, never the last one; a
+// deleted revision's file goes to the archive (archive.ts).
 
 import type { Revision, RevisionSource, ScoreFormat, Track } from '#lib/types.js';
+import { archiveUnreferenced, revisionName, tabFolder, unreferencedHashes } from './archive';
 import { deleteBlob, hashBytes, readBlob, writeBlob } from './blobs';
 import type { Db } from './db';
 import type { Library } from './library';
@@ -92,13 +94,7 @@ export function parseFile(
  * no revision of any tab and no attached audio.
  */
 export function removeUnreferencedBlobs(library: Library, hashes: Iterable<string>): void {
-	const referenced = library.db.prepare(
-		`SELECT 1 FROM revisions WHERE hash = @hash
-		 UNION ALL SELECT 1 FROM audio_sources WHERE hash = @hash LIMIT 1`
-	);
-	for (const hash of new Set(hashes)) {
-		if (!referenced.get({ hash })) deleteBlob(library.blobDir, hash);
-	}
+	for (const hash of unreferencedHashes(library, hashes)) deleteBlob(library.blobDir, hash);
 }
 
 /**
@@ -293,8 +289,10 @@ export type DeleteRevisionResult =
 /**
  * Deletes one revision of a tab, never its only one. When it was the current
  * revision, the newest one older than it becomes current (or, failing that,
- * the oldest newer one) and the tracks follow. The blob goes when no other
- * revision uses it. `current` is the tab's current revision afterwards.
+ * the oldest newer one) and the tracks follow. When nothing else uses its
+ * file, the file is copied to the archive and its blob goes; throws
+ * ArchiveError, deleting nothing, when that copy fails. `current` is the tab's
+ * current revision afterwards.
  */
 export function deleteRevision(
 	library: Library,
@@ -313,6 +311,7 @@ export function deleteRevision(
 		.prepare('SELECT current_revision_id FROM tabs WHERE id = ?')
 		.pluck()
 		.get(tabId) as number;
+	const folder = tabFolder(library, tabId)!;
 	let current = getRevision(library, currentId)!;
 	let tracks: Track[] | null = null;
 	if (currentId === revision.id) {
@@ -335,6 +334,9 @@ export function deleteRevision(
 			replaceTracks(db, tabId, tracks);
 		}
 		db.prepare('DELETE FROM revisions WHERE id = ?').run(revision.id);
+		archiveUnreferenced(library, folder, [
+			{ name: revisionName(revision.number, revision.format), hash: revision.hash }
+		]);
 	})();
 	removeUnreferencedBlobs(library, [revision.hash]);
 	return { status: 'deleted', current };

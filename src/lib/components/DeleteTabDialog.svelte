@@ -39,8 +39,8 @@
 
 <Dialog title="Delete tab?" {onclose}>
 	<p>
-		“{item.title}”{item.artist ? ` by ${item.artist}` : ''} and all its revisions will be deleted. This
-		cannot be undone.
+		“{item.title}”{item.artist ? ` by ${item.artist}` : ''} and all its revisions will be deleted from
+		the library. Its files and audio move to the archive folder on the server.
 	</p>
 	{#if problem}
 		<p class="problem" role="alert">{problem}</p>

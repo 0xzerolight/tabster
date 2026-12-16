@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { checkAudioPatch, getAudio, removeAudio, updateAudio } from '#lib/server/audio.js';
-import { apiError, readJson, parseId } from '#lib/server/http.js';
+import { apiError, archiving, readJson, parseId } from '#lib/server/http.js';
 import { getLibrary } from '#lib/server/library.js';
 import type { RequestHandler } from './$types';
 
@@ -33,11 +33,14 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	return audio ? json(audio) : apiError(404, NOT_FOUND);
 };
 
-/** Removes it (and its file once nothing else uses it): 204. */
+/**
+ * Removes it: 204. Its file moves to the archive folder once nothing else uses
+ * it; 500 with the reason, removing nothing, when it cannot be archived.
+ */
 export const DELETE: RequestHandler = ({ params }) => {
 	const found = ids(params);
 	if (!found) return apiError(400, INVALID_ID);
-	return removeAudio(getLibrary(), found.tabId, found.audioId)
-		? new Response(null, { status: 204 })
-		: apiError(404, NOT_FOUND);
+	const removed = archiving(() => removeAudio(getLibrary(), found.tabId, found.audioId));
+	if (removed instanceof Response) return removed;
+	return removed ? new Response(null, { status: 204 }) : apiError(404, NOT_FOUND);
 };

@@ -103,7 +103,10 @@
 	}
 
 	function remove(entry: AudioSource) {
-		if (!confirm(`Remove “${entry.label}” from this tab? Its sync points go with it.`)) return;
+		const file =
+			entry.kind === 'file' ? ' The file moves to the archive folder on the server.' : '';
+		const question = `Remove “${entry.label}” from this tab? Its sync points go with it.${file}`;
+		if (!confirm(question)) return;
 		void send(oneUrl(entry), { method: 'DELETE' });
 	}
 </script>

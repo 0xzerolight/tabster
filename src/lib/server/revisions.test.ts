@@ -1,6 +1,8 @@
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Tab } from '#lib/types.js';
+import { ArchiveError } from './archive';
 import { hashBytes } from './blobs';
 import type { Library } from './library';
 import {
@@ -31,6 +33,12 @@ beforeEach(() => {
 });
 
 afterEach(() => test.cleanup());
+
+/** The files in the tab's archive folder; none when it does not exist. */
+const archived = () => {
+	const folder = path.join(library.archiveDir, `Ludwig van Beethoven - Ode to Joy (tab ${tab.id})`);
+	return existsSync(folder) ? readdirSync(folder).sort() : [];
+};
 
 describe('addRevision', () => {
 	it('stores the next revision and makes it current, tracks included', () => {
@@ -166,6 +174,22 @@ describe('deleteRevision', () => {
 		expect(listRevisions(library, tab.id).map((revision) => revision.number)).toEqual([2]);
 		expect(readdirSync(library.blobDir)).toEqual([`${second.hash}`]);
 		expect(getTab(library, tab.id)!.revision).toEqual(second);
+		expect(archived()).toEqual(['revision 1.alphatex']);
+		const copy = path.join(
+			library.archiveDir,
+			`Ludwig van Beethoven - Ode to Joy (tab ${tab.id})`,
+			'revision 1.alphatex'
+		);
+		expect(new Uint8Array(readFileSync(copy))).toEqual(fixtureBytes('ode-to-joy'));
+	});
+
+	it('deletes nothing when the file cannot be archived', () => {
+		addRevision(library, tab.id, fixtureBytes('scarborough-fair'), { source: 'edit' });
+		writeFileSync(library.archiveDir, 'not a folder');
+		expect(() => deleteRevision(library, tab.id, 2)).toThrow(ArchiveError);
+		expect(listRevisions(library, tab.id).map((revision) => revision.number)).toEqual([2, 1]);
+		expect(getTab(library, tab.id)!.revision.number).toBe(2);
+		expect(readdirSync(library.blobDir)).toHaveLength(2);
 	});
 
 	it('makes the previous revision current when the current one goes', () => {
@@ -193,7 +217,9 @@ describe('deleteRevision', () => {
 		restoreRevision(library, tab.id, 1);
 		deleteRevision(library, tab.id, 1);
 		expect(readdirSync(library.blobDir)).toContain(tab.revision.hash);
+		expect(archived()).toEqual([]);
 		deleteRevision(library, tab.id, 3);
+		expect(archived()).toEqual(['revision 3.alphatex']);
 		const next = addRevision(library, tab.id, fixtureBytes('greensleeves'), { source: 'edit' })!;
 		expect(next.number).toBe(4);
 		expect(getRevisionByNumber(library, tab.id, 3)).toBeNull();

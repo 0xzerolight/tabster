@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { apiError, hasContentType, parseId } from '#lib/server/http.js';
+import { apiError, archiving, hasContentType, parseId } from '#lib/server/http.js';
 import { getLibrary } from '#lib/server/library.js';
 import { deleteTab, getTab, updateTab, validatePatch } from '#lib/server/tabs.js';
 import type { RequestHandler } from './$types';
@@ -34,11 +34,15 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	return tab ? json(tab) : apiError(404, NOT_FOUND);
 };
 
-/** Deletes the tab, its revisions and the files no other revision uses. */
+/**
+ * Deletes the tab, its revisions and its audio; the files nothing else uses
+ * move to the archive folder. 500 with the reason, deleting nothing, when one
+ * cannot be archived.
+ */
 export const DELETE: RequestHandler = ({ params }) => {
 	const id = parseId(params.id);
 	if (id === null) return apiError(400, INVALID_ID);
-	return deleteTab(getLibrary(), id)
-		? new Response(null, { status: 204 })
-		: apiError(404, NOT_FOUND);
+	const deleted = archiving(() => deleteTab(getLibrary(), id));
+	if (deleted instanceof Response) return deleted;
+	return deleted ? new Response(null, { status: 204 }) : apiError(404, NOT_FOUND);
 };

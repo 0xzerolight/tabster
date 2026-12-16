@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as alphaTab from '@coderline/alphatab';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,9 +6,11 @@ import { Editor } from '#lib/editor/editor.js';
 import { describeScore } from '#lib/editor/testing.js';
 import { downloadName } from '#lib/filename.js';
 import type { Tab } from '#lib/types.js';
+import { ArchiveError } from './archive';
+import { attachAudioFile } from './audio';
 import { hashBytes } from './blobs';
 import type { Library } from './library';
-import { addRevision } from './revisions';
+import { addRevision, restoreRevision } from './revisions';
 import {
 	countTabs,
 	createBlankTab,
@@ -21,7 +23,14 @@ import {
 	updateTab,
 	validatePatch
 } from './tabs';
-import { createTestLibrary, fixtureBytes, fixtureGp7, variant, type TestLibrary } from './testing';
+import {
+	clickTrack,
+	createTestLibrary,
+	fixtureBytes,
+	fixtureGp7,
+	variant,
+	type TestLibrary
+} from './testing';
 
 let test: TestLibrary;
 let library: Library;
@@ -40,6 +49,16 @@ function imported(bytes: Uint8Array, filename = 'upload.alphatex'): Tab {
 }
 
 const blobs = () => readdirSync(library.blobDir).sort();
+/** The archive's folders, and the files in each. */
+const archive = () =>
+	existsSync(library.archiveDir)
+		? Object.fromEntries(
+				readdirSync(library.archiveDir).map((folder) => [
+					folder,
+					readdirSync(path.join(library.archiveDir, folder)).sort()
+				])
+			)
+		: {};
 
 describe('importFile', () => {
 	it('creates the tab, revision 1, its tracks and its blob', () => {
@@ -169,6 +188,35 @@ describe('deleteTab', () => {
 		expect(deleteTab(library, tab.id)).toBe(false);
 	});
 
+	it('moves its revisions and audio files to its archive folder, each file once', () => {
+		const tab = imported(fixtureBytes('ode-to-joy'));
+		const second = variant('ode-to-joy', 'v2');
+		addRevision(library, tab.id, second, { source: 'edit' });
+		restoreRevision(library, tab.id, 1);
+		const audio = clickTrack(1);
+		attachAudioFile(library, tab.id, audio, { label: 'Live: take 1' });
+		expect(deleteTab(library, tab.id)).toBe(true);
+
+		const folder = `Ludwig van Beethoven - Ode to Joy (tab ${tab.id})`;
+		expect(archive()).toEqual({
+			[folder]: ['audio - Live take 1.wav', 'revision 1.alphatex', 'revision 2.alphatex']
+		});
+		const read = (name: string) =>
+			new Uint8Array(readFileSync(path.join(library.archiveDir, folder, name)));
+		expect(read('revision 1.alphatex')).toEqual(fixtureBytes('ode-to-joy'));
+		expect(read('revision 2.alphatex')).toEqual(second);
+		expect(read('audio - Live take 1.wav')).toEqual(audio);
+		expect(blobs()).toEqual([]);
+	});
+
+	it('deletes nothing when its files cannot be archived', () => {
+		const tab = imported(fixtureBytes('ode-to-joy'));
+		writeFileSync(library.archiveDir, 'not a folder');
+		expect(() => deleteTab(library, tab.id)).toThrow(ArchiveError);
+		expect(getTab(library, tab.id)).toEqual(tab);
+		expect(blobs()).toEqual([tab.revision.hash]);
+	});
+
 	it('keeps a blob another tab’s revision still references', () => {
 		const shared = fixtureBytes('scarborough-fair');
 		const first = imported(shared);
@@ -177,8 +225,15 @@ describe('deleteTab', () => {
 		expect(blobs()).toHaveLength(2);
 		deleteTab(library, first.id);
 		expect(existsSync(path.join(library.blobDir, hashBytes(shared)))).toBe(true);
+		expect(archive()).toEqual({});
 		deleteTab(library, second.id);
 		expect(blobs()).toEqual([]);
+		expect(archive()).toEqual({
+			[`Ludwig van Beethoven - Ode to Joy (tab ${second.id})`]: [
+				'revision 1.alphatex',
+				'revision 2.alphatex'
+			]
+		});
 	});
 });
 

@@ -3,6 +3,7 @@
 import { json } from '@sveltejs/kit';
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
+import { ArchiveError } from './archive';
 
 /** A route's `[id]` as a tab or revision id; null unless it is a positive integer. */
 export function parseId(value: string | undefined): number | null {
@@ -53,6 +54,19 @@ export async function readJson(request: Request): Promise<{ body: unknown } | Re
 		return { body: await request.json() };
 	} catch {
 		return apiError(400, 'The body is not valid JSON.');
+	}
+}
+
+/**
+ * Runs a removal that archives its files: its result, or a 500 answer with
+ * the reason when a file could not be archived (and nothing was removed).
+ */
+export function archiving<T>(remove: () => T): T | Response {
+	try {
+		return remove();
+	} catch (error) {
+		if (error instanceof ArchiveError) return apiError(500, error.message);
+		throw error;
 	}
 }
 

@@ -23,6 +23,8 @@ import type {
 	TabMarks,
 	TabPatch
 } from '#lib/types.js';
+import { archiveUnreferenced, revisionName, tabFolder, type ArchiveFile } from './archive';
+import { audioArchiveFiles } from './audio';
 import { hashBytes, readBlob } from './blobs';
 import type { Library } from './library';
 import {
@@ -217,21 +219,30 @@ export function updateTab(library: Library, id: number, patch: TabPatch): Tab | 
 }
 
 /**
- * Deletes a tab, its revisions and its attached audio, then removes each of
- * their blob files that nothing else references. False when the tab does not
- * exist.
+ * Deletes a tab, its revisions and its attached audio. Each of their files
+ * that nothing else references is copied to the tab's archive folder, then
+ * its blob is removed; throws ArchiveError, deleting nothing, when a copy
+ * fails. False when the tab does not exist.
  */
 export function deleteTab(library: Library, id: number): boolean {
-	const hashes = library.db
-		.prepare(
-			`SELECT hash FROM revisions WHERE tab_id = @id
-			 UNION SELECT hash FROM audio_sources WHERE tab_id = @id AND hash IS NOT NULL`
-		)
-		.pluck()
-		.all({ id }) as string[];
-	const { changes } = library.db.prepare('DELETE FROM tabs WHERE id = ?').run(id);
-	if (!changes) return false;
-	removeUnreferencedBlobs(library, hashes);
+	const { db } = library;
+	const folder = tabFolder(library, id);
+	if (folder === null) return false;
+	const revisions = db
+		.prepare('SELECT number, format, hash FROM revisions WHERE tab_id = ? ORDER BY number')
+		.all(id) as Pick<RevisionRow, 'number' | 'format' | 'hash'>[];
+	const files: ArchiveFile[] = [
+		...revisions.map((row) => ({ name: revisionName(row.number, row.format), hash: row.hash })),
+		...audioArchiveFiles(library, id)
+	];
+	db.transaction(() => {
+		db.prepare('DELETE FROM tabs WHERE id = ?').run(id);
+		archiveUnreferenced(library, folder, files);
+	})();
+	removeUnreferencedBlobs(
+		library,
+		files.map((file) => file.hash)
+	);
 	return true;
 }
 

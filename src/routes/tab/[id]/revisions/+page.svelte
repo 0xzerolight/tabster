@@ -236,7 +236,7 @@
 	{@const target = deleting}
 	<Dialog title={`Delete revision ${target.number}?`} onclose={() => (deleting = null)}>
 		<p>
-			Its file is removed for good.
+			Its file moves to the archive folder on the server.
 			{#if target.id === tab.revision.id}
 				It is the current revision, so revision {successor(target)?.number} becomes current.
 			{/if}

@@ -1,6 +1,6 @@
-// The open library: the database and the blob directory beside it. The server
-// opens one at start (hooks.server.ts) and every route reads it through
-// getLibrary(); tests open their own on a temp directory.
+// The open library: the database, the blob directory and the archive beside
+// it. The server opens one at start (hooks.server.ts) and every route reads it
+// through getLibrary(); tests open their own on a temp directory.
 
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,8 @@ export interface Library {
 	db: Db;
 	dataDir: string;
 	blobDir: string;
+	/** Where removed files are kept (archive.ts); created when the first one arrives. */
+	archiveDir: string;
 	maxFileBytes: number;
 	/** The folder "Import folder" reads (TABSTER_IMPORT_DIR), absolute; null when not set. */
 	importDir: string | null;
@@ -30,6 +32,7 @@ export function openLibrary(dataDir: string, options: LibraryOptions = {}): Libr
 		db,
 		dataDir,
 		blobDir,
+		archiveDir: path.join(dataDir, 'archive'),
 		maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES,
 		importDir: options.importDir ? path.resolve(options.importDir) : null
 	};

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // The library is shared by every browser test, so each test uploads its own
 // copies of the fixtures, made unique (and searchable) by a token in the title.
@@ -132,10 +134,11 @@ test('edits a title', async ({ page }) => {
 	await expect(rows(page)).toContainText('Lady Greensleeves');
 });
 
-test('deletes a tab after confirming', async ({ page }) => {
+test('deletes a tab after confirming, keeping its file in the archive', async ({ page }) => {
 	const token = unique();
+	const upload = tabFile('scarborough-fair', token);
 	await page.goto('/');
-	await fileInput(page).setInputFiles(tabFile('scarborough-fair', token));
+	await fileInput(page).setInputFiles(upload);
 	await expect(uploadEntry(page, 'scarborough-fair.alphatex')).toContainText('Imported');
 	await searchFor(page, token);
 	await expect(rows(page)).toHaveCount(1);
@@ -148,10 +151,20 @@ test('deletes a tab after confirming', async ({ page }) => {
 	await expect(rows(page)).toHaveCount(1);
 
 	await remove.click();
+	await expect(dialog).toContainText('Its files and audio move to the archive folder');
 	await dialog.getByRole('button', { name: 'Delete' }).click();
 	await expect(dialog).toBeHidden();
 	await expect(rows(page)).toHaveCount(0);
 	await expect(page.getByText(`No tabs match “${token}”.`)).toBeVisible();
+
+	// The server's archive (playwright.config.ts: TABSTER_DATA_DIR=.e2e-data).
+	const archive = fileURLToPath(new URL('../.e2e-data/archive/', import.meta.url));
+	const folder = readdirSync(archive).find((name) =>
+		name.startsWith(`Traditional - Scarborough Fair ${token} (tab `)
+	);
+	expect(folder).toBeDefined();
+	expect(readdirSync(path.join(archive, folder!))).toEqual(['revision 1.alphatex']);
+	expect(readFileSync(path.join(archive, folder!, 'revision 1.alphatex'))).toEqual(upload.buffer);
 });
 
 test('reports the same file uploaded again as a duplicate', async ({ page }) => {

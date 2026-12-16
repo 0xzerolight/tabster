@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
 	attachAudioFile,
@@ -13,6 +14,7 @@ import {
 	updateAudio,
 	YOUTUBE_LABEL
 } from './audio';
+import { tabFolder } from './archive';
 import { blobPath } from './blobs';
 import type { Library } from './library';
 import { addRevision, deleteRevision, removeUnreferencedBlobs } from './revisions';
@@ -44,6 +46,11 @@ function attached(bytes: Uint8Array, id = tabId, label = '') {
 }
 
 const blob = (hash: string) => existsSync(blobPath(library.blobDir, hash));
+/** The files in an archive folder (Ode to Joy's by default); none when it does not exist. */
+const archived = (folder = `Ludwig van Beethoven - Ode to Joy (tab ${tabId})`) => {
+	const full = path.join(library.archiveDir, folder);
+	return existsSync(full) ? readdirSync(full).sort() : [];
+};
 const hashOf = (audioId: number, id = tabId) => audioFile(library, id, audioId)!.hash;
 
 /** A file's first bytes (then zeros), as a format starts. */
@@ -174,9 +181,28 @@ describe('renaming, syncing and removing', () => {
 
 		expect(removeAudio(library, tabId, first.id)).toBe(true);
 		expect(blob(hash)).toBe(true);
+		expect(archived()).toEqual([]);
 		expect(removeAudio(library, tabId, first.id)).toBe(false);
 		expect(removeAudio(library, other, second.id)).toBe(true);
 		expect(blob(hash)).toBe(false);
+		expect(archived(tabFolder(library, other)!)).toEqual(['audio - Take 1.wav']);
+	});
+
+	it('copies a removed file to the archive, never a video', () => {
+		const bytes = clickTrack(1);
+		const file = attached(bytes, tabId, 'Live take');
+		const video = attachYouTube(library, tabId, 'dQw4w9WgXcQ');
+		if (video.status !== 'attached') throw new Error(video.status);
+		expect(removeAudio(library, tabId, video.audio.id)).toBe(true);
+		expect(archived()).toEqual([]);
+		expect(removeAudio(library, tabId, file.id)).toBe(true);
+		expect(archived()).toEqual(['audio - Live take.wav']);
+		const copy = path.join(
+			library.archiveDir,
+			`Ludwig van Beethoven - Ode to Joy (tab ${tabId})`,
+			'audio - Live take.wav'
+		);
+		expect(new Uint8Array(readFileSync(copy))).toEqual(bytes);
 	});
 
 	it('keeps a blob while a revision or a source refers to it, and only then', () => {
@@ -221,5 +247,6 @@ describe('renaming, syncing and removing', () => {
 		expect(library.db.prepare('SELECT count(*) FROM audio_sources').pluck().get()).toBe(1);
 		expect(blob(ownHash)).toBe(false);
 		expect(blob(hashOf(kept.id, other))).toBe(true);
+		expect(archived()).toEqual(['audio - Take 1.wav', 'revision 1.alphatex']);
 	});
 });

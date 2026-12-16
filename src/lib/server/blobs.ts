@@ -27,14 +27,11 @@ export function blobPath(blobDir: string, hash: string): string {
 }
 
 /**
- * Stores the bytes under their hash unless that file exists already. The file
- * is written beside its final name, flushed and renamed into place, so a crash
- * never leaves a truncated blob under a valid hash.
+ * Writes the file beside its final name, flushes it and renames it into
+ * place, so a crash never leaves a truncated file under that name.
  */
-export function writeBlob(blobDir: string, hash: string, bytes: Uint8Array): void {
-	const target = blobPath(blobDir, hash);
-	if (existsSync(target)) return;
-	const temporary = path.join(blobDir, `.${hash}.${randomUUID()}.tmp`);
+export function writeFileAtomic(target: string, bytes: Uint8Array): void {
+	const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
 	try {
 		const fd = openSync(temporary, 'wx');
 		try {
@@ -48,6 +45,13 @@ export function writeBlob(blobDir: string, hash: string, bytes: Uint8Array): voi
 		rmSync(temporary, { force: true });
 		throw error;
 	}
+}
+
+/** Stores the bytes under their hash unless that file exists already. */
+export function writeBlob(blobDir: string, hash: string, bytes: Uint8Array): void {
+	const target = blobPath(blobDir, hash);
+	if (existsSync(target)) return;
+	writeFileAtomic(target, bytes);
 }
 
 export function readBlob(blobDir: string, hash: string): NonSharedBuffer {

@@ -1,6 +1,7 @@
 // The revision endpoints (list, restore, delete, download), called directly
 // with a Request on a temp library.
 
+import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useLibrary, type Library } from '#lib/server/library.js';
 import { addRevision } from '#lib/server/revisions.js';
@@ -117,6 +118,17 @@ describe('DELETE /api/tabs/[id]/revisions/[number]', () => {
 			message: 'A tab keeps at least one revision; this is its only one.'
 		});
 		expect((await remove(tabId, 'x')).status).toBe(400);
+	});
+
+	it('answers 500 with the reason, deleting nothing, when the file cannot be archived', async () => {
+		writeFileSync(library.archiveDir, 'not a folder');
+		const response = await remove(tabId, 2);
+		expect(response.status).toBe(500);
+		expect(await response.json()).toEqual({
+			message:
+				'“revision 2.alphatex” could not be copied to the archive folder (ENOTDIR), so nothing was deleted.'
+		});
+		expect(getTab(library, tabId)!.revisionCount).toBe(2);
 	});
 });
 

@@ -2,13 +2,15 @@
 // store like tab files, and YouTube videos. Each source has a label and its
 // sync points (#lib/player/sync.ts). An uploaded file is stored only when its
 // first bytes show an audio format browsers play; its media type comes from
-// those bytes, never from the upload.
+// those bytes, never from the upload. A removed file goes to the archive
+// (archive.ts).
 
 import { AUDIO_FORMATS } from '#lib/extensions.js';
 import { tooLargeReason } from '#lib/limits.js';
 import { checkSync, readSync } from '#lib/player/sync.js';
 import type { AudioKind, AudioSource, SyncPoint } from '#lib/types.js';
 import { youtubeVideoId } from '#lib/youtube.js';
+import { archiveName, archiveUnreferenced, tabFolder, type ArchiveFile } from './archive';
 import { blobPath, hashBytes } from './blobs';
 import type { Library } from './library';
 import { now, removeUnreferencedBlobs, storeFile } from './revisions';
@@ -40,6 +42,17 @@ export function sniffAudio(bytes: Uint8Array): string | null {
 	}
 	return null;
 }
+
+/** The extension of each media type sniffAudio gives, for the archive. */
+const EXTENSIONS: Record<string, string> = {
+	'audio/mpeg': 'mp3',
+	'audio/ogg': 'ogg',
+	'audio/flac': 'flac',
+	'audio/wav': 'wav',
+	'audio/mp4': 'm4a',
+	'audio/aac': 'aac',
+	'audio/webm': 'webm'
+};
 
 /** A label as stored: whitespace collapsed, at most LABEL_MAX_LENGTH characters; '' when blank. */
 export function cleanLabel(text: string): string {
@@ -87,6 +100,25 @@ function toAudio(row: AudioRow): AudioSource {
 		sync: readSync(parseJson(row.sync)),
 		createdAt: row.created_at
 	};
+}
+
+/** The columns of a source of kind "file" the archive needs. */
+type FileRow = Pick<AudioRow, 'label'> & { hash: string; media_type: string };
+
+/** An attached file as the archive holds it: "audio - <label>.mp3". */
+const toArchiveFile = (row: FileRow): ArchiveFile => ({
+	name: archiveName(`audio - ${row.label}`, EXTENSIONS[row.media_type]),
+	hash: row.hash
+});
+
+/** A tab's attached files (not videos) as the archive names them, oldest first. */
+export function audioArchiveFiles(library: Library, tabId: number): ArchiveFile[] {
+	const rows = library.db
+		.prepare(
+			`SELECT label, hash, media_type FROM audio_sources WHERE tab_id = ? AND kind = 'file' ORDER BY id`
+		)
+		.all(tabId) as FileRow[];
+	return rows.map(toArchiveFile);
 }
 
 function getRow(library: Library, tabId: number, audioId: number): AudioRow | undefined {
@@ -247,11 +279,19 @@ export function updateAudio(
 	return row ? toAudio(row) : null;
 }
 
-/** Removes a source, and its file once nothing else uses it. False when the tab has no such source. */
+/**
+ * Removes a source. Once nothing else uses its file, the file is copied to
+ * the tab's archive folder and its blob goes; throws ArchiveError, removing
+ * nothing, when that copy fails. False when the tab has no such source.
+ */
 export function removeAudio(library: Library, tabId: number, audioId: number): boolean {
 	const row = getRow(library, tabId, audioId);
 	if (!row) return false;
-	library.db.prepare('DELETE FROM audio_sources WHERE id = ?').run(audioId);
+	const folder = tabFolder(library, tabId)!;
+	library.db.transaction(() => {
+		library.db.prepare('DELETE FROM audio_sources WHERE id = ?').run(audioId);
+		if (row.kind === 'file') archiveUnreferenced(library, folder, [toArchiveFile(row as FileRow)]);
+	})();
 	if (row.hash) removeUnreferencedBlobs(library, [row.hash]);
 	return true;
 }
