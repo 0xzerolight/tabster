@@ -2,12 +2,15 @@
 // track's sound and cuts it at its written length; this rewrites the MIDI it
 // generated so that
 //
+// - the bends of notes that ties and legato slides carry on to bend the note
+//   that sounds them (bends.ts);
 // - palm-muted, dead and harmonic notes play the technique sounds Tabster's
 //   SoundFont holds for their program, in banks of their own
 //   (scripts/sounds/build.ts): the channel switches to the bank just for the
 //   note's start, so the other notes of a chord and the mixer are untouched;
 // - notes on clean and acoustic guitars ring until their string plays again,
-//   a rest, or the end of the bar, as a real guitar's do.
+//   a rest, or the end of the bar, as a real guitar's do; a note held on by
+//   ties or legato slides rings from the last of them.
 //
 // Each note-on is traced back to its note through the tick lookup: the bar
 // it falls in (repeats played out), the beats of the track that owns its
@@ -17,7 +20,7 @@
 // (synth-export.ts), so it imports alphaTab's core module, as that does.
 
 import * as alphaTab from '@coderline/alphatab/core';
-import { rewriteBends } from './bends';
+import { barOf, chainOf, rewriteBends } from './bends';
 
 type Beat = alphaTab.model.Beat;
 type Note = alphaTab.model.Note;
@@ -203,31 +206,36 @@ function find(
 
 /**
  * Where a plainly picked note stops ringing, in the score's ticks: when its
- * voice next plays its string or rests, else at the end of its bar. Null for
- * notes whose length is part of how they are played (muted, staccato, let
- * ring, tied, bent, slid, trilled, tremolo picked, strummed rasgueado).
+ * voice next plays its string or rests, else at the end of its bar. A note
+ * that ties or legato slides carry on rings from the chain's last note. Null
+ * for notes whose length is part of how they are played (muted, staccato, let
+ * ring, bent, slid off, trilled, tremolo picked, strummed rasgueado).
  */
-function ringEnd({ note, beat, bar }: Played): number | null {
-	if (
-		note.isDead ||
-		note.isPalmMute ||
-		note.isStaccato ||
-		note.isLetRing ||
-		note.isTieOrigin ||
-		note.isTieDestination ||
-		note.hasBend ||
-		note.slideOutType !== alphaTab.model.SlideOutType.None ||
-		note.isTrill ||
-		beat.isTremolo ||
-		beat.hasRasgueado ||
-		!note.isStringed
-	) {
-		return null;
-	}
+function ringEnd({ note, bar }: Played): number | null {
+	const chain = chainOf(note);
+	const { None, Legato } = alphaTab.model.SlideOutType;
+	const held = chain.every(
+		(link, i) =>
+			!link.isDead &&
+			!link.isPalmMute &&
+			!link.isStaccato &&
+			!link.isLetRing &&
+			!link.hasBend &&
+			(link.slideOutType === None ||
+				(link.slideOutType === Legato && chain[i + 1] === link.slideTarget)) &&
+			!link.isTrill &&
+			!link.beat.isTremolo &&
+			!link.beat.hasRasgueado &&
+			link.isStringed
+	);
+	const last = chain[chain.length - 1];
+	const lastBar = held ? barOf(bar, last) : null;
+	if (!lastBar) return null;
+	const beat = last.beat;
 	for (let next = beat.nextBeat; next && next.voice === beat.voice; next = next.nextBeat) {
-		if (next.isRest || next.hasNoteOnString(note.string)) return bar.start + next.playbackStart;
+		if (next.isRest || next.hasNoteOnString(last.string)) return lastBar.start + next.playbackStart;
 	}
-	return bar.end;
+	return lastBar.end;
 }
 
 /**

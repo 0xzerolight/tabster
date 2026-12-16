@@ -84,6 +84,16 @@ describe('rewriteMidi: ringing strings', () => {
 		expect(notes[0].end).toBe(Q);
 	});
 
+	it('rings a slid note from the note it slides to', () => {
+		const notes = rewritten(27, ':4 5.3{sl} 7.3 0.2 r |');
+		expect(notes.map((note) => note.end)).toEqual([3 * Q, 3 * Q]);
+	});
+
+	it('rings a tied note from the end of the tie, in the next bar', () => {
+		const notes = rewritten(27, ':2 r 0.4 | :2 -.4 :4 0.5 r |');
+		expect(notes[0].end).toBe(7 * Q);
+	});
+
 	it('keeps the written length of distorted, muted and staccato notes', () => {
 		expect(rewritten(30, ':4 0.6 0.5 0.4 0.3 |').map((note) => note.end)).toEqual([
 			Q,
