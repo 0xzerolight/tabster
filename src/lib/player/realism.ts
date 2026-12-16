@@ -9,6 +9,9 @@
 //   SoundFont holds for their program, in banks of their own
 //   (scripts/sounds/build.ts): the channel switches to the bank just for the
 //   note's start, so the other notes of a chord and the mixer are untouched;
+// - a note the SoundFont holds several takes of plays the one performance.ts
+//   picks, in the same way: each take is a bank;
+// - drum hits get a drummer's accents (drum-feel.ts);
 // - notes on clean and acoustic guitars ring until their string plays again,
 //   a rest, or the end of the bar, as a real guitar's do; a note held on by
 //   ties or legato slides rings from the last of them;
@@ -24,7 +27,9 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import { barOf, chainOf, rewriteBends, type TempoAt } from './bends';
+import { feelDrums } from './drum-feel';
 import { BUS_CONTROLLER } from './effects/voicings';
+import { Performer } from './performance';
 
 type Beat = alphaTab.model.Beat;
 type Note = alphaTab.model.Note;
@@ -34,8 +39,22 @@ type BarLookup = alphaTab.midi.MasterBarTickLookup;
 
 export type Technique = 'palmMute' | 'dead' | 'harmonic';
 
-/** The bank of each technique sound a program has (sound-set.ts `VARIANTS`). */
-export type VariantTable = Readonly<Record<number, Readonly<Partial<Record<Technique, number>>>>>;
+/** A program's sounds in Tabster's SoundFont beyond its own, in bank 0. */
+export interface ProgramSounds {
+	/** Seconds each take of a note lasts at most, the first being bank 0's; absent for a single take. */
+	readonly tails?: readonly number[];
+	/**
+	 * The bank of each take of the plain sound and of each technique sound it
+	 * has. A sound with fewer takes than the program plays its first for the rest.
+	 */
+	readonly banks: Readonly<Partial<Record<'plain' | Technique, readonly number[]>>>;
+}
+
+/** The sounds of each program that has any (sound-set.ts `SOUNDS`). */
+export type SoundTable = Readonly<Record<number, ProgramSounds>>;
+
+/** alphaTab's MIDI ticks per quarter note. */
+const QUARTER = 960;
 
 /** Programs whose notes ring on: nylon, steel, jazz and clean electric guitars. */
 export const RINGING_PROGRAMS: ReadonlySet<number> = new Set([24, 25, 26, 27]);
@@ -60,13 +79,18 @@ export function rewriteMidi(
 	midi: alphaTab.midi.MidiFile,
 	score: alphaTab.model.Score,
 	lookup: alphaTab.midi.MidiTickLookup,
-	variants: VariantTable
+	sounds: SoundTable
 ): void {
 	const owners = new Map<number, Track>();
+	const drums = new Set<number>();
 	for (const track of score.tracks) {
-		if (track.isPercussion) continue;
-		owners.set(track.playbackInfo.primaryChannel, track);
-		owners.set(track.playbackInfo.secondaryChannel, track);
+		const { primaryChannel, secondaryChannel } = track.playbackInfo;
+		if (track.isPercussion) {
+			drums.add(primaryChannel).add(secondaryChannel);
+			continue;
+		}
+		owners.set(primaryChannel, track);
+		owners.set(secondaryChannel, track);
 	}
 	const tempos = midi.events.filter(
 		(event): event is alphaTab.midi.TempoChangeEvent =>
@@ -74,8 +98,31 @@ export function rewriteMidi(
 	);
 	const tempoAt = (tick: number) =>
 		tempos.findLast((tempo) => tempo.tick <= tick)?.beatsPerMinute ?? score.tempo;
+	/** Seconds from one MIDI tick to a later one, at full speed. */
+	const seconds = (from: number, to: number) => {
+		let sum = 0;
+		let at = from;
+		for (const tempo of tempos) {
+			if (tempo.tick <= at) continue;
+			if (tempo.tick >= to) break;
+			sum += ((tempo.tick - at) / QUARTER) * (60 / tempoAt(at));
+			at = tempo.tick;
+		}
+		return sum + ((to - at) / QUARTER) * (60 / tempoAt(at));
+	};
+	const performers = new Map(score.tracks.map((track) => [track, new Performer(track.index)]));
+	const context: Context = {
+		tickShift: midi.tickShift,
+		owners,
+		lookup,
+		sounds,
+		tempoAt,
+		seconds,
+		performers
+	};
 	midi.tracks.forEach((track, index) => {
-		const events = rewriteEvents(track.events, midi.tickShift, owners, lookup, variants, tempoAt);
+		feelDrums(track.events, drums, lookup.masterBars, midi.tickShift);
+		const events = rewriteEvents(track.events, context);
 		track.events.length = 0;
 		if (index === 0) for (const event of busEvents(score)) track.events.push(event);
 		for (const event of events) track.events.push(event);
@@ -99,14 +146,20 @@ function busEvents(score: alphaTab.model.Score): MidiEvent[] {
 	});
 }
 
-function rewriteEvents(
-	events: readonly MidiEvent[],
-	tickShift: number,
-	owners: Map<number, Track>,
-	lookup: alphaTab.midi.MidiTickLookup,
-	variants: VariantTable,
-	tempoAt: TempoAt
-): MidiEvent[] {
+/** What rewriting a track's events needs to know of the song. */
+interface Context {
+	tickShift: number;
+	/** The track each melodic channel belongs to. */
+	owners: Map<number, Track>;
+	lookup: alphaTab.midi.MidiTickLookup;
+	sounds: SoundTable;
+	tempoAt: TempoAt;
+	seconds: (from: number, to: number) => number;
+	performers: Map<Track, Performer>;
+}
+
+function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEvent[] {
+	const { tickShift, owners, lookup, sounds, tempoAt, seconds, performers } = context;
 	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
 	for (const event of events) {
 		if (!(event instanceof alphaTab.midi.NoteOnEvent) || event.noteVelocity === 0) continue;
@@ -132,12 +185,25 @@ function rewriteEvents(
 			const played = traced.get(event);
 			if (!played) return;
 			const program = programs.get(event.channel) ?? 0;
-			const technique = techniqueOf(played.note);
-			const bank = technique && variants[program]?.[technique];
-			const current = (banks.get(event.channel) ?? 0) & 2047;
-			if (bank && current === 0) switches.set(index, { bank, program });
 			const end = RINGING_PROGRAMS.has(program) ? ringEnd(played) : null;
 			if (end !== null) ring(events, index, end + tickShift, moved);
+			// A track on a bank of its own is left alone.
+			const mine = sounds[program];
+			if (!mine || ((banks.get(event.channel) ?? 0) & 2047) !== 0) return;
+			const { note } = played;
+			const take = mine.tails
+				? performers
+						.get(note.beat.voice.bar.staff.track)!
+						.take(
+							note.isStringed ? note.string : -event.noteKey,
+							event.tick - tickShift,
+							seconds(event.tick, noteOff(events, index)?.tick ?? event.tick),
+							mine.tails
+						)
+				: 0;
+			const takes = mine.banks[techniqueOf(note) ?? 'plain'];
+			const bank = takes?.[take] ?? takes?.[0] ?? 0;
+			if (bank !== 0) switches.set(index, { bank, program });
 		}
 	});
 
@@ -269,6 +335,18 @@ function ringEnd({ note, bar }: Played): number | null {
 		if (next.isRest || next.hasNoteOnString(last.string)) return lastBar.start + next.playbackStart;
 	}
 	return lastBar.end;
+}
+
+/** The event that ends the note the note-on at `index` starts, if any does: its channel's next note-off of its key. */
+function noteOff(events: readonly MidiEvent[], index: number): alphaTab.midi.NoteEvent | null {
+	const on = events[index] as alphaTab.midi.NoteOnEvent;
+	for (let i = index + 1; i < events.length; i++) {
+		const event = events[i];
+		if (!(event instanceof alphaTab.midi.NoteEvent)) continue;
+		if (event.channel !== on.channel || event.noteKey !== on.noteKey) continue;
+		if (event instanceof alphaTab.midi.NoteOffEvent || event.noteVelocity === 0) return event;
+	}
+	return null;
 }
 
 /**

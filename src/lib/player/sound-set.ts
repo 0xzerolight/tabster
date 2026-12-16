@@ -1,26 +1,48 @@
 // Written by scripts/sounds/build.ts: do not edit.
 
-/** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
-export const SOUNDFONT = '/sounds/tabster-5b7aaf19.sf3';
+import type { SoundTable } from './realism';
 
-/** The banks holding each program's technique sounds, which realism.ts switches to. */
-export const VARIANTS: Readonly<
-	Record<number, Readonly<Partial<Record<'palmMute' | 'dead' | 'harmonic', number>>>>
-> = {
-	'24': { palmMute: 101, dead: 102, harmonic: 103 },
-	'25': { palmMute: 101, dead: 102, harmonic: 103 },
-	'26': { palmMute: 101, dead: 102, harmonic: 103 },
-	'27': { palmMute: 101, dead: 102, harmonic: 103 },
-	'28': { palmMute: 101, dead: 102, harmonic: 103 },
-	'29': { palmMute: 101, dead: 102 },
-	'30': { palmMute: 101, dead: 102 },
-	'31': { palmMute: 101, dead: 102 },
-	'32': { palmMute: 101, dead: 102, harmonic: 103 },
-	'33': { palmMute: 101, dead: 102, harmonic: 103 },
-	'34': { palmMute: 101, dead: 102, harmonic: 103 },
-	'35': { palmMute: 101, dead: 102, harmonic: 103 },
-	'36': { palmMute: 101, dead: 102, harmonic: 103 },
-	'37': { palmMute: 101, dead: 102, harmonic: 103 },
-	'38': { palmMute: 101, dead: 102, harmonic: 103 },
-	'39': { palmMute: 101, dead: 102, harmonic: 103 }
+/** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
+export const SOUNDFONT = '/sounds/tabster-f9c3c5d4.sf3';
+
+/** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */
+export const SOUNDS: SoundTable = {
+	'24': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'25': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'26': {
+		tails: [6, 6, 3, 3],
+		banks: {
+			plain: [0, 71, 72, 73],
+			palmMute: [80, 81, 82, 83],
+			dead: [90, 91, 92, 93],
+			harmonic: [100]
+		}
+	},
+	'27': {
+		tails: [6, 6, 3, 3],
+		banks: {
+			plain: [0, 71, 72, 73],
+			palmMute: [80, 81, 82, 83],
+			dead: [90, 91, 92, 93],
+			harmonic: [100]
+		}
+	},
+	'28': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'29': {
+		tails: [5, 5, 3, 3],
+		banks: { plain: [0, 71, 72, 73], palmMute: [80, 81, 82, 83], dead: [90, 91, 92, 93] }
+	},
+	'30': {
+		tails: [5, 5, 3, 3],
+		banks: { plain: [0, 71, 72, 73], palmMute: [80, 81, 82, 83], dead: [90, 91, 92, 93] }
+	},
+	'31': { banks: { plain: [0], palmMute: [80], dead: [90] } },
+	'32': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'33': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'34': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'35': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'36': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'37': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'38': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'39': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } }
 };

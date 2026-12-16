@@ -4,28 +4,36 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { BEND_CENTRE, SEMITONE } from './bends';
-import { rewriteMidi, type VariantTable } from './realism';
+import { rewriteMidi, type SoundTable } from './realism';
 
-export const VARIANTS: VariantTable = {
-	25: { palmMute: 101, dead: 102, harmonic: 103 },
-	27: { palmMute: 101, dead: 102, harmonic: 103 },
-	30: { palmMute: 101, dead: 102, harmonic: 103 }
+const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103] };
+
+/** A SoundFont's table with one take of everything: steel, clean and distorted guitars with technique sounds. */
+export const SOUNDS: SoundTable = {
+	25: { banks: { plain: [0], ...TECHNIQUES } },
+	27: { banks: { plain: [0], ...TECHNIQUES } },
+	30: { banks: { plain: [0], ...TECHNIQUES } }
+};
+
+/**
+ * The same with takes, as Tabster's has them: four of the clean guitar's
+ * notes, the last two short, with palm mutes of each and one harmonic.
+ */
+export const TAKES: SoundTable = {
+	27: {
+		tails: [6, 6, 3, 3],
+		banks: { plain: [0, 71, 72, 73], palmMute: [80, 81, 82, 83], harmonic: [100] }
+	}
 };
 
 /** A quarter note, in MIDI ticks. */
 export const Q = 960;
 
-/** The player's MIDI for a one-track guitar tab, rewritten. */
-export function rewrittenMidi(
-	program: number,
-	notes: string,
-	{ variants = VARIANTS, bank = 0, tempo = 120 } = {}
-): alphaTab.midi.MidiFile {
-	const tex = `\\tempo ${tempo}
-\\track "Guitar" { instrument ${program} bank ${bank} }
-\\staff { tabs }
-\\tuning (E4 B3 G3 D3 A2 E2)
-${notes}`;
+/**
+ * The player's MIDI for an alphaTex tab: rewritten for a SoundFont with these
+ * `sounds`, or as alphaTab makes it (null).
+ */
+export function midiOf(tex: string, sounds: SoundTable | null = SOUNDS): alphaTab.midi.MidiFile {
 	const settings = new alphaTab.Settings();
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
 	const midi = new alphaTab.midi.MidiFile();
@@ -36,17 +44,44 @@ ${notes}`;
 	);
 	generator.applyTranspositionPitches = false;
 	generator.generate();
-	rewriteMidi(midi, score, generator.tickLookup, variants);
+	if (sounds) rewriteMidi(midi, score, generator.tickLookup, sounds);
 	return midi;
 }
 
-/** Each note as the synthesizer plays it: when, which key, with which bank and program, until when. */
+/** The player's MIDI for a one-track guitar tab, rewritten. */
+export function rewrittenMidi(
+	program: number,
+	notes: string,
+	{ sounds = SOUNDS, bank = 0, tempo = 120 } = {}
+): alphaTab.midi.MidiFile {
+	return midiOf(
+		`\\tempo ${tempo}
+\\track "Guitar" { instrument ${program} bank ${bank} }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+${notes}`,
+		sounds
+	);
+}
+
+/** A one-track drum tab's alphaTex, its notes named as alphaTab names a kit's pieces (HiHatClosed, KickHit, SnareHit). */
+export function drumTab(notes: string, tempo = 120): string {
+	return `\\tempo ${tempo}
+\\track "Drums" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation defaults
+${notes}`;
+}
+
+/** Each note as the synthesizer plays it: when, which key, how hard, with which bank and program, until when. */
 export function played(midi: alphaTab.midi.MidiFile) {
 	const banks = new Map<number, number>();
 	const programs = new Map<number, number>();
 	const notes: {
 		tick: number;
 		key: number;
+		velocity: number;
 		bank: number;
 		program: number;
 		end: number;
@@ -67,6 +102,7 @@ export function played(midi: alphaTab.midi.MidiFile) {
 			notes.push({
 				tick: event.tick - midi.tickShift,
 				key: event.noteKey,
+				velocity: event.noteVelocity,
 				bank: (banks.get(event.channel) ?? 0) & 2047,
 				program: programs.get(event.channel) ?? 0,
 				end: -1,

@@ -7,7 +7,8 @@
 			"name": "Nylon Guitar",
 			"keys": [28, 108],
 			"tail": 6,
-			"layers": 2
+			"layers": 2,
+			"release": 0.15
 		},
 		{
 			"source": "steel",
@@ -15,7 +16,8 @@
 			"name": "Steel Guitar",
 			"keys": [28, 108],
 			"tail": 6,
-			"layers": 2
+			"layers": 2,
+			"release": 0.15
 		},
 		{
 			"source": "fsbs-jazz",
@@ -23,7 +25,9 @@
 			"name": "Jazz Guitar",
 			"keys": [28, 108],
 			"tail": 6,
-			"layers": 2
+			"takes": [6, 3, 3],
+			"layers": 2,
+			"release": 0.12
 		},
 		{
 			"source": "fsbs-clean",
@@ -31,7 +35,9 @@
 			"name": "Clean Guitar",
 			"keys": [28, 108],
 			"tail": 6,
-			"layers": 2
+			"takes": [6, 3, 3],
+			"layers": 2,
+			"release": 0.12
 		},
 		{
 			"source": "fsbs-dist1",
@@ -39,7 +45,9 @@
 			"name": "Overdrive Guitar",
 			"keys": [28, 108],
 			"tail": 5,
-			"layers": 2
+			"takes": [5, 3, 3],
+			"layers": 2,
+			"release": 0.06
 		},
 		{
 			"source": "fsbs-dist2",
@@ -47,7 +55,9 @@
 			"name": "Distortion Guitar",
 			"keys": [28, 108],
 			"tail": 5,
-			"layers": 2
+			"takes": [5, 3, 3],
+			"layers": 2,
+			"release": 0.06
 		},
 		{
 			"source": "bass-finger",
@@ -55,7 +65,8 @@
 			"name": "Finger Bass",
 			"keys": [21, 76],
 			"tail": 5,
-			"layers": 1
+			"layers": 1,
+			"release": 0.08
 		},
 		{
 			"source": "bass-pick",
@@ -63,13 +74,14 @@
 			"name": "Pick Bass",
 			"keys": [21, 76],
 			"tail": 5,
-			"layers": 1
+			"layers": 1,
+			"release": 0.08
 		}
 	],
 	"drums": {
 		"source": "muldjord",
 		"tail": 2.5,
-		"layers": 5,
+		"layers": 10,
 		"keys": {
 			"35": {
 				"from": 49
@@ -85,70 +97,87 @@
 			},
 			"41": {
 				"from": 64,
-				"tune": -2
+				"tune": -2,
+				"pan": 40
 			},
 			"43": {
-				"from": 64
+				"from": 64,
+				"pan": 30
 			},
 			"45": {
-				"from": 63
+				"from": 63,
+				"pan": 15
 			},
 			"47": {
-				"from": 62
+				"from": 62,
+				"pan": 5
 			},
 			"48": {
 				"from": 61,
-				"tune": -2
+				"tune": -2,
+				"pan": -10
 			},
 			"50": {
-				"from": 61
+				"from": 61,
+				"pan": -20
 			},
 			"42": {
 				"from": 52,
-				"tail": 1
+				"tail": 1,
+				"pan": -25
 			},
 			"44": {
 				"from": 52,
-				"tail": 0.6
+				"tail": 0.6,
+				"pan": -25
 			},
 			"46": {
 				"from": 53,
-				"tail": 3
+				"tail": 3,
+				"pan": -25
 			},
 			"49": {
 				"from": 58,
-				"tail": 4
+				"tail": 4,
+				"pan": -35
 			},
 			"57": {
 				"from": 59,
-				"tail": 4
+				"tail": 4,
+				"pan": 35
 			},
 			"52": {
 				"from": 60,
-				"tail": 4
+				"tail": 4,
+				"pan": 45
 			},
 			"55": {
 				"from": 59,
 				"tune": 5,
-				"tail": 2
+				"tail": 3,
+				"pan": -15
 			},
 			"51": {
 				"from": 54,
-				"tail": 4
+				"tail": 7,
+				"pan": 30
 			},
 			"53": {
 				"from": 55,
-				"tail": 4
+				"tail": 6,
+				"pan": 30
 			},
 			"59": {
 				"from": 56,
-				"tail": 4
+				"tail": 7,
+				"pan": 30
 			}
 		},
 		"chokes": [[42, 44, 46]]
 	},
 	"quality": 5,
 	"loudness": -20,
+	"loudFrom": 72,
 	"variants": {
 		"programs": [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39],
 		"palmMute": {

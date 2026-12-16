@@ -15,8 +15,8 @@
 // 7z, tar and ffmpeg (with libvorbis) on the PATH.
 //
 // alphaTab decodes every sample a song's programs use into Float32, so what a
-// tab costs in memory is the samples of its programs; trimming here (one
-// sample per velocity layer, mono, short tails) is what keeps that small.
+// tab costs in memory is the samples of its programs; trimming here (few
+// velocity layers, mono, short tails) is what keeps that small.
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -80,8 +80,16 @@ export interface MelodicPart {
 	keys: [number, number];
 	/** Seconds a sample may last; longer ones are cut with a short fade. */
 	tail: number;
+	/**
+	 * Seconds each further take of a note may last, where the source recorded
+	 * every note several times. Each take goes to a bank of its own (BANKS), so
+	 * that a repeated note need not be the same recording (performance.ts).
+	 */
+	takes?: number[];
 	/** Velocity layers kept, spread from the softest to the loudest. */
 	layers: number;
+	/** Seconds a note takes to die away once it ends. */
+	release: number;
 }
 
 /** A source drum key played at a General MIDI key. */
@@ -91,12 +99,15 @@ export interface DrumKey {
 	tune?: number;
 	/** Overrides the part's tail for this key. */
 	tail?: number;
+	/** Where it sits between the speakers, from -100 (left) to 100 (right), as the drummer hears the kit. */
+	pan?: number;
 }
 
 /** A multisampled kit standing in for the base bank's standard kit (128:0), key by key. */
 export interface DrumPart {
 	source: string;
 	tail: number;
+	/** Strengths kept of each key, spread from the softest to the loudest. */
 	layers: number;
 	keys: Record<string, DrumKey>;
 	/** Keys that cut each other off, like a hi-hat's closed, pedal and open sounds. */
@@ -134,7 +145,7 @@ export interface Harmonic {
 	plain: number[];
 }
 
-/** Technique sounds for some programs, in banks of their own (VARIANT_BANKS) that realism.ts switches to. */
+/** Technique sounds for some programs, in banks of their own (BANKS) that realism.ts switches to. */
 export interface Variants {
 	programs: number[];
 	palmMute: Muting;
@@ -142,9 +153,28 @@ export interface Variants {
 	harmonic: Harmonic;
 }
 
-/** The banks of the technique sounds: banks no General MIDI, GS or XG file uses for a melodic program. */
-export const VARIANT_BANKS = { palmMute: 101, dead: 102, harmonic: 103 } as const;
-export type Technique = keyof typeof VARIANT_BANKS;
+/**
+ * Where a program's sounds beyond its own (bank 0) go: the first bank of its
+ * further takes and of each technique sound. A take's bank is that plus its
+ * number, from 0. No General MIDI, GS or XG file uses these banks for a
+ * melodic program.
+ */
+export const BANKS = { plain: 70, palmMute: 80, dead: 90, harmonic: 100 } as const;
+export type Technique = Exclude<keyof typeof BANKS, 'plain'>;
+/** The takes a program may have: the banks from one kind of sound to the next. */
+const MAX_TAKES = 10;
+
+function bankOf(kind: keyof typeof BANKS, take: number): number {
+	return kind === 'plain' && take === 0 ? 0 : BANKS[kind] + take;
+}
+
+/** A program's sounds beyond General MIDI's one: what realism.ts needs to know of them (its `ProgramSounds`). */
+export interface ProgramSounds {
+	/** Seconds each take of a note lasts at most, the first being bank 0's; absent for a single take. */
+	tails?: number[];
+	/** The bank of each take, of the plain sound and of each technique sound. */
+	banks: Partial<Record<keyof typeof BANKS, number[]>>;
+}
 
 export interface Recipe {
 	base: string;
@@ -154,6 +184,12 @@ export interface Recipe {
 	quality: number;
 	/** The loudness, in LUFS, every program and the standard kit are levelled to (see `level`). */
 	loudness: number;
+	/**
+	 * The velocity from which an instrument of two layers plays its louder
+	 * one: between alphaTab's mezzo-piano (63) and mezzo-forte (79), so that a
+	 * note's layer follows its written dynamic.
+	 */
+	loudFrom: number;
 	variants?: Variants;
 }
 
@@ -365,7 +401,7 @@ interface Voice {
 	center: number;
 }
 
-/** A voice kept, with the velocities it now answers. */
+/** A sample kept, with the velocities it answers. */
 interface Layer {
 	zone: BasicInstrumentZone;
 	min: number;
@@ -399,17 +435,11 @@ function voicesOf(zones: BasicInstrumentZone[]): Voice[] {
 	return [...voices.values()].sort((a, b) => a.center - b.center);
 }
 
-/**
- * Keeps `count` of a key range's samples, spread from the softest to the
- * loudest, and shares the velocities out between them. Round robins (samples
- * of the same strength) collapse to one: alphaTab plays the same velocity for
- * the same dynamic, so only one of them would ever sound anyway. A boundary
- * stays where the source put it when two kept samples did not overlap there.
- */
-function keepLayers(voices: Voice[], count: number): Layer[] {
+/** `count` of some voices (sorted by strength), spread from the softest to the loudest. */
+function spread<V extends { center: number }>(voices: V[], count: number): V[] {
 	const low = voices[0].center;
 	const high = voices[voices.length - 1].center;
-	const kept: Voice[] = [];
+	const kept: V[] = [];
 	for (let i = 0; i < Math.min(count, voices.length); i++) {
 		const target = count === 1 ? high : low + ((high - low) * i) / (count - 1);
 		const nearest = voices
@@ -419,21 +449,116 @@ function keepLayers(voices: Voice[], count: number): Layer[] {
 			);
 		kept.push(nearest);
 	}
-	kept.sort((a, b) => a.center - b.center);
-	return kept.map((voice, i) => {
-		const below = kept[i - 1];
-		const above = kept[i + 1];
-		const boundary = (a: Voice, b: Voice) =>
-			a.max < b.min ? a.max : Math.floor((a.center + b.center) / 2);
-		return {
-			zone: voice.zone,
-			min: below ? boundary(below, voice) + 1 : 0,
-			max: above ? boundary(voice, above) : 127
-		};
-	});
+	return kept.sort((a, b) => a.center - b.center);
 }
 
-/** Mono copies of the samples kept, cut to their tail: one per source sample and tail. */
+/**
+ * Keeps `count` velocity layers of a key range's samples, spread from the
+ * softest to the loudest, and shares the velocities out between them. Samples
+ * that answer the same stretch of velocities turn about are takes of one
+ * layer (the same note recorded again): the layer plays its `take`-th, by
+ * name. A boundary stays where the source put it; between two layers it is
+ * `loudFrom`, when given.
+ */
+function keepLayers(voices: Voice[], count: number, take: number, loudFrom?: number): Layer[] {
+	const groups: Voice[][] = [];
+	for (const voice of voices) {
+		const group = groups[groups.length - 1];
+		if (group?.some((other) => voice.min <= other.max && other.min <= voice.max)) group.push(voice);
+		else groups.push([voice]);
+	}
+	const layers = groups.map((group) => {
+		const takes = [...group].sort((a, b) =>
+			voiceOf(a.zone).name.localeCompare(voiceOf(b.zone).name, 'en', { numeric: true })
+		);
+		return {
+			zone: takes[take % takes.length].zone,
+			min: Math.min(...group.map((voice) => voice.min)),
+			max: Math.max(...group.map((voice) => voice.max)),
+			center: group.reduce((sum, voice) => sum + voice.center, 0) / group.length
+		};
+	});
+	const kept = spread(layers, count);
+	const boundary = (a: (typeof kept)[number], b: (typeof kept)[number]) => {
+		if (kept.length === 2 && loudFrom !== undefined) return loudFrom - 1;
+		return a.max < b.min ? a.max : Math.floor((a.center + b.center) / 2);
+	};
+	return kept.map((layer, i) => ({
+		zone: layer.zone,
+		min: i > 0 ? boundary(kept[i - 1], layer) + 1 : 0,
+		max: i + 1 < kept.length ? boundary(layer, kept[i + 1]) : 127
+	}));
+}
+
+/**
+ * Keeps `count` strengths of a drum's samples, spread from the softest to the
+ * loudest. Each velocity plays the kept sample nearest in strength to the one
+ * the source plays there: a kit that gives neighbouring velocities different
+ * samples (MuldjordKit does, so that no two hits are the same) keeps doing so.
+ */
+function keepStrengths(zones: BasicInstrumentZone[], count: number): Layer[] {
+	const voices = voicesOf(zones);
+	const kept = spread(voices, count);
+	const nearest = (voice: Voice) =>
+		kept.reduce((best, other) =>
+			Math.abs(other.center - voice.center) < Math.abs(best.center - voice.center) ? other : best
+		);
+	const bySample = new Map(voices.map((voice) => [voiceOf(voice.zone), voice]));
+	const at = new Array<Voice | undefined>(128);
+	for (const zone of zones) {
+		const voice = nearest(bySample.get(voiceOf(zone))!);
+		for (let velocity = Math.max(0, zone.velRange.min); velocity <= zone.velRange.max; velocity++)
+			at[velocity] = voice;
+	}
+	const layers: Layer[] = [];
+	for (let velocity = 0; velocity < 128; velocity++) {
+		// A velocity the source leaves out plays what the one below does.
+		const voice = at[velocity] ?? (velocity > 0 ? at[velocity - 1] : kept[0])!;
+		at[velocity] = voice;
+		const last = layers[layers.length - 1];
+		if (last?.zone === voice.zone) last.max = velocity;
+		else layers.push({ zone: voice.zone, min: velocity, max: velocity });
+	}
+	return layers;
+}
+
+/** Seconds every sample has before its attack, and how many of them fade in. */
+const LEAD_IN = 0.004;
+const FADE_IN = 0.002;
+
+/**
+ * Where a sample's attack starts, in frames: where its level (over the 2 ms
+ * before) last rises past a tenth of the loudest it gets in its first half
+ * second, on its way to half of that. A note is heard to start about there,
+ * not at the first trace of sound: a low string takes several milliseconds to
+ * get going after the pick lets go, and the pick touching it is a sound too,
+ * but not the note.
+ */
+export function attackStart(audio: Float32Array, sampleRate: number): number {
+	const span = Math.min(audio.length, Math.round(0.5 * sampleRate));
+	const window = Math.round(0.002 * sampleRate);
+	/** The power of the window that ends after each frame. */
+	const powers = new Float64Array(span);
+	let power = 0;
+	let loudest = 0;
+	for (let i = 0; i < span; i++) {
+		power += audio[i] ** 2;
+		if (i >= window) power -= audio[i - window] ** 2;
+		powers[i] = power;
+		loudest = Math.max(loudest, power);
+	}
+	if (loudest === 0) return 0;
+	let at = powers.findIndex((value) => value >= loudest / 4);
+	while (at > 0 && powers[at - 1] >= loudest / 100) at--;
+	return at + 1;
+}
+
+/**
+ * Mono copies of the samples kept, each with its attack at the same point and
+ * cut to its tail: one per source sample and tail. Sources leave up to 50 ms
+ * before an attack, each sample its own, which would play every note late by
+ * a different amount.
+ */
 class SampleMaker {
 	#made = new Map<string, BasicSample>();
 	#bank: BasicSoundBank;
@@ -445,30 +570,41 @@ class SampleMaker {
 		const key = `${this.#id(source)}:${tail}`;
 		const made = this.#made.get(key);
 		if (made) return made;
+		const rate = source.sampleRate;
 		let audio = source.getAudioData();
 		const partner = source.linkedSample;
 		if (partner && partner.sampleLength === source.sampleLength) {
 			const other = partner.getAudioData();
 			audio = audio.map((value, i) => (value + other[i]) / 2);
 		}
-		const limit = Math.round(tail * source.sampleRate);
-		let loopStart = source.loopStart;
-		let loopEnd = source.loopEnd;
+		const start = attackStart(audio, rate) - Math.round(LEAD_IN * rate);
+		if (start > 0) {
+			audio = audio.slice(start);
+			const fade = Math.round(FADE_IN * rate);
+			for (let i = 0; i < fade; i++) audio[i] *= i / fade;
+		} else if (start < 0) {
+			const padded = new Float32Array(audio.length - start);
+			padded.set(audio, -start);
+			audio = padded;
+		}
+		const limit = Math.round(tail * rate);
+		let loopStart = Math.max(0, source.loopStart - start);
+		let loopEnd = Math.max(0, source.loopEnd - start);
 		if (audio.length > limit) {
-			audio = fadeOut(audio.slice(0, limit), Math.round(0.25 * source.sampleRate));
+			audio = fadeOut(audio.slice(0, limit), Math.round(0.25 * rate));
 			loopStart = Math.min(loopStart, limit - 1);
 			loopEnd = Math.min(loopEnd, limit - 1);
 		}
 		const sample = new BasicSample(
 			source.name.replace(/_[LR]$/, '').slice(0, 20),
-			source.sampleRate,
+			rate,
 			source.originalKey,
 			source.pitchCorrection,
 			SampleTypes.monoSample,
 			loopStart,
 			loopEnd
 		);
-		sample.setAudioData(audio, source.sampleRate);
+		sample.setAudioData(audio, rate);
 		this.#bank.addSamples(sample);
 		this.#made.set(key, sample);
 		return sample;
@@ -496,6 +632,22 @@ function copyGenerators(from: BasicZone, to: BasicZone): void {
 	}
 }
 
+/**
+ * Moves the generators every zone of an instrument sets alike into its global
+ * zone, which says the same in fewer of them: a SoundFont holds 65535 in all,
+ * and the takes and technique sounds copy each instrument many times.
+ */
+function hoist(instrument: BasicInstrument): void {
+	const [first, ...rest] = instrument.zones;
+	if (!first) return;
+	for (const { type, value } of [...first.generators]) {
+		if (REBUILT.has(type) && type !== G.pan) continue;
+		if (rest.some((zone) => zone.getGenerator(type, null) !== value)) continue;
+		for (const zone of instrument.zones) zone.setGenerator(type, null);
+		instrument.globalZone.setGenerator(type, value, false);
+	}
+}
+
 /** The instrument zones a source preset plays, each with its key range narrowed by the preset zone's. */
 function sourceZones(bank: BasicSoundBank): { zones: BasicInstrumentZone[]; global: BasicZone } {
 	const preset = bank.presets[0];
@@ -508,15 +660,23 @@ function sourceZones(bank: BasicSoundBank): { zones: BasicInstrumentZone[]; glob
 	return { zones: instrument.zones, global: instrument.globalZone };
 }
 
-/** Rebuilds a source bank's instrument into `bank`: layers kept, mono, tails cut. */
+/** Where a kept sample plays in the rebuilt instrument. */
+interface Place {
+	min: number;
+	max: number;
+	root?: number;
+	tune?: number;
+}
+
+/** Rebuilds a source bank's instrument into `bank`: layers kept, mono, attacks aligned, tails cut. */
 function trimmedInstrument(
 	bank: BasicSoundBank,
 	maker: SampleMaker,
 	name: string,
 	source: { zones: BasicInstrumentZone[]; global: BasicZone },
-	layers: number,
+	layersOf: (zones: BasicInstrumentZone[]) => Layer[],
 	tail: (key: number) => number,
-	place: (zone: BasicInstrumentZone) => { min: number; max: number; root?: number; tune?: number }[]
+	place: (zone: BasicInstrumentZone) => Place[]
 ): BasicInstrument {
 	const instrument = new BasicInstrument();
 	instrument.name = name.slice(0, 20);
@@ -527,7 +687,7 @@ function trimmedInstrument(
 		byKeys.set(key, [...(byKeys.get(key) ?? []), zone]);
 	}
 	for (const zones of byKeys.values()) {
-		for (const layer of keepLayers(voicesOf(zones), layers)) {
+		for (const layer of layersOf(zones)) {
 			for (const target of place(layer.zone)) {
 				const sample = maker.make(voiceOf(layer.zone), tail(target.min));
 				const zone = instrument.createZone(sample);
@@ -564,37 +724,53 @@ function addPreset(
 	return preset;
 }
 
+/**
+ * A part's instrument, once per take: the first in bank 0 under each of its
+ * programs, each further one in a bank of its own.
+ */
 function melodicPart(
 	bank: BasicSoundBank,
 	maker: SampleMaker,
 	part: MelodicPart,
-	from: BasicSoundBank
+	from: BasicSoundBank,
+	loudFrom: number
 ) {
 	const source = sourceZones(from);
-	const instrument = trimmedInstrument(
-		bank,
-		maker,
-		part.name,
-		source,
-		part.layers,
-		() => part.tail,
-		(zone) => [{ min: zone.keyRange.min, max: zone.keyRange.max }]
-	);
-	// The lowest and highest samples stretch to the keys the instrument must reach.
-	const lowest = Math.min(...instrument.zones.map((zone) => zone.keyRange.min));
-	const highest = Math.max(...instrument.zones.map((zone) => zone.keyRange.max));
-	for (const zone of instrument.zones) {
-		if (zone.keyRange.min === lowest)
-			zone.keyRange = { min: Math.min(lowest, part.keys[0]), max: zone.keyRange.max };
-		if (zone.keyRange.max === highest)
-			zone.keyRange = { min: zone.keyRange.min, max: Math.max(highest, part.keys[1]) };
-	}
-	for (const program of part.programs) addPreset(bank, instrument, part.name, program, 0);
+	const tails = [part.tail, ...(part.takes ?? [])];
+	if (tails.length > MAX_TAKES) throw new Error(`${part.name} has more than ${MAX_TAKES} takes`);
+	tails.forEach((tail, take) => {
+		const instrument = trimmedInstrument(
+			bank,
+			maker,
+			take === 0 ? part.name : `${part.name.slice(0, 17)} t${take + 1}`,
+			source,
+			(zones) => keepLayers(voicesOf(zones), part.layers, take, loudFrom),
+			() => tail,
+			(zone) => [{ min: zone.keyRange.min, max: zone.keyRange.max }]
+		);
+		// The lowest and highest samples stretch to the keys the instrument must reach.
+		const lowest = Math.min(...instrument.zones.map((zone) => zone.keyRange.min));
+		const highest = Math.max(...instrument.zones.map((zone) => zone.keyRange.max));
+		for (const zone of instrument.zones) {
+			if (zone.keyRange.min === lowest)
+				zone.keyRange = { min: Math.min(lowest, part.keys[0]), max: zone.keyRange.max };
+			if (zone.keyRange.max === highest)
+				zone.keyRange = { min: zone.keyRange.min, max: Math.max(highest, part.keys[1]) };
+			zone.setGenerator(G.releaseVolEnv, null);
+		}
+		instrument.globalZone.setGenerator(G.releaseVolEnv, timecents(part.release));
+		hoist(instrument);
+		for (const program of part.programs)
+			addPreset(bank, instrument, part.name, program, bankOf('plain', take));
+	});
 }
 
 /**
  * The base bank's standard kit merged with the part's keys, which replace the
- * kit's own. Returns the new kit's zones that play the part's keys.
+ * kit's own. Each key is an instrument of its own, so that what the key sets
+ * (its pitch, its place between the speakers, what it chokes) is said once and
+ * not by each of its strengths. Returns the new kit's zones that play the
+ * part's keys.
  */
 function drumPart(
 	bank: BasicSoundBank,
@@ -605,37 +781,44 @@ function drumPart(
 	const standard = bank.presets.find((preset) => preset.isGMGSDrum && preset.program === 0);
 	if (!standard) throw new Error('the base bank has no standard kit (128:0)');
 	const source = sourceZones(from);
-	const targets = new Map<number, { key: number; drum: DrumKey }[]>();
-	for (const [key, drum] of Object.entries(part.keys)) {
-		targets.set(drum.from, [...(targets.get(drum.from) ?? []), { key: Number(key), drum }]);
+
+	const preset = new BasicPreset(bank);
+	preset.name = 'Standard';
+	preset.program = 0;
+	preset.bankMSB = 0;
+	preset.bankLSB = 0;
+	preset.isGMGSDrum = true;
+	copyGenerators(standard.globalZone, preset.globalZone);
+	const own: BasicZone[] = [];
+	for (const [name, drum] of Object.entries(part.keys)) {
+		const key = Number(name);
+		const instrument = trimmedInstrument(
+			bank,
+			maker,
+			`Tabster Kit ${key}`,
+			{
+				zones: source.zones.filter((zone) => zone.keyRange.min === drum.from),
+				global: source.global
+			},
+			(zones) => keepStrengths(zones, part.layers),
+			() => drum.tail ?? part.tail,
+			() => [{ min: key, max: key, root: key - (drum.tune ?? 0) }]
+		);
+		if (instrument.zones.length === 0) throw new Error(`${part.source} has no key ${drum.from}`);
+		const choke = part.chokes.findIndex((keys) => keys.includes(key));
+		for (const zone of instrument.zones) {
+			// The preset's zone says which key plays it.
+			zone.keyRange = { min: -1, max: 127 };
+			zone.setGenerator(G.pan, (drum.pan ?? 0) * 5);
+			if (choke >= 0) zone.setGenerator(G.exclusiveClass, 100 + choke);
+		}
+		hoist(instrument);
+		const zone = preset.createZone(instrument);
+		zone.keyRange = { min: key, max: key };
+		own.push(zone);
 	}
-	const tails = new Map(
-		Object.entries(part.keys).map(([key, drum]) => [Number(key), drum.tail ?? part.tail])
-	);
-	const used = source.zones.filter((zone) => targets.has(zone.keyRange.min));
-	const kit = trimmedInstrument(
-		bank,
-		maker,
-		'Tabster Kit',
-		{ zones: used, global: source.global },
-		part.layers,
-		(key) => tails.get(key) ?? part.tail,
-		(zone) =>
-			(targets.get(zone.keyRange.min) ?? []).map(({ key, drum }) => ({
-				min: key,
-				max: key,
-				root: key - (drum.tune ?? 0)
-			}))
-	);
-	part.chokes.forEach((keys, i) => {
-		for (const zone of kit.zones)
-			if (keys.includes(zone.keyRange.min)) zone.setGenerator(G.exclusiveClass, 100 + i);
-	});
 
 	const replaced = new Set(Object.keys(part.keys).map(Number));
-	const preset = addPreset(bank, kit, 'Standard', 0, 0, true);
-	const own = [...preset.zones];
-	copyGenerators(standard.globalZone, preset.globalZone);
 	// The base kit's zones play every other key.
 	for (const zone of standard.zones) {
 		for (const range of rangesWithout(zone.keyRange, replaced)) {
@@ -645,6 +828,7 @@ function drumPart(
 			copy.velRange = { ...zone.velRange };
 		}
 	}
+	bank.addPresets(preset);
 	bank.deletePreset(standard);
 	return own;
 }
@@ -741,7 +925,8 @@ export const GROOVE = `\\tempo 100
 
 /** How loud alphaTab plays an alphaTex probe with a SoundFont, in LUFS. */
 function measure(soundFont: Uint8Array, alphaTex: string, what: string): number {
-	const audio = renderAudio(alphaTex, [soundFont]);
+	// The sound alone: a room would add to it, and a limiter hold it down.
+	const audio = renderAudio(alphaTex, [soundFont], null, true);
 	if (!Number.isFinite(audio.loudness))
 		throw new Error(`${what} renders as ${audio.loudness} LUFS`);
 	return audio.loudness;
@@ -769,7 +954,8 @@ function attenuate(preset: BasicPreset, zones: BasicZone[], decibels: number): v
  * The kit's own keys keep the base kit's level against the replaced ones
  * (`baseKit`, the groove on the base kit before it was replaced). The sound
  * effects (programs 120 to 127) stay as the base bank has them: a phrase of
- * notes says nothing about how loud a helicopter is.
+ * notes says nothing about how loud a helicopter is. Runs before the technique
+ * sounds are added: only bank 0 and the banks of takes are there.
  */
 function level(
 	bank: BasicSoundBank,
@@ -790,9 +976,13 @@ function level(
 			console.log(
 				`  kit: ${kit.toFixed(1)} LUFS${baseKit === undefined ? '' : `, base kit ${baseKit.toFixed(1)}`}`
 			);
-		} else if (preset.program < 120) {
+		} else if (preset.bankMSB === 0 && preset.program < 120) {
 			const program = measure(soundFont, phrase(preset.program), `Program ${preset.program}`);
-			attenuate(preset, preset.zones, program - target);
+			// Its further takes with it: the same instrument, played again.
+			for (const take of bank.presets) {
+				if (!take.isGMGSDrum && take.program === preset.program)
+					attenuate(take, take.zones, program - target);
+			}
 			console.log(
 				`  ${String(preset.program).padStart(3)} ${preset.name.padEnd(20)} ${program.toFixed(1)} LUFS`
 			);
@@ -802,7 +992,7 @@ function level(
 
 export async function build(
 	recipe: Recipe
-): Promise<{ bank: BasicSoundBank; variants: Record<number, Partial<Record<Technique, number>>> }> {
+): Promise<{ bank: BasicSoundBank; sounds: Record<number, ProgramSounds> }> {
 	await BasicSoundBank.ready;
 	const bank = await openSource(recipe.base);
 	const replaced = new Set(recipe.melodic.flatMap((part) => part.programs));
@@ -821,7 +1011,7 @@ export async function build(
 	const maker = new SampleMaker(bank);
 	for (const part of recipe.melodic) {
 		console.log(`${part.name} from ${part.source}`);
-		melodicPart(bank, maker, part, await openSource(part.source));
+		melodicPart(bank, maker, part, await openSource(part.source), recipe.loudFrom);
 	}
 	let kitZones: BasicZone[] = [];
 	if (recipe.drums) {
@@ -838,11 +1028,18 @@ export async function build(
 	await compress(bank, recipe.quality);
 	console.log(`Levelling to ${recipe.loudness} LUFS`);
 	level(bank, recipe.loudness, kitZones, baseKit);
-	const variants = recipe.variants ? addVariants(bank, recipe.variants) : {};
+	const sounds: Record<number, ProgramSounds> = {};
+	for (const part of recipe.melodic) {
+		if (!part.takes) continue;
+		const tails = [part.tail, ...part.takes];
+		for (const program of part.programs)
+			sounds[program] = { tails, banks: { plain: tails.map((_, take) => bankOf('plain', take)) } };
+	}
+	if (recipe.variants) addVariants(bank, recipe.variants, sounds);
 	bank.soundBankInfo.name = 'Tabster';
 	// A fixed date, for the same bytes every time.
 	bank.soundBankInfo.creationDate = new Date(0);
-	return { bank, variants };
+	return { bank, sounds };
 }
 
 // --- Technique sounds --------------------------------------------------------
@@ -938,6 +1135,7 @@ function mutedInstrument(
 		copy.setGenerator(G.sustainVolEnv, 1000);
 		copy.setGenerator(G.releaseVolEnv, timecents(muting.release));
 	}
+	hoist(muted);
 	bank.addInstruments(muted);
 	return muted;
 }
@@ -969,15 +1167,17 @@ function harmonicInstrument(
 			copy.setGenerator(G.modEnvToFilterFc, 0);
 		}
 	}
+	hoist(ringing);
 	bank.addInstruments(ringing);
 	return ringing;
 }
 
-/** A preset's copy in a variant bank: other instruments, its generators but those its instruments took, some decibels louder. */
+/** A preset's copy in another bank: other instruments, its generators but those its instruments took, some decibels louder. */
 function variantPreset(
 	bank: BasicSoundBank,
 	from: BasicPreset,
 	technique: Technique,
+	bankMSB: number,
 	moved: readonly GeneratorType[],
 	gain: number,
 	instrumentFor: (zone: PresetZone) => BasicInstrument
@@ -985,7 +1185,7 @@ function variantPreset(
 	const preset = new BasicPreset(bank);
 	preset.name = `${from.name.slice(0, 13)} ${technique}`.slice(0, 20);
 	preset.program = from.program;
-	preset.bankMSB = VARIANT_BANKS[technique];
+	preset.bankMSB = bankMSB;
 	preset.bankLSB = 0;
 	copyZone(from.globalZone, preset.globalZone, moved);
 	for (const zone of from.zones) copyZone(zone, preset.createZone(instrumentFor(zone)), moved);
@@ -1002,42 +1202,81 @@ function checkKeys(preset: BasicPreset, keys: number[]): void {
 
 /**
  * Adds the technique sounds, each program's own samples (no free bank has
- * real ones): palm-muted and dead notes muffled and short, harmonics filtered
- * down to their fundamental. Variants copy their program's levelled
- * attenuation. Returns the banks each program has, for realism.ts.
+ * real ones): palm-muted and dead notes muffled and short, for each take;
+ * harmonics filtered down to their fundamental, the first take only (they are
+ * rare, and a zone a key costs many generators). Variants copy their
+ * program's levelled attenuation. Adds the banks each program has to `sounds`.
  */
 function addVariants(
 	bank: BasicSoundBank,
-	variants: Variants
-): Record<number, Partial<Record<Technique, number>>> {
-	const melodic = new Map(
-		bank.presets
-			.filter((preset) => !preset.isGMGSDrum && preset.bankMSB === 0)
-			.map((preset) => [preset.program, preset])
-	);
-	const table: Record<number, Partial<Record<Technique, number>>> = {};
+	variants: Variants,
+	sounds: Record<number, ProgramSounds>
+): void {
+	/** The takes of each program: its preset in bank 0, then those in the banks of takes. */
+	const takesOf = (program: number) =>
+		Array.from({ length: MAX_TAKES }, (_, take) =>
+			bank.presets.find(
+				(preset) =>
+					!preset.isGMGSDrum &&
+					preset.program === program &&
+					preset.bankMSB === bankOf('plain', take)
+			)
+		).filter((preset) => preset !== undefined);
+	/** Presets that play the same instrument the same way share its variants. */
+	const made = new Map<string, BasicInstrument>();
+	const shared = (
+		kind: string,
+		preset: BasicPreset,
+		zone: PresetZone,
+		moved: readonly GeneratorType[],
+		make: () => BasicInstrument
+	) => {
+		const offsets = moved.map((type) =>
+			zone.getGenerator(type, preset.globalZone.getGenerator(type, 0))
+		);
+		const key = `${kind}:${bank.instruments.indexOf(zone.instrument)}:${offsets.join()}`;
+		if (!made.has(key)) made.set(key, make());
+		return made.get(key)!;
+	};
+
 	for (const program of variants.programs) {
-		const preset = melodic.get(program);
-		if (!preset) continue;
-		const keys = Array.from({ length: 128 }, (_, key) => key).filter((key) => plays(preset, key));
-		const banks: Partial<Record<Technique, number>> = {};
+		const takes = takesOf(program);
+		if (takes.length === 0) continue;
+		const keys = Array.from({ length: 128 }, (_, key) => key).filter((key) => plays(takes[0], key));
+		const banks = (sounds[program] ??= { banks: { plain: [0] } }).banks;
 		for (const technique of ['palmMute', 'dead'] as const) {
 			const muting = variants[technique];
 			const label = technique === 'dead' ? 'dead' : 'pm';
-			const muted = variantPreset(bank, preset, technique, SHAPING, muting.gain, (zone) =>
-				mutedInstrument(bank, preset, zone, muting, label)
-			);
-			checkKeys(muted, keys);
-			banks[technique] = VARIANT_BANKS[technique];
+			banks[technique] = takes.map((preset, take) => {
+				const muted = variantPreset(
+					bank,
+					preset,
+					technique,
+					bankOf(technique, take),
+					SHAPING,
+					muting.gain,
+					(zone) =>
+						shared(technique, preset, zone, SHAPING, () =>
+							mutedInstrument(bank, preset, zone, muting, label)
+						)
+				);
+				checkKeys(muted, keys);
+				return muted.bankMSB;
+			});
 		}
 		if (!variants.harmonic.plain.includes(program)) {
+			const preset = takes[0];
 			const harmonic = variantPreset(
 				bank,
 				preset,
 				'harmonic',
+				bankOf('harmonic', 0),
 				FILTERING,
 				variants.harmonic.gain,
-				(zone) => harmonicInstrument(bank, preset, zone, variants.harmonic)
+				(zone) =>
+					shared('harmonic', preset, zone, FILTERING, () =>
+						harmonicInstrument(bank, preset, zone, variants.harmonic)
+					)
 			);
 			// Harmonics sound above the notes fretted: up to the top key.
 			const top = Math.max(...harmonic.zones.map((zone) => zone.keyRange.max));
@@ -1048,11 +1287,9 @@ function addVariants(
 				harmonic,
 				Array.from({ length: 128 - keys[0] }, (_, i) => keys[0] + i)
 			);
-			banks.harmonic = VARIANT_BANKS.harmonic;
+			banks.harmonic = [harmonic.bankMSB];
 		}
-		table[program] = banks;
 	}
-	return table;
 }
 
 // --- Installing --------------------------------------------------------------
@@ -1125,7 +1362,7 @@ function wrap(text: string, width: number): string[] {
 async function install(
 	recipe: Recipe,
 	bytes: Uint8Array,
-	variants: Record<number, Partial<Record<Technique, number>>>
+	sounds: Record<number, ProgramSounds>
 ): Promise<void> {
 	const name = `tabster-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.sf3`;
 	rmSync(SOUNDS, { recursive: true, force: true });
@@ -1138,17 +1375,45 @@ async function install(
 	}
 	const source = `// Written by scripts/sounds/build.ts: do not edit.
 
+import type { SoundTable } from './realism';
+
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
 export const SOUNDFONT = '/sounds/${name}';
 
-/** The banks holding each program's technique sounds, which realism.ts switches to. */
-export const VARIANTS: Readonly<Record<number, Readonly<Partial<Record<'palmMute' | 'dead' | 'harmonic', number>>>>> = ${JSON.stringify(variants)};
+/** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */
+export const SOUNDS: SoundTable = ${JSON.stringify(sounds)};
 `;
 	writeFileSync(
 		SOUND_SET,
 		await format(source, { ...(await resolveConfig(SOUND_SET)), filepath: SOUND_SET })
 	);
 	console.log(`static/sounds/${name}: ${(bytes.length / 1e6).toFixed(1)} MB`);
+}
+
+/** How many presets, instruments, zones and generators a SoundFont file holds, of the 65535 its indices allow each. */
+function records(bytes: Uint8Array): string {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const id = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+	const sizes: Record<string, number> = {
+		phdr: 38,
+		pbag: 4,
+		pgen: 4,
+		inst: 22,
+		ibag: 4,
+		igen: 4,
+		shdr: 46
+	};
+	const counts: string[] = [];
+	// RIFF, its size and "sfbk", then the lists: the last, "pdta", holds the records.
+	for (let list = 12; list < bytes.length; list += 8 + view.getUint32(list + 4, true)) {
+		if (id(list + 8) !== 'pdta') continue;
+		const end = list + 8 + view.getUint32(list + 4, true);
+		for (let chunk = list + 12; chunk < end; chunk += 8 + view.getUint32(chunk + 4, true)) {
+			const size = sizes[id(chunk)];
+			if (size) counts.push(`${id(chunk)} ${view.getUint32(chunk + 4, true) / size - 1}`);
+		}
+	}
+	return `Records: ${counts.join(', ')}`;
 }
 
 /** node scripts/sounds/run.js build [<recipe.json> <out.sf3>] */
@@ -1160,9 +1425,12 @@ export async function main(args: string[]): Promise<void> {
 	const recipe = JSON.parse(
 		readFileSync(recipeFile ?? path.join(import.meta.dirname, 'tabster.json'), 'utf8')
 	) as Recipe;
-	const { bank, variants } = await build(recipe);
+	const { bank, sounds } = await build(recipe);
+	// Fails past what the format's 16-bit indices hold.
 	const bytes = new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
-	if (!out) return install(recipe, bytes, variants);
+	console.log(records(bytes));
+	if (!out) return install(recipe, bytes, sounds);
 	writeFileSync(out, bytes);
+	writeFileSync(out.replace(/\.sf3$/, '.json'), JSON.stringify(sounds));
 	console.log(`${out}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }

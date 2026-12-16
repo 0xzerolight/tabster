@@ -9,7 +9,7 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import { effectsOf, installEffects, silentOutput } from './effects/hook';
-import { rewriteMidi, type VariantTable } from './realism';
+import { rewriteMidi, type SoundTable } from './realism';
 
 // The same effects as the player's synthesizer has (vite.config.ts).
 installEffects(alphaTab);
@@ -42,12 +42,13 @@ export type SynthResponse =
 
 /**
  * The MIDI the player plays for a score, with its generator (tick lookup,
- * sync points, transpositions). Without `variants` it is alphaTab's as made.
+ * sync points, transpositions). Without `sounds` (the SoundFont's, see
+ * realism.ts) it is alphaTab's as made.
  */
 export function songMidi(
 	score: alphaTab.model.Score,
 	settings: alphaTab.Settings,
-	variants: VariantTable | null
+	sounds: SoundTable | null
 ) {
 	const midi = new alphaTab.midi.MidiFile();
 	const generator = new alphaTab.midi.MidiFileGenerator(
@@ -57,7 +58,7 @@ export function songMidi(
 	);
 	generator.applyTranspositionPitches = false;
 	generator.generate();
-	if (variants) rewriteMidi(midi, score, generator.tickLookup, variants);
+	if (sounds) rewriteMidi(midi, score, generator.tickLookup, sounds);
 	return { midi, generator };
 }
 
@@ -82,10 +83,10 @@ export function songExporter(
 	settings: alphaTab.Settings,
 	soundFonts: Uint8Array[],
 	mix: SynthMix,
-	variants: VariantTable | null,
+	sounds: SoundTable | null,
 	dry = false
 ): SongExporter {
-	const { midi, generator } = songMidi(score, settings, variants);
+	const { midi, generator } = songMidi(score, settings, sounds);
 	const options = new alphaTab.synth.AudioExportOptions();
 	options.sampleRate = mix.sampleRate;
 	options.masterVolume = mix.masterVolume;

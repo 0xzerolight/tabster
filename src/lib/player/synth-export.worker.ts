@@ -5,7 +5,7 @@
 // samples once more, apart from the player's.
 
 import * as alphaTab from '@coderline/alphatab/core';
-import { SOUNDFONT, VARIANTS } from './sound-set';
+import { SOUNDFONT, SOUNDS } from './sound-set';
 import {
 	songExporter,
 	type SongExporter,
@@ -31,7 +31,7 @@ async function handle(request: SynthRequest): Promise<void> {
 			const soundFont = new Uint8Array(await response.arrayBuffer());
 			const settings = alphaTab.model.JsonConverter.jsObjectToSettings(request.settings);
 			const score = alphaTab.model.JsonConverter.jsObjectToScore(request.score, settings);
-			exporter = songExporter(score, settings, [soundFont], request.mix, VARIANTS);
+			exporter = songExporter(score, settings, [soundFont], request.mix, SOUNDS);
 			post({ type: 'started' });
 			return;
 		}

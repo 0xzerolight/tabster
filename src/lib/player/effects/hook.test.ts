@@ -1,7 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SOUNDFONT, VARIANTS } from '../sound-set';
+import { SOUNDFONT, SOUNDS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
 import { effectsOf, installEffects, silentOutput } from './hook';
 import { CEILING } from './limiter';
@@ -40,14 +40,7 @@ function song(alphaTex: string) {
 
 function exporterOf(alphaTex: string, dry = false, volume = 1): SongExporter {
 	const { score, settings } = song(alphaTex);
-	return songExporter(
-		score,
-		settings,
-		[soundFont],
-		{ ...mix, masterVolume: volume },
-		VARIANTS,
-		dry
-	);
+	return songExporter(score, settings, [soundFont], { ...mix, masterVolume: volume }, SOUNDS, dry);
 }
 
 function join(chunks: Float32Array[]): Float32Array {
@@ -106,7 +99,7 @@ describe('the synthesizer’s effects', () => {
 	it('leave the metronome out of the room', () => {
 		const clicks = (room: boolean) => {
 			const { score, settings } = song(`\\tempo 120\n${GUITAR}:1 r | :1 r |`);
-			const { midi, generator } = songMidi(score, settings, VARIANTS);
+			const { midi, generator } = songMidi(score, settings, SOUNDS);
 			const options = new alphaTab.synth.AudioExportOptions();
 			options.sampleRate = SAMPLE_RATE;
 			options.metronomeVolume = 1;
@@ -146,7 +139,7 @@ describe('the synthesizer’s effects', () => {
 
 	it('sound the same in the player’s synthesizer as in an export', () => {
 		const { score, settings } = song(DUO);
-		const { midi } = songMidi(score, settings, VARIANTS);
+		const { midi } = songMidi(score, settings, SOUNDS);
 		const chunks: Float32Array[] = [];
 		let ready = () => {};
 		let request = () => {};

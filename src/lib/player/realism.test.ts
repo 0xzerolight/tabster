@@ -1,11 +1,11 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { BUS_CONTROLLER } from './effects/voicings';
-import { played, Q, rewrittenMidi, VARIANTS } from './testing';
+import { played, Q, rewrittenMidi, SOUNDS, TAKES } from './testing';
 
 /** Each note of a one-track tab as the synthesizer plays it, after the rewrite. */
-const rewritten = (program: number, notes: string, variants = VARIANTS, bank = 0) =>
-	played(rewrittenMidi(program, notes, { variants, bank }));
+const rewritten = (program: number, notes: string, sounds = SOUNDS, bank = 0, tempo = 120) =>
+	played(rewrittenMidi(program, notes, { sounds, bank, tempo }));
 
 const banksOf = (notes: { bank: number }[]) => notes.map((note) => note.bank);
 
@@ -69,6 +69,61 @@ describe('rewriteMidi: technique sounds', () => {
 	});
 });
 
+describe('rewriteMidi: takes', () => {
+	const EIGHTHS = ':8 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 | ';
+
+	it('never plays a string the same take twice running, and uses every take', () => {
+		const banks = banksOf(rewritten(27, EIGHTHS.repeat(8), TAKES));
+		expect(banks).toHaveLength(64);
+		expect(banks.every((bank, i) => bank !== banks[i - 1])).toBe(true);
+		expect(new Set(banks)).toEqual(new Set([0, 71, 72, 73]));
+	});
+
+	it('plays long notes with the takes that last them', () => {
+		// A whole note at 60: four seconds, more than a short take has at a quarter of the speed.
+		const banks = banksOf(rewritten(27, ':1 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 |', TAKES, 0, 60));
+		expect(new Set(banks)).toEqual(new Set([0, 71]));
+		expect(banks.every((bank, i) => bank !== banks[i - 1])).toBe(true);
+	});
+
+	it('counts a note as long as it rings, not as long as it is written', () => {
+		// Each eighth rings to the end of its bar on its own string: up to 4 s at 60.
+		const notes = rewritten(27, ':8 0.6 0.5 0.4 0.3 0.2 0.1 r r | '.repeat(8), TAKES, 0, 60);
+		expect(
+			notes.filter((note) => note.key === 40).every((note) => [0, 71].includes(note.bank))
+		).toBe(true);
+	});
+
+	it('plays a technique sound in the note’s take, at the note’s own tick', () => {
+		const notes = rewritten(
+			27,
+			':8 (0.6{pm} 2.5 2.4) (0.6{pm} 2.5 2.4) (0.6{pm} 2.5 2.4) (0.6{pm} 2.5 2.4) r r r r |'.repeat(
+				4
+			),
+			TAKES
+		);
+		const muted = notes.filter((note) => note.key === 40);
+		expect(muted.every((note) => note.bank >= 80 && note.bank <= 83)).toBe(true);
+		expect(new Set(muted.map((note) => note.bank)).size).toBeGreaterThan(1);
+		expect(
+			notes.filter((note) => note.key !== 40).every((note) => [0, 71, 72, 73].includes(note.bank))
+		).toBe(true);
+		expect(notes.every((note) => note.program === 27)).toBe(true);
+	});
+
+	it('plays the first take of a sound that has fewer, and the plain sound for one the program lacks', () => {
+		const harmonics = rewritten(27, ':8 12.3{nh} 12.3{nh} 12.3{nh} 12.3{nh} r r r r |', TAKES);
+		expect(banksOf(harmonics)).toEqual([100, 100, 100, 100]);
+		const dead = banksOf(rewritten(27, ':8 x.6 x.6 x.6 x.6 r r r r |', TAKES));
+		expect(dead.every((bank) => [0, 71, 72, 73].includes(bank))).toBe(true);
+	});
+
+	it('is the same performance every time', () => {
+		const banks = () => banksOf(rewritten(27, EIGHTHS.repeat(8), TAKES));
+		expect(banks()).toEqual(banks());
+	});
+});
+
 describe('rewriteMidi: ringing strings', () => {
 	it('lets a clean guitar’s note ring until its string plays again, else to the bar’s end', () => {
 		const notes = rewritten(27, ':4 0.6 0.5 0.4 3.6 |');
@@ -114,7 +169,7 @@ describe('rewriteMidi: ringing strings', () => {
 	});
 
 	it('leaves a track on another bank alone', () => {
-		const notes = rewritten(30, ':4 0.6{pm} x.6 0.6 0.6 |', VARIANTS, 1);
+		const notes = rewritten(30, ':4 0.6{pm} x.6 0.6 0.6 |', SOUNDS, 1);
 		expect(banksOf(notes)).toEqual([1, 1, 1, 1]);
 	});
 

@@ -11,8 +11,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { BasicSoundBank } from 'spessasynth_core';
-import { SOUNDFONT } from '../../src/lib/player/sound-set.ts';
-import { GROOVE, loadBank, phrase } from './build.ts';
+import { SOUNDFONT, SOUNDS } from '../../src/lib/player/sound-set.ts';
+import { attackStart, GROOVE, loadBank, phrase } from './build.ts';
 import { pieces, renderAudio, type Audio } from './listen.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
@@ -80,21 +80,47 @@ const guitar = (program: number, notes: string, tempo = 120) => {
 ${notes}`;
 };
 
-/** When each sample of a program's own sound starts: where it first reaches a tenth of its peak, in milliseconds. */
+const drums = (notes: string, tempo = 120) => `\\tempo ${tempo}
+\\track "Probe" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation defaults
+${notes}`;
+
+/**
+ * How far a sound two seconds into a rendering is from a copy of the one at
+ * its start, in decibels, at the shift that fits best (the synthesizer starts
+ * notes on its blocks of 64 samples).
+ */
+function apart(audio: Float32Array): number {
+	const second = Math.round(2 * SAMPLE_RATE);
+	const length = Math.round(0.2 * SAMPLE_RATE);
+	let signal = 0;
+	for (let i = 0; i < length; i++) signal += audio[i] ** 2;
+	let closest = Infinity;
+	for (let shift = -128; shift <= 128; shift++) {
+		let difference = 0;
+		for (let i = 0; i < length; i++) difference += (audio[second + shift + i] - audio[i]) ** 2;
+		closest = Math.min(closest, difference);
+	}
+	return decibels(closest / signal);
+}
+
+/** When each sample of a program's own sound, of every take, starts its attack (build.ts `attackStart`), in milliseconds. */
 function attacks(bank: BasicSoundBank, program: number): number[] {
-	const preset = bank.presets.find(
-		(candidate) => !candidate.isGMGSDrum && candidate.program === program && candidate.bankMSB === 0
+	const banks = SOUNDS[program]?.banks.plain ?? [0];
+	const presets = bank.presets.filter(
+		(preset) => !preset.isGMGSDrum && preset.program === program && banks.includes(preset.bankMSB)
 	);
-	if (!preset) throw new Error(`no preset for program ${program}`);
+	if (presets.length === 0) throw new Error(`no preset for program ${program}`);
 	const samples = new Set(
-		preset.zones.flatMap((zone) => zone.instrument.zones.map((inner) => inner.sample))
+		presets.flatMap((preset) =>
+			preset.zones.flatMap((zone) => zone.instrument.zones.map((inner) => inner.sample))
+		)
 	);
 	return [...samples]
 		.map((sample) => {
-			const audio = sample.getAudioData();
-			let peak = 0;
-			for (const value of audio) peak = Math.max(peak, Math.abs(value));
-			const start = audio.findIndex((value) => Math.abs(value) >= peak / 10);
+			const start = attackStart(sample.getAudioData(), sample.sampleRate);
 			return (start / sample.sampleRate) * 1000;
 		})
 		.sort((a, b) => a - b);
@@ -106,17 +132,19 @@ export async function main(): Promise<void> {
 	const soundFont = new Uint8Array(readFileSync(file));
 	const bank = loadBank(file);
 	// The instrument alone: no room, whose tail would cover a stop.
-	const play = (alphaTex: string) => mono(renderAudio(alphaTex, [soundFont], true, true));
+	const play = (alphaTex: string) => mono(renderAudio(alphaTex, [soundFont], SOUNDS, true));
 	console.log(`${SOUNDFONT}: ${(soundFont.length / 1e6).toFixed(1)} MB\n`);
 
 	for (const [program, name] of PROGRAMS) {
 		const starts = attacks(bank, program);
-		const spread = starts[starts.length - 1] - starts[0];
+		const middle = starts[Math.floor(starts.length / 2)];
+		const near = starts.filter((start) => Math.abs(start - middle) <= 1).length;
+		// A few attacks come in two steps, and the codec decides which one counts.
 		fact(
 			`${name}: attacks start`,
-			`${starts[0].toFixed(1)} to ${starts[starts.length - 1].toFixed(1)} ms`,
-			spread <= 2,
-			'within 2 ms'
+			`${near} of ${starts.length} at ${middle.toFixed(1)} ms ±1 (${starts[0].toFixed(1)} to ${starts[starts.length - 1].toFixed(1)})`,
+			near >= starts.length * 0.98,
+			'98% within 2 ms'
 		);
 	}
 	console.log();
@@ -129,23 +157,28 @@ export async function main(): Promise<void> {
 	}
 	console.log();
 
-	// The same note twice, two seconds apart: how far the second is from a copy
-	// of the first, at the shift that fits best (the synthesizer starts notes
-	// on its blocks of 64 samples).
+	// The same note twice, two seconds apart.
 	for (const [program, name] of PROGRAMS) {
-		const audio = play(guitar(program, ':4 5.3 r 5.3 r |', 60));
-		const second = Math.round(2 * SAMPLE_RATE);
-		const length = Math.round(0.2 * SAMPLE_RATE);
-		let signal = 0;
-		for (let i = 0; i < length; i++) signal += audio[i] ** 2;
-		let closest = Infinity;
-		for (let shift = -128; shift <= 128; shift++) {
-			let difference = 0;
-			for (let i = 0; i < length; i++) difference += (audio[second + shift + i] - audio[i]) ** 2;
-			closest = Math.min(closest, difference);
-		}
-		const apart = decibels(closest / signal);
-		fact(`${name}: a repeated note differs`, `${apart.toFixed(1)} dB`, apart > -20, 'over -20 dB');
+		const differs = apart(play(guitar(program, ':4 5.3 r 5.3 r |', 60)));
+		fact(
+			`${name}: a repeated note differs`,
+			`${differs.toFixed(1)} dB`,
+			differs > -20,
+			'over -20 dB'
+		);
+	}
+	for (const [piece, name] of [
+		['KickHit', 'kick'],
+		['SnareHit', 'snare'],
+		['HiHatClosed', 'hi-hat']
+	]) {
+		const differs = apart(play(drums(`:4 ${piece} r ${piece} r |`, 60)));
+		fact(
+			`${name}: a repeated hit differs`,
+			`${differs.toFixed(1)} dB`,
+			differs > -20,
+			'over -20 dB'
+		);
 	}
 	console.log();
 
@@ -159,7 +192,7 @@ export async function main(): Promise<void> {
 	console.log();
 
 	for (const [program, name] of PROGRAMS) {
-		const level = renderAudio(phrase(program), [soundFont]).loudness;
+		const level = renderAudio(phrase(program), [soundFont], null, true).loudness;
 		fact(
 			`${name}: loudness`,
 			`${level.toFixed(1)} LUFS`,
@@ -167,7 +200,7 @@ export async function main(): Promise<void> {
 			`${RECIPE.loudness} ±1`
 		);
 	}
-	const kit = renderAudio(GROOVE, [soundFont]).loudness;
+	const kit = renderAudio(GROOVE, [soundFont], null, true).loudness;
 	fact(
 		'kit: loudness',
 		`${kit.toFixed(1)} LUFS`,
@@ -177,7 +210,7 @@ export async function main(): Promise<void> {
 	console.log();
 
 	for (const piece of pieces()) {
-		const audio = renderAudio(readFileSync(piece.file, 'utf8'), [soundFont], true);
+		const audio = renderAudio(readFileSync(piece.file, 'utf8'), [soundFont], SOUNDS);
 		fact(
 			`${piece.name}: peak`,
 			`${audio.peak.toFixed(2)}, ${(audio.decoded / 1e6).toFixed(0)} MB, ${audio.speed.toFixed(0)}x`,
@@ -196,7 +229,7 @@ export async function main(): Promise<void> {
 			.replace('"Probe"', `"Guitar ${i + 1}"`)
 			.replace(/^\\tempo.*\n/, i === 0 ? '$&' : '')
 	).join('\n');
-	const speed = renderAudio(four, [soundFont], true).speed;
+	const speed = renderAudio(four, [soundFont], SOUNDS).speed;
 	fact('four distorted guitars', `${speed.toFixed(0)}x real time`, speed >= 20, 'at least 20x');
 
 	console.log(`\n${misses} missed`);

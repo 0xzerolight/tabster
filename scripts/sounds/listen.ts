@@ -5,9 +5,10 @@
 //
 // Each name is one candidate: its files are loaded in order, later ones
 // replacing the earlier ones' presets. `:realism` plays it as the app does,
-// with technique sounds and ringing strings (src/lib/player/realism.ts): only
-// for a SoundFont built with the app's variant banks, or those notes are
-// silent. Every demo here and every e2e fixture is rendered with every
+// with takes, technique sounds and ringing strings (src/lib/player/realism.ts):
+// only for a SoundFont built by build.ts, whose banks it switches to (the
+// table of a candidate's banks is the .json the build wrote beside it, the
+// app's when there is none). Every demo here and every e2e fixture is rendered with every
 // candidate into <out-dir> as MP3 (needs `lame`), beside an index.html to
 // compare them. For each it prints what a browser would pay: the samples
 // alphaTab decodes for the song (Float32) and the time that takes.
@@ -18,10 +19,19 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { VARIANTS } from '../../src/lib/player/sound-set.ts';
+import type { SoundTable } from '../../src/lib/player/realism.ts';
+import { SOUNDS } from '../../src/lib/player/sound-set.ts';
 import { songExporter } from '../../src/lib/player/synth-export.ts';
 import { encodeWav } from '../../src/lib/player/wav.ts';
 
@@ -85,13 +95,14 @@ export interface Audio {
 
 /**
  * Renders an alphaTex tab with the given SoundFonts, as the browser's
- * synthesizer would play it: with the app's playing realism, or as alphaTab
- * makes its MIDI. `dry` leaves out the room and the limiter.
+ * synthesizer would play it: with the app's playing realism for a SoundFont
+ * with these `sounds`, or as alphaTab makes its MIDI. `dry` leaves out the
+ * room and the limiter.
  */
 export function renderAudio(
 	alphaTex: string,
 	soundFonts: Uint8Array[],
-	realism = false,
+	sounds: SoundTable | null = null,
 	dry = false
 ): Audio {
 	const settings = new alphaTab.Settings();
@@ -103,7 +114,7 @@ export function renderAudio(
 		trackPitch: new Map()
 	};
 	const loadStart = performance.now();
-	const exporter = songExporter(score, settings, soundFonts, mix, realism ? VARIANTS : null, dry);
+	const exporter = songExporter(score, settings, soundFonts, mix, sounds, dry);
 	const load = performance.now() - loadStart;
 
 	const renderStart = performance.now();
@@ -204,9 +215,9 @@ export async function render(
 	piece: Piece,
 	soundFonts: Uint8Array[],
 	out: string,
-	realism = false
+	sounds: SoundTable | null = null
 ): Promise<Rendering> {
-	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, realism);
+	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, sounds);
 	const wav = out.replace(/\.mp3$/, '.wav');
 	writeFileSync(wav, encodeWav(audio.chunks, { sampleRate: SAMPLE_RATE, channels: 2 }));
 	await run('lame', ['--quiet', '-V', '2', wav, out]);
@@ -275,9 +286,17 @@ function candidate(spec: string): Candidate {
 			}
 		};
 	}
-	const [files, flag] = rest.split(':');
-	const soundFonts = files.split('+').map((file) => new Uint8Array(readFileSync(file)));
-	return { name, render: (piece, out) => render(piece, soundFonts, out, flag === 'realism') };
+	const [list, flag] = rest.split(':');
+	const files = list.split('+');
+	const soundFonts = files.map((file) => new Uint8Array(readFileSync(file)));
+	const table = files[files.length - 1].replace(/\.sf3$/, '.json');
+	const sounds = existsSync(table)
+		? (JSON.parse(readFileSync(table, 'utf8')) as SoundTable)
+		: SOUNDS;
+	return {
+		name,
+		render: (piece, out) => render(piece, soundFonts, out, flag === 'realism' ? sounds : null)
+	};
 }
 
 /** node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] | <name>=@<dir>/<stored> ... */
