@@ -3,9 +3,11 @@
 
 import type { RequestHandler } from '@sveltejs/kit';
 import type { Mark } from '#lib/marks.js';
+import type { LibraryItem } from '#lib/types.js';
 import { apiError, parseId } from './http';
 import { getLibrary, type Library } from './library';
 import { now } from './revisions';
+import { itemsByIds } from './tabs';
 
 const COLUMNS: Record<Mark, string> = {
 	favourite: 'favourited_at',
@@ -40,4 +42,14 @@ export function markHandlers(mark: Mark): { PUT: RequestHandler; DELETE: Request
 				: apiError(404, 'No tab with this id.');
 		};
 	return { PUT: handler(true), DELETE: handler(false) };
+}
+
+/** The tabs with the mark, most recently marked first. */
+export function listMarked(library: Library, mark: Mark): LibraryItem[] {
+	const column = COLUMNS[mark];
+	const ids = library.db
+		.prepare(`SELECT id FROM tabs WHERE ${column} IS NOT NULL ORDER BY ${column} DESC, id DESC`)
+		.pluck()
+		.all() as number[];
+	return itemsByIds(library, ids);
 }

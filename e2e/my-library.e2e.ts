@@ -55,9 +55,14 @@ async function library(page: Page, token: string, params = '') {
 	await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
 }
 
+/** Opens a tab's player and waits until it is drawn and the opening is in the history. */
 async function openTab(page: Page, id: number) {
+	const recorded = page.waitForResponse(
+		(response) => response.url().endsWith('/api/history') && response.request().method() === 'POST'
+	);
 	await page.goto(`/tab/${id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	expect((await recorded).status()).toBe(204);
 }
 
 test('favourites and learned marks from a library row and from the player', async ({
@@ -74,6 +79,8 @@ test('favourites and learned marks from a library row and from the player', asyn
 	await expect(star).toHaveAttribute('aria-pressed', 'true');
 	await page.reload();
 	await expect(star).toHaveAttribute('aria-pressed', 'true');
+	await page.getByRole('link', { name: 'My tabs' }).click();
+	await expect(page.getByRole('list', { name: 'Favourites' })).toContainText(ode.title);
 
 	await openTab(page, ode.id);
 	const playerStar = page.getByRole('button', { name: `Favourite ${ode.title}` });
@@ -128,4 +135,30 @@ test('sets a difficulty from the edit dialog and from the player', async ({ page
 	await expect(difficulty).toHaveValue('advanced');
 	await library(page, token);
 	await expect(row(page, grace.title)).toContainText('Advanced');
+});
+
+test('history lists opened tabs, newest first, once each, and clears', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	const fair = await upload(request, 'scarborough-fair', token);
+	await openTab(page, ode.id);
+	await openTab(page, fair.id);
+	await openTab(page, ode.id);
+
+	await page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: 'My tabs' })
+		.click();
+	const history = page.getByRole('list', { name: 'History' }).getByRole('listitem');
+	await expect(history.nth(0)).toContainText(ode.title);
+	await expect(history.nth(1)).toContainText(fair.title);
+	await expect(history.filter({ hasText: ode.title })).toHaveCount(1);
+
+	await page.getByRole('button', { name: 'Clear history' }).click();
+	await expect(page.getByText('Tabs you open appear here')).toBeVisible();
+	await page.reload();
+	await expect(page.getByRole('list', { name: 'History' })).toBeHidden();
 });

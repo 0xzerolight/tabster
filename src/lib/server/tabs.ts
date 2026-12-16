@@ -368,3 +368,18 @@ export function listTabs(library: Library, query: Partial<ListQuery> = {}): Libr
 		pageCount
 	};
 }
+
+/**
+ * The tabs made or changed with the editor on this server (a revision of
+ * source "edit": a new blank tab or a saved edit), most recently edited first.
+ */
+export function listEdited(library: Library): LibraryItem[] {
+	const ids = library.db
+		.prepare(
+			`SELECT tab_id FROM revisions WHERE source = 'edit'
+			 GROUP BY tab_id ORDER BY max(created_at) DESC, max(id) DESC`
+		)
+		.pluck()
+		.all() as number[];
+	return itemsByIds(library, ids);
+}

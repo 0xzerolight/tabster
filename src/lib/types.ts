@@ -85,6 +85,12 @@ export interface LibraryItem extends TabMarks {
 	tuning: string | null;
 }
 
+/** A tab in the history (`GET /api/history`). */
+export interface HistoryItem extends LibraryItem {
+	/** When its player was last opened; ISO 8601, UTC. */
+	openedAt: string;
+}
+
 export interface LibraryPage {
 	items: LibraryItem[];
 	/** Tabs matching the search (all tabs without one). */

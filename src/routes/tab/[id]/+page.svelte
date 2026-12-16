@@ -6,6 +6,17 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// Opening a tab puts it at the top of the history (here, not in `load`, which
+	// also runs when a link is merely hovered).
+	let tabId = $derived(data.tab.id);
+	$effect(() => {
+		void fetch(resolve('/api/history'), {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ tabId })
+		}).catch(() => {});
+	});
 </script>
 
 <!-- One player per tab: a link from one tab to another mounts a new one. -->

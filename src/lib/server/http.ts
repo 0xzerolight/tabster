@@ -38,3 +38,25 @@ export function contentDisposition(filename: string): string {
 	);
 	return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
+
+/**
+ * The request's JSON body, or the error answer to send: 415 when it is not
+ * application/json, 400 when it does not parse.
+ */
+export async function readJson(request: Request): Promise<{ body: unknown } | Response> {
+	if (!hasContentType(request, 'application/json')) {
+		return apiError(415, 'Send the body as application/json.');
+	}
+	try {
+		return { body: await request.json() };
+	} catch {
+		return apiError(400, 'The body is not valid JSON.');
+	}
+}
+
+/** A JSON object's field that must be a positive whole number (an id); null otherwise. */
+export function idField(body: unknown, field: string): number | null {
+	if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;
+	const value = (body as Record<string, unknown>)[field];
+	return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
