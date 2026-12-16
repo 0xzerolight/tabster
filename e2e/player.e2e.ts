@@ -90,7 +90,8 @@ test.beforeEach(async ({ request }) => {
 			zoom: 100,
 			masterVolume: 100,
 			paper: 'system',
-			detectChords: false
+			detectChords: false,
+			autoSwitch: false
 		}
 	});
 	expect(response.status()).toBe(200);
@@ -681,6 +682,43 @@ test('Down keeps the cursor’s line in view', async ({ page, request }) => {
 			return bar.y >= view!.y - 1 && bar.y + bar.height <= view!.y + view!.height + 1;
 		})
 		.toBe(true);
+});
+
+test('auto-switch shows another guitar while the chosen one rests, during playback', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const play = page.getByRole('button', { name: 'Play', exact: true });
+	const bar = () => number(page, 'bar');
+	// Off: the lead guitar stays drawn as its rest (bars 3 and 4) starts.
+	await play.click();
+	await expect.poll(bar, { timeout: 10_000, intervals: [100] }).toBeGreaterThanOrEqual(2);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-shown-track', '0');
+
+	// On (remembered): the rhythm guitar stands in, then the lead guitar is back.
+	await page.getByRole('button', { name: 'Track: Lead Guitar' }).click();
+	await page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('checkbox', { name: /Switch tracks automatically/ })
+		.check();
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get('/api/preferences/player')).json()).toMatchObject({
+		autoSwitch: true
+	});
+	await play.click();
+	await expect(player(page)).toHaveAttribute('data-shown-track', '1');
+	await expect(page.getByRole('button', { name: 'Track: Rhythm Guitar' })).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-track', '0');
+	await expect(player(page)).toHaveAttribute('data-shown-track', '0', { timeout: 10_000 });
+	expect(await bar()).toBeGreaterThanOrEqual(4);
+	await expect(page.getByRole('button', { name: 'Track: Lead Guitar' })).toBeVisible();
+	expect(
+		((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { track: number }).track
+	).toBe(0);
 });
 
 test('prints through alphaTab’s print view', async ({ page, request }) => {

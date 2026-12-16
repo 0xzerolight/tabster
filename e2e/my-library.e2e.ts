@@ -344,6 +344,7 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	const token = unique();
 	const ode = await upload(request, 'ode-to-joy', token);
 	const stateBefore: unknown = await (await request.get(`/api/tabs/${ode.id}/state`)).json();
+	const preferencesBefore: unknown = await (await request.get('/api/preferences/player')).json();
 
 	await openTab(page, ode.id);
 	await page.getByRole('button', { name: 'Share', exact: true }).click();
@@ -384,11 +385,30 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect.poll(async () => Number(await view.getAttribute('data-time'))).toBeGreaterThan(500);
 	await shared.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(view).toHaveAttribute('data-playback', 'paused');
+
+	// So do the chord tools, auto-switch and the paper.
+	await shared.getByRole('button', { name: 'Chords', exact: true }).click();
+	const chords = shared.getByRole('dialog', { name: 'Chords' });
+	await chords.getByRole('button', { name: 'Detect chords' }).click();
+	await expect(view).toHaveAttribute('data-chords', 'on');
+	await chords.getByRole('button', { name: 'Chords view' }).click();
+	await expect(shared.getByRole('region', { name: 'Chords view' })).toBeVisible();
+	await shared.keyboard.press('Escape');
+	await expect(view).toHaveAttribute('data-view', 'notation');
+	await shared.getByRole('button', { name: 'Track: Lead Guitar' }).click();
+	await shared
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('checkbox', { name: /Switch tracks automatically/ })
+		.check();
+	await shared.keyboard.press('Escape');
+	await shared.getByRole('combobox', { name: 'Paper' }).selectOption('dark');
+	await expect(view).toHaveAttribute('data-paper', 'dark');
 	expect(requested.filter((path) => path.startsWith('/api/'))).toEqual([]);
 	expect(
 		requested.filter((path) => !/^\/(_app|font|soundfont)\//.test(path) && !path.startsWith(prefix))
 	).toEqual([]);
 	expect(await (await request.get(`/api/tabs/${ode.id}/state`)).json()).toEqual(stateBefore);
+	expect(await (await request.get('/api/preferences/player')).json()).toEqual(preferencesBefore);
 
 	// Revoked: the page and the file are gone.
 	await page.getByRole('button', { name: 'Shared', exact: true }).click();

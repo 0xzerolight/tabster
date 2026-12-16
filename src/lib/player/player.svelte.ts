@@ -22,6 +22,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
+import { planSwitches, trackActivity } from './autoswitch';
 import { CHORD_ROOM, placeChords, type ChordLabel } from './chord-labels';
 import { detectChords, suggestedChords, trackChords, type ChordMark } from './chords';
 import { lineStep } from './lines';
@@ -197,8 +198,10 @@ export class TabPlayer {
 		mediaTime: 0,
 		mediaRate: 1
 	});
-	/** Remembered per tab. */
+	/** Remembered per tab. `state.track` is the track chosen; `shown` the one drawn. */
 	state = $state<TabState>({ ...DEFAULT_TAB_STATE });
+	/** The track drawn: the chosen one, or while auto-switch stands in for it, another. */
+	shown = $state(0);
 	/** Remembered for every tab. */
 	preferences = $state<PlayerPreferences>({ ...DEFAULT_PREFERENCES });
 	tracks = $state.raw<TrackInfo[]>([]);
@@ -251,6 +254,10 @@ export class TabPlayer {
 	#paper: PaperColours;
 	/** The score's detected chords, worked out when first shown after a load or an edit. */
 	#detected: ChordMark[] | null = null;
+	/** Auto-switch's track for each bar, worked out when first needed for the chosen track. */
+	#plan: number[] | null = null;
+	/** While set (the editor is open), the chosen track stays drawn. */
+	#holdTrack = false;
 
 	constructor(options: PlayerOptions) {
 		this.#options = options;
@@ -322,11 +329,13 @@ export class TabPlayer {
 					: event.stopped
 						? 'stopped'
 						: 'paused';
+			this.#follow();
 		});
 		on(api.playerPositionChanged, (event) => {
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
 			this.status.bar = this.#barAt(event.currentTick);
+			this.#follow();
 		});
 		onEvent(api.postRenderFinished, () => {
 			this.status.phase = 'ready';
@@ -384,6 +393,7 @@ export class TabPlayer {
 		if (this.#attached()) score.applyFlatSyncPoints(this.#attachedSync());
 		this.#readScore(score);
 		applyNotation(score, this.state.notation);
+		this.shown = this.state.track;
 		this.api.renderScore(score, [this.state.track]);
 	}
 
@@ -413,6 +423,7 @@ export class TabPlayer {
 		if (this.selection && this.selection.end >= this.status.barCount) this.select(null);
 		applyNotation(score, this.state.notation);
 		const target = score.tracks[this.state.track];
+		this.shown = this.state.track;
 		if (track !== undefined || target !== shown) this.api.renderTracks([target]);
 		else this.api.render(hints);
 		this.api.loadMidiForScore();
@@ -501,11 +512,31 @@ export class TabPlayer {
 	/** Shows one track; the others keep playing. */
 	showTrack(index: number): void {
 		const score = this.score;
-		if (!score || index === this.state.track || !score.tracks[index]) return;
+		if (!score || !score.tracks[index]) return;
+		if (index === this.state.track) {
+			// Picking the chosen track while another stands in for it draws it again.
+			if (index !== this.shown) this.#draw(index);
+			return;
+		}
 		this.state.track = index;
 		this.#trackLookup = trackLookup(index);
+		this.#plan = null;
 		this.#options.saveState({ track: index });
-		this.api.renderTracks([score.tracks[index]]);
+		this.#draw(index);
+	}
+
+	/** Auto-switch: while the chosen track rests during playback, another of its family shows. */
+	setAutoSwitch(on: boolean): void {
+		if (on === this.preferences.autoSwitch) return;
+		this.preferences.autoSwitch = on;
+		this.#options.savePreferences({ autoSwitch: on });
+		this.#follow();
+	}
+
+	/** While on (the tab editor is open), the chosen track stays drawn whatever plays. */
+	holdTrack(on: boolean): void {
+		this.#holdTrack = on;
+		this.#follow();
 	}
 
 	setTrackVolume(index: number, percent: number): void {
@@ -784,7 +815,7 @@ export class TabPlayer {
 	#drawChords(): void {
 		const score = this.score;
 		const lookup = this.api.boundsLookup;
-		const track = score?.tracks[this.state.track];
+		const track = score?.tracks[this.shown];
 		if (!this.preferences.detectChords || !score || !lookup || !track) {
 			if (this.chordLabels.length) this.chordLabels = [];
 			return;
@@ -795,6 +826,32 @@ export class TabPlayer {
 			track,
 			suggestedChords(this.#detected, trackChords(track))
 		);
+	}
+
+	/**
+	 * Draws the track auto-switch plans for the bar playing; the chosen one
+	 * when it is off, held, or playback stopped. Paused, the view stays.
+	 */
+	#follow(): void {
+		const score = this.score;
+		if (!score || this.status.phase !== 'ready') return;
+		const chosen = this.state.track;
+		let target = chosen;
+		if (this.preferences.autoSwitch && !this.#holdTrack) {
+			if (this.status.playback === 'paused') return;
+			if (this.status.playback === 'playing') {
+				this.#plan ??= planSwitches(trackActivity(score), chosen);
+				target = this.#plan[this.status.bar] ?? chosen;
+			}
+		}
+		if (target !== this.shown) this.#draw(target);
+	}
+
+	#draw(index: number): void {
+		const track = this.score?.tracks[index];
+		if (!track) return;
+		this.shown = index;
+		this.api.renderTracks([track]);
 	}
 
 	/** The bar playing at a tick (playedBeatChanged does not fire on seeks while paused). */
@@ -846,6 +903,7 @@ export class TabPlayer {
 		);
 		this.#mixed = [...score.tracks];
 		this.#detected = null;
+		this.#plan = null;
 		this.status.barCount = score.masterBars.length;
 		if (this.state.track >= score.tracks.length) this.state.track = 0;
 		this.#trackLookup = trackLookup(this.state.track);

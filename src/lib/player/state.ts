@@ -56,6 +56,8 @@ export interface PlayerPreferences {
 	paper: Paper;
 	/** Detected chord names shown above the tab (suggestions; never saved into the file). */
 	detectChords: boolean;
+	/** During playback, show another track of the same family while the shown one rests. */
+	autoSwitch: boolean;
 }
 
 export const DEFAULT_TAB_STATE: TabState = {
@@ -74,7 +76,8 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
 	masterVolume: 100,
 	audioVolume: 100,
 	paper: 'system',
-	detectChords: false
+	detectChords: false,
+	autoSwitch: false
 };
 
 /** Checks one field's value; `describe` completes "<field> must be ...". */
@@ -123,7 +126,8 @@ export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
 	masterVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
 	audioVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
 	paper: oneOf(PAPERS),
-	detectChords: flag
+	detectChords: flag,
+	autoSwitch: flag
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

@@ -3,7 +3,9 @@
 	import { keyLabel } from '#lib/player/keys.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 
-	// The shown track and the list to switch it (one track at a time, as on Songsterr).
+	// The shown track and the list to switch it (one track at a time, as on
+	// Songsterr), with auto-switch: the button names the track drawn, which
+	// during playback may stand in for the chosen one.
 
 	interface Props {
 		player: TabPlayer;
@@ -14,7 +16,7 @@
 
 	let { player, open, ontoggle, onclose }: Props = $props();
 
-	let current = $derived(player.tracks[player.state.track]);
+	let current = $derived(player.tracks[player.shown] ?? player.tracks[player.state.track]);
 
 	function focus(node: HTMLElement) {
 		node.focus();
@@ -58,6 +60,19 @@
 			</li>
 		{/each}
 	</ul>
+	<label class="auto">
+		<input
+			type="checkbox"
+			checked={player.preferences.autoSwitch}
+			onchange={(event) => player.setAutoSwitch(event.currentTarget.checked)}
+		/>
+		<span>
+			Switch tracks automatically
+			<span class="muted detail">
+				While this track rests during playback, show another of its kind that plays
+			</span>
+		</span>
+	</label>
 </Popover>
 
 <style>
@@ -94,6 +109,21 @@
 	}
 
 	.detail {
+		display: block;
 		font-size: 0.8rem;
+	}
+
+	.auto {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.5rem;
+		max-width: 18rem;
+		margin-top: 0.5rem;
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--border);
+	}
+
+	.auto input {
+		margin-top: 0.2rem;
 	}
 </style>

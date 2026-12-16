@@ -76,6 +76,19 @@ describe('validatePatch', () => {
 		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, {}).detectChords).toBe(false);
 	});
 
+	it('takes auto-switching tracks on or off, off by default', () => {
+		expect(validatePatch(PREFERENCE_RULES, { autoSwitch: false })).toEqual({
+			patch: { autoSwitch: false }
+		});
+		expect(validatePatch(PREFERENCE_RULES, { autoSwitch: null })).toEqual({
+			error: 'autoSwitch must be true or false.'
+		});
+		expect(DEFAULT_PREFERENCES.autoSwitch).toBe(false);
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { autoSwitch: true }).autoSwitch).toBe(
+			true
+		);
+	});
+
 	it('refuses wrong preference values', () => {
 		expect(validatePatch(PREFERENCE_RULES, { metronome: 1 })).toEqual({
 			error: 'metronome must be true or false.'

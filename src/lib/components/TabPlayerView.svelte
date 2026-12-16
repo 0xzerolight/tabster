@@ -380,6 +380,7 @@
 	data-end-time={player?.status.endTime ?? 0}
 	data-bar={player?.status.bar ?? 0}
 	data-track={player?.state.track ?? startState.track}
+	data-shown-track={player?.shown ?? startState.track}
 	data-speed={player?.state.speed ?? startState.speed}
 	data-pitch={player?.state.pitch ?? startState.pitch}
 	data-notation={player?.state.notation ?? startState.notation}
