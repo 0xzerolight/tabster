@@ -2,7 +2,6 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Icon from '#lib/components/Icon.svelte';
-	import { artistHref } from '#lib/links.js';
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
 	import { defaultDirection, searchString, type ListQuery } from '#lib/query.js';
 	import type { LibraryItem, LibrarySort } from '#lib/types.js';
@@ -114,14 +113,10 @@
 					<td class="title">
 						<a href={resolve('/tab/[id]', { id: String(item.id) })}>{item.title}</a>
 						{#if item.artist}
-							<a class="inline-artist" href={artistHref(item.artist)}>{item.artist}</a>
+							<span class="inline-artist">{item.artist}</span>
 						{/if}
 					</td>
-					<td class="wide">
-						{#if item.artist}
-							<a class="artist" href={artistHref(item.artist)}>{item.artist}</a>
-						{/if}
-					</td>
+					<td class="wide">{item.artist}</td>
 					<td class="wide">{item.tuning ?? '–'}</td>
 					<td class="wide">{item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : '–'}</td>
 					<td class="wide added">
@@ -205,19 +200,13 @@
 		font-weight: 600;
 	}
 
-	.title a.inline-artist {
+	.inline-artist {
 		display: none;
 		color: var(--text-2);
 		font-size: var(--size-s);
-		font-weight: 400;
 	}
 
-	.artist {
-		color: inherit;
-	}
-
-	.title a:hover,
-	.artist:hover {
+	.title a:hover {
 		color: var(--accent);
 		text-decoration: none;
 	}
@@ -269,7 +258,7 @@
 			display: none;
 		}
 
-		.title a.inline-artist {
+		.inline-artist {
 			display: block;
 		}
 	}

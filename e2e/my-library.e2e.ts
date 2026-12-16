@@ -1,10 +1,10 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
-// Favourites, learned marks, difficulty, history, playlists, filters and
-// artist pages against the production build. The library is shared with every
-// other browser test, so each test uploads its own tabs, tagged with a token
-// that also makes them searchable.
+// Favourites, learned marks, difficulty, history, playlists and filters
+// against the production build. The library is shared with every other
+// browser test, so each test uploads its own tabs, tagged with a token that
+// also makes them searchable.
 
 type Fixture = 'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace';
 
@@ -20,21 +20,11 @@ interface Uploaded {
 }
 
 /** Uploads a fixture with the token in its title (or, without a title, as its title). */
-async function upload(
-	request: APIRequestContext,
-	name: Fixture,
-	token: string,
-	artist?: string
-): Promise<Uploaded> {
+async function upload(request: APIRequestContext, name: Fixture, token: string): Promise<Uploaded> {
 	let text = fixture(name);
 	text = text.includes('\\title')
 		? text.replace(/\\title "([^"]*)"/, `\\title "$1 ${token}"`)
 		: `\\title "${name} ${token}"\n${text}`;
-	if (artist !== undefined) {
-		text = text.includes('\\artist')
-			? text.replace(/\\artist "([^"]*)"/, `\\artist "${artist}"`)
-			: `\\artist "${artist}"\n${text}`;
-	}
 	const response = await request.post('/api/tabs', {
 		multipart: {
 			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
@@ -303,46 +293,6 @@ test('filters by favourites, instrument and tuning, with the search, in the URL'
 	await expect(rows(page)).toHaveCount(3);
 	await expect(page).toHaveURL(new RegExp(`q=${token}`));
 	await expect(page).not.toHaveURL(/instrument=/);
-});
-
-test('artist pages: the index with counts, and a page per artist', async ({ page, request }) => {
-	const token = unique();
-	// A slash and an ampersand, so the name must be encoded as one path segment.
-	const artist = `Folk/Duo & ${token}`;
-	const ode = await upload(request, 'ode-to-joy', token, artist);
-	const grace = await upload(request, 'amazing-grace', token, artist);
-	await upload(request, 'scarborough-fair', token);
-
-	await page.goto('/');
-	await page
-		.getByRole('navigation', { name: 'Main' })
-		.getByRole('link', { name: 'Artists' })
-		.click();
-	await expect(page.getByRole('heading', { name: 'Artists', level: 1 })).toBeVisible();
-	await page.getByRole('searchbox', { name: 'Find an artist' }).fill(token);
-	const entry = page.getByRole('list', { name: 'Artists' }).getByRole('listitem');
-	await expect(entry).toHaveCount(1);
-	await expect(entry).toContainText('2 tabs');
-	await entry.getByRole('link', { name: artist }).click();
-
-	await expect(page.getByRole('heading', { name: artist, level: 1 })).toBeVisible();
-	const tabs = page.getByRole('list', { name: `Tabs by ${artist}` }).getByRole('listitem');
-	await expect(tabs).toHaveCount(2);
-	await expect(tabs.nth(0)).toContainText(grace.title);
-	await expect(tabs.nth(1)).toContainText(ode.title);
-
-	// From a library row and from the player's heading.
-	await library(page, token);
-	await row(page, ode.title).getByRole('link', { name: artist }).first().click();
-	await expect(page.getByRole('heading', { name: artist, level: 1 })).toBeVisible();
-	await tabs.nth(1).getByRole('link', { name: ode.title }).click();
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await page.locator('.player').getByRole('link', { name: artist }).click();
-	await expect(page.getByRole('heading', { name: artist, level: 1 })).toBeVisible();
-
-	expect((await page.goto(`/artists/${encodeURIComponent(`Nobody ${token}`)}`))?.status()).toBe(
-		404
-	);
 });
 
 test('a share link opens a read-only player that plays, until it is revoked', async ({

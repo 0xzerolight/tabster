@@ -309,11 +309,6 @@ for (const { name, viewport } of sizes) {
 			await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: tab.id } });
 			const pages: [string, () => ReturnType<Page['getByRole']>][] = [
 				['/my', () => page.getByRole('heading', { name: 'My tabs', level: 1 })],
-				['/artists', () => page.getByRole('heading', { name: 'Artists', level: 1 })],
-				[
-					`/artists/${encodeURIComponent('Ludwig van Beethoven')}`,
-					() => page.getByRole('heading', { name: 'Ludwig van Beethoven', level: 1 })
-				],
 				[`/playlists/${playlist.id}`, () => page.getByRole('link', { name: 'Open the first tab' })],
 				[`/tab/${tab.id}/revisions`, () => page.getByRole('link', { name: 'Download' })],
 				['/tuner', () => page.getByRole('button', { name: 'Start tuner' })]

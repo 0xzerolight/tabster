@@ -7,7 +7,6 @@
 	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import TabPlayerView from '#lib/components/TabPlayerView.svelte';
-	import { artistHref } from '#lib/links.js';
 	import type { AudioSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
@@ -46,10 +45,7 @@
 				id: String(audio.tabId),
 				audioId: String(audio.id)
 			})}
-		owner={{
-			draft: data.draft,
-			artistHref: data.tab.artist ? artistHref(data.tab.artist) : null
-		}}
+		owner={{ draft: data.draft }}
 	>
 		{#snippet star()}
 			<MarkToggle

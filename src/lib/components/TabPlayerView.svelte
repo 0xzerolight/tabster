@@ -54,8 +54,6 @@
 	interface Owner {
 		/** The editor's unsaved draft, if the tab has one. */
 		draft: Draft | null;
-		/** The artist's page, linked from the heading; null when the tab has no artist. */
-		artistHref: ResolvedPathname | null;
 	}
 
 	interface Props {
@@ -483,9 +481,7 @@
 		{/if}
 		<div class="heading">
 			<h1>{tab.title}</h1>
-			{#if owner?.artistHref}
-				<a class="artist" href={owner.artistHref}>{tab.artist}</a>
-			{:else if tab.artist}
+			{#if tab.artist}
 				<p class="artist">{tab.artist}</p>
 			{/if}
 		</div>
@@ -1221,11 +1217,6 @@
 		font-size: var(--size-s);
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	a.artist:hover {
-		color: var(--accent);
-		text-decoration: none;
 	}
 
 	.track {

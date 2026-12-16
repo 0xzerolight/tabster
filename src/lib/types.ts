@@ -118,12 +118,6 @@ export interface PlaylistPosition {
 	next: { id: number; title: string } | null;
 }
 
-/** An artist and how many tabs they have. */
-export interface Artist {
-	name: string;
-	tabCount: number;
-}
-
 /** What the library's filters offer. */
 export interface FilterOptions {
 	/** Guitar, bass and drums, then the other instrument families present, by name. */

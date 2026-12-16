@@ -152,9 +152,9 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	await page.keyboard.press('Escape');
 
 	// A page never opened on this device says it needs the server.
-	await page.goto('/artists');
+	await page.goto('/tuner');
 	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
-	await expect(page.getByText('/artists has not been opened on this device before')).toBeVisible();
+	await expect(page.getByText('/tuner has not been opened on this device before')).toBeVisible();
 
 	// Online again: the server's copy, and changes are saved.
 	await context.setOffline(false);
@@ -219,7 +219,7 @@ test('offline, moving within the app opens what was opened before', async ({
 	await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
 	// A page never opened on this device is not there (the player has no app header: from the library).
 	await page.goBack();
-	await page.getByRole('link', { name: 'Artists' }).click();
+	await page.getByRole('link', { name: 'Tuner' }).click();
 	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
 	await context.setOffline(false);
 });

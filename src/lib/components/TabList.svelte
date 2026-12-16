@@ -2,13 +2,12 @@
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import type { ResolvedPathname } from '$app/types';
-	import { artistHref } from '#lib/links.js';
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
 	import type { LibraryItem } from '#lib/types.js';
 	import MarkToggle from './MarkToggle.svelte';
 
-	// A compact list of tabs (My tabs, playlists, artist pages): the favourite
-	// star, the title linking to the player, what the tab is, the learned tick,
+	// A compact list of tabs (My tabs, playlists): the favourite star, the
+	// title linking to the player, what the tab is, the learned tick,
 	// and whatever the page adds at the end of each row.
 
 	interface Props {
@@ -17,20 +16,19 @@
 		label: string;
 		/** Where a title links; the tab's player by default. */
 		href?: (item: T) => ResolvedPathname;
-		/** Link each artist to their page (not on that page itself). */
-		artistLinks?: boolean;
 		/** After a favourite or learned mark was saved. */
 		onmarked?: () => unknown;
 		/** The end of each row: when it was opened, reorder buttons... */
 		actions?: Snippet<[T, number]>;
 	}
 
-	let { items, label, href, artistLinks = true, onmarked, actions }: Props = $props();
+	let { items, label, href, onmarked, actions }: Props = $props();
 
 	const playerHref = (item: T) => resolve('/tab/[id]', { id: String(item.id) });
 
 	function details(item: T): string {
 		return [
+			item.artist,
 			item.instruments.join(', '),
 			item.tuning,
 			item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : null
@@ -52,14 +50,7 @@
 			/>
 			<div class="text">
 				<a class="title" href={(href ?? playerHref)(item)}>{item.title}</a>
-				<span class="muted details">
-					{#if item.artist && artistLinks}
-						<a class="artist" href={artistHref(item.artist)}>{item.artist}</a> ·
-					{:else if item.artist}
-						{item.artist} ·
-					{/if}
-					{details(item)}
-				</span>
+				<span class="muted details">{details(item)}</span>
 			</div>
 			<div class="end">
 				<MarkToggle
@@ -115,12 +106,7 @@
 		white-space: nowrap;
 	}
 
-	.artist {
-		color: inherit;
-	}
-
-	.title:hover,
-	.artist:hover {
+	.title:hover {
 		color: var(--accent);
 		text-decoration: none;
 	}
