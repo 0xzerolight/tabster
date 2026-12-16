@@ -97,6 +97,10 @@ async function open(page: Page, id: number) {
 	await page.goto(`/tab/${id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	// alphaTab places its cursor an animation frame after the render (1×1 until then).
+	await expect
+		.poll(async () => (await page.locator('.at-cursor-bar').boundingBox())?.height ?? 0)
+		.toBeGreaterThan(1);
 }
 
 /** Chooses a source in the player's source menu. */

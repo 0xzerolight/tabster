@@ -34,11 +34,19 @@ async function upload(request: APIRequestContext, name: Fixture): Promise<Upload
 
 const player = (page: Page) => page.locator('.player');
 
-/** Opens a tab and waits until it is drawn and the synthesizer is ready. */
+/**
+ * Opens a tab and waits until it is drawn, its cursor is placed and the
+ * synthesizer is ready. alphaTab places the cursor an animation frame after it
+ * reports the render finished; until then its bar cursor is a 1×1 box at the
+ * notation's top left, which a test must not measure.
+ */
 async function open(page: Page, id: number, origin = '') {
 	await page.goto(`${origin}/tab/${id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect
+		.poll(async () => (await page.locator('.at-cursor-bar').boundingBox())?.height ?? 0)
+		.toBeGreaterThan(1);
 }
 
 const attribute = async (page: Page, name: string) =>
@@ -499,7 +507,9 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 		window.print = () => void counted.printed++;
 	});
 	await page.getByRole('button', { name: 'Print' }).click();
-	expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+	await expect
+		.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
+		.toBe(1);
 	await page.emulateMedia({ media: 'print' });
 	await expect(view.getByRole('heading', { name: tab.title })).toBeVisible();
 	await expect(chords.first()).toBeVisible();
@@ -638,10 +648,10 @@ test('Up and Down move the cursor a line of the notation, outside the editor', a
 
 	// Down: the bar under the cursor on the next line, the first of that line here.
 	await page.keyboard.press('ArrowDown');
+	await expect.poll(() => number(page, 'bar')).toBeGreaterThan(1);
+	const bar = await number(page, 'bar');
 	await expect.poll(async () => (await barBox(page)).y).toBeGreaterThan(first.y + first.height);
 	const below = await barBox(page);
-	const bar = await number(page, 'bar');
-	expect(bar).toBeGreaterThan(1);
 	expect(below.x).toBeLessThan(first.x + first.width);
 	// The last line: nowhere further down.
 	await page.keyboard.press('ArrowDown');
@@ -714,6 +724,7 @@ test('auto-switch shows another guitar while the chosen one rests, during playba
 	await expect(page.getByRole('button', { name: 'Track: Rhythm Guitar' })).toBeVisible();
 	await expect(player(page)).toHaveAttribute('data-track', '0');
 	await expect(player(page)).toHaveAttribute('data-shown-track', '0', { timeout: 10_000 });
+	// Read once on purpose: the bar and the shown track change in the same update.
 	expect(await bar()).toBeGreaterThanOrEqual(4);
 	await expect(page.getByRole('button', { name: 'Track: Lead Guitar' })).toBeVisible();
 	expect(
@@ -825,13 +836,13 @@ test('dark paper follows the choice or the system, is remembered and never print
 	const lightInk = (surface = notation(page)) => surface.locator('[fill="#e6e6ec" i]').count();
 	await expect(paper).toHaveValue('system');
 	await expect(player(page)).toHaveAttribute('data-paper', 'light');
-	expect(await background()).toBe('rgb(255, 255, 255)');
+	await expect.poll(background).toBe('rgb(255, 255, 255)');
 	await expect.poll(() => lightInk()).toBe(0);
 
 	// Following the system: dark when it is.
 	await redraw(page, () => page.emulateMedia({ colorScheme: 'dark' }));
 	await expect(player(page)).toHaveAttribute('data-paper', 'dark');
-	expect(await background()).toBe('rgb(27, 27, 33)');
+	await expect.poll(background).toBe('rgb(27, 27, 33)');
 	await expect.poll(() => lightInk()).toBeGreaterThan(10);
 	await redraw(page, () => paper.selectOption('light'));
 	await expect(player(page)).toHaveAttribute('data-paper', 'light');
