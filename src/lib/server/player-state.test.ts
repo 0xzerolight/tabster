@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
+import { migrate } from './db';
 import type { Library } from './library';
 import {
 	getPlayerPreferences,
@@ -8,7 +9,7 @@ import {
 	saveTabState
 } from './player-state';
 import { deleteTab, importFile } from './tabs';
-import { createTestLibrary, fixtureBytes, type TestLibrary } from './testing';
+import { createTestLibrary, fixtureBytes, type Fixture, type TestLibrary } from './testing';
 
 let test: TestLibrary;
 let library: Library;
@@ -20,8 +21,8 @@ beforeEach(() => {
 
 afterEach(() => test.cleanup());
 
-function newTab(): number {
-	const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+function newTab(fixture: Fixture = 'ode-to-joy'): number {
+	const result = importFile(library, fixtureBytes(fixture), `${fixture}.alphatex`);
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
@@ -60,6 +61,30 @@ describe('tab state', () => {
 		saveTabState(library, id, { pitch: 3 });
 		deleteTab(library, id);
 		expect(library.db.prepare('SELECT count(*) FROM tab_states').pluck().get()).toBe(0);
+	});
+
+	it('keeps "never chosen" apart from a chosen source, for states saved before the difference', () => {
+		const old = newTab();
+		const attached = newTab('greensleeves');
+		const chosen = newTab('amazing-grace');
+		const store = (id: number, state: object) =>
+			library.db
+				.prepare('UPDATE tab_states SET state = ? WHERE tab_id = ?')
+				.run(JSON.stringify(state), id);
+		for (const id of [old, attached, chosen]) saveTabState(library, id, { speed: 80 });
+		// As the older version saved them: "synth" from the defaults, chosen or not.
+		store(old, { track: 0, speed: 80, pitch: 0, notation: 'tab', source: 'synth' });
+		store(attached, { track: 0, speed: 80, pitch: 0, notation: 'tab', source: 'audio:4' });
+		library.db.pragma('user_version = 9');
+		migrate(library.db);
+
+		expect(getTabState(library, old)).toEqual({ ...DEFAULT_TAB_STATE, speed: 80 });
+		expect(getTabState(library, old)).not.toHaveProperty('source');
+		expect(getTabState(library, attached)).toMatchObject({ source: 'audio:4' });
+		// From now on a source is saved only when it is chosen, the synth included.
+		expect(getTabState(library, chosen)).not.toHaveProperty('source');
+		expect(saveTabState(library, chosen, { source: 'synth' })).toMatchObject({ source: 'synth' });
+		expect(saveTabState(library, chosen, { pitch: 1 })).toMatchObject({ source: 'synth' });
 	});
 
 	it('reads a stored document with a broken field as the defaults for that field', () => {

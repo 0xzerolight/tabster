@@ -6,7 +6,8 @@ import {
 	PREFERENCE_RULES,
 	readState,
 	TAB_STATE_RULES,
-	validatePatch
+	validatePatch,
+	wantedSource
 } from './state';
 
 describe('validatePatch', () => {
@@ -143,6 +144,21 @@ describe('readState', () => {
 		const state = readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, null);
 		state.speed = 50;
 		expect(DEFAULT_TAB_STATE.speed).toBe(100);
+	});
+});
+
+describe('wantedSource', () => {
+	it('plays the audio in the file until a source is chosen', () => {
+		const state = readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { speed: 80 });
+		expect(state).not.toHaveProperty('source');
+		expect(wantedSource(state, true)).toBe('builtin');
+		expect(wantedSource(state, false)).toBe('synth');
+	});
+
+	it('keeps the source the owner chose, the synth included', () => {
+		expect(wantedSource({ source: 'synth' }, true)).toBe('synth');
+		expect(wantedSource({ source: 'audio:3' }, true)).toBe('audio:3');
+		expect(wantedSource({ source: 'builtin' }, true)).toBe('builtin');
 	});
 });
 

@@ -37,8 +37,12 @@ export interface TabState {
 	pitch: number;
 	/** Tablature, standard notation ("sheet"), or both. */
 	notation: Notation;
-	/** The chosen audio source; the synthesizer plays while it is missing or failing. */
-	source: SourceKey;
+	/**
+	 * The audio source the owner chose; the synthesizer plays while it is
+	 * missing or failing. Absent until one is chosen: the audio a Guitar Pro
+	 * file carries then plays, the synthesizer for any other file.
+	 */
+	source?: SourceKey;
 }
 
 /** Global player preferences: `GET/PATCH /api/preferences/player`. */
@@ -64,8 +68,7 @@ export const DEFAULT_TAB_STATE: TabState = {
 	track: 0,
 	speed: 100,
 	pitch: 0,
-	notation: 'tab',
-	source: 'synth'
+	notation: 'tab'
 };
 
 export const DEFAULT_PREFERENCES: PlayerPreferences = {
@@ -104,6 +107,14 @@ const sourceKey: Rule = {
 	check: (value) => typeof value === 'string' && SOURCE_KEY.test(value),
 	describe: '"synth", "builtin" or "audio:<id>"'
 };
+
+/**
+ * The source to play: the one the owner chose; until one is chosen, the
+ * audio a Guitar Pro file carries when it has some, else the synthesizer.
+ */
+export function wantedSource(state: Pick<TabState, 'source'>, fileHasAudio: boolean): SourceKey {
+	return state.source ?? (fileHasAudio ? 'builtin' : 'synth');
+}
 
 /** The key of an attached audio source. */
 export const audioKey = (id: number): SourceKey => `audio:${id}`;

@@ -39,6 +39,7 @@ import {
 	PITCH_LIMITS,
 	SPEED_LIMITS,
 	VOLUME_LIMITS,
+	wantedSource,
 	ZOOM_LIMITS,
 	type Layout,
 	type Notation,
@@ -942,9 +943,9 @@ export class TabPlayer {
 		return [SYNTH, ...(this.#builtinAudio ? [BUILTIN] : []), ...attached];
 	}
 
-	/** What should play: the chosen source while it can, the synth otherwise. */
+	/** What should play: the wanted source while it can, the synth otherwise. */
 	#targetSource(): SourceKey {
-		const chosen = this.state.source;
+		const chosen = wantedSource(this.state, this.#builtinAudio !== null);
 		if (this.synthOnly || chosen === this.#failed) return 'synth';
 		return this.sources.some((option) => option.key === chosen) ? chosen : 'synth';
 	}

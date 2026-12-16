@@ -418,7 +418,7 @@ test('a share link offers the attached audio, from the share link only', async (
 	await visitor.close();
 });
 
-test('plays the audio a Guitar Pro file carries, with its own sync points', async ({
+test('plays the audio a Guitar Pro file carries on its own, with its sync points', async ({
 	page,
 	request
 }) => {
@@ -440,11 +440,13 @@ test('plays the audio a Guitar Pro file carries, with its own sync points', asyn
 	expect(response.status()).toBe(201);
 	const tab = (await response.json()) as Uploaded;
 
+	// Nothing chosen yet: the file's own audio plays, and nothing is saved for it.
 	await open(page, tab.id);
-	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
-	await choose(page, 'Audio in the file');
 	await expect(player(page)).toHaveAttribute('data-audio-source', 'builtin');
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).not.toHaveProperty(
+		'source'
+	);
 	// The file's sync points: bar 1 is half a second in. They are not edited here.
 	await expect.poll(() => number(page, 'media-time')).toBeCloseTo(500, -1);
 	await expect(page.getByRole('button', { name: 'Sync', exact: true })).toHaveCount(0);
@@ -453,6 +455,19 @@ test('plays the audio a Guitar Pro file carries, with its own sync points', asyn
 	expect(await number(page, 'media-time')).toBeGreaterThan(2000);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// The synth, once chosen, stays chosen.
+	await choose(page, 'Synth');
+	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
+	await expect
+		.poll(
+			async () =>
+				((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { source?: string })
+					.source
+		)
+		.toBe('synth');
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
 });
 
 // A stand-in for YouTube's IFrame Player API: one player per video, whose
