@@ -1,0 +1,275 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// Offline use against the production build, with the service worker the
+// other browser tests block. A tab opened once opens and plays without a
+// network; a server that answers is never shown stale; changes made offline
+// are not saved, and saving works again once the network is back.
+
+test.use({ serviceWorkers: 'allow' });
+
+const fixture = readFileSync(new URL('./fixtures/ode-to-joy.alphatex', import.meta.url), 'utf8');
+
+let counter = 0;
+const unique = () => `o2e${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+async function upload(request: APIRequestContext): Promise<{ id: number; title: string }> {
+	const text = fixture.replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'ode-to-joy.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	return (await response.json()) as { id: number; title: string };
+}
+
+/** A mono 16-bit WAV of a quiet tone, for an attached audio file. */
+function wav(seconds: number, sampleRate = 8000): Buffer {
+	const samples = Math.round(seconds * sampleRate);
+	const buffer = Buffer.alloc(44 + samples * 2);
+	buffer.write('RIFF', 0);
+	buffer.writeUInt32LE(36 + samples * 2, 4);
+	buffer.write('WAVEfmt ', 8);
+	buffer.writeUInt32LE(16, 16);
+	buffer.writeUInt16LE(1, 20);
+	buffer.writeUInt16LE(1, 22);
+	buffer.writeUInt32LE(sampleRate, 24);
+	buffer.writeUInt32LE(sampleRate * 2, 28);
+	buffer.writeUInt16LE(2, 32);
+	buffer.writeUInt16LE(16, 34);
+	buffer.write('data', 36);
+	buffer.writeUInt32LE(samples * 2, 40);
+	for (let index = 0; index < samples; index++) {
+		const value = 0.1 * Math.sin((2 * Math.PI * 220 * index) / sampleRate);
+		buffer.writeInt16LE(Math.round(value * 32767), 44 + index * 2);
+	}
+	return buffer;
+}
+
+const player = (page: Page) => page.locator('.player');
+const number = async (page: Page, name: string) =>
+	Number((await player(page).getAttribute(`data-${name}`)) ?? '');
+const offlineNotice = (page: Page) => page.getByRole('status').filter({ hasText: 'Offline.' });
+
+/** Waits until the player has drawn the tab and what plays is ready. */
+async function ready(page: Page) {
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+}
+
+/** Whether the service worker controls the page and has stored every one of `urls`. */
+async function stored(page: Page, urls: string[]): Promise<boolean> {
+	return page.evaluate(async (paths) => {
+		if (!navigator.serviceWorker.controller) return false;
+		// The worker writes a query one way (`+` for a space), as SvelteKit does.
+		const key = (path: string) => {
+			const url = new URL(path, location.href);
+			url.search = new URLSearchParams(url.search).toString();
+			return url.href;
+		};
+		const found = await Promise.all(paths.map((path) => caches.match(key(path))));
+		return found.every(Boolean);
+	}, urls);
+}
+
+/** The stored file whose path starts with `prefix`, in any cache. */
+async function storedLike(page: Page, prefix: string): Promise<boolean> {
+	return page.evaluate(async (start) => {
+		for (const name of await caches.keys()) {
+			const keys = await (await caches.open(name)).keys();
+			if (keys.some((request) => new URL(request.url).pathname.startsWith(start))) return true;
+		}
+		return false;
+	}, prefix);
+}
+
+test('a tab opened once opens and plays offline, and saving waits for the network', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	await expect(page.getByRole('heading', { name: tab.title })).toBeVisible();
+
+	// The worker takes over the page and stores it, the tab's file and what
+	// alphaTab and the MP3 encoder load.
+	await expect
+		.poll(
+			() =>
+				stored(page, [
+					`/tab/${tab.id}`,
+					`/api/tabs/${tab.id}/file`,
+					'/font/Bravura.woff2',
+					'/soundfont/sonivox.sf2'
+				]),
+			{ timeout: 20_000 }
+		)
+		.toBe(true);
+	expect(await storedLike(page, '/_app/immutable/workers/mp3.worker-')).toBe(true);
+
+	// The server's copy changes; offline, the page shows the copy it stored.
+	const renamed = `${tab.title} renamed`;
+	expect((await request.patch(`/api/tabs/${tab.id}`, { data: { title: renamed } })).status()).toBe(
+		200
+	);
+	await context.setOffline(true);
+	await page.reload();
+	await ready(page);
+	await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
+	await expect(offlineNotice(page)).toContainText('changes cannot be saved');
+
+	// The synth plays.
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// The MP3 encoder's worker loads offline too.
+	await page.getByRole('button', { name: 'Download' }).click();
+	const [file] = await Promise.all([
+		page.waitForEvent('download'),
+		page
+			.getByRole('dialog', { name: 'Download' })
+			.getByRole('button', { name: 'MP3 audio (.mp3)' })
+			.click()
+	]);
+	const bytes = readFileSync(await file.path());
+	expect(bytes.length).toBeGreaterThan(100_000);
+	await page.keyboard.press('Escape');
+
+	// A change made offline is not saved.
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-save', 'error');
+	await page.keyboard.press('Escape');
+
+	// A page never opened on this device says it needs the server.
+	await page.goto('/artists');
+	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
+	await expect(page.getByText('/artists has not been opened on this device before')).toBeVisible();
+
+	// Online again: the server's copy, and changes are saved.
+	await context.setOffline(false);
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
+	await expect(offlineNotice(page)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '75%', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await expect
+		.poll(
+			async () =>
+				((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { speed: number }).speed
+		)
+		.toBe(75);
+});
+
+test('going offline on an open page says so, and back online it goes', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	await expect(offlineNotice(page)).toHaveCount(0);
+	await context.setOffline(true);
+	await expect(offlineNotice(page)).toBeVisible();
+	await context.setOffline(false);
+	await expect(offlineNotice(page)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '125%', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+});
+
+test('offline, moving within the app opens what was opened before', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const search = `/?q=${encodeURIComponent(tab.title)}`;
+	await page.goto(search);
+	await expect.poll(() => stored(page, [search]), { timeout: 20_000 }).toBe(true);
+	await page.getByRole('link', { name: tab.title }).click();
+	await ready(page);
+	await expect
+		.poll(() => stored(page, [`/tab/${tab.id}`, `/tab/${tab.id}/__data.json`]), {
+			timeout: 20_000
+		})
+		.toBe(true);
+
+	await context.setOffline(true);
+	// Back to the library within the app: its data comes from the worker.
+	await page.goBack();
+	await expect(page.getByRole('link', { name: tab.title })).toBeVisible();
+	await expect(offlineNotice(page)).toBeVisible();
+	// A link loads the whole stored page.
+	await page.getByRole('link', { name: tab.title }).click();
+	await ready(page);
+	await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Artists' }).click();
+	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
+	await context.setOffline(false);
+});
+
+test('an attached audio file that played once plays offline, answered by ranges', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const response = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: { file: { name: 'take.wav', mimeType: 'audio/wav', buffer: wav(30) }, label: 'Take' }
+	});
+	expect(response.status()).toBe(201);
+	const audio = (await response.json()) as { id: number };
+	expect(
+		(
+			await request.patch(`/api/tabs/${tab.id}/state`, { data: { source: `audio:${audio.id}` } })
+		).status()
+	).toBe(200);
+	const href = `/api/tabs/${tab.id}/audio/${audio.id}/file`;
+
+	// The first visit happens before the worker controls the page; the second
+	// plays the file through it, which stores a full copy.
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	await expect.poll(() => stored(page, [`/tab/${tab.id}`]), { timeout: 20_000 }).toBe(true);
+	await page.reload();
+	await ready(page);
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	await expect.poll(() => stored(page, [href]), { timeout: 20_000 }).toBe(true);
+
+	await context.setOffline(true);
+	await page.reload();
+	await ready(page);
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'media-time')).toBeGreaterThan(1000);
+	// Seeking far into the file asks for a range from the stored copy.
+	const seeked = await page.evaluate(async (url) => {
+		const answer = await fetch(url, { headers: { range: 'bytes=1000-1999' } });
+		return { status: answer.status, length: (await answer.arrayBuffer()).byteLength };
+	}, href);
+	expect(seeked).toEqual({ status: 206, length: 1000 });
+});
+
+test('over plain http at another address there is no offline use and no install', async ({
+	page,
+	baseURL
+}) => {
+	// tabster.test is mapped to this server (playwright.config.ts): not a secure context.
+	await page.goto(`http://tabster.test:${new URL(baseURL!).port}/`);
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+	expect(
+		await page.evaluate(() => ({ secure: isSecureContext, worker: 'serviceWorker' in navigator }))
+	).toEqual({ secure: false, worker: false });
+	await expect(page.getByRole('button', { name: 'Install app' })).toHaveCount(0);
+});

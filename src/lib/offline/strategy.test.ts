@@ -1,0 +1,230 @@
+import { describe, expect, it } from 'vitest';
+import {
+	cacheKey,
+	networkFirst,
+	offlinePage,
+	pageDataUrl,
+	parseRange,
+	precacheList,
+	rangeResponse,
+	strategyFor
+} from './strategy';
+
+const ORIGIN = 'https://tabs.example';
+const at = (path: string) => new URL(path, ORIGIN);
+const strategy = (path: string, method = 'GET') => strategyFor(at(path), method, ORIGIN);
+
+describe('strategyFor', () => {
+	it('keeps build files and the static files alphaTab needs, cache first', () => {
+		expect(strategy('/_app/immutable/chunks/CTTsFDCD.js')).toBe('immutable');
+		expect(strategy('/_app/immutable/workers/mp3.worker-TSHbSjbE.js')).toBe('immutable');
+		expect(strategy('/font/Bravura.woff2')).toBe('static');
+		expect(strategy('/soundfont/sonivox.sf2')).toBe('static');
+		expect(strategy('/icons/icon-192.png')).toBe('static');
+		expect(strategy('/manifest.webmanifest')).toBe('static');
+	});
+
+	it('takes pages and data from the network first', () => {
+		for (const path of [
+			'/',
+			'/?q=ode&sort=title',
+			'/tab/12',
+			'/tab/12/__data.json?x-sveltekit-invalidated=01',
+			'/api/tabs/12/file',
+			'/api/preferences/player',
+			'/s/abc123',
+			'/s/abc123/file',
+			'/tuner',
+			'/font/Bravura.otf'
+		]) {
+			expect(strategy(path), path).toBe('network');
+		}
+	});
+
+	it('treats attached audio files as media', () => {
+		expect(strategy('/api/tabs/12/audio/3/file')).toBe('media');
+		expect(strategy('/s/abc123/audio/3')).toBe('media');
+		expect(strategy('/api/tabs/12/audio/3')).toBe('network');
+	});
+
+	it('lets writes, other sites and live state through', () => {
+		expect(strategy('/api/tabs/12/state', 'PATCH')).toBe('pass');
+		expect(strategy('/api/history', 'POST')).toBe('pass');
+		expect(strategyFor(new URL('https://www.youtube.com/iframe_api'), 'GET', ORIGIN)).toBe('pass');
+		expect(strategy('/api/import-folder')).toBe('pass');
+		expect(strategy('/_app/version.json')).toBe('pass');
+		expect(strategy('/_app/env.js')).toBe('pass');
+		expect(strategy('/healthz')).toBe('pass');
+	});
+});
+
+describe('cacheKey', () => {
+	it('drops SvelteKit’s invalidation flags and the fragment, nothing else', () => {
+		expect(cacheKey(at('/tab/12/__data.json?x-sveltekit-invalidated=01'))).toBe(
+			`${ORIGIN}/tab/12/__data.json`
+		);
+		expect(cacheKey(at('/__data.json?q=ode&x-sveltekit-invalidated=1&page=2'))).toBe(
+			`${ORIGIN}/__data.json?q=ode&page=2`
+		);
+		expect(cacheKey(at('/tab/12?playlist=3#bar'))).toBe(`${ORIGIN}/tab/12?playlist=3`);
+	});
+
+	it('writes a query one way, as the page has it and as its data request does', () => {
+		expect(cacheKey(at('/__data.json?q=Ode%20to&x-sveltekit-invalidated=01'))).toBe(
+			cacheKey(at('/__data.json?q=Ode+to'))
+		);
+		expect(cacheKey(at('/?q=a%2Bb'))).toBe(`${ORIGIN}/?q=a%2Bb`);
+	});
+});
+
+describe('pageDataUrl', () => {
+	it('is SvelteKit’s data URL for a page, its query kept', () => {
+		expect(pageDataUrl(at('/'))?.href).toBe(`${ORIGIN}/__data.json`);
+		expect(pageDataUrl(at('/tab/12?playlist=3#x'))?.href).toBe(
+			`${ORIGIN}/tab/12/__data.json?playlist=3`
+		);
+		expect(pageDataUrl(at('/?q=ode'))?.href).toBe(`${ORIGIN}/__data.json?q=ode`);
+		expect(pageDataUrl(at('/s/abc123'))?.href).toBe(`${ORIGIN}/s/abc123/__data.json`);
+	});
+
+	it('is null for data, files and build files', () => {
+		for (const path of [
+			'/api/tabs/12/file',
+			'/tab/12/__data.json',
+			'/s/abc123/file',
+			'/s/abc123/audio/3',
+			'/_app/immutable/entry/start.js',
+			'/soundfont/sonivox.sf2'
+		]) {
+			expect(pageDataUrl(at(path)), path).toBeNull();
+		}
+	});
+});
+
+describe('precacheList', () => {
+	it('takes every build file and only the static files the app uses', () => {
+		const list = precacheList(
+			[{ path: '_app/immutable/entry/start.js' }, { path: '_app/immutable/workers/mp3.worker.js' }],
+			[
+				{ path: 'font/Bravura.woff2' },
+				{ path: 'font/Bravura.otf' },
+				{ path: 'font/Bravura.svg' },
+				{ path: 'soundfont/sonivox.sf2' },
+				{ path: 'soundfont/sonivox.sf3' },
+				{ path: 'soundfont/README.md' },
+				{ path: 'robots.txt' },
+				{ path: 'icons/icon-512.png' },
+				{ path: 'manifest.webmanifest' }
+			]
+		);
+		expect(list).toEqual([
+			'/_app/immutable/entry/start.js',
+			'/_app/immutable/workers/mp3.worker.js',
+			'/font/Bravura.woff2',
+			'/soundfont/sonivox.sf2',
+			'/icons/icon-512.png',
+			'/manifest.webmanifest'
+		]);
+	});
+});
+
+describe('networkFirst', () => {
+	function store(initial?: Response) {
+		let stored = initial;
+		const writes: number[] = [];
+		return {
+			read: () => Promise.resolve(stored?.clone()),
+			write: async (response: Response) => {
+				writes.push(response.status);
+				stored = response;
+				await Promise.resolve();
+			},
+			writes,
+			stored: () => stored
+		};
+	}
+
+	it('answers from the network and keeps a copy of a good answer', async () => {
+		const cache = store(new Response('old'));
+		const result = await networkFirst({
+			...cache,
+			fetch: () => Promise.resolve(new Response('new'))
+		});
+		expect(result.from).toBe('network');
+		expect(await result.response.text()).toBe('new');
+		expect(await cache.stored()!.text()).toBe('new');
+	});
+
+	it('passes a reachable server’s error on, without the stored copy and without storing it', async () => {
+		const cache = store(new Response('old'));
+		const result = await networkFirst({
+			...cache,
+			fetch: () => Promise.resolve(new Response('gone', { status: 404 }))
+		});
+		expect(result.from).toBe('network');
+		expect(result.response.status).toBe(404);
+		expect(cache.writes).toEqual([]);
+	});
+
+	it('falls back to the stored copy only when the network fails', async () => {
+		const cache = store(new Response('old'));
+		const result = await networkFirst({
+			...cache,
+			fetch: () => Promise.reject(new TypeError('Failed to fetch'))
+		});
+		expect(result.from).toBe('cache');
+		expect(await result.response.text()).toBe('old');
+	});
+
+	it('fails as the network did when nothing is stored', async () => {
+		await expect(
+			networkFirst({ ...store(), fetch: () => Promise.reject(new TypeError('Failed to fetch')) })
+		).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('Range requests from a stored file', () => {
+	it('reads the ranges media elements send', () => {
+		expect(parseRange(null, 1000)).toBeNull();
+		expect(parseRange('bytes=0-', 1000)).toEqual({ start: 0, end: 999 });
+		expect(parseRange('bytes=100-199', 1000)).toEqual({ start: 100, end: 199 });
+		expect(parseRange('bytes=900-5000', 1000)).toEqual({ start: 900, end: 999 });
+		expect(parseRange('bytes=-100', 1000)).toEqual({ start: 900, end: 999 });
+		expect(parseRange('bytes=-5000', 1000)).toEqual({ start: 0, end: 999 });
+		expect(parseRange('bytes=1000-', 1000)).toBe('unsatisfiable');
+		expect(parseRange('bytes=500-100', 1000)).toBe('unsatisfiable');
+		expect(parseRange('bytes=-0', 1000)).toBe('unsatisfiable');
+		// Several ranges, or nonsense: the whole file.
+		expect(parseRange('bytes=0-1,5-6', 1000)).toBeNull();
+		expect(parseRange('items=0-1', 1000)).toBeNull();
+	});
+
+	const file = new Blob([Uint8Array.from({ length: 10 }, (_, index) => index)]);
+
+	it('answers 206 with the slice asked for', async () => {
+		const response = rangeResponse(file, 'bytes=2-5', 'audio/wav');
+		expect(response.status).toBe(206);
+		expect(response.headers.get('content-range')).toBe('bytes 2-5/10');
+		expect(response.headers.get('content-length')).toBe('4');
+		expect(response.headers.get('content-type')).toBe('audio/wav');
+		expect([...new Uint8Array(await response.arrayBuffer())]).toEqual([2, 3, 4, 5]);
+	});
+
+	it('answers the whole file without a range, and 416 outside it', async () => {
+		const whole = rangeResponse(file, null, 'audio/mpeg');
+		expect(whole.status).toBe(200);
+		expect(whole.headers.get('accept-ranges')).toBe('bytes');
+		expect((await whole.arrayBuffer()).byteLength).toBe(10);
+		const outside = rangeResponse(file, 'bytes=10-', 'audio/mpeg');
+		expect(outside.status).toBe(416);
+		expect(outside.headers.get('content-range')).toBe('bytes */10');
+	});
+});
+
+describe('offlinePage', () => {
+	it('names the page, escaped, and links to the library', () => {
+		const html = offlinePage('/my?<x>');
+		expect(html).toContain('/my?&#60;x&#62; has not been opened on this device before');
+		expect(html).toContain('<a href="/">');
+	});
+});

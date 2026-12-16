@@ -1,0 +1,112 @@
+// Whether the app is online, for the offline notice, and the browser's offer
+// to install it. Offline means the browser has no network or the service
+// worker could not reach the server. Service workers (and so offline use and
+// installing) exist only in a secure context: HTTPS or localhost.
+
+import type { ServiceWorkerNotice, ServiceWorkerRequest } from './messages';
+
+/** Chromium's install prompt (not in TypeScript's DOM types). */
+interface InstallPrompt extends Event {
+	prompt(): Promise<void>;
+	userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+/** How often an unreachable server is tried again while the page is open. */
+const RETRY = 15_000;
+
+class Connection {
+	/** The browser has a network. */
+	network = $state(true);
+	/** The server answered the last request the service worker sent it. */
+	server = $state(true);
+	/** A service worker serves this page: what has been opened works offline. */
+	offline = $state(false);
+	/** The browser's offer to install the app, while it stands. */
+	install = $state.raw<InstallPrompt | null>(null);
+
+	get online(): boolean {
+		return this.network && this.server;
+	}
+
+	/** Starts following the connection; returns the cleanup. */
+	start(): () => void {
+		const cleanups: (() => void)[] = [];
+		const on = (name: string, handler: (event: Event) => void) => {
+			window.addEventListener(name, handler);
+			cleanups.push(() => window.removeEventListener(name, handler));
+		};
+
+		this.network = navigator.onLine;
+		on('online', () => {
+			this.network = true;
+			this.server = true;
+		});
+		on('offline', () => (this.network = false));
+
+		// Tried again now and then, so the notice goes once the server is back.
+		const retry = setInterval(() => {
+			if (!this.network || this.server) return;
+			fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(
+				() => (this.server = true),
+				() => {}
+			);
+		}, RETRY);
+		cleanups.push(() => clearInterval(retry));
+
+		if (window.isSecureContext && 'serviceWorker' in navigator) {
+			const workers = navigator.serviceWorker;
+			const onmessage = (event: MessageEvent<ServiceWorkerNotice>) => {
+				if (event.data?.type === 'reachable') this.server = event.data.value;
+			};
+			workers.addEventListener('message', onmessage);
+			cleanups.push(() => workers.removeEventListener('message', onmessage));
+			this.offline = workers.controller !== null;
+			if (!this.offline) {
+				// The first visit: this page, and what it fetched before the worker took
+				// control (some of it still arriving), went past the worker.
+				const oncontrol = () => {
+					const since = performance.now();
+					this.offline = true;
+					keep([location.href, ...ownFiles(performance.getEntriesByType('resource'))]);
+					const late = new PerformanceObserver((list) => {
+						const missed = list.getEntries().filter((entry) => entry.startTime < since);
+						if (missed.length) keep(ownFiles(missed));
+					});
+					late.observe({ type: 'resource' });
+					cleanups.push(() => late.disconnect());
+				};
+				workers.addEventListener('controllerchange', oncontrol, { once: true });
+				cleanups.push(() => workers.removeEventListener('controllerchange', oncontrol));
+			}
+			on('beforeinstallprompt', (event) => {
+				event.preventDefault();
+				this.install = event as InstallPrompt;
+			});
+			on('appinstalled', () => (this.install = null));
+		}
+		return () => cleanups.forEach((cleanup) => cleanup());
+	}
+
+	/** Shows the browser's install dialog. */
+	async promptInstall(): Promise<void> {
+		const prompt = this.install;
+		if (!prompt) return;
+		this.install = null;
+		await prompt.prompt();
+	}
+}
+
+export const connection = new Connection();
+
+/** The app's own files among fetched resources. */
+function ownFiles(entries: PerformanceEntryList): string[] {
+	return entries
+		.map((entry) => entry.name)
+		.filter((name) => name.startsWith(`${location.origin}/`));
+}
+
+/** Asks the service worker to store pages and data for offline use. */
+export function keep(urls: string[]): void {
+	const message: ServiceWorkerRequest = { type: 'keep', urls };
+	navigator.serviceWorker?.controller?.postMessage(message);
+}

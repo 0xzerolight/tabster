@@ -1,0 +1,192 @@
+// The service worker's rules (src/service-worker/index.ts), kept here as
+// plain functions so they can be tested: what it caches, under which key,
+// and how it answers.
+//
+// - Hashed build files (`/_app/immutable/…`) never change: cache first,
+//   stored when the worker installs.
+// - alphaTab's font and SoundFont, the icons and the manifest: cache first,
+//   stored at install, renewed with each version of the app.
+// - Pages and data (the HTML, SvelteKit's `__data.json`, GETs under `/api/`,
+//   a tab's file): the network first, so a reachable server is never shown
+//   stale; the copy from the last visit only when the network fails.
+// - Attached audio files: the network first; a full copy is stored the first
+//   time one plays, and offline the browser's Range requests are answered
+//   from that copy.
+// - Everything else (writes, other sites, the folder import's progress, the
+//   app's version check) passes through untouched.
+
+export type Strategy = 'immutable' | 'static' | 'network' | 'media' | 'pass';
+
+/** Static files (under `static/`) the app needs offline. */
+const STATIC_FILES = [
+	/^\/font\/Bravura\.(woff2|woff)$/,
+	/^\/soundfont\/sonivox\.sf2$/,
+	/^\/icons\/[\w.-]+\.(png|svg)$/,
+	/^\/manifest\.webmanifest$/
+];
+
+/** Attached audio files: the owner's and a shared page's. */
+const MEDIA = [/^\/api\/tabs\/\d+\/audio\/\d+\/file$/, /^\/s\/[^/]+\/audio\/\d+$/];
+
+/** Requests that must always reach the server. */
+const LIVE = [/^\/api\/import-folder$/, /^\/_app\/version\.json$/, /^\/healthz$/];
+
+/** How the worker answers a request; `origin` is the app's own. */
+export function strategyFor(url: URL, method: string, origin: string): Strategy {
+	if (method !== 'GET' || url.origin !== origin) return 'pass';
+	const path = url.pathname;
+	if (path.startsWith('/_app/immutable/')) return 'immutable';
+	if (STATIC_FILES.some((pattern) => pattern.test(path))) return 'static';
+	if (MEDIA.some((pattern) => pattern.test(path))) return 'media';
+	if (LIVE.some((pattern) => pattern.test(path))) return 'pass';
+	if (path.startsWith('/_app/')) return 'pass';
+	return 'network';
+}
+
+/**
+ * The key a response is stored under: the URL without SvelteKit's
+ * `x-sveltekit-*` parameters (which say which data a client already has) and
+ * without its fragment, its query written one way (`a%20b` and `a+b` alike),
+ * so every visit to a page or its data shares one copy.
+ */
+export function cacheKey(url: URL): string {
+	const key = new URL(url);
+	key.hash = '';
+	const params = new URLSearchParams(key.search);
+	for (const name of [...params.keys()]) {
+		if (name.startsWith('x-sveltekit-')) params.delete(name);
+	}
+	key.search = params.toString();
+	return key.href;
+}
+
+/**
+ * The URL of SvelteKit's data for a page (what moving to it within the app
+ * fetches), stored beside the page; null for anything that is not a page.
+ */
+export function pageDataUrl(url: URL): URL | null {
+	const path = url.pathname;
+	if (
+		path.startsWith('/api/') ||
+		path.endsWith('/__data.json') ||
+		/^\/s\/[^/]+\/file$/.test(path) ||
+		strategyFor(url, 'GET', url.origin) !== 'network'
+	) {
+		return null;
+	}
+	const data = new URL(url);
+	data.hash = '';
+	data.pathname = `${path.endsWith('/') ? path : `${path}/`}__data.json`;
+	return data;
+}
+
+/** What the worker stores when it installs: every build file and the static files above. */
+export function precacheList(
+	immutable: readonly { path: string }[],
+	assets: readonly { path: string }[]
+): string[] {
+	const files = [...immutable, ...assets].map(({ path }) => `/${path.replace(/^\//, '')}`);
+	return files.filter(
+		(path) =>
+			path.startsWith('/_app/immutable/') || STATIC_FILES.some((pattern) => pattern.test(path))
+	);
+}
+
+export interface NetworkFirst {
+	/** The request over the network; rejects when the network fails. */
+	fetch(): Promise<Response>;
+	/** The stored copy, if any. */
+	read(): Promise<Response | undefined>;
+	/** Stores a copy of a good answer. */
+	write(response: Response): Promise<void>;
+}
+
+/**
+ * The network's answer, stored when it is a good one; the stored copy only
+ * when the network fails (an error from a reachable server is passed on as
+ * it is). `from` says which it was; with neither, the network's error is thrown.
+ */
+export async function networkFirst(
+	io: NetworkFirst
+): Promise<{ response: Response; from: 'network' | 'cache' }> {
+	let response: Response;
+	try {
+		response = await io.fetch();
+	} catch (error) {
+		const stored = await io.read();
+		if (stored) return { response: stored, from: 'cache' };
+		throw error;
+	}
+	if (response.status === 200 && response.type !== 'opaque') {
+		await io.write(response.clone()).catch(() => {});
+	}
+	return { response, from: 'network' };
+}
+
+/**
+ * The bytes a Range header asks for (one range; the only kind media elements
+ * send): null for the whole file, 'unsatisfiable' for a range outside it.
+ */
+export function parseRange(
+	header: string | null,
+	size: number
+): { start: number; end: number } | 'unsatisfiable' | null {
+	if (!header) return null;
+	const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+	if (!match || (match[1] === '' && match[2] === '')) return null;
+	let start: number;
+	let end: number;
+	if (match[1] === '') {
+		// The last n bytes.
+		const suffix = Number(match[2]);
+		if (suffix === 0) return 'unsatisfiable';
+		start = Math.max(0, size - suffix);
+		end = size - 1;
+	} else {
+		start = Number(match[1]);
+		end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+	}
+	if (start >= size || start > end) return 'unsatisfiable';
+	return { start, end };
+}
+
+/** Answers a Range request (or a plain one) from a stored file's bytes. */
+export function rangeResponse(file: Blob, header: string | null, type: string): Response {
+	const size = file.size;
+	const range = parseRange(header, size);
+	if (range === 'unsatisfiable') {
+		return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+	}
+	const headers = { 'content-type': type, 'accept-ranges': 'bytes' };
+	if (!range) {
+		return new Response(file, { headers: { ...headers, 'content-length': String(size) } });
+	}
+	return new Response(file.slice(range.start, range.end + 1), {
+		status: 206,
+		headers: {
+			...headers,
+			'content-length': String(range.end - range.start + 1),
+			'content-range': `bytes ${range.start}-${range.end}/${size}`
+		}
+	});
+}
+
+/** What a page never opened before says offline. */
+export function offlinePage(path: string): string {
+	const escaped = path.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Offline · tabster</title>
+<style>body{max-width:32rem;margin:0 auto;padding:2rem 1rem;font:15px/1.45 system-ui,sans-serif}</style>
+</head>
+<body>
+<h1>You are offline</h1>
+<p>${escaped} has not been opened on this device before, so it needs a connection to the tabster server.</p>
+<p>Tabs you have opened here still open and play: <a href="/">go to the library</a>.</p>
+</body>
+</html>`;
+}

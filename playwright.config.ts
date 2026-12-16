@@ -16,6 +16,10 @@ export default defineConfig({
 	reporter: process.env.CI ? 'github' : 'list',
 	use: {
 		baseURL: `http://127.0.0.1:${port}`,
+		// The service worker would keep pages and data between a test's visits and
+		// answer requests that page.route() is meant to see; the offline test
+		// (e2e/offline.e2e.ts) lets it in.
+		serviceWorkers: 'block',
 		launchOptions: {
 			args: [
 				// Headless Chromium refuses to start audio without a user gesture.
