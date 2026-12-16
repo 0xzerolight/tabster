@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import DifficultySelect from '#lib/components/DifficultySelect.svelte';
 	import MarkToggle from '#lib/components/MarkToggle.svelte';
 	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
+	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import TabPlayerView from '#lib/components/TabPlayerView.svelte';
 	import { artistHref } from '#lib/links.js';
 	import type { PageProps } from './$types';
@@ -21,6 +23,7 @@
 	});
 
 	let collecting = $state(false);
+	let sharing = $state(false);
 
 	/** Another tab of the playlist this one was opened from. */
 	const inPlaylist = (id: number, playlistId: number) =>
@@ -60,6 +63,13 @@
 				<button type="button" title="Add to playlist" onclick={() => (collecting = true)}>
 					Playlists
 				</button>
+				<button
+					type="button"
+					title={data.share ? 'Shared: see or revoke the link' : 'Share a read-only link'}
+					onclick={() => (sharing = true)}
+				>
+					{data.share ? 'Shared' : 'Share'}
+				</button>
 			</div>
 		{/snippet}
 		{#snippet notice()}
@@ -91,6 +101,15 @@
 		{/snippet}
 	</TabPlayerView>
 {/key}
+
+{#if sharing}
+	<ShareDialog
+		tabId={data.tab.id}
+		share={data.share}
+		onclose={() => (sharing = false)}
+		onchange={() => invalidate('app:share')}
+	/>
+{/if}
 
 {#if collecting}
 	<PlaylistDialog tabId={data.tab.id} title={data.tab.title} onclose={() => (collecting = false)} />

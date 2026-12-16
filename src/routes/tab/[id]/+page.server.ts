@@ -4,11 +4,14 @@ import { getDraft } from '#lib/server/drafts.js';
 import { getLibrary } from '#lib/server/library.js';
 import { getPlayerPreferences, getTabState } from '#lib/server/player-state.js';
 import { playlistPosition } from '#lib/server/playlists.js';
+import { getShare } from '#lib/server/shares.js';
 import { FORMATS } from '#lib/server/score.js';
 import { getTab } from '#lib/server/tabs.js';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ params, url }) => {
+export const load: PageServerLoad = ({ params, url, depends }) => {
+	// Making or revoking a share link invalidates this.
+	depends('app:share');
 	const id = parseId(params.id);
 	const library = getLibrary();
 	const tab = id === null ? null : getTab(library, id);
@@ -22,6 +25,8 @@ export const load: PageServerLoad = ({ params, url }) => {
 		draft: getDraft(library, tab.id),
 		/** The original file's extension, for its download. */
 		extension: FORMATS[tab.revision.format].extension,
+		/** The tab's live share link, if any. */
+		share: getShare(library, tab.id),
 		/** Opened from a playlist (`?playlist=<id>`): where the tab is in it. */
 		playlist: playlistId === null ? null : playlistPosition(library, playlistId, tab.id)
 	};

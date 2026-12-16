@@ -7,6 +7,9 @@
 
 	let { children }: LayoutProps = $props();
 
+	/** A shared tab's read-only player (/s/<token>) shows no way into the library. */
+	let shared = $derived(page.route.id?.startsWith('/s/') ?? false);
+
 	/** Which header link is the current section: the library includes the players. */
 	let section = $derived.by(() => {
 		const route = page.route.id ?? '';
@@ -21,16 +24,20 @@
 </svelte:head>
 
 <div class="app">
-	<header>
-		<a class="brand" href={resolve('/')}>tabster</a>
-		<nav aria-label="Main">
-			<a href={resolve('/')} aria-current={section === 'library' ? 'page' : undefined}>Library</a>
-			<a href={resolve('/my')} aria-current={section === 'my' ? 'page' : undefined}>My tabs</a>
-			<a href={resolve('/artists')} aria-current={section === 'artists' ? 'page' : undefined}>
-				Artists
-			</a>
-		</nav>
-	</header>
+	{#if !shared}
+		<header>
+			<a class="brand" href={resolve('/')}>tabster</a>
+			<nav aria-label="Main">
+				<a href={resolve('/')} aria-current={section === 'library' ? 'page' : undefined}>
+					Library
+				</a>
+				<a href={resolve('/my')} aria-current={section === 'my' ? 'page' : undefined}>My tabs</a>
+				<a href={resolve('/artists')} aria-current={section === 'artists' ? 'page' : undefined}>
+					Artists
+				</a>
+			</nav>
+		</header>
+	{/if}
 	<main>
 		{@render children()}
 	</main>

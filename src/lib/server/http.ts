@@ -60,3 +60,33 @@ export function idField(body: unknown, field: string): number | null {
 	const value = (body as Record<string, unknown>)[field];
 	return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
+
+/** A stored tab file as the file endpoints send it. */
+export interface FileToSend {
+	/** Its content hash, the entity tag. */
+	hash: string;
+	bytes: NonSharedBuffer;
+	filename: string;
+	contentType: string;
+}
+
+/**
+ * A tab file as an attachment. The content hash is the ETag, so a browser
+ * revalidates cheaply (304) and picks up a new revision at once.
+ */
+export function fileResponse(file: FileToSend, request: Request): Response {
+	const etag = `"${file.hash}"`;
+	const headers = { etag, 'cache-control': 'no-cache' };
+	if (etagMatches(request.headers.get('if-none-match'), etag)) {
+		return new Response(null, { status: 304, headers });
+	}
+	return new Response(file.bytes, {
+		headers: {
+			...headers,
+			'content-type': file.contentType,
+			'content-length': String(file.bytes.length),
+			'content-disposition': contentDisposition(file.filename),
+			'x-content-type-options': 'nosniff'
+		}
+	});
+}

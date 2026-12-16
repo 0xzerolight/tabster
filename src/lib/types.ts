@@ -171,6 +171,13 @@ export interface Draft {
 	updatedAt: string;
 }
 
+/** A tab's share link: `/s/<token>` opens a read-only player for it. */
+export interface Share {
+	token: string;
+	/** ISO 8601, UTC. */
+	createdAt: string;
+}
+
 /** Error body of the JSON endpoints. */
 export interface ApiError {
 	message: string;

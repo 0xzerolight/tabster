@@ -335,3 +335,68 @@ test('artist pages: the index with counts, and a page per artist', async ({ page
 		404
 	);
 });
+
+test('a share link opens a read-only player that plays, until it is revoked', async ({
+	page,
+	request,
+	browser
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	const stateBefore: unknown = await (await request.get(`/api/tabs/${ode.id}/state`)).json();
+
+	await openTab(page, ode.id);
+	await page.getByRole('button', { name: 'Share', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Share this tab' });
+	await dialog.getByRole('button', { name: 'Create link' }).click();
+	const link = dialog.getByRole('textbox', { name: 'Share link' });
+	await expect(link).toHaveValue(/\/s\/[\w-]{32}$/);
+	const url = await link.inputValue();
+	const prefix = new URL(url).pathname;
+	await dialog.getByRole('button', { name: 'Close' }).click();
+	await expect(page.getByRole('button', { name: 'Shared', exact: true })).toBeVisible();
+
+	// A fresh browser: no cookies, nothing from the owner's session.
+	const visitor = await browser.newContext();
+	const shared = await visitor.newPage();
+	const requested: string[] = [];
+	shared.on('request', (sent) => requested.push(new URL(sent.url()).pathname));
+	expect((await shared.goto(url))?.status()).toBe(200);
+	const view = shared.locator('.player');
+	await expect(view).toHaveAttribute('data-status', 'ready');
+	await expect(view).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(shared.getByRole('heading', { name: ode.title, level: 1 })).toBeVisible();
+
+	// Read-only: no editor, no marks, no way into the library.
+	for (const name of ['Edit', 'Share', 'Playlists', `Favourite ${ode.title}`]) {
+		await expect(shared.getByRole('button', { name, exact: true })).toHaveCount(0);
+	}
+	await expect(shared.getByRole('link')).toHaveCount(0);
+	await expect(shared.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+	await shared.keyboard.press('e');
+	await expect(view).toHaveAttribute('data-editor', 'off');
+
+	// It plays, and the practice tools work without saving anything.
+	await shared.getByRole('button', { name: 'Sheet', exact: true }).click();
+	await expect(view).toHaveAttribute('data-notation', 'score');
+	await shared.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(view).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(async () => Number(await view.getAttribute('data-time'))).toBeGreaterThan(500);
+	await shared.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(view).toHaveAttribute('data-playback', 'paused');
+	expect(requested.filter((path) => path.startsWith('/api/'))).toEqual([]);
+	expect(
+		requested.filter((path) => !/^\/(_app|font|soundfont)\//.test(path) && !path.startsWith(prefix))
+	).toEqual([]);
+	expect(await (await request.get(`/api/tabs/${ode.id}/state`)).json()).toEqual(stateBefore);
+
+	// Revoked: the page and the file are gone.
+	await page.getByRole('button', { name: 'Shared', exact: true }).click();
+	await dialog.getByRole('button', { name: 'Revoke link' }).click();
+	await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible();
+	const after = await visitor.newPage();
+	expect((await after.goto(url))?.status()).toBe(404);
+	await expect(after.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+	expect((await after.request.get(`${url}/file`)).status()).toBe(404);
+	await visitor.close();
+});
