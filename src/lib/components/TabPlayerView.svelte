@@ -24,6 +24,7 @@
 	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
 	import { YouTubeMedia } from '#lib/player/youtube-media.js';
+	import { tunerQuery } from '#lib/tuner/settings.js';
 	import {
 		LAYOUTS,
 		PAPERS,
@@ -359,6 +360,14 @@
 			.filter(Boolean)
 			.join(' ');
 
+	/** The tuner, on the shown track's tuning when it has strings. */
+	let tunerHref = $derived.by(() => {
+		const track = player?.tracks[player.shown];
+		return track?.tuning.length
+			? resolve(`/tuner${tunerQuery({ name: track.name, notes: track.tuning })}`)
+			: resolve('/tuner');
+	});
+
 	const minutes = (ms: number) => {
 		const seconds = Math.max(0, Math.floor(ms / 1000));
 		return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -530,6 +539,7 @@
 					>
 						Revisions
 					</a>
+					<a class="button" href={tunerHref} title="Tune to this track’s strings">Tuner</a>
 				{/if}
 				<DownloadMenu
 					{player}

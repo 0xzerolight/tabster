@@ -1,5 +1,6 @@
 // What the player remembers: per-tab state and the global player preferences,
-// stored as JSON documents (see #lib/player/state.ts for the fields).
+// stored as JSON documents (see #lib/player/state.ts for the fields); and the
+// tuner's settings, another preferences document (#lib/tuner/settings.ts).
 
 import {
 	DEFAULT_PREFERENCES,
@@ -8,8 +9,10 @@ import {
 	readState,
 	TAB_STATE_RULES,
 	type PlayerPreferences,
+	type Rules,
 	type TabState
 } from '#lib/player/state.js';
+import { DEFAULT_TUNER, TUNER_RULES, type TunerSettings } from '#lib/tuner/settings.js';
 import type { Library } from './library';
 import { now } from './revisions';
 
@@ -58,15 +61,46 @@ export function saveTabState(
 	})();
 }
 
-const PLAYER = 'player';
-
-/** The global player preferences (the defaults until something is saved). */
-export function getPlayerPreferences(library: Library): PlayerPreferences {
+/** A named preferences document: its stored fields over the defaults. */
+function readPreferences<T extends object>(
+	library: Library,
+	name: string,
+	rules: Rules<T>,
+	defaults: T
+): T {
 	const json = library.db
 		.prepare('SELECT value FROM preferences WHERE name = ?')
 		.pluck()
-		.get(PLAYER) as string | undefined;
-	return readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, parse(json));
+		.get(name) as string | undefined;
+	return readState(rules, defaults, parse(json));
+}
+
+/** Applies a validated patch to a named preferences document and returns all of it. */
+function writePreferences<T extends object>(
+	library: Library,
+	name: string,
+	rules: Rules<T>,
+	defaults: T,
+	patch: Partial<T>
+): T {
+	return library.db.transaction(() => {
+		const preferences = { ...readPreferences(library, name, rules, defaults), ...patch };
+		library.db
+			.prepare(
+				`INSERT INTO preferences (name, value, updated_at) VALUES (?, ?, ?)
+				 ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+			)
+			.run(name, JSON.stringify(preferences), now());
+		return preferences;
+	})();
+}
+
+const PLAYER = 'player';
+const TUNER = 'tuner';
+
+/** The global player preferences (the defaults until something is saved). */
+export function getPlayerPreferences(library: Library): PlayerPreferences {
+	return readPreferences(library, PLAYER, PREFERENCE_RULES, DEFAULT_PREFERENCES);
 }
 
 /** Applies a validated patch and returns all the preferences. */
@@ -74,14 +108,15 @@ export function savePlayerPreferences(
 	library: Library,
 	patch: Partial<PlayerPreferences>
 ): PlayerPreferences {
-	return library.db.transaction(() => {
-		const preferences = { ...getPlayerPreferences(library), ...patch };
-		library.db
-			.prepare(
-				`INSERT INTO preferences (name, value, updated_at) VALUES (?, ?, ?)
-				 ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-			)
-			.run(PLAYER, JSON.stringify(preferences), now());
-		return preferences;
-	})();
+	return writePreferences(library, PLAYER, PREFERENCE_RULES, DEFAULT_PREFERENCES, patch);
+}
+
+/** The tuner's settings (the defaults until something is saved). */
+export function getTunerSettings(library: Library): TunerSettings {
+	return readPreferences(library, TUNER, TUNER_RULES, DEFAULT_TUNER);
+}
+
+/** Applies a validated patch and returns all the tuner's settings. */
+export function saveTunerSettings(library: Library, patch: Partial<TunerSettings>): TunerSettings {
+	return writePreferences(library, TUNER, TUNER_RULES, DEFAULT_TUNER, patch);
 }

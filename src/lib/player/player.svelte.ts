@@ -115,6 +115,8 @@ export interface TrackInfo {
 	isPercussion: boolean;
 	/** "Drums", or the tuning and capo: "Drop D, capo 2". */
 	detail: string;
+	/** The open strings as MIDI notes from the lowest; empty without strings. */
+	tuning: number[];
 }
 
 /** One track's mixer channel; volume in percent. */
@@ -157,12 +159,16 @@ export interface PlayerOptions {
 const isPercussion = (track: alphaTab.model.Track) =>
 	track.staves.some((staff) => staff.isPercussion);
 
+/** A track's open strings from the lowest (alphaTab lists them from the highest). */
+function trackTuning(track: alphaTab.model.Track): number[] {
+	return isPercussion(track) ? [] : [...(track.staves[0]?.tuning ?? [])].reverse();
+}
+
 /** What the track picker says under a track's name. */
 function trackDetail(track: alphaTab.model.Track): string {
 	if (isPercussion(track)) return 'Drums';
 	const staff = track.staves[0];
-	// alphaTab lists strings from the highest; names read them from the lowest.
-	const strings = [...(staff?.tuning ?? [])].reverse();
+	const strings = trackTuning(track);
 	const tuning = strings.length ? (tuningName(strings) ?? strings.map(noteName).join(' ')) : '';
 	const capo = staff?.capo ? `capo ${staff.capo}` : '';
 	return [tuning, capo].filter(Boolean).join(', ');
@@ -890,7 +896,8 @@ export class TabPlayer {
 			index: track.index,
 			name: track.name.trim() || `Track ${track.index + 1}`,
 			isPercussion: isPercussion(track),
-			detail: trackDetail(track)
+			detail: trackDetail(track),
+			tuning: trackTuning(track)
 		}));
 		// In the same score (edited), a track keeps its mixer settings when
 		// tracks before it come or go; a newly loaded score keeps them by position.

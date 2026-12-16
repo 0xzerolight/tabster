@@ -5,7 +5,9 @@ import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
 import { useLibrary, type Library } from '#lib/server/library.js';
 import { importFile } from '#lib/server/tabs.js';
 import { createTestLibrary, fixtureBytes, type TestLibrary } from '#lib/server/testing.js';
+import { DEFAULT_TUNER } from '#lib/tuner/settings.js';
 import * as preferences from './preferences/player/+server';
+import * as tuner from './preferences/tuner/+server';
 import * as state from './tabs/[id]/state/+server';
 
 let test: TestLibrary;
@@ -48,6 +50,15 @@ function playerPreferences(init?: RequestInit) {
 		init?.method === 'PATCH'
 			? preferences.PATCH(event<Parameters<typeof preferences.PATCH>[0]>(request))
 			: preferences.GET(event<Parameters<typeof preferences.GET>[0]>(request))
+	);
+}
+
+function tunerSettings(init?: RequestInit) {
+	const request = new Request('http://localhost/api/preferences/tuner', init);
+	return Promise.resolve(
+		init?.method === 'PATCH'
+			? tuner.PATCH(event<Parameters<typeof tuner.PATCH>[0]>(request))
+			: tuner.GET(event<Parameters<typeof tuner.GET>[0]>(request))
 	);
 }
 
@@ -110,5 +121,41 @@ describe('GET/PATCH /api/preferences/player', () => {
 		});
 		expect((await playerPreferences(patch({ zoom: 100 }, 'text/plain'))).status).toBe(415);
 		expect((await playerPreferences(patch('not json'))).status).toBe(400);
+	});
+});
+
+describe('GET/PATCH /api/preferences/tuner', () => {
+	it('answers the defaults, then the saved settings, apart from the player’s', async () => {
+		expect(await (await tunerSettings()).json()).toEqual(DEFAULT_TUNER);
+		expect(DEFAULT_TUNER).toEqual({
+			reference: 440,
+			mode: 'strings',
+			tuning: [40, 45, 50, 55, 59, 64]
+		});
+		const saved = await tunerSettings(patch({ reference: 432, tuning: [26, 33, 38, 43] }));
+		expect(saved.status).toBe(200);
+		expect(await saved.json()).toEqual({
+			reference: 432,
+			mode: 'strings',
+			tuning: [26, 33, 38, 43]
+		});
+		expect(await (await tunerSettings(patch({ mode: 'chromatic' }))).json()).toMatchObject({
+			reference: 432,
+			mode: 'chromatic'
+		});
+		expect(await (await playerPreferences()).json()).toEqual(DEFAULT_PREFERENCES);
+	});
+
+	it('refuses invalid changes with the reason', async () => {
+		const low = await tunerSettings(patch({ reference: 400 }));
+		expect(low.status).toBe(400);
+		expect(await low.json()).toEqual({
+			message: 'reference must be a whole number from 415 to 466.'
+		});
+		for (const tuning of [[], [40, 200], 'E A D', Array.from({ length: 11 }, () => 40)]) {
+			expect((await tunerSettings(patch({ tuning }))).status, JSON.stringify(tuning)).toBe(400);
+		}
+		expect((await tunerSettings(patch({ mode: 'bass' }))).status).toBe(400);
+		expect((await tunerSettings(patch({ reference: 440 }, 'text/plain'))).status).toBe(415);
 	});
 });

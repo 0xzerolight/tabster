@@ -81,17 +81,17 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
 };
 
 /** Checks one field's value; `describe` completes "<field> must be ...". */
-interface Rule {
+export interface Rule {
 	check: (value: unknown) => boolean;
 	describe: string;
 }
 
-const whole = (min: number, max: number): Rule => ({
+export const whole = (min: number, max: number): Rule => ({
 	check: (value) => Number.isInteger(value) && (value as number) >= min && (value as number) <= max,
 	describe: `a whole number from ${min} to ${max}`
 });
 
-const oneOf = (values: readonly string[]): Rule => ({
+export const oneOf = (values: readonly string[]): Rule => ({
 	check: (value) => typeof value === 'string' && values.includes(value),
 	describe: `one of ${values.map((value) => `"${value}"`).join(', ')}`
 });

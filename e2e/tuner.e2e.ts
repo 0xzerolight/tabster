@@ -1,0 +1,159 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// The tuner against the production build. Chromium's fake microphone plays a
+// WAV generated here, looped: 197 Hz, which is G3 (196 Hz) 8.8 cents sharp,
+// with the harmonics of a plucked string. Two seconds hold a whole number of
+// its periods, so the loop has no seam. The browser starts with that file, so
+// the WAV is written when this file loads, before the browser launches.
+
+const TONE = 197;
+
+function wav(frequency: number, seconds = 2, sampleRate = 48000): Buffer {
+	const samples = Math.round(seconds * sampleRate);
+	const buffer = Buffer.alloc(44 + samples * 2);
+	buffer.write('RIFF', 0);
+	buffer.writeUInt32LE(36 + samples * 2, 4);
+	buffer.write('WAVEfmt ', 8);
+	buffer.writeUInt32LE(16, 16);
+	buffer.writeUInt16LE(1, 20);
+	buffer.writeUInt16LE(1, 22);
+	buffer.writeUInt32LE(sampleRate, 24);
+	buffer.writeUInt32LE(sampleRate * 2, 28);
+	buffer.writeUInt16LE(2, 32);
+	buffer.writeUInt16LE(16, 34);
+	buffer.write('data', 36);
+	buffer.writeUInt32LE(samples * 2, 40);
+	const partials = [
+		[1, 0.8],
+		[2, 1],
+		[3, 0.5],
+		[4, 0.3],
+		[5, 0.15]
+	];
+	for (let index = 0; index < samples; index++) {
+		const t = index / sampleRate;
+		let value = 0;
+		for (const [harmonic, amplitude] of partials) {
+			value += amplitude * Math.sin(2 * Math.PI * frequency * harmonic * t);
+		}
+		buffer.writeInt16LE(Math.round(value * 0.25 * 32767), 44 + index * 2);
+	}
+	return buffer;
+}
+
+const capture = join(mkdtempSync(join(tmpdir(), 'tabster-tuner-')), 'g3.wav');
+writeFileSync(capture, wav(TONE));
+
+test.use({
+	launchOptions: {
+		args: [
+			'--autoplay-policy=no-user-gesture-required',
+			'--host-resolver-rules=MAP tabster.test 127.0.0.1',
+			'--use-fake-device-for-media-stream',
+			'--use-fake-ui-for-media-stream',
+			`--use-file-for-fake-audio-capture=${capture}`
+		]
+	}
+});
+
+const tuner = (page: Page) => page.getByRole('region', { name: 'Tuner' });
+const value = async (page: Page, name: string) =>
+	(await tuner(page).getAttribute(`data-${name}`)) ?? '';
+const cents = async (page: Page) => Number(await value(page, 'cents'));
+/** The cents the tone is off G3 against a reference pitch. */
+const expected = (reference: number) =>
+	Math.round(1200 * Math.log2(TONE / (196 * (reference / 440))));
+
+test.beforeEach(async ({ request }) => {
+	const response = await request.patch('/api/preferences/tuner', {
+		data: { reference: 440, mode: 'strings', tuning: [40, 45, 50, 55, 59, 64] }
+	});
+	expect(response.status()).toBe(200);
+});
+
+test('names the note the microphone hears, its string and how far off it is', async ({
+	page,
+	request
+}) => {
+	await page.goto('/');
+	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tuner' }).click();
+	await expect(page).toHaveURL(/\/tuner$/);
+	await expect(page.getByLabel('Tuning')).toHaveValue('6:0');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-state', 'listening');
+
+	// G3 is the third string of a guitar in standard tuning.
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
+	await expect(tuner(page)).toHaveAttribute('data-string', '3');
+	await expect.poll(() => cents(page)).toBeGreaterThanOrEqual(expected(440) - 2);
+	await expect.poll(() => cents(page)).toBeLessThanOrEqual(expected(440) + 2);
+	await expect(tuner(page).getByRole('status')).toHaveText(/^\s*(7|8|9|10|11) cents sharp\s*$/);
+	await expect(
+		tuner(page).getByRole('list', { name: 'Strings' }).locator('[aria-current]')
+	).toHaveText(/G3/);
+
+	// Chromatic: the nearest note, no string.
+	await page.getByRole('button', { name: 'Chromatic' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-string', '');
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3');
+	await expect(page.getByLabel('Tuning')).toHaveCount(0);
+
+	// Against A4 = 442 Hz the same tone is in tune; the setting is remembered.
+	const reference = page.getByLabel('Reference pitch (A4) in hertz');
+	await reference.fill('442');
+	await reference.press('Enter');
+	await expect.poll(() => cents(page)).toBeLessThanOrEqual(expected(442) + 2);
+	await expect.poll(() => cents(page)).toBeGreaterThanOrEqual(expected(442) - 2);
+	await expect(tuner(page).getByRole('status')).toHaveText('In tune');
+	await expect
+		.poll(async () => (await (await request.get('/api/preferences/tuner')).json()) as unknown)
+		.toEqual({ reference: 442, mode: 'chromatic', tuning: [40, 45, 50, 55, 59, 64] });
+
+	await page.getByRole('button', { name: 'Stop' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-state', 'idle');
+	await expect(tuner(page)).toHaveAttribute('data-note', '');
+});
+
+test('opens from the player on the shown track’s tuning', async ({ page, request }) => {
+	const text = readFileSync(
+		new URL('./fixtures/scarborough-fair.alphatex', import.meta.url),
+		'utf8'
+	).replace(/\\title "([^"]*)"/, `\\title "$1 tuner${Date.now().toString(36)}"`);
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'scarborough.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await page.goto(`/tab/${id}`);
+	await expect(page.locator('.player')).toHaveAttribute('data-status', 'ready');
+	await page.locator('.player').getByRole('link', { name: 'Tuner' }).click();
+	await expect(page).toHaveURL(/\/tuner\?tuning=38%2C45%2C50%2C55%2C57%2C62&name=/);
+
+	const tuning = page.getByLabel('Tuning');
+	await expect(tuning).toHaveValue('tab');
+	await expect(tuning.locator('option:checked')).toHaveText(/DADGAD/);
+	await expect(tuner(page).getByRole('list', { name: 'Strings' }).getByRole('listitem')).toHaveText(
+		[/D2/, /A2/, /D3/, /G3/, /A3/, /D4/]
+	);
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
+	await expect(tuner(page)).toHaveAttribute('data-string', '3');
+	// Opening it from a tab chooses nothing for next time.
+	expect(await (await request.get('/api/preferences/tuner')).json()).toMatchObject({
+		tuning: [40, 45, 50, 55, 59, 64]
+	});
+});
+
+test('explains that the microphone needs a secure connection', async ({ page, baseURL }) => {
+	const port = new URL(baseURL!).port;
+	await page.goto(`http://tabster.test:${port}/tuner`);
+	await expect(tuner(page)).toHaveAttribute('data-state', 'insecure');
+	await expect(tuner(page).getByRole('note')).toContainText('secure connection');
+	await expect(tuner(page).getByRole('note')).toContainText(`tabster.test:${port}`);
+	await expect(page.getByRole('button', { name: 'Start tuner' })).toHaveCount(0);
+});

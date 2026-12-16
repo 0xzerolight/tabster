@@ -15,6 +15,7 @@
 		const route = page.route.id ?? '';
 		if (route.startsWith('/my') || route.startsWith('/playlists')) return 'my';
 		if (route.startsWith('/artists')) return 'artists';
+		if (route.startsWith('/tuner')) return 'tuner';
 		return 'library';
 	});
 </script>
@@ -34,6 +35,9 @@
 				<a href={resolve('/my')} aria-current={section === 'my' ? 'page' : undefined}>My tabs</a>
 				<a href={resolve('/artists')} aria-current={section === 'artists' ? 'page' : undefined}>
 					Artists
+				</a>
+				<a href={resolve('/tuner')} aria-current={section === 'tuner' ? 'page' : undefined}>
+					Tuner
 				</a>
 			</nav>
 		</header>
