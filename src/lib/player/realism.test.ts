@@ -1,4 +1,6 @@
+import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { BUS_CONTROLLER } from './effects/voicings';
 import { played, Q, rewrittenMidi, VARIANTS } from './testing';
 
 /** Each note of a one-track tab as the synthesizer plays it, after the rewrite. */
@@ -120,5 +122,24 @@ describe('rewriteMidi: ringing strings', () => {
 		const notes = rewritten(0, ':4 0.6{pm} x.5 0.4 0.3 |', {});
 		expect(banksOf(notes)).toEqual([0, 0, 0, 0]);
 		expect(notes.map((note) => note.end)[3]).toBe(4 * Q);
+	});
+});
+
+describe('rewriteMidi: tracks', () => {
+	it('tells the synthesizer which channel each channel’s track gathers on, before anything plays', () => {
+		const midi = rewrittenMidi(30, ':4 5.3{b (0 4)} 7.3 r r |');
+		const markers = midi.events.filter(
+			(event): event is alphaTab.midi.ControlChangeEvent =>
+				event instanceof alphaTab.midi.ControlChangeEvent &&
+				(event.controller as number) === BUS_CONTROLLER
+		);
+		// The bent note plays on the track's second channel.
+		expect(new Set(played(midi).map((note) => note.channel))).toEqual(new Set([0, 1]));
+		expect(markers.map((marker) => [marker.tick, marker.channel, marker.value])).toEqual([
+			[0, 0, 0],
+			[0, 1, 0]
+		]);
+		const firstNote = midi.events.findIndex((event) => event instanceof alphaTab.midi.NoteOnEvent);
+		expect(midi.events.indexOf(markers[1])).toBeLessThan(firstNote);
 	});
 });

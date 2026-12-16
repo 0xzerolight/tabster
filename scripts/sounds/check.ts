@@ -105,8 +105,8 @@ export async function main(): Promise<void> {
 	const file = path.join(ROOT, 'static', SOUNDFONT);
 	const soundFont = new Uint8Array(readFileSync(file));
 	const bank = loadBank(file);
-	const play = (alphaTex: string, realism = true) =>
-		mono(renderAudio(alphaTex, [soundFont], realism));
+	// The instrument alone: no room, whose tail would cover a stop.
+	const play = (alphaTex: string) => mono(renderAudio(alphaTex, [soundFont], true, true));
 	console.log(`${SOUNDFONT}: ${(soundFont.length / 1e6).toFixed(1)} MB\n`);
 
 	for (const [program, name] of PROGRAMS) {

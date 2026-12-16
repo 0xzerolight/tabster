@@ -11,7 +11,9 @@
 //   note's start, so the other notes of a chord and the mixer are untouched;
 // - notes on clean and acoustic guitars ring until their string plays again,
 //   a rest, or the end of the bar, as a real guitar's do; a note held on by
-//   ties or legato slides rings from the last of them.
+//   ties or legato slides rings from the last of them;
+// - each channel says which track it belongs to, for the synthesizer's effects
+//   (effects/hook.ts): alphaTab plays a track's bent notes on a second channel.
 //
 // Each note-on is traced back to its note through the tick lookup: the bar
 // it falls in (repeats played out), the beats of the track that owns its
@@ -22,6 +24,7 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import { barOf, chainOf, rewriteBends, type TempoAt } from './bends';
+import { BUS_CONTROLLER } from './effects/voicings';
 
 type Beat = alphaTab.model.Beat;
 type Note = alphaTab.model.Note;
@@ -71,11 +74,29 @@ export function rewriteMidi(
 	);
 	const tempoAt = (tick: number) =>
 		tempos.findLast((tempo) => tempo.tick <= tick)?.beatsPerMinute ?? score.tempo;
-	for (const track of midi.tracks) {
+	midi.tracks.forEach((track, index) => {
 		const events = rewriteEvents(track.events, midi.tickShift, owners, lookup, variants, tempoAt);
 		track.events.length = 0;
+		if (index === 0) for (const event of busEvents(score)) track.events.push(event);
 		for (const event of events) track.events.push(event);
-	}
+	});
+}
+
+/** Each channel of each track told, before anything plays, which channel its track's sound gathers on. */
+function busEvents(score: alphaTab.model.Score): MidiEvent[] {
+	return score.tracks.flatMap((track) => {
+		const { primaryChannel, secondaryChannel } = track.playbackInfo;
+		return [...new Set([primaryChannel, secondaryChannel])].map(
+			(channel) =>
+				new alphaTab.midi.ControlChangeEvent(
+					track.index,
+					0,
+					channel,
+					BUS_CONTROLLER as alphaTab.midi.ControllerType,
+					primaryChannel
+				)
+		);
+	});
 }
 
 function rewriteEvents(

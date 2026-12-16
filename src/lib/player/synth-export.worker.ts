@@ -6,7 +6,12 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import { SOUNDFONT, VARIANTS } from './sound-set';
-import { songExporter, type SynthRequest, type SynthResponse } from './synth-export';
+import {
+	songExporter,
+	type SongExporter,
+	type SynthRequest,
+	type SynthResponse
+} from './synth-export';
 
 /** The worker's global scope (the project's types are the page's, not a worker's). */
 const scope = self as unknown as {
@@ -16,7 +21,7 @@ const scope = self as unknown as {
 const post = (response: SynthResponse, transfer: Transferable[] = []) =>
 	scope.postMessage(response, transfer);
 
-let exporter: alphaTab.synth.IAlphaSynthAudioExporter | null = null;
+let exporter: SongExporter | null = null;
 
 async function handle(request: SynthRequest): Promise<void> {
 	switch (request.type) {

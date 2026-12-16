@@ -8,7 +8,11 @@
 // would make itself alphaTab's worker and bring alphaTab's own worker chunks.
 
 import * as alphaTab from '@coderline/alphatab/core';
+import { effectsOf, installEffects, silentOutput } from './effects/hook';
 import { rewriteMidi, type VariantTable } from './realism';
+
+// The same effects as the player's synthesizer has (vite.config.ts).
+installEffects(alphaTab);
 
 /** How the song is mixed: volumes from 0 to 1 and pitch shifts in semitones, by track index. */
 export interface SynthMix {
@@ -57,14 +61,30 @@ export function songMidi(
 	return { midi, generator };
 }
 
-/** Renders the song (see `songMidi`) with the given SoundFonts and mix, chunk by chunk. */
+/** The song's audio, chunk by chunk: `render` answers undefined once it has all been made. */
+export interface SongExporter {
+	render(milliseconds: number): SynthChunk | undefined;
+	/** alphaTab's synthesizer that plays it (internal to alphaTab), for the bench and the tests. */
+	synthesizer: unknown;
+}
+
+/** Seconds rendered after the song's end: the room dying away. */
+const TAIL = 1;
+/** Frames alphaTab's synthesizer makes at a time. */
+const BLOCK = 64;
+
+/**
+ * Renders the song (see `songMidi`) with the given SoundFonts and mix, chunk
+ * by chunk. `dry` leaves out the room and the limiter, for measuring a sound.
+ */
 export function songExporter(
 	score: alphaTab.model.Score,
 	settings: alphaTab.Settings,
 	soundFonts: Uint8Array[],
 	mix: SynthMix,
-	variants: VariantTable | null
-): alphaTab.synth.IAlphaSynthAudioExporter {
+	variants: VariantTable | null,
+	dry = false
+): SongExporter {
 	const { midi, generator } = songMidi(score, settings, variants);
 	const options = new alphaTab.synth.AudioExportOptions();
 	options.sampleRate = mix.sampleRate;
@@ -84,23 +104,41 @@ export function songExporter(
 		}
 	}
 	const synth = new alphaTab.synth.AlphaSynth(silentOutput(mix.sampleRate), 500);
-	return synth.exportAudio(options, midi, generator.syncPoints, generator.transpositionPitches);
-}
+	const exporter = synth.exportAudio(
+		options,
+		midi,
+		generator.syncPoints,
+		generator.transpositionPitches
+	);
+	const synthesizer = (
+		exporter as unknown as {
+			_synth: { synthesize(buffer: Float32Array, offset: number, frames: number): unknown };
+		}
+	)._synth;
+	const effects = effectsOf(synthesizer);
+	effects.room = !dry;
+	effects.limiter = !dry;
 
-/** An output that plays nothing: the synthesizer is only used for its offline export. */
-function silentOutput(sampleRate: number): alphaTab.synth.ISynthOutput {
-	const emitter = { on: () => () => {}, off: () => {} };
+	let end = 0;
+	let tail = dry ? 0 : Math.ceil((TAIL * mix.sampleRate) / BLOCK);
 	return {
-		sampleRate,
-		ready: emitter,
-		samplesPlayed: emitter,
-		sampleRequest: emitter,
-		open: () => {},
-		play: () => {},
-		pause: () => {},
-		destroy: () => {},
-		addSamples: () => {},
-		resetSamples: () => {},
-		activate: () => {}
-	} as unknown as alphaTab.synth.ISynthOutput;
+		synthesizer,
+		render(milliseconds) {
+			const chunk = exporter.render(milliseconds);
+			if (chunk) {
+				end = chunk.endTime;
+				return chunk;
+			}
+			if (tail === 0) return undefined;
+			// The song is over and alphaTab has stopped its voices: what the effects still hold.
+			const asked = Math.ceil(((milliseconds / 1000) * mix.sampleRate) / BLOCK);
+			const blocks = Math.max(1, Math.min(tail, asked));
+			tail -= blocks;
+			const samples = new Float32Array(blocks * BLOCK * 2);
+			for (let at = 0; at < samples.length; at += BLOCK * 2) {
+				synthesizer.synthesize(samples, at, BLOCK);
+			}
+			return { samples, currentTime: end, endTime: end };
+		}
+	};
 }

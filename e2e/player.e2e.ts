@@ -63,6 +63,20 @@ async function redraw(page: Page, action: () => Promise<unknown>) {
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 }
 
+/**
+ * Whether each of the page's workers (alphaTab's renderer and its
+ * synthesizer's) carries Tabster's effects (src/lib/player/effects/hook.ts):
+ * with alphaTab's own worker the tab would play just as well, only dry.
+ */
+const effects = (page: Page) =>
+	Promise.all(
+		page
+			.workers()
+			.map((worker) =>
+				worker.evaluate(() => (globalThis as { tabsterEffects?: boolean }).tabsterEffects === true)
+			)
+	);
+
 /** On a narrow window the zoom is in the player's sheet ("More"). */
 async function zoomInSheet(page: Page, zoom: string) {
 	await page.getByRole('button', { name: 'More', exact: true }).click();
@@ -163,6 +177,9 @@ test('draws the tab, plays and pauses it with one button and goes back to the st
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 	expect(await number(page, 'time')).toBeGreaterThan(0);
+	// The synthesizer played through Tabster's effects, into an audio worklet here.
+	expect(await page.evaluate(() => window.isSecureContext)).toBe(true);
+	expect(await effects(page)).toEqual([true, true]);
 
 	// One button plays and pauses; Backspace goes back to the start.
 	await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
@@ -1106,6 +1123,7 @@ test('plays over plain http on a host that is not localhost', async ({
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	expect(await effects(page)).toEqual([true, true]);
 
 	// Saving works from this host too.
 	await page.getByRole('button', { name: 'Pitch 0' }).click();

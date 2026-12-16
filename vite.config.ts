@@ -1,7 +1,46 @@
-import { defineConfig } from 'vitest/config';
+import path from 'node:path';
+import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { alphaTab } from '@coderline/alphatab-vite';
+
+/**
+ * Puts Tabster's effects (src/lib/player/effects/hook.ts) into the worker
+ * alphaTab's player runs its synthesizer in: the worker's entry file is
+ * alphaTab's own, loaded by alphaTab's own code, so the install is written at
+ * its top. It imports alphaTab's core as that file does, so both get the same
+ * copy. alphaTab's documented way in, `Environment.initializeMain`, would
+ * replace its audio worklet loader too, which it does not export.
+ */
+function synthEffects(): Plugin {
+	const hook = path.resolve(import.meta.dirname, 'src/lib/player/effects/hook.ts');
+	const entry = /[\\/]alphaTab\.worker\.mjs(\?|$)/;
+	/** Whether a browser build took alphaTab in, and whether its worker entry came by. */
+	let player = false;
+	let installed = false;
+	return {
+		name: 'tabster-synth-effects',
+		enforce: 'pre',
+		transform(code, id, options) {
+			if (options?.ssr) return;
+			if (/[\\/]alphaTab\.mjs(\?|$)/.test(id)) player = true;
+			if (!entry.test(id)) return;
+			if (!code.includes('./alphaTab.core.mjs')) {
+				this.error("alphaTab's worker entry no longer imports ./alphaTab.core.mjs");
+			}
+			installed = true;
+			return {
+				code: `import * as tabsterAlphaTab from './alphaTab.core.mjs';\nimport { installEffects as tabsterInstallEffects } from ${JSON.stringify(hook)};\ntabsterInstallEffects(tabsterAlphaTab);\n${code}`,
+				map: null
+			};
+		},
+		buildEnd() {
+			if (player && !installed) {
+				this.error("alphaTab's worker entry was not found: the player would have no effects");
+			}
+		}
+	};
+}
 
 export default defineConfig({
 	plugins: [
@@ -18,7 +57,8 @@ export default defineConfig({
 		}),
 		// Emits alphaTab's worker and audio worklet as build chunks and copies its
 		// font and SoundFont into static/font/ and static/soundfont/ (both gitignored).
-		alphaTab()
+		alphaTab(),
+		synthEffects()
 	],
 	test: {
 		expect: { requireAssertions: true },

@@ -59,11 +59,10 @@ export function pieces(): Piece[] {
 }
 
 /** The Float32 sample data alphaTab's synthesizer holds (its presets are internal). */
-function decodedBytes(exporter: unknown): number {
-	const synth = (exporter as { _synth?: { presets?: { regions: { samples: Float32Array }[] }[] } })
-		._synth;
+function decodedBytes(synthesizer: unknown): number {
+	const synth = synthesizer as { presets?: { regions: { samples: Float32Array }[] }[] };
 	const seen = new Set<Float32Array>();
-	for (const preset of synth?.presets ?? []) {
+	for (const preset of synth.presets ?? []) {
 		for (const region of preset.regions) seen.add(region.samples);
 	}
 	let bytes = 0;
@@ -87,9 +86,14 @@ export interface Audio {
 /**
  * Renders an alphaTex tab with the given SoundFonts, as the browser's
  * synthesizer would play it: with the app's playing realism, or as alphaTab
- * makes its MIDI.
+ * makes its MIDI. `dry` leaves out the room and the limiter.
  */
-export function renderAudio(alphaTex: string, soundFonts: Uint8Array[], realism = false): Audio {
+export function renderAudio(
+	alphaTex: string,
+	soundFonts: Uint8Array[],
+	realism = false,
+	dry = false
+): Audio {
 	const settings = new alphaTab.Settings();
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings);
 	const mix = {
@@ -99,7 +103,7 @@ export function renderAudio(alphaTex: string, soundFonts: Uint8Array[], realism 
 		trackPitch: new Map()
 	};
 	const loadStart = performance.now();
-	const exporter = songExporter(score, settings, soundFonts, mix, realism ? VARIANTS : null);
+	const exporter = songExporter(score, settings, soundFonts, mix, realism ? VARIANTS : null, dry);
 	const load = performance.now() - loadStart;
 
 	const renderStart = performance.now();
@@ -116,7 +120,7 @@ export function renderAudio(alphaTex: string, soundFonts: Uint8Array[], realism 
 	const speed = count / 2 / SAMPLE_RATE / ((performance.now() - renderStart) / 1000);
 	return {
 		chunks,
-		decoded: decodedBytes(exporter),
+		decoded: decodedBytes(exporter.synthesizer),
 		load,
 		speed,
 		peak,
