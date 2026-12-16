@@ -1,0 +1,61 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
+import { chordSheet } from './chord-sheet';
+import { transposeChord } from './chords';
+
+const load = (name: 'saints' | 'amazing-grace') =>
+	alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
+
+/** Each line as "Section: | chords lyrics | ...". */
+const lines = (sheet: ReturnType<typeof chordSheet>, capo = 0) =>
+	sheet.lines.map(
+		(line) =>
+			(line.section ? `${line.section}: ` : '') +
+			line.bars
+				.map((bar) =>
+					[...bar.chords.map((name) => transposeChord(name, -capo)), bar.lyrics]
+						.filter(Boolean)
+						.join(' ')
+				)
+				.join(' | ')
+	);
+
+describe('chordSheet', () => {
+	it('lays out the detected chords with sections and lyrics', () => {
+		const sheet = chordSheet(load('saints'));
+		expect(sheet.detected).toBe(true);
+		expect(sheet.empty).toBe(false);
+		expect(lines(sheet)).toEqual([
+			'Verse: G Oh when the | saints',
+			'Break: C | D7',
+			'Verse: G go march ing | Bm in | Em D7 Oh when the saints | G go'
+		]);
+	});
+
+	it('re-names the chords for a capo', () => {
+		expect(lines(chordSheet(load('saints')), 2)[2]).toBe(
+			'Verse: F go march ing | Am in | Dm C7 Oh when the saints | F go'
+		);
+	});
+
+	it('uses the chord names in the file when it has any, four bars a line', () => {
+		const sheet = chordSheet(load('amazing-grace'));
+		expect(sheet.detected).toBe(false);
+		expect(lines(sheet)).toEqual([
+			'A | G ma zing | grace how | C sweet the',
+			'D7 sound that | G saved | '
+		]);
+	});
+
+	it('says when a song has no chords', () => {
+		// A melody alone: no two notes sound together.
+		const sheet = chordSheet(
+			alphaTab.importer.ScoreLoader.loadAlphaTex(`\\track "Flute" { instrument flute }
+\\staff { score }
+:4 C5 D5 E5 F5 | :1 G5 |`)
+		);
+		expect(sheet.empty).toBe(true);
+		expect(sheet.lines).toHaveLength(1);
+	});
+});

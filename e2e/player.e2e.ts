@@ -61,6 +61,15 @@ async function barBox(page: Page) {
 	return box;
 }
 
+/** A button of the Chords menu ("Detect chords", "Chords view"), with the menu open. */
+async function chordsMenu(page: Page, name: 'Detect chords' | 'Chords view') {
+	const menu = page.getByRole('dialog', { name: 'Chords' });
+	if (!(await menu.isVisible())) {
+		await page.getByRole('button', { name: 'Chords', exact: true }).click();
+	}
+	return menu.getByRole('button', { name });
+}
+
 async function downloaded(
 	page: Page,
 	name: string | RegExp
@@ -407,7 +416,8 @@ test('shows the lyrics and chord names in the file', async ({ page, request }) =
 	await expect(notation(page).locator('text', { hasText: 'grace' }).first()).toBeVisible();
 	await expect(notation(page).locator('text', { hasText: /^D7$/ }).first()).toBeVisible();
 	// Detected chords leave the file's own names as they are.
-	await redraw(page, () => page.getByRole('button', { name: 'Detect chords' }).click());
+	const toggle = await chordsMenu(page, 'Detect chords');
+	await redraw(page, () => toggle.click());
 	await expect.poll(() => notation(page).locator('text', { hasText: /^D7$/ }).count()).toBe(1);
 });
 
@@ -421,7 +431,7 @@ test('Detect chords suggests chord names above the tab and leaves the file alone
 	const before = await downloaded(page, 'Guitar Pro (.gp)');
 	await page.keyboard.press('Escape');
 
-	const toggle = page.getByRole('button', { name: 'Detect chords' });
+	const toggle = await chordsMenu(page, 'Detect chords');
 	const suggestions = page.getByRole('list', { name: 'Detected chords' }).getByRole('listitem');
 	await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 	await expect(suggestions).toHaveCount(0);
@@ -452,9 +462,62 @@ test('Detect chords suggests chord names above the tab and leaves the file alone
 	await page.reload();
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(suggestions).toHaveCount(8);
+	await chordsMenu(page, 'Detect chords');
+	await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 	await redraw(page, () => toggle.click());
 	await expect(suggestions).toHaveCount(0);
 	await expect(player(page)).toHaveAttribute('data-chords', 'off');
+});
+
+test('the chords view lists the chords, re-names them for a capo and prints alone', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(player(page)).toHaveAttribute('data-view', 'chords');
+	await expect(page.getByRole('dialog', { name: 'Chords' })).toHaveCount(0);
+	const view = page.getByRole('region', { name: 'Chords view' });
+	const chords = view.locator('.chord');
+	// Detected (the file names none), with its sections and lyrics.
+	await expect(chords).toHaveText(['G', 'C', 'D7', 'G', 'Bm', 'Em', 'D7', 'G']);
+	await expect(view).toContainText('Detected from the notes');
+	await expect(view.getByRole('heading', { name: 'Break' })).toBeVisible();
+	await expect(view.getByRole('heading', { name: 'Verse' })).toHaveCount(2);
+	await expect(view).toContainText('Oh when the saints');
+
+	// With a capo on 2, the shapes played.
+	await view.getByRole('combobox', { name: 'Capo' }).selectOption('2');
+	await expect(chords).toHaveText(['F', 'Bb', 'C7', 'F', 'Am', 'Dm', 'C7', 'F']);
+
+	// Print prints the sheet, alone on the page.
+	await page.evaluate(() => {
+		const counted = window as unknown as { printed: number };
+		counted.printed = 0;
+		window.print = () => void counted.printed++;
+	});
+	await page.getByRole('button', { name: 'Print' }).click();
+	expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+	await page.emulateMedia({ media: 'print' });
+	await expect(view.getByRole('heading', { name: tab.title })).toBeVisible();
+	await expect(chords.first()).toBeVisible();
+	await expect(view.getByRole('combobox', { name: 'Capo' })).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeHidden();
+	await expect(page.getByRole('img', { name: 'Notation' })).toBeHidden();
+	await page.emulateMedia({ media: 'screen' });
+
+	// Escape goes back to the notation.
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-view', 'notation');
+	await expect(view).toHaveCount(0);
+
+	// A file's own chord names come first.
+	const grace = await upload(request, 'amazing-grace');
+	await open(page, grace.id);
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(chords).toHaveText(['G', 'C', 'D7', 'G']);
+	await expect(view).not.toContainText('Detected from the notes');
 });
 
 test("Songsterr's keyboard shortcuts", async ({ page, request }) => {

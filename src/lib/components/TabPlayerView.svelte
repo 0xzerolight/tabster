@@ -6,6 +6,8 @@
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
 	import AudioDialog from '#lib/components/AudioDialog.svelte';
+	import ChordSheet from '#lib/components/ChordSheet.svelte';
+	import ChordsMenu from '#lib/components/ChordsMenu.svelte';
 	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
 	import DrumLegend from '#lib/components/DrumLegend.svelte';
 	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
@@ -94,7 +96,8 @@
 	/** Where a YouTube video shows while it is the source. */
 	let video: HTMLDivElement;
 
-	type Panel = 'tracks' | 'speed' | 'mixer' | 'download' | 'source' | 'legend' | EditorPanel;
+	type Panel =
+		'tracks' | 'speed' | 'mixer' | 'download' | 'source' | 'legend' | 'chords' | EditorPanel;
 	let panel = $state<Panel | null>(null);
 	const toggle = (name: Panel) => (panel = panel === name ? null : name);
 	const close = () => (panel = null);
@@ -107,6 +110,8 @@
 	let syncing = $state(false);
 	/** The attached audio's dialog (the owner's page). */
 	let managing = $state(false);
+	/** The chords view over the notation (closed while the tab editor is open). */
+	let chordsView = $state(false);
 	let saving = $derived(
 		stateSave === 'pending' || preferenceSave === 'pending'
 			? 'pending'
@@ -239,6 +244,11 @@
 		if (current) untrack(() => current.paint(readPaperColours(viewport)));
 	});
 
+	// The tab editor works on the notation, which the chords view covers.
+	$effect(() => {
+		if (session?.open) chordsView = false;
+	});
+
 	// The drum legend goes with the drum track it was opened on.
 	$effect(() => {
 		if (panel === 'legend' && player && !player.tracks[player.state.track]?.isPercussion) close();
@@ -260,6 +270,12 @@
 			navigation.cancel();
 		}
 	});
+
+	/** Print: the chords view's sheet while it is open, alphaTab's print view of the notation otherwise. */
+	function print(current: TabPlayer) {
+		if (chordsView) window.print();
+		else current.print();
+	}
 
 	function run(action: PlayerAction, current: TabPlayer) {
 		const track = current.state.track;
@@ -302,7 +318,7 @@
 			case 'notation':
 				return current.toggleNotation();
 			case 'print':
-				return current.print();
+				return print(current);
 			// The drum legend is there while a drum track is shown.
 			case 'legend':
 				if (!current.tracks[track]?.isPercussion) return;
@@ -311,6 +327,7 @@
 				return void session?.toggle();
 			case 'close':
 				if (panel) return close();
+				if (chordsView) return void (chordsView = false);
 				return current.select(null);
 		}
 	}
@@ -401,6 +418,7 @@
 	data-sync-save={syncSave}
 	data-paper={shade}
 	data-chords={(player?.preferences.detectChords ?? startPreferences.detectChords) ? 'on' : 'off'}
+	data-view={chordsView ? 'chords' : 'notation'}
 >
 	<header class="bar top">
 		{#if owner}
@@ -445,14 +463,15 @@
 						</button>
 					{/each}
 				</div>
-				<button
-					type="button"
-					aria-pressed={player.preferences.detectChords}
-					title="Suggest chord names above the tab, from the notes every track plays"
-					onclick={() => player?.setDetectChords(!player.preferences.detectChords)}
-				>
-					Detect chords
-				</button>
+				<ChordsMenu
+					{player}
+					view={chordsView}
+					viewDisabled={player.status.phase !== 'ready' || (session?.open ?? false)}
+					onview={() => (chordsView = !chordsView)}
+					open={panel === 'chords'}
+					ontoggle={() => toggle('chords')}
+					onclose={close}
+				/>
 				<select
 					aria-label="Layout"
 					value={player.preferences.layout}
@@ -494,9 +513,11 @@
 				{/if}
 				<button
 					type="button"
-					title={`Print (${keyLabel('print')})`}
+					title={chordsView
+						? `Print the chords (${keyLabel('print')})`
+						: `Print (${keyLabel('print')})`}
 					disabled={player.status.phase !== 'ready'}
-					onclick={() => player?.print()}
+					onclick={() => player && print(player)}
 				>
 					Print
 				</button>
@@ -629,6 +650,9 @@
 				<p class="notice" role="status">Loading the tab…</p>
 			{/if}
 		</div>
+		{#if chordsView && player}
+			<ChordSheet {player} title={tab.title} artist={tab.artist} />
+		{/if}
 		<div
 			class="video"
 			bind:this={video}
