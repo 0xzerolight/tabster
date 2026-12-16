@@ -41,7 +41,8 @@ test('imports a folder from the server, with progress and a summary', async ({ p
 	await page.getByRole('button', { name: 'Import folder' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Import folder' });
 	await expect(dialog).toContainText(IMPORT_DIR.replace(/\/$/, ''));
-	await dialog.getByRole('button', { name: 'Start import' }).click();
+	// "Import again" once an earlier test or run has imported.
+	await dialog.getByRole('button', { name: /^(Start import|Import again)$/ }).click();
 
 	const progress = dialog.getByRole('region', { name: 'Import progress' });
 	await expect(progress).toHaveAttribute('data-state', 'done');
