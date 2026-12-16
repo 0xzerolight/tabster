@@ -214,6 +214,7 @@
 				tabId={tab.id}
 				older={pair.older}
 				newer={pair.newer}
+				paper={data.paper}
 				onclose={() => (comparing = null)}
 			/>
 		{/key}

@@ -19,11 +19,18 @@
 	--focus: #2f6fed;
 
 	/*
-	 * The notation's paper: black on white in both themes for now, with the
-	 * playback cursor, the loop selection and the editor's caret drawn on it.
+	 * The notation's paper, light here and dark on `.paper-dark` (the player's
+	 * Paper setting picks one; print is always light). The playback cursor, the
+	 * loop selection, the editor's caret and the chord suggestions are drawn on it.
+	 * The ink, staff line, bar line and bar number colours are alphaTab's own
+	 * (it draws them itself, reading these as #rrggbb or #rrggbbaa).
 	 */
 	--paper: #ffffff;
 	--paper-ink: #000000;
+	--paper-ink-secondary: #00000066;
+	--paper-staff-line: #a5a5a5;
+	--paper-bar-line: #222211;
+	--paper-bar-number: #c80000;
 	--paper-cursor: #b85a08;
 	--paper-cursor-bar: rgb(184 90 8 / 0.12);
 	--paper-selection: rgb(47 111 237 / 0.16);
@@ -56,6 +63,25 @@
 		--ok: #5fd08a;
 		--focus: #7aa7ff;
 	}
+}
+
+/* The dark paper (see the light one on :root). */
+.paper-dark {
+	--paper: #1b1b21;
+	--paper-ink: #e6e6ec;
+	--paper-ink-secondary: #e6e6ec73;
+	--paper-staff-line: #6c6c78;
+	--paper-bar-line: #c4c4cc;
+	--paper-bar-number: #ff8a7e;
+	--paper-cursor: #ffb454;
+	--paper-cursor-bar: rgb(255 180 84 / 0.14);
+	--paper-selection: rgb(122 167 255 / 0.22);
+	--paper-caret: #7aa7ff;
+	--paper-caret-beat: rgb(122 167 255 / 0.14);
+	--paper-caret-string: rgb(122 167 255 / 0.3);
+	--paper-bar-warning: rgb(255 107 94 / 0.16);
+	--paper-changed: rgb(255 180 84 / 0.18);
+	--paper-changed-edge: #ffb454;
 }
 
 *,

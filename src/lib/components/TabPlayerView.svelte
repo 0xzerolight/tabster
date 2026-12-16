@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { beforeNavigate, invalidate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -16,15 +17,18 @@
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
 	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
+	import { paperClass, paperShade, readPaperColours } from '#lib/player/paper.js';
 	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
 	import { YouTubeMedia } from '#lib/player/youtube-media.js';
 	import {
 		LAYOUTS,
+		PAPERS,
 		PITCH_LIMITS,
 		VOLUME_LIMITS,
 		type Layout,
 		type Notation,
+		type Paper,
 		type PlayerPreferences,
 		type TabState
 	} from '#lib/player/state.js';
@@ -112,6 +116,17 @@
 
 	const NOTATION_LABELS: Record<Notation, string> = { tab: 'Tab', score: 'Sheet', both: 'Both' };
 	const LAYOUT_LABELS: Record<Layout, string> = { page: 'Page', horizontal: 'Horizontal' };
+	const PAPER_LABELS: Record<Paper, string> = {
+		light: 'Light',
+		dark: 'Dark',
+		system: 'Follow system'
+	};
+
+	// The notation's paper: chosen, or the system's light or dark mode.
+	const systemDark = new MediaQuery('(prefers-color-scheme: dark)');
+	let shade = $derived(
+		paperShade(player?.preferences.paper ?? startPreferences.paper, systemDark.current)
+	);
 	const ZOOMS = [50, 75, 90, 100, 110, 125, 150, 175, 200];
 
 	// `?edit` (where a new blank tab lands) opens the editor once the tab is ready;
@@ -150,6 +165,7 @@
 			viewport,
 			state: startState,
 			preferences: startPreferences,
+			paper: readPaperColours(viewport),
 			saveState: (patch) => states?.save(patch),
 			savePreferences: (patch) => preferences?.save(patch),
 			audio: untrack(() => audio),
@@ -213,6 +229,13 @@
 	// The sync editor is for an attached source, with the tab editor closed.
 	$effect(() => {
 		if (syncing && (!player?.syncSource || session?.open)) syncing = false;
+	});
+
+	// alphaTab draws in the paper's colours, read once the paper's class is on the viewport.
+	$effect(() => {
+		void shade;
+		const current = player;
+		if (current) untrack(() => current.paint(readPaperColours(viewport)));
 	});
 
 	// The editor's caret follows the shown track.
@@ -362,6 +385,7 @@
 	data-media-rate={player?.status.mediaRate ?? 1}
 	data-sync-count={player?.syncSource?.sync.length ?? 0}
 	data-sync-save={syncSave}
+	data-paper={shade}
 >
 	<header class="bar top">
 		{#if owner}
@@ -414,6 +438,16 @@
 				>
 					{#each ZOOMS as zoom (zoom)}
 						<option value={zoom}>{zoom}%</option>
+					{/each}
+				</select>
+				<select
+					aria-label="Paper"
+					title="The notation's paper (print is always light)"
+					value={player.preferences.paper}
+					onchange={(event) => player?.setPaper(event.currentTarget.value as Paper)}
+				>
+					{#each PAPERS as paper (paper)}
+						<option value={paper}>Paper: {PAPER_LABELS[paper]}</option>
 					{/each}
 				</select>
 				{#if owner}
@@ -499,7 +533,7 @@
 	{/if}
 
 	<div class="stage">
-		<div class="viewport" bind:this={viewport}>
+		<div class={['viewport', paperClass(shade)]} bind:this={viewport}>
 			<div class="sheet">
 				<div class="selection" aria-hidden="true">
 					{#each player?.selectionRects ?? [] as rect, index (index)}

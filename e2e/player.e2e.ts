@@ -74,7 +74,14 @@ async function downloaded(
 
 test.beforeEach(async ({ request }) => {
 	const response = await request.patch('/api/preferences/player', {
-		data: { metronome: false, countIn: false, layout: 'page', zoom: 100, masterVolume: 100 }
+		data: {
+			metronome: false,
+			countIn: false,
+			layout: 'page',
+			zoom: 100,
+			masterVolume: 100,
+			paper: 'system'
+		}
 	});
 	expect(response.status()).toBe(200);
 });
@@ -535,6 +542,62 @@ test('downloads an MP3 of the synth’s audio', async ({ page, request }) => {
 	expect(decoded.duration).toBeGreaterThan(15.5);
 	expect(decoded.duration).toBeLessThan(17.5);
 	expect(decoded.peak).toBeGreaterThan(0.01);
+});
+
+test('dark paper follows the choice or the system, is remembered and never printed', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await page.emulateMedia({ colorScheme: 'light' });
+	await open(page, tab.id);
+	const paper = page.getByRole('combobox', { name: 'Paper' });
+	const background = () =>
+		page.locator('.viewport').evaluate((element) => getComputedStyle(element).backgroundColor);
+	/**
+	 * Notation drawn in the dark paper's ink (alphaTab writes no fill for black);
+	 * polled, since alphaTab puts a finished render into the page a little later.
+	 */
+	const lightInk = (surface = notation(page)) => surface.locator('[fill="#e6e6ec" i]').count();
+	await expect(paper).toHaveValue('system');
+	await expect(player(page)).toHaveAttribute('data-paper', 'light');
+	expect(await background()).toBe('rgb(255, 255, 255)');
+	await expect.poll(() => lightInk()).toBe(0);
+
+	// Following the system: dark when it is.
+	await redraw(page, () => page.emulateMedia({ colorScheme: 'dark' }));
+	await expect(player(page)).toHaveAttribute('data-paper', 'dark');
+	expect(await background()).toBe('rgb(27, 27, 33)');
+	await expect.poll(() => lightInk()).toBeGreaterThan(10);
+	await redraw(page, () => paper.selectOption('light'));
+	await expect(player(page)).toHaveAttribute('data-paper', 'light');
+	await expect.poll(() => lightInk()).toBe(0);
+
+	// Chosen dark on a light system, remembered.
+	await page.emulateMedia({ colorScheme: 'light' });
+	await redraw(page, () => paper.selectOption('dark'));
+	await expect(player(page)).toHaveAttribute('data-paper', 'dark');
+	await expect.poll(() => lightInk()).toBeGreaterThan(10);
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get('/api/preferences/player')).json()).toMatchObject({
+		paper: 'dark'
+	});
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-paper', 'dark');
+	await expect(paper).toHaveValue('dark');
+	await expect.poll(() => lightInk()).toBeGreaterThan(10);
+
+	// Print is on light paper.
+	const [popup] = await Promise.all([
+		page.waitForEvent('popup'),
+		page.getByRole('button', { name: 'Print' }).click()
+	]);
+	const printed = popup.locator('.at-surface');
+	await expect(printed.locator('svg').first()).toBeAttached();
+	await expect(printed.locator('text').first()).toBeAttached();
+	expect(await lightInk(printed)).toBe(0);
+	await popup.close();
 });
 
 test('remembers the track, speed and preferences after a reload', async ({ page, request }) => {

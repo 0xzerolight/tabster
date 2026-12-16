@@ -53,6 +53,18 @@ describe('validatePatch', () => {
 		expect(validatePatch(PREFERENCE_RULES, { audioVolume: 101 })).toHaveProperty('error');
 	});
 
+	it('takes the paper: light, dark or the system’s', () => {
+		for (const paper of ['light', 'dark', 'system']) {
+			expect(validatePatch(PREFERENCE_RULES, { paper })).toEqual({ patch: { paper } });
+		}
+		expect(validatePatch(PREFERENCE_RULES, { paper: 'sepia' })).toEqual({
+			error: 'paper must be one of "light", "dark", "system".'
+		});
+		expect(DEFAULT_PREFERENCES.paper).toBe('system');
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { paper: 'dark' }).paper).toBe('dark');
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { paper: 1 }).paper).toBe('system');
+	});
+
 	it('refuses wrong preference values', () => {
 		expect(validatePatch(PREFERENCE_RULES, { metronome: 1 })).toEqual({
 			error: 'metronome must be true or false.'

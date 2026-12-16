@@ -1,8 +1,18 @@
 <script lang="ts">
 	import * as alphaTab from '@coderline/alphatab';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import { applyNotation } from '#lib/player/notation.js';
+	import {
+		applyPaperColours,
+		paperClass,
+		paperShade,
+		readPaperColours,
+		sameColours,
+		type PaperColours
+	} from '#lib/player/paper.js';
 	import { FONT_DIRECTORY, type Rect } from '#lib/player/player.svelte.js';
+	import type { Paper } from '#lib/player/state.js';
 
 	// One revision's notation in the comparison: a track drawn as tab, without
 	// audio, with its changed bars marked.
@@ -13,11 +23,18 @@
 		/** Parsed for this pane alone; drawn as tab. */
 		score: alphaTab.model.Score;
 		track: number;
+		/** The player's paper choice: the notation is drawn on the same paper. */
+		paper: Paper;
 		/** Changed bars, 0-based. */
 		changed: number[];
 	}
 
-	let { label, score, track, changed }: Props = $props();
+	let { label, score, track, paper, changed }: Props = $props();
+
+	const systemDark = new MediaQuery('(prefers-color-scheme: dark)');
+	let shade = $derived(paperShade(paper, systemDark.current));
+	let sheet: HTMLDivElement;
+	let colours: PaperColours | null = null;
 
 	const HIDDEN = [
 		alphaTab.NotationElement.ScoreTitle,
@@ -49,7 +66,11 @@
 			core: { fontDirectory: FONT_DIRECTORY, logLevel: alphaTab.LogLevel.Warning },
 			// The page names the tab already: no title block in each pane.
 			notation: { elements: new Map(HIDDEN.map((element) => [element, false])) },
-			display: { layoutMode: alphaTab.LayoutMode.Page, scale: 0.9 },
+			display: {
+				layoutMode: alphaTab.LayoutMode.Page,
+				scale: 0.9,
+				resources: { ...(colours = readPaperColours(sheet)) }
+			},
 			player: { playerMode: alphaTab.PlayerMode.Disabled }
 		});
 		const unsubscribe = instance.postRenderFinished.on(() => renderCount++);
@@ -63,6 +84,19 @@
 	});
 
 	$effect(() => show(track));
+
+	// Redrawn in the paper's colours when the system switches between light and dark.
+	$effect(() => {
+		void shade;
+		untrack(() => {
+			const next = readPaperColours(sheet);
+			if (!api || sameColours(next, colours)) return;
+			colours = next;
+			applyPaperColours(api.settings.display.resources, next);
+			api.updateSettings();
+			api.render();
+		});
+	});
 
 	/** Where the changed bars are, from alphaTab's last layout. */
 	let marks = $derived.by((): Rect[] => {
@@ -82,7 +116,7 @@
 	data-changed-bars={changed.map((bar) => bar + 1).join(' ')}
 >
 	<figcaption>{label}</figcaption>
-	<div class="paper">
+	<div class={['paper', paperClass(shade)]} bind:this={sheet}>
 		<div class="marks" aria-hidden="true">
 			{#each marks as rect, index (index)}
 				<div

@@ -25,6 +25,7 @@ import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.
 import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
 import { applyNotation, nextNotation } from './notation';
+import { applyPaperColours, lightPaperColours, sameColours, type PaperColours } from './paper';
 import {
 	audioKey,
 	clampWhole,
@@ -36,6 +37,7 @@ import {
 	ZOOM_LIMITS,
 	type Layout,
 	type Notation,
+	type Paper,
 	type PlayerPreferences,
 	type SourceKey,
 	type TabState
@@ -133,6 +135,8 @@ export interface PlayerOptions {
 	/** The remembered per-tab state and global preferences to start from. */
 	state: TabState;
 	preferences: PlayerPreferences;
+	/** The paper's colours to draw with (see paper.ts). */
+	paper: PaperColours;
 	/** Called with every change to remember; debounce in the caller (see persist.ts). */
 	saveState: (patch: Partial<TabState>) => void;
 	savePreferences: (patch: Partial<PlayerPreferences>) => void;
@@ -238,6 +242,8 @@ export class TabPlayer {
 	#failed: SourceKey | null = null;
 	/** The cursor to restore once a new source is ready. */
 	#resumeTick: number | null = null;
+	/** The colours alphaTab draws with. */
+	#paper: PaperColours;
 
 	constructor(options: PlayerOptions) {
 		this.#options = options;
@@ -245,6 +251,7 @@ export class TabPlayer {
 		this.preferences = { ...options.preferences };
 		this.#audio = options.audio;
 		this.sources = this.#sourceOptions();
+		this.#paper = options.paper;
 		const { element, viewport } = options;
 		const initial = this.#targetSource();
 
@@ -257,7 +264,8 @@ export class TabPlayer {
 			},
 			display: {
 				layoutMode: this.#layoutMode(this.preferences.layout),
-				scale: this.preferences.zoom / 100
+				scale: this.preferences.zoom / 100,
+				resources: { ...options.paper }
 			},
 			player: {
 				playerMode:
@@ -634,10 +642,27 @@ export class TabPlayer {
 		this.#rerender();
 	}
 
-	/** alphaTab's print view of the shown track, on A4 pages. */
+	/** The paper choice; the page works out the colours and hands them to `paint`. */
+	setPaper(paper: Paper): void {
+		if (paper === this.preferences.paper) return;
+		this.preferences.paper = paper;
+		this.#options.savePreferences({ paper });
+	}
+
+	/** Redraws the notation in the paper's colours (when they changed). */
+	paint(colours: PaperColours): void {
+		if (sameColours(colours, this.#paper)) return;
+		this.#paper = colours;
+		applyPaperColours(this.api.settings.display.resources, colours);
+		this.#rerender();
+	}
+
+	/** alphaTab's print view of the shown track, on A4 pages, on light paper whatever is shown. */
 	print(): void {
 		if (this.status.phase !== 'ready') return;
-		this.api.print(undefined, { display: { layoutMode: alphaTab.LayoutMode.Page } });
+		this.api.print(undefined, {
+			display: { layoutMode: alphaTab.LayoutMode.Page, resources: lightPaperColours() }
+		});
 	}
 
 	// Selection and loop
