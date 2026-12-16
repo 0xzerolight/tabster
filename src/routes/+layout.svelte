@@ -45,7 +45,7 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<div class="app">
+<div class={['app', page.route.id === '/tab/[id]' && 'player-page']}>
 	{#if !shared}
 		<header>
 			<a class="brand" href={resolve('/')}>tabster</a>
@@ -86,11 +86,21 @@
 </div>
 
 <style>
-	/* Exactly the window's height: a page can fill it (the player) or overflow it (the library). */
+	/* Exactly the window's height: a page can fill it (the player) or overflow it (the library).
+	   On a phone it keeps clear of the notch and the home indicator (viewport-fit=cover). */
 	.app {
 		display: flex;
 		flex-direction: column;
 		height: 100%;
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+			env(safe-area-inset-left);
+	}
+
+	/* On a phone the player has the screen: its back link leads to the library. */
+	@media (max-width: 640px), (max-height: 500px) {
+		.player-page > header {
+			display: none;
+		}
 	}
 
 	header {

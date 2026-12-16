@@ -62,6 +62,15 @@ async function redraw(page: Page, action: () => Promise<unknown>) {
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 }
 
+/** On a narrow window the zoom is in the player's sheet ("More"). */
+async function zoomInSheet(page: Page, zoom: string) {
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	const sheet = page.getByRole('dialog', { name: 'Player controls' });
+	await redraw(page, () => sheet.getByLabel('Zoom').selectOption(zoom));
+	await sheet.getByRole('button', { name: 'Close' }).click();
+	await expect(sheet).toHaveCount(0);
+}
+
 /** The current bar's box, from alphaTab's bar cursor. */
 async function barBox(page: Page) {
 	const box = await page.locator('.at-cursor-bar').boundingBox();
@@ -129,7 +138,7 @@ test('scrolls the notation to keep the playing line in view', async ({ page, req
 	await page.setViewportSize({ width: 480, height: 640 });
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
-	await redraw(page, () => page.getByLabel('Zoom').selectOption('150'));
+	await zoomInSheet(page, '150');
 	const viewport = page.locator('.viewport');
 	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
 	const start = await scrollTop();
@@ -678,7 +687,7 @@ test('Down keeps the cursor’s line in view', async ({ page, request }) => {
 	await page.setViewportSize({ width: 480, height: 640 });
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
-	await redraw(page, () => page.getByLabel('Zoom').selectOption('150'));
+	await zoomInSheet(page, '150');
 	const viewport = page.locator('.viewport');
 	for (let line = 0; line < 3; line++) {
 		const bar = await number(page, 'bar');

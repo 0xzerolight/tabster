@@ -1,0 +1,294 @@
+import { expect, test, type APIRequestContext, type CDPSession, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+// The app on a phone, upright and on its side: no page scrolls sideways, the
+// notation has most of the screen, the transport sits along the bottom and
+// the other controls are in a sheet, and touch does what the mouse does.
+
+type Fixture = 'ode-to-joy' | 'saints';
+
+let counter = 0;
+const unique = () => `ph2e${Date.now().toString(36)}${(counter++).toString(36)}`;
+
+async function upload(request: APIRequestContext, name: Fixture) {
+	const text = readFileSync(
+		new URL(`./fixtures/${name}.alphatex`, import.meta.url),
+		'utf8'
+	).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	return (await response.json()) as { id: number; title: string };
+}
+
+const player = (page: Page) => page.locator('.player');
+const number = async (page: Page, name: string) =>
+	Number((await player(page).getAttribute(`data-${name}`)) ?? '');
+
+/** Waits until the tab is drawn, its cursor placed and the synthesizer ready. */
+async function ready(page: Page) {
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect
+		.poll(async () => (await page.locator('.at-cursor-bar').boundingBox())?.height ?? 0)
+		.toBeGreaterThan(1);
+}
+
+/** How far the page reaches past the window's right edge (0: no sideways scroll). */
+const overflow = (page: Page) =>
+	page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** The cursor's bar, from alphaTab's bar cursor. */
+async function barBox(page: Page) {
+	const box = await page.locator('.at-cursor-bar').boundingBox();
+	if (!box) throw new Error('no bar cursor');
+	return box;
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** The notation's scroll once it has stopped (alphaTab scrolls to the cursor's line). */
+async function settledScroll(page: Page): Promise<number> {
+	const read = () => page.locator('.viewport').evaluate((element) => element.scrollTop);
+	let last = NaN;
+	await expect
+		.poll(
+			async () => {
+				const now = await read();
+				const same = now === last;
+				last = now;
+				return same;
+			},
+			{ intervals: [150] }
+		)
+		.toBe(true);
+	return last;
+}
+
+/** The cursor's bar where it is in the notation, whatever the notation's scroll. */
+async function cursorBar(page: Page): Promise<Box> {
+	const scroll = await settledScroll(page);
+	const box = await barBox(page);
+	return { ...box, y: box.y + scroll };
+}
+
+/** Where the middle of a bar of the notation is on the screen now. */
+async function centre(page: Page, bar: Box): Promise<[number, number]> {
+	const scroll = await settledScroll(page);
+	return [bar.x + bar.width / 2, bar.y + bar.height / 2 - scroll];
+}
+
+/** The first two bars, found by moving the cursor with keys (only to find them). */
+async function firstBars(page: Page): Promise<[Box, Box]> {
+	const first = await cursorBar(page);
+	while ((await number(page, 'bar')) < 1) {
+		const time = await number(page, 'time');
+		await page.keyboard.press('ArrowRight');
+		await expect.poll(() => number(page, 'time')).toBeGreaterThan(time);
+	}
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	// alphaTab moves its bar cursor a frame after the position changes.
+	let second = first;
+	await expect
+		.poll(async () => {
+			second = await cursorBar(page);
+			return second.x !== first.x || second.y !== first.y;
+		})
+		.toBe(true);
+	return [first, second];
+}
+
+/** One finger held at a point, moved, lifted: CDP's touch events. */
+async function touch(cdp: CDPSession, type: 'touchStart' | 'touchMove', x: number, y: number) {
+	await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y }] });
+}
+
+const sizes = [
+	{ name: 'upright', viewport: { width: 390, height: 844 } },
+	{ name: 'on its side', viewport: { width: 844, height: 390 } }
+];
+
+for (const { name, viewport } of sizes) {
+	test.describe(`a phone ${name}`, () => {
+		test.use({ viewport, hasTouch: true, isMobile: true });
+
+		test('the player gives the notation most of the screen and plays by touch', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'saints');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			expect(await overflow(page)).toBe(0);
+			// The app's header gives way; the player's back link leads to the library.
+			await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
+			await expect(page.getByRole('link', { name: 'Library' })).toBeVisible();
+			const notation = await page.locator('.viewport').boundingBox();
+			expect(notation!.height).toBeGreaterThanOrEqual(viewport.height / 2);
+
+			// The transport is along the bottom.
+			const play = page.getByRole('button', { name: 'Play', exact: true });
+			const playBox = await play.boundingBox();
+			expect(playBox!.y + playBox!.height).toBeGreaterThan(viewport.height - 70);
+			await play.tap();
+			await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+			await expect.poll(() => number(page, 'time')).toBeGreaterThan(200);
+			await page.getByRole('button', { name: 'Pause', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+			// Speed is on the bar; the rest is in the sheet.
+			await page.getByRole('button', { name: 'Speed 100%' }).tap();
+			await page.getByRole('button', { name: '75%', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-speed', '75');
+			await page.getByRole('button', { name: 'Speed 75%' }).tap();
+			await expect(page.getByRole('dialog', { name: 'Playback speed' })).toHaveCount(0);
+			for (const hidden of ['Mixer', 'Count-in', 'Download', 'Edit']) {
+				await expect(page.getByRole('button', { name: hidden, exact: true })).toHaveCount(0);
+			}
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			await expect(sheet).toBeVisible();
+			for (const control of ['Mixer', 'Count-in', 'Metronome', 'Edit', 'Print', 'Download']) {
+				await expect(sheet.getByRole('button', { name: control, exact: true })).toBeVisible();
+			}
+			await sheet.getByRole('button', { name: 'Mixer', exact: true }).tap();
+			await expect(sheet.getByRole('dialog', { name: 'Mixer' })).toBeVisible();
+			// The tab's own view settings (global ones would reach other tests).
+			const both = sheet.getByRole('button', { name: 'Both', exact: true });
+			await both.scrollIntoViewIfNeeded();
+			await expect(both).toBeInViewport();
+			const renders = await number(page, 'render-count');
+			await both.tap();
+			await expect.poll(() => number(page, 'render-count')).toBeGreaterThan(renders);
+			await expect(player(page)).toHaveAttribute('data-notation', 'both');
+			await expect(sheet.getByLabel('Zoom')).toBeVisible();
+			expect(await overflow(page)).toBe(0);
+			await sheet.getByRole('button', { name: 'Close' }).tap();
+			await expect(sheet).toHaveCount(0);
+			await expect(player(page)).toHaveAttribute('data-status', 'ready');
+		});
+
+		test('touch: a tap seeks, a long press and drag selects bars to loop, a double tap plays', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			const [first, second] = await firstBars(page);
+
+			// A tap moves the cursor to the beat tapped.
+			await page.touchscreen.tap(...(await centre(page, first)));
+			await expect(player(page)).toHaveAttribute('data-bar', '0');
+			await page.touchscreen.tap(...(await centre(page, second)));
+			await expect(player(page)).toHaveAttribute('data-bar', '1');
+			await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+
+			// A double tap plays from there.
+			const there = await centre(page, second);
+			await page.touchscreen.tap(...there);
+			await page.touchscreen.tap(...there);
+			await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+			await expect.poll(() => number(page, 'time')).toBeGreaterThan(2000);
+			await page.getByRole('button', { name: 'Pause', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+			expect(await number(page, 'bar')).toBeGreaterThanOrEqual(1);
+			// Back to the top of the notation, where the first bars are.
+			await page.getByRole('button', { name: 'Stop', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-time', '0');
+			await page.locator('.viewport').evaluate((element) => element.scrollTo(0, 0));
+
+			// A long press in the first bar selects it; dragging on adds the second.
+			const [x, y] = await centre(page, first);
+			const to = await centre(page, second);
+			const cdp = await page.context().newCDPSession(page);
+			await touch(cdp, 'touchStart', x, y);
+			await expect(page.locator('.selection > div')).not.toHaveCount(0);
+			await touch(cdp, 'touchMove', x + first.width * 0.3, y);
+			await touch(cdp, 'touchMove', ...to);
+			await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+			await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+			await expect(player(page)).toHaveAttribute('data-loop', 'on');
+			await expect(page.getByRole('button', { name: 'Loop' })).toHaveAttribute(
+				'aria-pressed',
+				'true'
+			);
+			await expect(page.getByText('Bars 1–2')).toBeVisible();
+			// Pressing did not scroll the notation.
+			expect(await centre(page, first)).toEqual([x, y]);
+
+			// Loop off and on by touch.
+			await page.getByRole('button', { name: 'Loop' }).tap();
+			await expect(player(page)).toHaveAttribute('data-loop', 'off');
+			await page.getByRole('button', { name: 'Loop' }).tap();
+			await expect(player(page)).toHaveAttribute('data-loop', 'on');
+
+			// The selection's × drops it.
+			await page.getByRole('button', { name: 'Clear the selection' }).tap();
+			await expect(player(page)).toHaveAttribute('data-selection', '');
+			await expect(page.locator('.selection > div')).toHaveCount(0);
+		});
+
+		test('the editor: its tools scroll sideways, a fret pad stands in for the keys', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			await sheet.getByRole('button', { name: 'Edit', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-editor', 'on');
+			await expect(sheet).toHaveCount(0);
+			await expect(player(page)).not.toHaveAttribute('data-caret', '');
+			expect(await overflow(page)).toBe(0);
+			const tools = page.locator('.editor .tools');
+			expect(await tools.evaluate((row) => row.scrollWidth > row.clientWidth)).toBe(true);
+
+			const pad = page.getByRole('group', { name: 'Fret pad' });
+			const caret = (await player(page).getAttribute('data-caret')) ?? '';
+			await pad.getByRole('button', { name: '7', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+			await pad.getByRole('button', { name: 'String below' }).tap();
+			await expect(player(page)).not.toHaveAttribute('data-caret', caret);
+			await pad.getByRole('button', { name: 'String above' }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret', caret);
+
+			// A menu in the row that scrolls opens whole, over the notation.
+			await page.getByRole('button', { name: 'Bend', exact: true }).tap();
+			const bends = page.getByRole('dialog', { name: 'Bend' });
+			await expect(bends).toBeInViewport();
+			await bends.getByRole('button', { name: 'Bend, full', exact: true }).tap();
+			await expect(bends).toHaveCount(0);
+			await expect(player(page)).toHaveAttribute('data-caret-techniques', /bend/);
+
+			await pad.getByRole('button', { name: 'Delete the note' }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-fret', '');
+			expect(await overflow(page)).toBe(0);
+		});
+
+		test('a shared tab plays on a phone, its controls within reach', async ({ page, request }) => {
+			const tab = await upload(request, 'ode-to-joy');
+			const share = (await (await request.post(`/api/tabs/${tab.id}/share`)).json()) as {
+				token: string;
+			};
+			await page.goto(`/s/${share.token}`);
+			await ready(page);
+			expect(await overflow(page)).toBe(0);
+			const notation = await page.locator('.viewport').boundingBox();
+			expect(notation!.height).toBeGreaterThanOrEqual(viewport.height / 2);
+			await page.getByRole('button', { name: 'Play', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+			await page.getByRole('button', { name: 'Pause', exact: true }).tap();
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			await expect(sheet.getByRole('button', { name: 'Download' })).toBeVisible();
+			await expect(sheet.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+			await expect(sheet.getByRole('link')).toHaveCount(0);
+		});
+	});
+}

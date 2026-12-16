@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { panelPlacement } from '#lib/components/placement.js';
 
 	// A button that opens a small non-modal panel below it. The parent owns
 	// `open` (so keys can open and close it too); a click outside closes it.
@@ -36,15 +37,25 @@
 
 	const id = $props.id();
 	let root: HTMLDivElement;
+	const placement = panelPlacement();
 
+	// An inline panel covers nothing, so it stays: closing it as a finger goes
+	// down would move what is below it, and the tap would land on another control.
 	function onpointerdown(event: PointerEvent) {
-		if (open && !root.contains(event.target as Node)) onclose();
+		if (open && placement() !== 'inline' && !root.contains(event.target as Node)) onclose();
 	}
 
 	const MARGIN = 8;
 
 	/** Keeps the panel inside the window on narrow screens: shifted sideways, shortened. */
 	function fit(panel: HTMLElement) {
+		const place = placement();
+		if (place === 'inline') return;
+		if (place === 'fixed') {
+			const button = root.getBoundingClientRect();
+			panel.style.top = `${button.bottom + 6}px`;
+			panel.style.left = `${align === 'end' ? button.right - panel.offsetWidth : button.left}px`;
+		}
 		const rect = panel.getBoundingClientRect();
 		const width = document.documentElement.clientWidth;
 		const shift =
@@ -53,7 +64,11 @@
 				: rect.right > width - MARGIN
 					? Math.max(MARGIN - rect.left, width - MARGIN - rect.right)
 					: 0;
-		if (shift) panel.style.translate = `${shift}px 0`;
+		// Moved by its offsets: a translated panel would still widen the page by its old place.
+		if (shift) {
+			panel.style.left = `${panel.offsetLeft + shift}px`;
+			panel.style.right = 'auto';
+		}
 		const room = rect.top < MARGIN ? rect.bottom - MARGIN : window.innerHeight - MARGIN - rect.top;
 		if (room < rect.height) panel.style.maxHeight = `${Math.max(room, 120)}px`;
 	}
@@ -74,7 +89,13 @@
 		{@render button()}
 	</button>
 	{#if open}
-		<div class="panel {align}" id={`${id}-panel`} role="dialog" aria-label={title} use:fit>
+		<div
+			class="panel {align} {placement()}"
+			id={`${id}-panel`}
+			role="dialog"
+			aria-label={title}
+			use:fit
+		>
 			{@render children()}
 		</div>
 	{/if}
@@ -114,8 +135,30 @@
 	}
 
 	/* Panels of the bottom bar open upwards. */
-	:global(.opens-up) .panel {
+	:global(.opens-up) .panel.below {
 		top: auto;
 		bottom: calc(100% + 0.35rem);
+	}
+
+	.panel.fixed {
+		position: fixed;
+		right: auto;
+	}
+
+	/* In a sheet: the panel opens in the flow, under its button. */
+	.popover:has(> .inline) {
+		flex-direction: column;
+		align-items: flex-start;
+		width: 100%;
+	}
+
+	.panel.inline {
+		position: static;
+		width: 100%;
+		min-width: 0;
+		max-width: none;
+		max-height: none;
+		margin-top: 0.35rem;
+		box-shadow: none;
 	}
 </style>

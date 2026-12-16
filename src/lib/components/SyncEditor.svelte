@@ -270,4 +270,16 @@
 	.empty {
 		margin: 0;
 	}
+
+	/* A phone on its side: the notation and the video keep most of the height. */
+	@media (max-height: 500px) {
+		.sync {
+			max-height: 40dvh;
+			overflow: auto;
+		}
+
+		header p {
+			display: none;
+		}
+	}
 </style>

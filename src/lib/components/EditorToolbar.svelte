@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Popover from '#lib/components/Popover.svelte';
+	import { placePanels } from '#lib/components/placement.js';
 	import { EDITOR_ACTIONS, type EditorAction } from '#lib/editor/actions.js';
 	import { editorKeyLabel } from '#lib/editor/keys.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
@@ -25,9 +26,23 @@
 		onclose: () => void;
 		/** Called after a revision was saved or the draft discarded. */
 		onsaved: () => void;
+		/** A phone: the tools in one row that scrolls sideways, and a fret pad for want of keys. */
+		compact?: boolean;
 	}
 
-	let { session, panel, ontoggle, onclose, onsaved }: Props = $props();
+	let { session, panel, ontoggle, onclose, onsaved, compact = false }: Props = $props();
+
+	// The row that scrolls sideways would clip a panel opening below its button.
+	placePanels(() => (compact ? 'fixed' : 'below'));
+
+	/** The fret pad's moves and delete, beside its digits. */
+	const PAD: { action: EditorAction; text: string }[] = [
+		{ action: 'left', text: '←' },
+		{ action: 'up', text: '↑' },
+		{ action: 'down', text: '↓' },
+		{ action: 'right', text: '→' },
+		{ action: 'deleteNote', text: '⌫' }
+	];
 
 	let note = $state('');
 	let discarding = $state(false);
@@ -183,7 +198,7 @@
 	);
 </script>
 
-<section class="editor" aria-label="Tab editor">
+<section class={['editor', compact && 'compact']} aria-label="Tab editor">
 	<div class="status">
 		{#if session.loading}
 			<p class="muted" role="status">Loading…</p>
@@ -630,6 +645,31 @@
 			</div>
 		</div>
 	{/if}
+	{#if compact && caret && session.editable && !session.loading}
+		<div class="pad" role="group" aria-label="Fret pad">
+			{#each { length: 10 }, digit (digit)}
+				<button
+					type="button"
+					title={digit === 1 || digit === 2
+						? `Fret ${digit}; tap a second digit soon after for 10 to 24`
+						: `Fret ${digit}`}
+					onclick={() => run('fret', digit)}
+				>
+					{digit}
+				</button>
+			{/each}
+			{#each PAD as { action, text } (action)}
+				<button
+					type="button"
+					aria-label={EDITOR_ACTIONS[action].label}
+					title={EDITOR_ACTIONS[action].label}
+					onclick={() => run(action)}
+				>
+					{text}
+				</button>
+			{/each}
+		</div>
+	{/if}
 	{#if session.error}
 		<p class="failure problem" role="alert">{session.error}</p>
 	{/if}
@@ -804,6 +844,41 @@
 
 	.tools button {
 		padding: 0.3rem 0.65rem;
+	}
+
+	/* A phone: one row of tools to scroll sideways, and the fret pad under it. */
+	.compact {
+		padding: 0.3rem 0.75rem 0.4rem;
+	}
+
+	.compact .tools {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		padding-bottom: 0.25rem;
+		scrollbar-width: thin;
+	}
+
+	.compact .group {
+		flex: none;
+		flex-wrap: nowrap;
+	}
+
+	.pad {
+		display: grid;
+		grid-template-columns: repeat(10, 1fr);
+		gap: 0.3rem;
+	}
+
+	.pad button {
+		min-height: 2.5rem;
+		padding: 0;
+		font-family: var(--mono);
+	}
+
+	@media (min-width: 641px) {
+		.pad {
+			grid-template-columns: repeat(15, 1fr);
+		}
 	}
 
 	/* Related controls together, a rule between groups. */

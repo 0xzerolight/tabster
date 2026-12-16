@@ -1,0 +1,82 @@
+<script lang="ts">
+	import { onMount, type Snippet } from 'svelte';
+	import { placePanels } from '#lib/components/placement.js';
+
+	// A modal sheet along the bottom of a small screen, for controls that do
+	// not fit beside the main ones. Mounted means open, as Dialog. Popovers in
+	// it open in the flow, under their buttons.
+
+	interface Props {
+		/** The sheet's heading and accessible name. */
+		title: string;
+		onclose: () => void;
+		children: Snippet;
+	}
+
+	let { title, onclose, children }: Props = $props();
+
+	const id = $props.id();
+	let dialog: HTMLDialogElement;
+
+	placePanels(() => 'inline');
+
+	onMount(() => {
+		dialog.showModal();
+		return () => dialog.close();
+	});
+</script>
+
+<dialog
+	bind:this={dialog}
+	class="sheet"
+	aria-labelledby={`${id}-title`}
+	oncancel={(event) => {
+		event.preventDefault();
+		onclose();
+	}}
+	onclick={(event) => {
+		// A tap on the backdrop (the dialog itself, outside its content) closes it.
+		if (event.target === dialog) onclose();
+	}}
+>
+	<div class="content">
+		<header>
+			<h2 id={`${id}-title`}>{title}</h2>
+			<button type="button" onclick={onclose}>Close</button>
+		</header>
+		{@render children()}
+	</div>
+</dialog>
+
+<style>
+	.sheet {
+		width: 100%;
+		max-width: 40rem;
+		max-height: 85dvh;
+		margin: auto auto 0;
+		padding: 0;
+		border: 1px solid var(--border);
+		border-bottom: 0;
+		border-radius: var(--radius) var(--radius) 0 0;
+		background: var(--surface);
+		color: var(--text);
+	}
+
+	.sheet::backdrop {
+		background: color-mix(in srgb, var(--bg) 60%, transparent);
+	}
+
+	.content {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+	}
+
+	header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--gap);
+	}
+</style>

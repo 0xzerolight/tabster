@@ -30,6 +30,7 @@ import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRang
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
 import { applyNotation, nextNotation } from './notation';
 import { applyPaperColours, lightPaperColours, sameColours, type PaperColours } from './paper';
+import { TouchGestures, type Point } from './touch';
 import {
 	audioKey,
 	clampWhole,
@@ -369,6 +370,7 @@ export class TabPlayer {
 			() => window.removeEventListener('mouseup', release),
 			() => element.removeEventListener('dblclick', doubleClick)
 		);
+		this.#listenToTouch(element, doubleClick);
 
 		this.source = initial;
 		if (initial !== 'synth') this.#openMedia(initial);
@@ -1206,6 +1208,82 @@ export class TabPlayer {
 
 	#dragStart(beat: Beat): void {
 		this.#drag = { beat, bar: beat.voice.bar.index, range: null };
+	}
+
+	/**
+	 * Touch does what the mouse does (see touch.ts): a tap seeks through the
+	 * browser's mouse events, a long press selects its bar and a drag after it
+	 * the bars it crosses, a double tap plays.
+	 */
+	#listenToTouch(element: HTMLElement, doubleTap: () => void): void {
+		const beatAt = (point: Point): Beat | null => {
+			const surface = element.querySelector('.at-surface');
+			if (!surface) return null;
+			const rect = surface.getBoundingClientRect();
+			return this.api.boundsLookup?.getBeatAtPos(point.x - rect.left, point.y - rect.top) ?? null;
+		};
+		const gestures = new TouchGestures({
+			pressStart: (point) => {
+				const beat = beatAt(point);
+				if (!beat) return;
+				const bar = beat.voice.bar.index;
+				this.#drag = { beat, bar, range: barRange(bar, bar) };
+				this.selectionRects = this.#rects(this.#drag.range!);
+			},
+			pressMove: (point) => {
+				const beat = beatAt(point);
+				if (beat) this.#dragMove(beat);
+			},
+			pressEnd: (point) => {
+				if (point) {
+					this.#dragEnd(beatAt(point));
+					return;
+				}
+				this.#drag = null;
+				this.#drawSelection();
+			},
+			doubleTap
+		});
+		const at = (touch: Touch): Point => ({ x: touch.clientX, y: touch.clientY });
+		const listeners: [string, (event: TouchEvent) => void, AddEventListenerOptions][] = [
+			[
+				'touchstart',
+				(event) => gestures.start(at(event.touches[0]), event.touches.length),
+				{ passive: true }
+			],
+			[
+				'touchmove',
+				(event) => {
+					if (event.touches.length === 1 && gestures.move(at(event.touches[0]))) {
+						event.preventDefault();
+					}
+				},
+				{ passive: false }
+			],
+			[
+				'touchend',
+				(event) => {
+					if (gestures.end(event.timeStamp)) event.preventDefault();
+				},
+				{ passive: false }
+			],
+			['touchcancel', () => gestures.cancel(), { passive: true }]
+		];
+		// The browser's long-press menu would open over a press.
+		const menu = (event: Event) => {
+			if (gestures.touching) event.preventDefault();
+		};
+		for (const [type, listener, options] of listeners) {
+			element.addEventListener(type, listener as EventListener, options);
+		}
+		element.addEventListener('contextmenu', menu);
+		this.#unsubscribe.push(() => {
+			gestures.cancel();
+			for (const [type, listener] of listeners) {
+				element.removeEventListener(type, listener as EventListener);
+			}
+			element.removeEventListener('contextmenu', menu);
+		});
 	}
 
 	#dragMove(beat: Beat): void {

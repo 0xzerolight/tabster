@@ -12,6 +12,7 @@
 	import DrumLegend from '#lib/components/DrumLegend.svelte';
 	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
 	import Mixer from '#lib/components/Mixer.svelte';
+	import Sheet from '#lib/components/Sheet.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
 	import SpeedControl from '#lib/components/SpeedControl.svelte';
 	import SyncEditor from '#lib/components/SyncEditor.svelte';
@@ -135,6 +136,21 @@
 		paperShade(player?.preferences.paper ?? startPreferences.paper, systemDark.current)
 	);
 	const ZOOMS = [50, 75, 90, 100, 110, 125, 150, 175, 200];
+
+	// A phone, upright or on its side: a short header, the transport along the
+	// bottom (play, stop, loop, speed) and the other controls in a sheet, so the
+	// notation keeps most of the screen. The same query is in the styles below
+	// and in the root layout, which hides the app's header here.
+	const compact = new MediaQuery('(max-width: 640px), (max-height: 500px)');
+	/** The sheet with the controls the compact transport has no room for. */
+	let more = $state(false);
+	const closeMore = () => {
+		more = false;
+		close();
+	};
+	$effect(() => {
+		if (!compact.current) more = false;
+	});
 
 	// `?edit` (where a new blank tab lands) opens the editor once the tab is ready;
 	// set in onMount, before the editor exists.
@@ -381,7 +397,7 @@
 </svelte:head>
 
 <div
-	class="player"
+	class={['player', compact.current && 'compact']}
 	data-status={player?.status.phase ?? 'loading'}
 	data-audio={player?.status.audio ?? 'loading'}
 	data-playback={player?.status.playback ?? 'stopped'}
@@ -442,7 +458,9 @@
 				<p class="muted artist">{tab.artist}</p>
 			{/if}
 		</div>
-		{@render extras?.()}
+		{#if !compact.current}
+			{@render extras?.()}
+		{/if}
 		{#if player}
 			<div class="controls">
 				<TrackPicker
@@ -451,106 +469,11 @@
 					ontoggle={() => toggle('tracks')}
 					onclose={close}
 				/>
-				{#if player.tracks[player.state.track]?.isPercussion}
-					<DrumLegend
-						{player}
-						open={panel === 'legend'}
-						ontoggle={() => toggle('legend')}
-						onclose={close}
-					/>
+				{#if !compact.current}
+					{@render drumLegend(player)}
+					{@render viewControls(player)}
+					{@render tabControls(player)}
 				{/if}
-				<div class="segmented" role="group" aria-label="Notation">
-					{#each ['tab', 'score', 'both'] as const as notation (notation)}
-						<button
-							type="button"
-							aria-pressed={player.state.notation === notation}
-							title={notation === 'both'
-								? 'Tab and sheet'
-								: `${NOTATION_LABELS[notation]} (${keyLabel('notation')})`}
-							onclick={() => player?.setNotation(notation)}
-						>
-							{NOTATION_LABELS[notation]}
-						</button>
-					{/each}
-				</div>
-				<ChordsMenu
-					{player}
-					view={chordsView}
-					viewDisabled={player.status.phase !== 'ready' || (session?.open ?? false)}
-					onview={() => (chordsView = !chordsView)}
-					open={panel === 'chords'}
-					ontoggle={() => toggle('chords')}
-					onclose={close}
-				/>
-				<select
-					aria-label="Layout"
-					value={player.preferences.layout}
-					onchange={(event) => player?.setLayout(event.currentTarget.value as Layout)}
-				>
-					{#each LAYOUTS as layout (layout)}
-						<option value={layout}>{LAYOUT_LABELS[layout]}</option>
-					{/each}
-				</select>
-				<select
-					aria-label="Zoom"
-					value={player.preferences.zoom}
-					onchange={(event) => player?.setZoom(Number(event.currentTarget.value))}
-				>
-					{#each ZOOMS as zoom (zoom)}
-						<option value={zoom}>{zoom}%</option>
-					{/each}
-				</select>
-				<select
-					aria-label="Paper"
-					title="The notation's paper (print is always light)"
-					value={player.preferences.paper}
-					onchange={(event) => player?.setPaper(event.currentTarget.value as Paper)}
-				>
-					{#each PAPERS as paper (paper)}
-						<option value={paper}>Paper: {PAPER_LABELS[paper]}</option>
-					{/each}
-				</select>
-				{#if owner}
-					<button
-						type="button"
-						aria-pressed={session?.open ?? false}
-						title={`Tab editor (${keyLabel('editor')})`}
-						disabled={!session || player.status.phase !== 'ready' || session.loading}
-						onclick={() => session?.toggle()}
-					>
-						Edit
-					</button>
-				{/if}
-				<button
-					type="button"
-					title={chordsView
-						? `Print the chords (${keyLabel('print')})`
-						: `Print (${keyLabel('print')})`}
-					disabled={player.status.phase !== 'ready'}
-					onclick={() => player && print(player)}
-				>
-					Print
-				</button>
-				{#if owner}
-					<a
-						class="button"
-						href={resolve('/tab/[id]/revisions', { id: String(tab.id) })}
-						title="Every revision of this tab: compare, restore, download, delete"
-					>
-						Revisions
-					</a>
-					<a class="button" href={tunerHref} title="Tune to this track’s strings">Tuner</a>
-				{/if}
-				<DownloadMenu
-					{player}
-					title={tab.title}
-					artist={tab.artist}
-					originalHref={fileHref}
-					originalExtension={extension}
-					open={panel === 'download'}
-					ontoggle={() => toggle('download')}
-					onclose={close}
-				/>
 			</div>
 		{/if}
 	</header>
@@ -582,6 +505,7 @@
 			ontoggle={toggle}
 			onclose={close}
 			onsaved={() => void invalidateAll()}
+			compact={compact.current}
 		/>
 	{:else if session?.hasDraft || session?.error}
 		<p class="draft-notice" role="status">
@@ -676,152 +600,356 @@
 	</div>
 
 	<footer class="bar transport opens-up">
-		{#if player}
-			<button
-				type="button"
-				class="primary play"
-				title={`Play or pause (${keyLabel('playPause')})`}
-				disabled={player.status.audio !== 'ready'}
-				onclick={() => player?.playPause()}
-			>
-				{player.status.playback === 'playing' ? 'Pause' : 'Play'}
-			</button>
-			<button
-				type="button"
-				disabled={player.status.audio !== 'ready'}
-				onclick={() => player?.stop()}
-			>
-				Stop
-			</button>
-			<p class="position" aria-label="Position">
-				<span>{minutes(player.status.time)} / {minutes(player.status.endTime)}</span>
-				<span class="muted">
-					Bar {Math.min(player.status.bar + 1, player.status.barCount)} / {player.status.barCount}
-				</span>
-			</p>
-			<SourcePicker
-				{player}
-				open={panel === 'source'}
-				ontoggle={() => toggle('source')}
-				onclose={close}
-				onmanage={owner ? () => (managing = true) : undefined}
-			/>
-			{#if owner && player.syncSource && !session?.open}
-				<button
-					type="button"
-					aria-pressed={syncing}
-					title="Sync this audio with the tab"
-					onclick={() => (syncing = !syncing)}
-				>
-					Sync
-				</button>
-			{/if}
-			{#if player.status.audio === 'loading'}
-				<span class="muted audio" role="status">
-					{#if player.onSynth}
-						Loading sounds… {Math.round(player.status.soundFont * 100)}%
-					{:else}
-						Loading the audio…
-					{/if}
-				</span>
-			{:else if player.status.audio === 'error'}
-				<span class="audio failure" role="alert">{player.status.error}</span>
-			{/if}
-			<div class="controls">
-				<button
-					type="button"
-					aria-pressed={player.looping}
-					title={`Loop (${keyLabel('loop')}); drag across bars to select them`}
-					onclick={() => player?.setLooping(!player.looping)}
-				>
-					Loop
-				</button>
-				{#if player.selection}
-					<span class="selected">
-						Bars {player.selection.start + 1}–{player.selection.end + 1}
-						<button
-							type="button"
-							class="clear"
-							aria-label="Clear the selection"
-							title={`Clear the selection (${keyLabel('close')})`}
-							onclick={() => player?.select(null)}
-						>
-							×
-						</button>
-					</span>
-				{/if}
+		{#if player && compact.current}
+			<div class="readout">
+				{@render position(player)}
+				{@render selected(player)}
+				{@render audioStatus(player)}
+			</div>
+			<div class="buttons">
+				{@render transport(player)}
+				{@render loop(player)}
 				<SpeedControl
 					{player}
 					open={panel === 'speed'}
 					ontoggle={() => toggle('speed')}
 					onclose={close}
 				/>
-				{#if !player.onSynth}
-					<label class="volume">
-						Volume
-						<input
-							type="range"
-							aria-label="Audio volume"
-							min={VOLUME_LIMITS.min}
-							max={VOLUME_LIMITS.max}
-							value={player.preferences.audioVolume}
-							oninput={(event) => player?.setAudioVolume(Number(event.currentTarget.value))}
-						/>
-					</label>
-					<span class="muted synth-only">Pitch, count-in, metronome and mixer: synth only</span>
-				{/if}
-				<div class="pitch" role="group" aria-label="Pitch">
-					<button
-						type="button"
-						aria-label="Pitch down"
-						title="Pitch down a semitone"
-						disabled={!player.onSynth || player.state.pitch <= PITCH_LIMITS.min}
-						onclick={() => player?.setPitch(player.state.pitch - 1)}
-					>
-						−
-					</button>
-					<output aria-label="Pitch shift" title="Pitch shift in semitones">
-						{player.state.pitch > 0 ? '+' : ''}{player.state.pitch}
-					</output>
-					<button
-						type="button"
-						aria-label="Pitch up"
-						title="Pitch up a semitone"
-						disabled={!player.onSynth || player.state.pitch >= PITCH_LIMITS.max}
-						onclick={() => player?.setPitch(player.state.pitch + 1)}
-					>
-						+
-					</button>
-				</div>
 				<button
 					type="button"
-					aria-pressed={player.preferences.countIn}
-					title={`Count-in (${keyLabel('countIn')})`}
-					disabled={!player.onSynth}
-					onclick={() => player?.setCountIn(!player.preferences.countIn)}
+					aria-haspopup="dialog"
+					title="Sound, view and tab controls"
+					onclick={() => {
+						close();
+						more = true;
+					}}
 				>
-					Count-in
+					More
 				</button>
-				<button
-					type="button"
-					aria-pressed={player.preferences.metronome}
-					title={`Metronome (${keyLabel('metronome')})`}
-					disabled={!player.onSynth}
-					onclick={() => player?.setMetronome(!player.preferences.metronome)}
-				>
-					Metronome
-				</button>
-				<Mixer
+			</div>
+		{:else if player}
+			{@render transport(player)}
+			{@render position(player)}
+			{@render soundSource(player)}
+			{@render audioStatus(player)}
+			<div class="controls">
+				{@render loop(player)}
+				{@render selected(player)}
+				<SpeedControl
 					{player}
-					open={panel === 'mixer' && player.onSynth}
-					ontoggle={() => toggle('mixer')}
+					open={panel === 'speed'}
+					ontoggle={() => toggle('speed')}
 					onclose={close}
-					disabled={!player.onSynth}
 				/>
+				{@render practiceControls(player)}
 			</div>
 		{/if}
 	</footer>
 </div>
+
+{#if more && player}
+	<Sheet title="Player controls" onclose={closeMore}>
+		<section aria-label="Sound">
+			<h3>Sound</h3>
+			<div class="controls">
+				{@render soundSource(player)}
+				{@render practiceControls(player)}
+			</div>
+		</section>
+		<section aria-label="View">
+			<h3>View</h3>
+			<div class="controls">
+				{@render viewControls(player)}
+				{@render drumLegend(player)}
+			</div>
+		</section>
+		<section aria-label="This tab">
+			<h3>This tab</h3>
+			{@render extras?.()}
+			<div class="controls">
+				{@render tabControls(player)}
+			</div>
+		</section>
+	</Sheet>
+{/if}
+
+{#snippet transport(current: TabPlayer)}
+	<button
+		type="button"
+		class="primary play"
+		title={`Play or pause (${keyLabel('playPause')})`}
+		disabled={current.status.audio !== 'ready'}
+		onclick={() => current.playPause()}
+	>
+		{current.status.playback === 'playing' ? 'Pause' : 'Play'}
+	</button>
+	<button type="button" disabled={current.status.audio !== 'ready'} onclick={() => current.stop()}>
+		Stop
+	</button>
+{/snippet}
+
+{#snippet position(current: TabPlayer)}
+	<p class="position" aria-label="Position">
+		<span>{minutes(current.status.time)} / {minutes(current.status.endTime)}</span>
+		<span class="muted">
+			Bar {Math.min(current.status.bar + 1, current.status.barCount)} / {current.status.barCount}
+		</span>
+	</p>
+{/snippet}
+
+{#snippet audioStatus(current: TabPlayer)}
+	{#if current.status.audio === 'loading'}
+		<span class="muted audio" role="status">
+			{#if current.onSynth}
+				Loading sounds… {Math.round(current.status.soundFont * 100)}%
+			{:else}
+				Loading the audio…
+			{/if}
+		</span>
+	{:else if current.status.audio === 'error'}
+		<span class="audio failure" role="alert">{current.status.error}</span>
+	{/if}
+{/snippet}
+
+{#snippet loop(current: TabPlayer)}
+	<button
+		type="button"
+		aria-pressed={current.looping}
+		title={compact.current
+			? 'Loop; hold a bar, then drag, to select bars'
+			: `Loop (${keyLabel('loop')}); drag across bars to select them`}
+		onclick={() => current.setLooping(!current.looping)}
+	>
+		Loop
+	</button>
+{/snippet}
+
+{#snippet selected(current: TabPlayer)}
+	{#if current.selection}
+		<span class="selected">
+			Bars {current.selection.start + 1}–{current.selection.end + 1}
+			<button
+				type="button"
+				class="clear"
+				aria-label="Clear the selection"
+				title={`Clear the selection (${keyLabel('close')})`}
+				onclick={() => current.select(null)}
+			>
+				×
+			</button>
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet drumLegend(current: TabPlayer)}
+	{#if current.tracks[current.state.track]?.isPercussion}
+		<DrumLegend
+			player={current}
+			open={panel === 'legend'}
+			ontoggle={() => toggle('legend')}
+			onclose={close}
+		/>
+	{/if}
+{/snippet}
+
+<!-- How the notation looks: notation, chords, layout, zoom, paper. -->
+{#snippet viewControls(current: TabPlayer)}
+	<div class="segmented" role="group" aria-label="Notation">
+		{#each ['tab', 'score', 'both'] as const as notation (notation)}
+			<button
+				type="button"
+				aria-pressed={current.state.notation === notation}
+				title={notation === 'both'
+					? 'Tab and sheet'
+					: `${NOTATION_LABELS[notation]} (${keyLabel('notation')})`}
+				onclick={() => current.setNotation(notation)}
+			>
+				{NOTATION_LABELS[notation]}
+			</button>
+		{/each}
+	</div>
+	<ChordsMenu
+		player={current}
+		view={chordsView}
+		viewDisabled={current.status.phase !== 'ready' || (session?.open ?? false)}
+		onview={() => (chordsView = !chordsView)}
+		open={panel === 'chords'}
+		ontoggle={() => toggle('chords')}
+		onclose={close}
+	/>
+	<select
+		aria-label="Layout"
+		value={current.preferences.layout}
+		onchange={(event) => current.setLayout(event.currentTarget.value as Layout)}
+	>
+		{#each LAYOUTS as layout (layout)}
+			<option value={layout}>{LAYOUT_LABELS[layout]}</option>
+		{/each}
+	</select>
+	<select
+		aria-label="Zoom"
+		value={current.preferences.zoom}
+		onchange={(event) => current.setZoom(Number(event.currentTarget.value))}
+	>
+		{#each ZOOMS as zoom (zoom)}
+			<option value={zoom}>{zoom}%</option>
+		{/each}
+	</select>
+	<select
+		aria-label="Paper"
+		title="The notation's paper (print is always light)"
+		value={current.preferences.paper}
+		onchange={(event) => current.setPaper(event.currentTarget.value as Paper)}
+	>
+		{#each PAPERS as paper (paper)}
+			<option value={paper}>Paper: {PAPER_LABELS[paper]}</option>
+		{/each}
+	</select>
+{/snippet}
+
+<!-- What to do with the tab: edit, print, revisions, tuner, downloads. -->
+{#snippet tabControls(current: TabPlayer)}
+	{#if owner}
+		<button
+			type="button"
+			aria-pressed={session?.open ?? false}
+			title={`Tab editor (${keyLabel('editor')})`}
+			disabled={!session || current.status.phase !== 'ready' || session.loading}
+			onclick={() => {
+				closeMore();
+				void session?.toggle();
+			}}
+		>
+			Edit
+		</button>
+	{/if}
+	<button
+		type="button"
+		title={chordsView ? `Print the chords (${keyLabel('print')})` : `Print (${keyLabel('print')})`}
+		disabled={current.status.phase !== 'ready'}
+		onclick={() => {
+			closeMore();
+			print(current);
+		}}
+	>
+		Print
+	</button>
+	{#if owner}
+		<a
+			class="button"
+			href={resolve('/tab/[id]/revisions', { id: String(tab.id) })}
+			title="Every revision of this tab: compare, restore, download, delete"
+		>
+			Revisions
+		</a>
+		<a class="button" href={tunerHref} title="Tune to this track’s strings">Tuner</a>
+	{/if}
+	<DownloadMenu
+		player={current}
+		title={tab.title}
+		artist={tab.artist}
+		originalHref={fileHref}
+		originalExtension={extension}
+		open={panel === 'download'}
+		ontoggle={() => toggle('download')}
+		onclose={close}
+	/>
+{/snippet}
+
+<!-- What plays: the synth, the file's audio or attached audio, and its sync. -->
+{#snippet soundSource(current: TabPlayer)}
+	<SourcePicker
+		player={current}
+		open={panel === 'source'}
+		ontoggle={() => toggle('source')}
+		onclose={close}
+		onmanage={owner
+			? () => {
+					closeMore();
+					managing = true;
+				}
+			: undefined}
+	/>
+	{#if owner && current.syncSource && !session?.open}
+		<button
+			type="button"
+			aria-pressed={syncing}
+			title="Sync this audio with the tab"
+			onclick={() => {
+				closeMore();
+				syncing = !syncing;
+			}}
+		>
+			Sync
+		</button>
+	{/if}
+{/snippet}
+
+<!-- Practice: volume or pitch, count-in, metronome, mixer. -->
+{#snippet practiceControls(current: TabPlayer)}
+	{#if !current.onSynth}
+		<label class="volume">
+			Volume
+			<input
+				type="range"
+				aria-label="Audio volume"
+				min={VOLUME_LIMITS.min}
+				max={VOLUME_LIMITS.max}
+				value={current.preferences.audioVolume}
+				oninput={(event) => current.setAudioVolume(Number(event.currentTarget.value))}
+			/>
+		</label>
+		<span class="muted synth-only">Pitch, count-in, metronome and mixer: synth only</span>
+	{/if}
+	<div class="pitch" role="group" aria-label="Pitch">
+		<button
+			type="button"
+			aria-label="Pitch down"
+			title="Pitch down a semitone"
+			disabled={!current.onSynth || current.state.pitch <= PITCH_LIMITS.min}
+			onclick={() => current.setPitch(current.state.pitch - 1)}
+		>
+			−
+		</button>
+		<output aria-label="Pitch shift" title="Pitch shift in semitones">
+			{current.state.pitch > 0 ? '+' : ''}{current.state.pitch}
+		</output>
+		<button
+			type="button"
+			aria-label="Pitch up"
+			title="Pitch up a semitone"
+			disabled={!current.onSynth || current.state.pitch >= PITCH_LIMITS.max}
+			onclick={() => current.setPitch(current.state.pitch + 1)}
+		>
+			+
+		</button>
+	</div>
+	<button
+		type="button"
+		aria-pressed={current.preferences.countIn}
+		title={`Count-in (${keyLabel('countIn')})`}
+		disabled={!current.onSynth}
+		onclick={() => current.setCountIn(!current.preferences.countIn)}
+	>
+		Count-in
+	</button>
+	<button
+		type="button"
+		aria-pressed={current.preferences.metronome}
+		title={`Metronome (${keyLabel('metronome')})`}
+		disabled={!current.onSynth}
+		onclick={() => current.setMetronome(!current.preferences.metronome)}
+	>
+		Metronome
+	</button>
+	<Mixer
+		player={current}
+		open={panel === 'mixer' && current.onSynth}
+		ontoggle={() => toggle('mixer')}
+		onclose={close}
+		disabled={!current.onSynth}
+	/>
+{/snippet}
 
 {#if managing && owner}
 	<AudioDialog
@@ -943,6 +1071,9 @@
 		position: relative;
 		/* Drags select bars; they must not select text. */
 		user-select: none;
+		/* A long press selects bars (touch.ts): no callout; double taps are the player's, not zoom. */
+		-webkit-touch-callout: none;
+		touch-action: manipulation;
 	}
 
 	.selection > div {
@@ -1118,6 +1249,119 @@
 
 	.pitch button {
 		padding: 0.3rem 0.6rem;
+	}
+
+	/* Compact (a phone, see `compact`): one header row, the transport's main
+	   buttons along the bottom where a thumb reaches, the rest in the sheet. */
+	.compact .top {
+		flex-wrap: nowrap;
+		gap: 0.6rem;
+		padding: 0.3rem 0.75rem;
+	}
+
+	.compact .heading {
+		flex: 1 1 0;
+	}
+
+	.compact h1 {
+		font-size: 1rem;
+	}
+
+	.compact .artist {
+		max-width: 100%;
+		overflow: hidden;
+		font-size: 0.8rem;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.compact .top .controls {
+		flex-wrap: nowrap;
+	}
+
+	.compact .top .controls :global(.name) {
+		max-width: 8rem;
+	}
+
+	.compact .transport {
+		gap: 0.3rem 0.75rem;
+		padding: 0.35rem 0.75rem;
+	}
+
+	.readout {
+		display: flex;
+		flex: 1 1 auto;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.75rem;
+		min-width: 0;
+	}
+
+	.buttons {
+		display: flex;
+		flex: 0 1 auto;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.4rem;
+		margin-left: auto;
+	}
+
+	/* Room for a finger: 44 pixels. */
+	.buttons > button,
+	.buttons > :global(.popover > button) {
+		min-height: 2.75rem;
+	}
+
+	.compact .play {
+		min-width: 4.5rem;
+	}
+
+	/* The video above the notation, or beside it on a phone on its side; never over the transport. */
+	.compact .stage {
+		overflow: hidden;
+	}
+
+	.compact .video {
+		position: static;
+		order: -1;
+		width: 100%;
+		max-width: none;
+		height: auto;
+		min-height: 200px;
+		max-height: 40dvh;
+		aspect-ratio: 16 / 9;
+		border-width: 0 0 1px;
+		border-radius: 0;
+	}
+
+	@media (max-width: 640px) {
+		.buttons {
+			flex-basis: 100%;
+		}
+	}
+
+	@media (min-width: 641px) {
+		.compact .stage {
+			flex-direction: row;
+		}
+
+		.compact .video {
+			order: 1;
+			width: min(45%, 356px);
+			max-height: none;
+			border-width: 0 0 1px 1px;
+		}
+	}
+
+	section {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	section h3 {
+		color: var(--muted);
+		font-size: 0.85rem;
 	}
 
 	/* alphaTab's playback cursor and highlight; its own selection is replaced by .selection. */
