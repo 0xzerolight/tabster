@@ -14,6 +14,9 @@ interface InstallPrompt extends Event {
 /** How often an unreachable server is tried again while the page is open. */
 const RETRY = 15_000;
 
+/** Where this browser remembers that the owner dismissed the plain-http note. */
+const INSECURE_NOTE_KEY = 'tabster:insecure-note-dismissed';
+
 class Connection {
 	/** The browser has a network. */
 	network = $state(true);
@@ -23,6 +26,8 @@ class Connection {
 	offline = $state(false);
 	/** The browser's offer to install the app, while it stands. */
 	install = $state.raw<InstallPrompt | null>(null);
+	/** Not a secure context: say (until dismissed) that offline use and installing need one. */
+	insecureNote = $state(false);
 
 	get online(): boolean {
 		return this.network && this.server;
@@ -53,6 +58,8 @@ class Connection {
 		}, RETRY);
 		cleanups.push(() => clearInterval(retry));
 
+		if (!window.isSecureContext)
+			this.insecureNote = !storage(() => localStorage.getItem(INSECURE_NOTE_KEY));
 		if (window.isSecureContext && 'serviceWorker' in navigator) {
 			const workers = navigator.serviceWorker;
 			const onmessage = (event: MessageEvent<ServiceWorkerNotice>) => {
@@ -87,6 +94,12 @@ class Connection {
 		return () => cleanups.forEach((cleanup) => cleanup());
 	}
 
+	/** Hides the plain-http note for good in this browser. */
+	dismissInsecureNote(): void {
+		this.insecureNote = false;
+		storage(() => localStorage.setItem(INSECURE_NOTE_KEY, '1'));
+	}
+
 	/** Shows the browser's install dialog. */
 	async promptInstall(): Promise<void> {
 		const prompt = this.install;
@@ -97,6 +110,18 @@ class Connection {
 }
 
 export const connection = new Connection();
+
+/**
+ * Runs a step on the browser's storage, which throws where the owner blocked
+ * site data: the note then shows on every visit.
+ */
+function storage<T>(step: () => T): T | null {
+	try {
+		return step();
+	} catch {
+		return null;
+	}
+}
 
 /** The app's own files among fetched resources. */
 function ownFiles(entries: PerformanceEntryList): string[] {

@@ -61,6 +61,19 @@
 					Tuner
 				</a>
 			</nav>
+			{#if connection.insecureNote}
+				<p class="insecure">
+					Offline use and installing need HTTPS or localhost.
+					<button
+						type="button"
+						aria-label="Dismiss the note on offline use"
+						title="Dismiss"
+						onclick={() => connection.dismissInsecureNote()}
+					>
+						×
+					</button>
+				</p>
+			{/if}
 			{#if connection.install}
 				<button
 					type="button"
@@ -142,6 +155,20 @@
 		text-decoration-color: var(--accent);
 		text-decoration-thickness: 2px;
 		text-underline-offset: 0.35em;
+	}
+
+	.insecure {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		margin: 0 0 0 auto;
+		color: var(--muted);
+		font-size: 0.8rem;
+	}
+
+	.insecure button {
+		padding: 0 0.4rem;
+		line-height: 1.3;
 	}
 
 	.install {

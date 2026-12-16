@@ -261,15 +261,40 @@ test('an attached audio file that played once plays offline, answered by ranges'
 	expect(seeked).toEqual({ status: 206, length: 1000 });
 });
 
-test('over plain http at another address there is no offline use and no install', async ({
+test('over plain http at another address there is no offline use and no install, and a note says so', async ({
 	page,
+	request,
 	baseURL
 }) => {
+	const note = page.getByText('Offline use and installing need HTTPS or localhost.');
+	const tab = await upload(request);
 	// tabster.test is mapped to this server (playwright.config.ts): not a secure context.
-	await page.goto(`http://tabster.test:${new URL(baseURL!).port}/`);
+	const insecure = `http://tabster.test:${new URL(baseURL!).port}`;
+	await page.goto(`${insecure}/`);
 	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
 	expect(
 		await page.evaluate(() => ({ secure: isSecureContext, worker: 'serviceWorker' in navigator }))
 	).toEqual({ secure: false, worker: false });
 	await expect(page.getByRole('button', { name: 'Install app' })).toHaveCount(0);
+	await expect(note).toBeVisible();
+
+	// On a phone the player has the whole screen: the note stays out of its way.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(`${insecure}/tab/${tab.id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(note).toBeHidden();
+	await page.setViewportSize({ width: 1280, height: 720 });
+
+	// Dismissed, it stays away.
+	await page.goto(`${insecure}/`);
+	await page.getByRole('button', { name: 'Dismiss the note on offline use' }).click();
+	await expect(note).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+	await expect(note).toHaveCount(0);
+
+	// A secure context (an IP address of this machine) never shows it.
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+	await expect(note).toHaveCount(0);
 });
