@@ -93,7 +93,6 @@
 				{#each columns as column (column.sort)}
 					{@render header(column.sort, column.label, column.wide)}
 				{/each}
-				<th class="wide">Tracks</th>
 				<th class="wide">Tuning</th>
 				<th class="wide">Difficulty</th>
 				{@render header('added', 'Added', true)}
@@ -122,10 +121,6 @@
 						{#if item.artist}
 							<a class="artist" href={artistHref(item.artist)}>{item.artist}</a>
 						{/if}
-					</td>
-					<td class="wide tracks">
-						<span class="badge" title="{item.trackCount} tracks">{item.trackCount}</span>
-						{item.instruments.join(', ')}
 					</td>
 					<td class="wide">{item.tuning ?? '–'}</td>
 					<td class="wide">{item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : '–'}</td>
@@ -225,10 +220,6 @@
 	.artist:hover {
 		color: var(--accent);
 		text-decoration: none;
-	}
-
-	.tracks .badge {
-		margin-right: 0.25rem;
 	}
 
 	.added {

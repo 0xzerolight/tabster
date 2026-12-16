@@ -57,7 +57,6 @@ test('uploads files through the page, lists them and searches them', async ({ pa
 
 	const ode = rows(page).filter({ hasText: `Ode to Joy ${token}` });
 	await expect(ode).toContainText('Ludwig van Beethoven');
-	await expect(ode).toContainText('Guitar, Bass, Drums');
 	await expect(ode).toContainText('E Standard');
 	await expect(rows(page).filter({ hasText: `Scarborough Fair ${token}` })).toContainText('DADGAD');
 
