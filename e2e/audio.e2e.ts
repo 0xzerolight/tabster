@@ -421,7 +421,7 @@ test('a share link offers the attached audio, from the share link only', async (
 	expect(requested.filter((path) => path.startsWith('/api/'))).toEqual([]);
 	expect(
 		requested.filter(
-			(path) => !/^\/(_app|font|soundfont)\//.test(path) && !path.startsWith(`/s/${token}`)
+			(path) => !/^\/(_app|font|sounds)\//.test(path) && !path.startsWith(`/s/${token}`)
 		)
 	).toEqual([]);
 	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toEqual(stateBefore);

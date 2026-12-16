@@ -380,7 +380,7 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(shared.locator('html')).toHaveAttribute('data-accent', 'green');
 	expect(requested.filter((path) => path.startsWith('/api/'))).toEqual([]);
 	expect(
-		requested.filter((path) => !/^\/(_app|font|soundfont)\//.test(path) && !path.startsWith(prefix))
+		requested.filter((path) => !/^\/(_app|font|sounds)\//.test(path) && !path.startsWith(prefix))
 	).toEqual([]);
 	expect(await (await request.get(`/api/tabs/${ode.id}/state`)).json()).toEqual(stateBefore);
 	expect(await (await request.get('/api/preferences/player')).json()).toEqual(preferencesBefore);

@@ -2,11 +2,12 @@
 // server, for the pages and tabs opened on this device. The rules are in
 // #lib/offline/strategy.ts; this file applies them to the Cache API.
 //
-// Caches: `build-<version>` holds this version's build files, font, SoundFont
-// and icons (stored at install); `pages-<version>` the HTML and page data,
-// which belong to the build that rendered them; `data` the API's answers and
-// tab files, and `media` full copies of attached audio files that played,
-// both kept across versions. Writes are never queued: offline, they fail.
+// Caches: `build-<version>` holds this version's build files, font and icons
+// (stored at install); `pages-<version>` the HTML and page data, which belong
+// to the build that rendered them; `sounds` the SoundFont, stored at install
+// and kept while its name stays; `data` the API's answers and tab files, and
+// `media` full copies of attached audio files that played, both kept across
+// versions. Writes are never queued: offline, they fail.
 // Deleting a tab, an attached audio or a share drops the copies it made stale.
 
 import { self } from '$app/service-worker';
@@ -26,15 +27,23 @@ import {
 	type Removal
 } from '#lib/offline/strategy.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
+import { SOUNDFONT } from '#lib/player/sound-set.js';
 
 const BUILD = `build-${version}`;
 const PAGES = `pages-${version}`;
+const SOUNDS = 'sounds';
 const DATA = 'data';
 const MEDIA = 'media';
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(
-		caches.open(BUILD).then((cache) => cache.addAll(precacheList(immutable, assets)))
+		Promise.all([
+			caches.open(BUILD).then((cache) => cache.addAll(precacheList(immutable, assets))),
+			// Tens of megabytes: fetched again only when a new version changed it.
+			caches
+				.open(SOUNDS)
+				.then(async (cache) => (await cache.match(SOUNDFONT)) ?? cache.add(SOUNDFONT))
+		])
 	);
 });
 
@@ -45,6 +54,10 @@ self.addEventListener('activate', (event) => {
 				if (/^(build|pages)-/.test(name) && name !== BUILD && name !== PAGES) {
 					await caches.delete(name);
 				}
+			}
+			const sounds = await caches.open(SOUNDS);
+			for (const request of await sounds.keys()) {
+				if (new URL(request.url).pathname !== SOUNDFONT) await sounds.delete(request);
 			}
 			// The page that installed the worker is served by it from now on.
 			await self.clients.claim();
@@ -63,7 +76,10 @@ self.addEventListener('fetch', (event) => {
 	switch (strategyFor(url, request.method, self.location.origin)) {
 		case 'immutable':
 		case 'static':
-			event.respondWith(cacheFirst(request));
+			event.respondWith(cacheFirst(BUILD, request));
+			break;
+		case 'sounds':
+			event.respondWith(cacheFirst(SOUNDS, request));
 			break;
 		case 'network':
 			event.respondWith(fromNetwork(request, url));
@@ -81,8 +97,8 @@ self.addEventListener('message', (event) => {
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
 });
 
-async function cacheFirst(request: Request): Promise<Response> {
-	const cache = await caches.open(BUILD);
+async function cacheFirst(name: string, request: Request): Promise<Response> {
+	const cache = await caches.open(name);
 	const stored = await cache.match(request);
 	if (stored) return stored;
 	const response = await fetch(request);

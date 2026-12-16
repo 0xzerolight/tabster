@@ -1,0 +1,152 @@
+{
+	"base": "generaluser",
+	"melodic": [
+		{
+			"source": "nylon",
+			"programs": [24],
+			"name": "Nylon Guitar",
+			"keys": [28, 108],
+			"tail": 6,
+			"layers": 2
+		},
+		{
+			"source": "steel",
+			"programs": [25],
+			"name": "Steel Guitar",
+			"keys": [28, 108],
+			"tail": 6,
+			"layers": 2
+		},
+		{
+			"source": "fsbs-jazz",
+			"programs": [26],
+			"name": "Jazz Guitar",
+			"keys": [28, 108],
+			"tail": 6,
+			"layers": 2
+		},
+		{
+			"source": "fsbs-clean",
+			"programs": [27],
+			"name": "Clean Guitar",
+			"keys": [28, 108],
+			"tail": 6,
+			"layers": 2
+		},
+		{
+			"source": "fsbs-dist1",
+			"programs": [29],
+			"name": "Overdrive Guitar",
+			"keys": [28, 108],
+			"tail": 5,
+			"layers": 2
+		},
+		{
+			"source": "fsbs-dist2",
+			"programs": [30],
+			"name": "Distortion Guitar",
+			"keys": [28, 108],
+			"tail": 5,
+			"layers": 2
+		},
+		{
+			"source": "bass-finger",
+			"programs": [33],
+			"name": "Finger Bass",
+			"keys": [21, 76],
+			"tail": 5,
+			"layers": 1
+		},
+		{
+			"source": "bass-pick",
+			"programs": [34],
+			"name": "Pick Bass",
+			"keys": [21, 76],
+			"tail": 5,
+			"layers": 1
+		}
+	],
+	"drums": {
+		"source": "muldjord",
+		"tail": 2.5,
+		"layers": 5,
+		"keys": {
+			"35": {
+				"from": 49
+			},
+			"36": {
+				"from": 48
+			},
+			"38": {
+				"from": 50
+			},
+			"40": {
+				"from": 51
+			},
+			"41": {
+				"from": 64,
+				"tune": -2
+			},
+			"43": {
+				"from": 64
+			},
+			"45": {
+				"from": 63
+			},
+			"47": {
+				"from": 62
+			},
+			"48": {
+				"from": 61,
+				"tune": -2
+			},
+			"50": {
+				"from": 61
+			},
+			"42": {
+				"from": 52,
+				"tail": 1
+			},
+			"44": {
+				"from": 52,
+				"tail": 0.6
+			},
+			"46": {
+				"from": 53,
+				"tail": 3
+			},
+			"49": {
+				"from": 58,
+				"tail": 4
+			},
+			"57": {
+				"from": 59,
+				"tail": 4
+			},
+			"52": {
+				"from": 60,
+				"tail": 4
+			},
+			"55": {
+				"from": 59,
+				"tune": 5,
+				"tail": 2
+			},
+			"51": {
+				"from": 54,
+				"tail": 4
+			},
+			"53": {
+				"from": 55,
+				"tail": 4
+			},
+			"59": {
+				"from": 56,
+				"tail": 4
+			}
+		},
+		"chokes": [[42, 44, 46]]
+	},
+	"quality": 5,
+	"loudness": -20
+}

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 test('the production build serves the app and its health check', async ({ page, request }) => {
 	await page.goto('/');
@@ -11,7 +12,7 @@ test('the production build serves the app and its health check', async ({ page, 
 });
 
 test('the build ships the notation font and the SoundFont alphaTab needs', async ({ request }) => {
-	for (const path of ['/font/Bravura.woff2', '/soundfont/sonivox.sf2']) {
+	for (const path of ['/font/Bravura.woff2', SOUNDFONT]) {
 		const response = await request.get(path);
 		expect(response.status(), path).toBe(200);
 		expect((await response.body()).byteLength, path).toBeGreaterThan(100_000);

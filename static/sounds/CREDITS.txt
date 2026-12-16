@@ -1,0 +1,74 @@
+Tabster's sounds
+================
+
+tabster-0f6be4ae.sf3 is Tabster's SoundFont. scripts/sounds/build.ts builds it
+from the sound banks below, following scripts/sounds/tabster.json: their
+samples are cut shorter, mixed to mono and re-encoded as Ogg Vorbis, and their
+levels and filter settings are changed.
+
+GeneralUser GS 2.0.3
+  By S. Christian Collins
+  Licence: GeneralUser GS License v2.0, https://github.com/mrbumpy409/GeneralUser-GS/blob/97049183643d5fc5a9322a69c5b09efb667c6c3a/documentation/LICENSE.txt
+  From https://www.schristiancollins.com/generaluser
+  Plays: every other instrument and drum
+
+FreePats Spanish Classical Guitar (2019-06-18)
+  By FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Guitar/acoustic-guitar.html
+  Plays: Nylon Guitar
+
+FreePats FSS Steel-String Acoustic Guitar (2020-05-21)
+  By Gary Campion (FlameStudios), modified for the FreePats project
+  Licence: GPL-3.0-or-later with the FreePats special exception, https://www.gnu.org/licenses/gpl-3.0.html
+  The licence's text: LICENCE-steel.txt
+  From https://freepats.zenvoid.org/Guitar/steel-acoustic-guitar.html
+  Plays: Steel Guitar
+  Copyright 2008 Gary Campion. Modified 2016-2020 by roberto@zenvoid.org for
+  the FreePats project, and by the build script of Tabster. The FreePats
+  special exception is extended to this version of the sounds: a composition
+  that uses them and mixes them into itself is not, because of them alone,
+  covered by the GNU General Public License. Their source is the original
+  sound bank above and scripts/sounds/build.ts in the source code of Tabster.
+
+FreePats Electric Guitar FSBS Clean #2 Jazz (2026-08-07)
+  By FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+  Plays: Jazz Guitar
+
+FreePats Electric Guitar FSBS Clean #1 (2026-08-07)
+  By FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+  Plays: Clean Guitar
+
+FreePats Electric Guitar FSBS Distorted #1 (2022-09-11)
+  By FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/ElectricGuitar/distorted-electric-guitar.html
+  Plays: Overdrive Guitar
+
+FreePats Electric Guitar FSBS Distorted #2 (2022-09-11)
+  By FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/ElectricGuitar/distorted-electric-guitar.html
+  Plays: Distortion Guitar
+
+FreePats Finger Bass YR (2019-09-30)
+  By Andrea Biasior, edited for the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/ElectricGuitar/clean-electric-bass.html
+  Plays: Finger Bass
+
+FreePats Picked Bass YR (2019-09-30)
+  By Andrea Biasior, edited for the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/ElectricGuitar/clean-electric-bass.html
+  Plays: Pick Bass
+
+MuldjordKit, FreePats version (2020-10-18)
+  By Lars Muldjord; stereo version by the FreePats project
+  Licence: CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/
+  From https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html
+  Plays: the standard kit's keys 35, 36, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 55, 57, 59

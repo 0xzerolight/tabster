@@ -47,6 +47,7 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
+import { SOUNDFONT } from './sound-set';
 import { TouchGestures, type Point } from './touch';
 import {
 	audioKey,
@@ -77,9 +78,8 @@ import {
 export type Score = alphaTab.model.Score;
 export type Beat = alphaTab.model.Beat;
 
-/** Where alphaTab loads its music font and SoundFont from (copied there by its Vite plugin). */
+/** Where alphaTab loads its music font from (copied there by its Vite plugin). */
 export const FONT_DIRECTORY = '/font/';
-export const SOUNDFONT = '/soundfont/sonivox.sf2';
 
 /** The room around the notation, sideways and above and below: it runs nearly edge to edge. */
 const NOTATION_PADDING = [20, 16];

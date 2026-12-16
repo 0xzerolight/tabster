@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 // Offline use against the production build, with the service worker the
 // other browser tests block. A tab opened once opens and plays without a
@@ -103,7 +104,7 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 					`/tab/${tab.id}`,
 					`/api/tabs/${tab.id}/file`,
 					'/font/Bravura.woff2',
-					'/soundfont/sonivox.sf2'
+					SOUNDFONT
 				]),
 			{ timeout: 20_000 }
 		)

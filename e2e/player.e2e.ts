@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Download, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 // The player page against the production build. Each test uploads its own
 // copy of a fixture (its title tagged with a token) and starts from the
@@ -198,7 +199,7 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 	const tab = await upload(request, 'ode-to-joy');
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
-	await page.route('**/soundfont/sonivox.sf2', async (route) => {
+	await page.route(`**${SOUNDFONT}`, async (route) => {
 		await held;
 		await route.continue();
 	});

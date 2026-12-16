@@ -82,7 +82,7 @@
 		</div>
 		<p class="hint">
 			Behind a reverse proxy, exposing <code>/s/</code> with <code>/_app/</code>,
-			<code>/font/</code> and <code>/soundfont/</code> is enough for the link to work.
+			<code>/font/</code> and <code>/sounds/</code> is enough for the link to work.
 		</p>
 	{:else}
 		<p>

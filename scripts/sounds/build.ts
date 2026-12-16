@@ -1,9 +1,15 @@
 // Builds Tabster's SoundFont from the banks in sources.json, following a
-// recipe (see tabster.json): a General MIDI base bank whose guitars, basses
-// and drum kit are replaced by multisampled ones, trimmed to fit a browser's
-// memory and written as one SF3.
+// recipe (tabster.json is the app's): a General MIDI base bank whose guitars,
+// basses and drum kit are replaced by multisampled ones, trimmed to fit a
+// browser's memory and written as one SF3.
 //
-//   node scripts/sounds/run.js build <recipe.json> <out.sf3>
+//   node scripts/sounds/run.js build                       the app's sounds
+//   node scripts/sounds/run.js build <recipe.json> <out.sf3>   a candidate
+//
+// The app's sounds go to static/sounds/ (the SoundFont, named after its
+// content, with the credits and licences its banks ask for) and
+// src/lib/player/sound-set.ts (its URL). The same recipe and tools give the
+// same bytes, so a rebuild only changes the file when the sounds change.
 //
 // Run by hand, never by the build: it downloads to .sounds-cache/ and needs
 // 7z, tar and ffmpeg (with libvorbis) on the PATH.
@@ -14,7 +20,7 @@
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { renderAudio } from './listen.ts';
@@ -45,11 +51,16 @@ export interface Source {
 	name: string;
 	author: string;
 	licence: string;
+	licenceUrl: string;
 	homepage: string;
 	url: string;
 	sha256: string;
 	/** The SoundFont inside the downloaded archive; absent when the download is the SoundFont. */
 	file?: string;
+	/** A licence text inside the archive that must go with the sounds. */
+	licenceFile?: string;
+	/** What else the credits must say about the bank (copyright, licence terms). */
+	notice?: string;
 }
 
 export const SOURCES = JSON.parse(
@@ -121,8 +132,11 @@ const REBUILT = new Set([G.pan, G.keyRange, G.velRange, G.velocity, G.instrument
 
 // --- Sources -----------------------------------------------------------------
 
-/** Downloads (once, checked against its SHA-256) and unpacks a source; returns its SoundFont's path. */
-export async function sourceFile(id: string): Promise<string> {
+/**
+ * Downloads (once, checked against its SHA-256) and unpacks a source; returns
+ * the path of a file inside it, its SoundFont unless told otherwise.
+ */
+export async function sourceFile(id: string, inside = SOURCES[id]?.file): Promise<string> {
 	const source = SOURCES[id];
 	if (!source) throw new Error(`Unknown source "${id}"`);
 	const downloads = path.join(CACHE, 'downloads');
@@ -140,19 +154,19 @@ export async function sourceFile(id: string): Promise<string> {
 	const hash = createHash('sha256').update(readFileSync(download)).digest('hex');
 	if (hash !== source.sha256)
 		throw new Error(`${download}: SHA-256 ${hash}, expected ${source.sha256}`);
-	if (!source.file) return download;
+	if (!inside) return download;
 
 	const unpacked = path.join(
 		CACHE,
 		'unpacked',
 		path.basename(download).replace(/\.(7z|tar\.xz)$/, '')
 	);
-	const file = path.join(unpacked, source.file);
+	const file = path.join(unpacked, inside);
 	if (!existsSync(file)) {
 		mkdirSync(unpacked, { recursive: true });
 		if (download.endsWith('.7z')) await run('7z', ['x', '-y', `-o${unpacked}`, download]);
 		else await run('tar', ['-xJf', download, '-C', unpacked]);
-		if (!existsSync(file)) throw new Error(`${source.file} is not in ${download}`);
+		if (!existsSync(file)) throw new Error(`${inside} is not in ${download}`);
 	}
 	return file;
 }
@@ -627,6 +641,11 @@ async function compress(bank: BasicSoundBank, quality: number): Promise<void> {
 				'libvorbis',
 				'-q:a',
 				String(quality),
+				// Fixed stream serial numbers and tags, for the same bytes every time.
+				'-fflags',
+				'+bitexact',
+				'-flags:a',
+				'+bitexact',
 				ogg
 			]);
 			sample.setRawData(new Uint8Array(readFileSync(ogg)), audio.length);
@@ -756,17 +775,111 @@ export async function build(recipe: Recipe): Promise<BasicSoundBank> {
 	console.log(`Levelling to ${recipe.loudness} LUFS`);
 	level(bank, recipe.loudness, kitZones, baseKit);
 	bank.soundBankInfo.name = 'Tabster';
+	// A fixed date, for the same bytes every time.
+	bank.soundBankInfo.creationDate = new Date(0);
 	return bank;
 }
 
-/** node scripts/sounds/run.js build <recipe.json> <out.sf3> */
+// --- Installing --------------------------------------------------------------
+
+const SOUNDS = path.join(ROOT, 'static/sounds');
+const SOUND_SET = path.join(ROOT, 'src/lib/player/sound-set.ts');
+
+/** The sources a recipe takes sounds from, the base first. */
+function usedSources(recipe: Recipe): string[] {
+	const ids = [recipe.base, ...recipe.melodic.map((part) => part.source)];
+	if (recipe.drums) ids.push(recipe.drums.source);
+	return [...new Set(ids)];
+}
+
+/** The credits each bank's licence asks for: who made it, under which licence, what was changed. */
+function credits(recipe: Recipe, name: string): string {
+	const plays = new Map<string, string[]>([[recipe.base, ['every other instrument and drum']]]);
+	for (const part of recipe.melodic) {
+		plays.set(part.source, [...(plays.get(part.source) ?? []), part.name]);
+	}
+	if (recipe.drums) {
+		const keys = Object.keys(recipe.drums.keys)
+			.map(Number)
+			.sort((a, b) => a - b);
+		plays.set(recipe.drums.source, [
+			...(plays.get(recipe.drums.source) ?? []),
+			`the standard kit's keys ${keys.join(', ')}`
+		]);
+	}
+	const entries = usedSources(recipe).map((id) => {
+		const source = SOURCES[id];
+		const lines = [
+			source.name,
+			`  By ${source.author}`,
+			`  Licence: ${source.licence}, ${source.licenceUrl}`,
+			...(source.licenceFile ? [`  The licence's text: ${licenceName(id)}`] : []),
+			`  From ${source.homepage}`,
+			`  Plays: ${(plays.get(id) ?? []).join('; ')}`,
+			...(source.notice ? wrap(source.notice, 76).map((line) => `  ${line}`) : [])
+		];
+		return lines.join('\n');
+	});
+	return `Tabster's sounds
+================
+
+${wrap(`${name} is Tabster's SoundFont. scripts/sounds/build.ts builds it from the sound banks below, following scripts/sounds/tabster.json: their samples are cut shorter, mixed to mono and re-encoded as Ogg Vorbis, and their levels and filter settings are changed.`, 78).join('\n')}
+
+${entries.join('\n\n')}
+`;
+}
+
+const licenceName = (id: string) => `LICENCE-${id}.txt`;
+
+function wrap(text: string, width: number): string[] {
+	const lines: string[] = [];
+	let line = '';
+	for (const word of text.split(/\s+/)) {
+		if (line && line.length + 1 + word.length > width) {
+			lines.push(line);
+			line = word;
+		} else {
+			line = line ? `${line} ${word}` : word;
+		}
+	}
+	if (line) lines.push(line);
+	return lines;
+}
+
+/** Puts a built SoundFont where the app serves it, with its credits and licences, and points the app at it. */
+async function install(recipe: Recipe, bytes: Uint8Array): Promise<void> {
+	const name = `tabster-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.sf3`;
+	rmSync(SOUNDS, { recursive: true, force: true });
+	mkdirSync(SOUNDS, { recursive: true });
+	writeFileSync(path.join(SOUNDS, name), bytes);
+	writeFileSync(path.join(SOUNDS, 'CREDITS.txt'), credits(recipe, name));
+	for (const id of usedSources(recipe)) {
+		const licence = SOURCES[id].licenceFile;
+		if (licence) copyFileSync(await sourceFile(id, licence), path.join(SOUNDS, licenceName(id)));
+	}
+	writeFileSync(
+		SOUND_SET,
+		`// Written by scripts/sounds/build.ts: do not edit.
+
+/** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
+export const SOUNDFONT = '/sounds/${name}';
+`
+	);
+	console.log(`static/sounds/${name}: ${(bytes.length / 1e6).toFixed(1)} MB`);
+}
+
+/** node scripts/sounds/run.js build [<recipe.json> <out.sf3>] */
 export async function main(args: string[]): Promise<void> {
 	const [recipeFile, out] = args;
-	if (!recipeFile || !out)
-		throw new Error('usage: node scripts/sounds/run.js build <recipe.json> <out.sf3>');
-	const recipe = JSON.parse(readFileSync(recipeFile, 'utf8')) as Recipe;
+	if (recipeFile && !out) {
+		throw new Error('usage: node scripts/sounds/run.js build [<recipe.json> <out.sf3>]');
+	}
+	const recipe = JSON.parse(
+		readFileSync(recipeFile ?? path.join(import.meta.dirname, 'tabster.json'), 'utf8')
+	) as Recipe;
 	const bank = await build(recipe);
 	const bytes = new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
+	if (!out) return install(recipe, bytes);
 	writeFileSync(out, bytes);
 	console.log(`${out}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }

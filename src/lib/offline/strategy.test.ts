@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SOUNDFONT } from '#lib/player/sound-set.js';
 import {
 	cacheKey,
 	networkFirst,
@@ -22,9 +23,15 @@ describe('strategyFor', () => {
 		expect(strategy('/_app/immutable/chunks/CTTsFDCD.js')).toBe('immutable');
 		expect(strategy('/_app/immutable/workers/mp3.worker-TSHbSjbE.js')).toBe('immutable');
 		expect(strategy('/font/Bravura.woff2')).toBe('static');
-		expect(strategy('/soundfont/sonivox.sf2')).toBe('static');
 		expect(strategy('/icons/icon-192.png')).toBe('static');
 		expect(strategy('/manifest.webmanifest')).toBe('static');
+	});
+
+	it('keeps the SoundFont in a store of its own, and no other file beside it', () => {
+		expect(SOUNDFONT).toMatch(/^\/sounds\/tabster-[0-9a-f]{8}\.sf3$/);
+		expect(strategy(SOUNDFONT)).toBe('sounds');
+		expect(strategy(SOUNDFONT.replace(/[0-9a-f]{8}/, 'another0'))).toBe('pass');
+		expect(strategy('/sounds/CREDITS.txt')).toBe('pass');
 	});
 
 	it('takes pages and data from the network first', () => {
@@ -97,7 +104,7 @@ describe('pageDataUrl', () => {
 			'/s/abc123/file',
 			'/s/abc123/audio/3',
 			'/_app/immutable/entry/start.js',
-			'/soundfont/sonivox.sf2'
+			SOUNDFONT
 		]) {
 			expect(pageDataUrl(at(path)), path).toBeNull();
 		}
@@ -105,7 +112,7 @@ describe('pageDataUrl', () => {
 });
 
 describe('precacheList', () => {
-	it('takes every build file and only the static files the app uses', () => {
+	it('takes every build file and only the static files the app uses, not the SoundFont', () => {
 		const list = precacheList(
 			[{ path: '_app/immutable/entry/start.js' }, { path: '_app/immutable/workers/mp3.worker.js' }],
 			[
@@ -113,8 +120,8 @@ describe('precacheList', () => {
 				{ path: 'font/Bravura.otf' },
 				{ path: 'font/Bravura.svg' },
 				{ path: 'soundfont/sonivox.sf2' },
-				{ path: 'soundfont/sonivox.sf3' },
-				{ path: 'soundfont/README.md' },
+				{ path: SOUNDFONT.slice(1) },
+				{ path: 'sounds/CREDITS.txt' },
 				{ path: 'robots.txt' },
 				{ path: 'icons/icon-512.png' },
 				{ path: 'manifest.webmanifest' }
@@ -124,7 +131,6 @@ describe('precacheList', () => {
 			'/_app/immutable/entry/start.js',
 			'/_app/immutable/workers/mp3.worker.js',
 			'/font/Bravura.woff2',
-			'/soundfont/sonivox.sf2',
 			'/icons/icon-512.png',
 			'/manifest.webmanifest'
 		]);
