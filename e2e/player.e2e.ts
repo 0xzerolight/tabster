@@ -87,10 +87,10 @@ test('draws the tab and plays, pauses and stops it', async ({ page, request }) =
 	await expect(page.getByLabel('Position')).toContainText('0:00 / 0:16');
 	await expect(page.getByLabel('Position')).toContainText('Bar 1 / 8');
 
-	await page.getByRole('button', { name: 'Play' }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
-	await page.getByRole('button', { name: 'Pause' }).click();
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 	expect(await number(page, 'time')).toBeGreaterThan(0);
 
@@ -134,10 +134,10 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 	await page.goto(`/tab/${tab.id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(page.getByText(/Loading sounds…/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Play' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
 	release();
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
-	await expect(page.getByRole('button', { name: 'Play' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
 
 	await page.route('**/api/tabs/*/file', (route) => route.fulfill({ status: 500, body: 'broken' }));
 	await page.reload();
@@ -182,7 +182,7 @@ test('a click moves the cursor, a double-click plays from there, a drag loops ba
 	await page.mouse.dblclick(first.x + first.width * 1.5, middle);
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	expect(await number(page, 'bar')).toBeGreaterThanOrEqual(1);
-	await page.getByRole('button', { name: 'Pause' }).click();
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 
 	// A drag from the first bar into the second selects both and loops them.
@@ -201,12 +201,12 @@ test('a click moves the cursor, a double-click plays from there, a drag loops ba
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
 	await page.getByRole('button', { name: '200%' }).click();
 	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: 'Play' }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-bar', '1');
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect(player(page)).toHaveAttribute('data-bar', '1');
-	await page.getByRole('button', { name: 'Pause' }).click();
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
 	// A click outside the selection drops it.
 	await page.mouse.click(first.x + first.width * 3.5, middle);
@@ -356,7 +356,7 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 	// Space with focus on a button still plays or pauses, once.
-	await page.getByRole('button', { name: 'Play' }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
@@ -546,10 +546,10 @@ test('plays over plain http on a host that is not localhost', async ({
 	expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
 	expect(await page.evaluate(() => 'audioWorklet' in AudioContext.prototype)).toBe(false);
 
-	await page.getByRole('button', { name: 'Play' }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
-	await page.getByRole('button', { name: 'Pause' }).click();
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 
 	// Saving works from this host too.

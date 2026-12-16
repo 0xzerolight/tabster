@@ -162,3 +162,61 @@ test('history lists opened tabs, newest first, once each, and clears', async ({
 	await page.reload();
 	await expect(page.getByRole('list', { name: 'History' })).toBeHidden();
 });
+
+test('a playlist: add two tabs, reorder, open one and move to the next', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	const grace = await upload(request, 'amazing-grace', token);
+	const name = `Set ${token}`;
+	const dialog = page.getByRole('dialog', { name: 'Add to playlist' });
+
+	// The first from a library row, into a new playlist.
+	await library(page, token);
+	await page.getByRole('button', { name: `Add ${ode.title} to a playlist` }).click();
+	await dialog.getByLabel('New playlist').fill(name);
+	await dialog.getByRole('button', { name: 'Create and add' }).click();
+	await expect(dialog.getByRole('checkbox', { name })).toBeChecked();
+	await dialog.getByRole('button', { name: 'Done' }).click();
+	await expect(dialog).toBeHidden();
+
+	// The second from its player.
+	await openTab(page, grace.id);
+	await page.getByRole('button', { name: 'Playlists' }).click();
+	await dialog.getByRole('checkbox', { name }).check();
+	await expect(dialog.getByRole('checkbox', { name })).toBeChecked();
+	await expect(dialog.getByRole('listitem').filter({ hasText: name })).toContainText('2');
+	await dialog.getByRole('button', { name: 'Done' }).click();
+
+	await page.goto('/my');
+	await page.getByRole('list', { name: 'Playlists' }).getByRole('link', { name }).click();
+	await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+	const entries = page.getByRole('list', { name: `Tabs in ${name}` }).getByRole('listitem');
+	await expect(entries).toHaveCount(2);
+	await expect(entries.nth(0)).toContainText(ode.title);
+	await page.getByRole('button', { name: `Move ${grace.title} up` }).click();
+	await expect(entries.nth(0)).toContainText(grace.title);
+	await page.reload();
+	await expect(entries.nth(0)).toContainText(grace.title);
+	await expect(entries.nth(1)).toContainText(ode.title);
+
+	// Open the first and step to the next: the player is replaced by the next tab's.
+	await entries.nth(0).getByRole('link', { name: grace.title }).click();
+	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}\\?playlist=\\d+$`));
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-track-count', '1');
+	const steps = page.getByRole('navigation', { name: 'Playlist' });
+	await expect(steps).toContainText('1 of 2');
+	await expect(steps.getByRole('link', { name: /^Previous/ })).toHaveCount(0);
+	await steps.getByRole('link', { name: `Next: ${ode.title}` }).click();
+	await expect(page).toHaveURL(new RegExp(`/tab/${ode.id}\\?playlist=\\d+$`));
+	await expect(page.getByRole('heading', { name: ode.title, level: 1 })).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-track-count', '3');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(steps).toContainText('2 of 2');
+	await expect(steps.getByRole('link', { name: `Previous: ${grace.title}` })).toBeVisible();
+	await expect(steps.getByRole('link', { name: /^Next/ })).toHaveCount(0);
+});

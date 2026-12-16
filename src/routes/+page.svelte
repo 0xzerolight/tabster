@@ -6,6 +6,7 @@
 	import LibraryTable from '#lib/components/LibraryTable.svelte';
 	import NewTabDialog from '#lib/components/NewTabDialog.svelte';
 	import Pager from '#lib/components/Pager.svelte';
+	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
 	import SearchBox from '#lib/components/SearchBox.svelte';
 	import UploadList from '#lib/components/UploadList.svelte';
 	import { searchString } from '#lib/query.js';
@@ -18,6 +19,7 @@
 	let uploads = $state<UploadEntry[]>([]);
 	let editing = $state<LibraryItem | null>(null);
 	let deleting = $state<LibraryItem | null>(null);
+	let collecting = $state<LibraryItem | null>(null);
 	let creating = $state(false);
 	let fileInput: HTMLInputElement;
 
@@ -139,6 +141,9 @@
 			ondelete={(item: LibraryItem) => {
 				deleting = item;
 			}}
+			onplaylist={(item: LibraryItem) => {
+				collecting = item;
+			}}
 			onmarked={refresh}
 		/>
 		<Pager query={data.query} page={data.page} />
@@ -163,6 +168,14 @@
 			editing = null;
 			await refresh();
 		}}
+	/>
+{/if}
+
+{#if collecting}
+	<PlaylistDialog
+		tabId={collecting.id}
+		title={collecting.title}
+		onclose={() => (collecting = null)}
 	/>
 {/if}
 

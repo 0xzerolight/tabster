@@ -91,6 +91,33 @@ export interface HistoryItem extends LibraryItem {
 	openedAt: string;
 }
 
+/** A playlist without its tabs (`GET /api/playlists`). */
+export interface Playlist {
+	id: number;
+	name: string;
+	tabCount: number;
+	/** ISO 8601, UTC. */
+	createdAt: string;
+	updatedAt: string;
+	/** With `?tab=<id>`: whether that tab is in the playlist. */
+	hasTab?: boolean;
+}
+
+/** A playlist and its tabs in order (`GET /api/playlists/[id]`). */
+export interface PlaylistDetail extends Playlist {
+	items: LibraryItem[];
+}
+
+/** Where a tab is in a playlist, for the player's previous and next links. */
+export interface PlaylistPosition {
+	playlist: { id: number; name: string };
+	/** 1-based. */
+	position: number;
+	count: number;
+	previous: { id: number; title: string } | null;
+	next: { id: number; title: string } | null;
+}
+
 export interface LibraryPage {
 	items: LibraryItem[];
 	/** Tabs matching the search (all tabs without one). */

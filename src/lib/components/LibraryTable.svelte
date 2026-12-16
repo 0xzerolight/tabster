@@ -10,11 +10,13 @@
 		query: ListQuery;
 		onedit: (item: LibraryItem) => void;
 		ondelete: (item: LibraryItem) => void;
+		/** "Add to playlist" on a row. */
+		onplaylist: (item: LibraryItem) => void;
 		/** After a favourite or learned mark was saved. */
 		onmarked: () => unknown;
 	}
 
-	let { items, query, onedit, ondelete, onmarked }: Props = $props();
+	let { items, query, onedit, ondelete, onplaylist, onmarked }: Props = $props();
 
 	const columns: { sort: LibrarySort; label: string; wide: boolean }[] = [
 		{ sort: 'title', label: 'Title', wide: false },
@@ -103,6 +105,14 @@
 							title={item.title}
 							onchange={onmarked}
 						/>
+						<button
+							type="button"
+							onclick={() => onplaylist(item)}
+							aria-label="Add {item.title} to a playlist"
+							title="Add to playlist"
+						>
+							+
+						</button>
 						<button type="button" onclick={() => onedit(item)} aria-label="Edit {item.title}">
 							Edit
 						</button>

@@ -118,7 +118,7 @@ test('edits a note, undoes and redoes it, and keeps the draft over a reload', as
 	await expect(player(page)).toHaveAttribute('data-source', 'revision');
 	await expect(fret(page, 12)).toHaveCount(0);
 	await expect(fret(page, 3).first()).toBeVisible();
-	await page.getByRole('button', { name: 'Play' }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect
 		.poll(async () => Number(await player(page).getAttribute('data-time')))

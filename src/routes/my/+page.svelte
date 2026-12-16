@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import TabList from '#lib/components/TabList.svelte';
-	import type { HistoryItem } from '#lib/types.js';
+	import type { ApiError, HistoryItem, Playlist } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -35,6 +35,35 @@
 	});
 
 	const count = (n: number) => (n === 1 ? '1 tab' : `${n} tabs`);
+
+	let playlistName = $state('');
+	let creating = $state(false);
+	let playlistProblem = $state('');
+
+	async function createPlaylist(event: SubmitEvent) {
+		event.preventDefault();
+		creating = true;
+		playlistProblem = '';
+		try {
+			const response = await fetch(resolve('/api/playlists'), {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ name: playlistName })
+			});
+			if (!response.ok) {
+				const body = (await response.json().catch(() => null)) as ApiError | null;
+				playlistProblem = body?.message ?? `The server answered ${response.status}.`;
+				return;
+			}
+			const playlist = (await response.json()) as Playlist;
+			playlistName = '';
+			await goto(resolve('/playlists/[id]', { id: String(playlist.id) }));
+		} catch {
+			playlistProblem = 'The server could not be reached.';
+		} finally {
+			creating = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -45,6 +74,7 @@
 	<h1>My tabs</h1>
 	<nav aria-label="Sections">
 		<a href="#favourites">Favourites</a>
+		<a href="#playlists">Playlists</a>
 		<a href="#history">History</a>
 		<a href="#learned">Learned</a>
 		<a href="#edited">Created or edited</a>
@@ -60,6 +90,38 @@
 		{:else}
 			<p class="muted empty">Star a tab in the library or the player to keep it here.</p>
 		{/if}
+	</section>
+
+	<section id="playlists" aria-labelledby="playlists-heading">
+		<header>
+			<h2 id="playlists-heading">Playlists</h2>
+			<span class="muted">
+				{data.playlists.length === 1 ? '1 playlist' : `${data.playlists.length} playlists`}
+			</span>
+		</header>
+		{#if data.playlists.length}
+			<ul class="playlists" aria-label="Playlists">
+				{#each data.playlists as playlist (playlist.id)}
+					<li>
+						<a href={resolve('/playlists/[id]', { id: String(playlist.id) })}>{playlist.name}</a>
+						<span class="muted">{count(playlist.tabCount)}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		<form class="new-playlist" onsubmit={createPlaylist}>
+			<label class="visually-hidden" for="new-playlist">New playlist</label>
+			<input
+				id="new-playlist"
+				type="text"
+				placeholder="New playlist name"
+				maxlength="200"
+				required
+				bind:value={playlistName}
+			/>
+			<button type="submit" disabled={creating || !playlistName.trim()}>New playlist</button>
+		</form>
+		{#if playlistProblem}<p class="problem" role="alert">{playlistProblem}</p>{/if}
 	</section>
 
 	<section id="history" aria-labelledby="history-heading">
@@ -154,6 +216,46 @@
 
 	.problem {
 		color: var(--danger);
+	}
+
+	.playlists {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.playlists li {
+		display: flex;
+		align-items: baseline;
+		gap: var(--gap);
+		padding: 0.4rem 0;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.playlists a {
+		overflow-wrap: anywhere;
+		font-weight: 600;
+		color: var(--text);
+	}
+
+	.playlists a:hover {
+		color: var(--accent);
+	}
+
+	.playlists span {
+		font-size: 0.85rem;
+		white-space: nowrap;
+	}
+
+	.new-playlist {
+		display: flex;
+		gap: 0.5rem;
+		max-width: 28rem;
+	}
+
+	.new-playlist input {
+		flex: 1;
+		min-width: 0;
 	}
 
 	.opened {
