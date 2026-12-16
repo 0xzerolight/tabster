@@ -503,6 +503,40 @@ test('downloads Guitar Pro, MIDI, WAV and the original file', async ({ page, req
 	expect(readFileSync(await original.path(), 'utf8')).toBe(tab.text);
 });
 
+test('downloads an MP3 of the synth’s audio', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Download' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Download' });
+	const [file] = await Promise.all([
+		page.waitForEvent('download'),
+		dialog.getByRole('button', { name: 'MP3 audio (.mp3)' }).click()
+	]);
+	await expect(dialog.getByRole('status')).toHaveCount(0);
+	expect(file.suggestedFilename()).toBe(`Ludwig van Beethoven - ${tab.title}.mp3`);
+	const bytes = readFileSync(await file.path());
+	// An ID3 tag or an MPEG audio frame (11 sync bits) first.
+	const id3 = bytes.subarray(0, 3).toString('latin1') === 'ID3';
+	expect(id3 || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)).toBe(true);
+	// 16 seconds at 192 kbit/s.
+	const expected = (16 * 192_000) / 8;
+	expect(bytes.length).toBeGreaterThan(expected * 0.9);
+	expect(bytes.length).toBeLessThan(expected * 1.3);
+	// The browser decodes it to 16 seconds of sound, not silence.
+	const decoded = await page.evaluate(async (base64) => {
+		const data = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+		const context = new OfflineAudioContext(2, 44_100, 44_100);
+		const audio = await context.decodeAudioData(data.buffer);
+		const samples = audio.getChannelData(0);
+		let peak = 0;
+		for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+		return { duration: audio.duration, peak };
+	}, bytes.toString('base64'));
+	expect(decoded.duration).toBeGreaterThan(15.5);
+	expect(decoded.duration).toBeLessThan(17.5);
+	expect(decoded.peak).toBeGreaterThan(0.01);
+});
+
 test('remembers the track, speed and preferences after a reload', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

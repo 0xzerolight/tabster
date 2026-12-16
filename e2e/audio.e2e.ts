@@ -146,6 +146,15 @@ test('attaches an audio file, plays the tab against it and back on the synth', a
 		await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
 	}
 	await expect(page.getByText('Pitch, count-in, metronome and mixer: synth only')).toBeVisible();
+	// The audio downloads are made with the synth.
+	await page.getByRole('button', { name: 'Download', exact: true }).click();
+	const downloads = page.getByRole('dialog', { name: 'Download' });
+	for (const name of ['WAV audio (.wav)', 'MP3 audio (.mp3)']) {
+		await expect(downloads.getByRole('button', { name })).toBeDisabled();
+	}
+	await expect(downloads.getByText('Made with the synth: choose it as the source')).toHaveCount(2);
+	await expect(downloads.getByRole('button', { name: 'Guitar Pro (.gp)' })).toBeEnabled();
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('n');
 	await expect(page.getByRole('button', { name: 'Metronome' })).toHaveAttribute(
 		'aria-pressed',

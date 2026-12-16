@@ -3,11 +3,12 @@
 // original file is not here: the server sends it (GET /api/tabs/[id]/file).
 
 import * as alphaTab from '@coderline/alphatab';
+import type { Mp3Request, Mp3Response } from './mp3';
 import { withFileNotation } from './notation';
 import type { TabPlayer } from './player.svelte';
 import { encodeWav } from './wav';
 
-export type ExportFormat = 'gp' | 'midi' | 'wav';
+export type ExportFormat = 'gp' | 'midi' | 'wav' | 'mp3';
 
 export interface ExportInfo {
 	/** The menu entry. */
@@ -20,7 +21,7 @@ export interface ExportInfo {
 	build: (player: TabPlayer, progress: (done: number) => void) => Promise<Uint8Array<ArrayBuffer>>;
 }
 
-/** The sample rate of WAV downloads. */
+/** The sample rate of WAV and MP3 downloads. */
 export const WAV_SAMPLE_RATE = 44100;
 
 export const EXPORTS: Record<ExportFormat, ExportInfo> = {
@@ -78,8 +79,83 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 			}
 			return encodeWav(chunks, { sampleRate: options.sampleRate, channels: 2 });
 		}
+	},
+	mp3: {
+		label: 'MP3 audio',
+		extension: 'mp3',
+		type: 'audio/mpeg',
+		needsAudio: true,
+		// The WAV's audio, encoded in a worker while it renders; progress counts encoded chunks.
+		build: async (player, progress) => {
+			const options = audioExportOptions(player);
+			const encoder = new Mp3Job(options.sampleRate, progress);
+			try {
+				const exporter = await player.api.exportAudio(options);
+				try {
+					for (;;) {
+						const chunk = await exporter.render(500);
+						if (!chunk) break;
+						encoder.add(chunk.samples, chunk.endTime > 0 ? chunk.currentTime / chunk.endTime : 0);
+					}
+				} finally {
+					exporter.destroy();
+				}
+				return await encoder.finish();
+			} finally {
+				encoder.close();
+			}
+		}
 	}
 };
+
+/**
+ * One MP3 encoding in its own worker (mp3.worker.ts), which loads the encoder:
+ * nothing of it is fetched until an MP3 is made.
+ */
+class Mp3Job {
+	#worker = new Worker(new URL('./mp3.worker.ts', import.meta.url), { type: 'module' });
+	/** How far into the song each chunk sent ends, 0 to 1. */
+	#ends: number[] = [];
+	#result: Promise<Uint8Array<ArrayBuffer>>;
+
+	constructor(sampleRate: number, progress: (done: number) => void) {
+		this.#result = new Promise((resolve, reject) => {
+			this.#worker.onmessage = (event: MessageEvent<Mp3Response>) => {
+				const message = event.data;
+				if (message.type === 'encoded') progress(Math.min(1, this.#ends[message.chunks - 1] ?? 0));
+				else if (message.type === 'done') resolve(message.bytes);
+				else reject(new Error(message.message));
+			};
+			this.#worker.onerror = (event) => {
+				event.preventDefault();
+				reject(new Error(event.message || 'the MP3 encoder could not start'));
+			};
+		});
+		// A failure before `finish` is awaited is reported there.
+		this.#result.catch(() => {});
+		this.#post({ type: 'start', sampleRate });
+	}
+
+	/** Hands over a copy of a rendered chunk (the copy's buffer moves to the worker). */
+	add(samples: Float32Array, end: number): void {
+		this.#ends.push(end);
+		const copy = samples.slice();
+		this.#post({ type: 'chunk', samples: copy }, [copy.buffer]);
+	}
+
+	finish(): Promise<Uint8Array<ArrayBuffer>> {
+		this.#post({ type: 'finish' });
+		return this.#result;
+	}
+
+	close(): void {
+		this.#worker.terminate();
+	}
+
+	#post(request: Mp3Request, transfer: Transferable[] = []): void {
+		this.#worker.postMessage(request, transfer);
+	}
+}
 
 function requireScore(player: TabPlayer) {
 	const score = player.score;
