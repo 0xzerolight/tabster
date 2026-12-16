@@ -1,6 +1,6 @@
 import { listQueryFromParams } from '#lib/query.js';
 import { getLibrary } from '#lib/server/library.js';
-import { countTabs, listTabs } from '#lib/server/tabs.js';
+import { countTabs, filterOptions, listTabs } from '#lib/server/tabs.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url, depends }) => {
@@ -11,6 +11,7 @@ export const load: PageServerLoad = ({ url, depends }) => {
 	return {
 		query,
 		page: listTabs(library, query),
+		filters: filterOptions(library),
 		libraryEmpty: countTabs(library) === 0
 	};
 };

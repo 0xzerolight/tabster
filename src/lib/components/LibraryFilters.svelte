@@ -1,0 +1,118 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { DIFFICULTIES, DIFFICULTY_LABELS } from '#lib/marks.js';
+	import {
+		hasFilters,
+		NO_FILTERS,
+		searchString,
+		type DifficultyFilter,
+		type LearnedFilter,
+		type ListFilters,
+		type ListQuery
+	} from '#lib/query.js';
+	import type { FilterOptions } from '#lib/types.js';
+
+	// The library's filters. Each change goes into the URL (page 1, the search
+	// and sort kept), so the filtered view can be bookmarked and shared.
+
+	interface Props {
+		query: ListQuery;
+		options: FilterOptions;
+	}
+
+	let { query, options }: Props = $props();
+
+	function apply(change: Partial<ListFilters>) {
+		void goto(resolve(`/${searchString({ ...query, ...change, page: 1 })}`), { reset: false });
+	}
+
+	const value = (event: Event) => (event.currentTarget as HTMLSelectElement).value;
+
+	let clearHref = $derived(resolve(`/${searchString({ ...query, ...NO_FILTERS, page: 1 })}`));
+</script>
+
+<div class="filters" role="group" aria-label="Filters">
+	<select
+		aria-label="Instrument"
+		value={query.instrument}
+		onchange={(event) => apply({ instrument: value(event) })}
+	>
+		<option value="">Any instrument</option>
+		{#each options.instruments as family (family.slug)}
+			<option value={family.slug}>{family.name}</option>
+		{/each}
+	</select>
+	<select
+		aria-label="Tuning"
+		value={query.tuning}
+		onchange={(event) => apply({ tuning: value(event) })}
+	>
+		<option value="">Any tuning</option>
+		{#each options.tunings as tuning (tuning)}
+			<option value={tuning}>{tuning}</option>
+		{/each}
+		{#if query.tuning && !options.tunings.includes(query.tuning)}
+			<option value={query.tuning}>{query.tuning}</option>
+		{/if}
+	</select>
+	<select
+		aria-label="Difficulty"
+		value={query.difficulty}
+		onchange={(event) => apply({ difficulty: value(event) as DifficultyFilter | '' })}
+	>
+		<option value="">Any difficulty</option>
+		{#each DIFFICULTIES as level (level)}
+			<option value={level}>{DIFFICULTY_LABELS[level]}</option>
+		{/each}
+		<option value="unrated">Not rated</option>
+	</select>
+	<select
+		aria-label="Learned"
+		value={query.learned}
+		onchange={(event) => apply({ learned: value(event) as LearnedFilter | '' })}
+	>
+		<option value="">Learned or not</option>
+		<option value="yes">Learned</option>
+		<option value="no">Not learned</option>
+	</select>
+	<label class="check">
+		<input
+			type="checkbox"
+			checked={query.favourites}
+			onchange={(event) => apply({ favourites: event.currentTarget.checked })}
+		/>
+		Favourites only
+	</label>
+	{#if hasFilters(query)}
+		<a href={clearHref} data-sveltekit-reset="false">Clear filters</a>
+	{/if}
+</div>
+
+<style>
+	.filters {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	select {
+		max-width: 12rem;
+	}
+
+	.check {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		white-space: nowrap;
+	}
+
+	input[type='checkbox'] {
+		accent-color: var(--accent);
+	}
+
+	a {
+		font-size: 0.9rem;
+	}
+</style>

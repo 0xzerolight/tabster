@@ -4,10 +4,17 @@
 import * as alphaTab from '@coderline/alphatab';
 import { blankScore, type NewTabSpec } from '#lib/editor/tracks.js';
 import { downloadName } from '#lib/filename.js';
-import { instrumentFamily, noteLetter } from '#lib/music.js';
-import { DEFAULT_QUERY, type ListQuery } from '#lib/query.js';
+import {
+	familyBySlug,
+	familyIndex,
+	INSTRUMENT_FAMILIES,
+	instrumentFamily,
+	noteLetter
+} from '#lib/music.js';
+import { DEFAULT_QUERY, type ListFilters, type ListQuery } from '#lib/query.js';
 import { isDifficulty } from '#lib/marks.js';
 import type {
+	FilterOptions,
 	LibraryItem,
 	LibraryPage,
 	LibrarySort,
@@ -279,7 +286,8 @@ export function ftsQuery(text: string): string | null {
 
 const ORDER_BY: Record<LibrarySort, string> = {
 	title: 't.title COLLATE NOCASE {dir}, t.id {dir}',
-	artist: 't.artist COLLATE NOCASE {dir}, t.title COLLATE NOCASE {dir}, t.id {dir}',
+	// Tabs without an artist come last in both directions.
+	artist: "t.artist = '', t.artist COLLATE NOCASE {dir}, t.title COLLATE NOCASE {dir}, t.id {dir}",
 	added: 't.created_at {dir}, t.id {dir}'
 };
 
@@ -333,18 +341,58 @@ export function itemsByIds(library: Library, ids: number[]): LibraryItem[] {
 	return toItems(library, rows);
 }
 
-/** One page of the library, searched and sorted. */
+/**
+ * The WHERE clause and its parameters for a search and filters over `tabs t`.
+ * A tab matches an instrument or tuning filter when one of its tracks does,
+ * and both when one track has the instrument in the tuning.
+ */
+function filterClause(
+	q: string,
+	filters: ListFilters
+): { where: string; params: Record<string, string | number> } {
+	const conditions: string[] = [];
+	const params: Record<string, string | number> = {};
+	const match = ftsQuery(q);
+	if (match) {
+		conditions.push('t.id IN (SELECT rowid FROM tabs_fts WHERE tabs_fts MATCH @match)');
+		params.match = match;
+	}
+	const track: string[] = [];
+	const family = familyBySlug(filters.instrument);
+	if (family?.programs) {
+		track.push(
+			'k.is_percussion = 0 AND min(max(k.instrument, 0), 127) BETWEEN @firstProgram AND @lastProgram'
+		);
+		[params.firstProgram, params.lastProgram] = family.programs;
+	} else if (family) {
+		track.push('k.is_percussion = 1');
+	}
+	if (filters.tuning) {
+		track.push('k.tuning_name = @tuning COLLATE NOCASE');
+		params.tuning = filters.tuning;
+	}
+	if (track.length) {
+		conditions.push(
+			`EXISTS (SELECT 1 FROM tracks k WHERE k.tab_id = t.id AND ${track.join(' AND ')})`
+		);
+	}
+	if (filters.difficulty === 'unrated') conditions.push('t.difficulty IS NULL');
+	else if (filters.difficulty) {
+		conditions.push('t.difficulty = @difficulty');
+		params.difficulty = filters.difficulty;
+	}
+	if (filters.favourites) conditions.push('t.favourited_at IS NOT NULL');
+	if (filters.learned === 'yes') conditions.push('t.learned_at IS NOT NULL');
+	if (filters.learned === 'no') conditions.push('t.learned_at IS NULL');
+	return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params };
+}
+
+/** One page of the library, searched, filtered and sorted. */
 export function listTabs(library: Library, query: Partial<ListQuery> = {}): LibraryPage {
 	const { db } = library;
-	const { q, sort, dir, page, pageSize } = { ...DEFAULT_QUERY, ...query };
-	const match = ftsQuery(q);
-	const where = match
-		? 'WHERE t.id IN (SELECT rowid FROM tabs_fts WHERE tabs_fts MATCH @match)'
-		: '';
-	const total = db
-		.prepare(`SELECT count(*) FROM tabs t ${where}`)
-		.pluck()
-		.get(match ? { match } : {}) as number;
+	const { q, sort, dir, page, pageSize, ...filters } = { ...DEFAULT_QUERY, ...query };
+	const { where, params } = filterClause(q, filters);
+	const total = db.prepare(`SELECT count(*) FROM tabs t ${where}`).pluck().get(params) as number;
 	const size = Math.min(Math.max(1, Math.trunc(pageSize)), MAX_PAGE_SIZE);
 	const pageCount = Math.max(1, Math.ceil(total / size));
 	const current = Math.min(Math.max(1, Math.trunc(page)), pageCount);
@@ -355,11 +403,7 @@ export function listTabs(library: Library, query: Partial<ListQuery> = {}): Libr
 			 ORDER BY ${ORDER_BY[sort].replaceAll('{dir}', direction)}
 			 LIMIT @limit OFFSET @offset`
 		)
-		.all({
-			...(match ? { match } : {}),
-			limit: size,
-			offset: (current - 1) * size
-		}) as ItemRow[];
+		.all({ ...params, limit: size, offset: (current - 1) * size }) as ItemRow[];
 	return {
 		items: toItems(library, rows),
 		total,
@@ -367,6 +411,35 @@ export function listTabs(library: Library, query: Partial<ListQuery> = {}): Libr
 		pageSize: size,
 		pageCount
 	};
+}
+
+/** The families every library offers as filters, present or not. */
+const ALWAYS_OFFERED = ['guitar', 'bass', 'drums'];
+
+export function filterOptions(library: Library): FilterOptions {
+	const { db } = library;
+	const present = new Set(
+		(
+			db.prepare('SELECT DISTINCT instrument, is_percussion FROM tracks').all() as {
+				instrument: number;
+				is_percussion: 0 | 1;
+			}[]
+		).map((row) => INSTRUMENT_FAMILIES[familyIndex(row.instrument, row.is_percussion === 1)].slug)
+	);
+	const others = INSTRUMENT_FAMILIES.filter(
+		(family) => present.has(family.slug) && !ALWAYS_OFFERED.includes(family.slug)
+	).sort((a, b) => a.name.localeCompare(b.name));
+	const instruments = [...ALWAYS_OFFERED.map((slug) => familyBySlug(slug)!), ...others].map(
+		({ slug, name }) => ({ slug, name })
+	);
+	const tunings = db
+		.prepare(
+			`SELECT DISTINCT tuning_name FROM tracks WHERE tuning_name IS NOT NULL
+			 ORDER BY tuning_name COLLATE NOCASE`
+		)
+		.pluck()
+		.all() as string[];
+	return { instruments, tunings };
 }
 
 /**

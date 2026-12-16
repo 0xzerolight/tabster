@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_QUERY, listQueryFromParams, searchString } from './query';
+import { DEFAULT_QUERY, hasFilters, listQueryFromParams, searchString } from './query';
 
 const parse = (search: string) => listQueryFromParams(new URLSearchParams(search));
 
@@ -38,5 +38,43 @@ describe('searchString', () => {
 	it('round-trips through listQueryFromParams', () => {
 		const query = { q: 'für elise', sort: 'artist' as const, dir: 'desc' as const, page: 4 };
 		expect(parse(searchString(query).slice(1))).toMatchObject(query);
+	});
+});
+
+describe('filters', () => {
+	it('read and write instrument, tuning, difficulty, favourites and learned', () => {
+		const query = parse(
+			'instrument=bass&tuning=Drop+D&difficulty=advanced&favourites=yes&learned=no&q=ode&page=2'
+		);
+		expect(query).toMatchObject({
+			instrument: 'bass',
+			tuning: 'Drop D',
+			difficulty: 'advanced',
+			favourites: true,
+			learned: 'no',
+			q: 'ode',
+			page: 2
+		});
+		expect(searchString(query)).toBe(
+			'?q=ode&instrument=bass&tuning=Drop+D&difficulty=advanced&favourites=yes&learned=no&page=2'
+		);
+		expect(parse(searchString(query).slice(1))).toEqual(query);
+		expect(parse('difficulty=unrated&learned=yes')).toMatchObject({
+			difficulty: 'unrated',
+			learned: 'yes'
+		});
+	});
+
+	it('drop invalid values', () => {
+		expect(
+			parse(`instrument=banjo&difficulty=hard&favourites=1&learned=maybe&tuning=${'x'.repeat(61)}`)
+		).toEqual(DEFAULT_QUERY);
+		expect(parse('instrument=synth-lead').instrument).toBe('synth-lead');
+	});
+
+	it('tell whether any is on', () => {
+		expect(hasFilters(DEFAULT_QUERY)).toBe(false);
+		expect(hasFilters({ ...DEFAULT_QUERY, favourites: true })).toBe(true);
+		expect(hasFilters({ ...DEFAULT_QUERY, tuning: 'DADGAD' })).toBe(true);
 	});
 });

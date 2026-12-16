@@ -135,6 +135,18 @@ test('sets a difficulty from the edit dialog and from the player', async ({ page
 	await expect(difficulty).toHaveValue('advanced');
 	await library(page, token);
 	await expect(row(page, grace.title)).toContainText('Advanced');
+
+	const filters = page.getByRole('group', { name: 'Filters' });
+	await filters.getByLabel('Difficulty').selectOption('advanced');
+	await expect(page).toHaveURL(/difficulty=advanced/);
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(grace.title);
+	await filters.getByLabel('Difficulty').selectOption('beginner');
+	await expect(rows(page)).toHaveCount(0);
+	await expect(page.getByText(`No tabs match “${token}” and these filters.`)).toBeVisible();
+	await page.getByRole('link', { name: 'Clear the filters' }).click();
+	await expect(rows(page)).toHaveCount(1);
+	await expect(page).toHaveURL(new RegExp(`\\?q=${token}$`));
 });
 
 test('history lists opened tabs, newest first, once each, and clears', async ({
@@ -219,4 +231,67 @@ test('a playlist: add two tabs, reorder, open one and move to the next', async (
 	await expect(steps).toContainText('2 of 2');
 	await expect(steps.getByRole('link', { name: `Previous: ${grace.title}` })).toBeVisible();
 	await expect(steps.getByRole('link', { name: /^Next/ })).toHaveCount(0);
+});
+
+test('filters by favourites, instrument and tuning, with the search, in the URL', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	const fair = await upload(request, 'scarborough-fair', token);
+	const grace = await upload(request, 'amazing-grace', token);
+	await library(page, token);
+	await expect(rows(page)).toHaveCount(3);
+	const filters = page.getByRole('group', { name: 'Filters' });
+
+	// Favourite a tab, then show favourites only.
+	await page.getByRole('button', { name: `Favourite ${fair.title}` }).click();
+	await expect(page.getByRole('button', { name: `Favourite ${fair.title}` })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await filters.getByLabel('Favourites only').check();
+	await expect(page).toHaveURL(/favourites=yes/);
+	await expect(page).toHaveURL(new RegExp(`q=${token}`));
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(fair.title);
+	await page.reload();
+	await expect(filters.getByLabel('Favourites only')).toBeChecked();
+	await expect(rows(page)).toHaveCount(1);
+	await filters.getByLabel('Favourites only').uncheck();
+	await expect(rows(page)).toHaveCount(3);
+
+	// Instrument: a tab matches when one of its tracks is of that family.
+	await filters.getByLabel('Instrument').selectOption('drums');
+	await expect(page).toHaveURL(/instrument=drums/);
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(ode.title);
+	await filters.getByLabel('Instrument').selectOption('pipe');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(fair.title);
+	await filters.getByLabel('Instrument').selectOption('');
+	await expect(rows(page)).toHaveCount(3);
+
+	// Tuning, then tuning and instrument on the same track.
+	await filters.getByLabel('Tuning').selectOption('DADGAD');
+	await expect(page).toHaveURL(/tuning=DADGAD/);
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(fair.title);
+	await filters.getByLabel('Tuning').selectOption('E Standard');
+	await expect(rows(page)).toHaveCount(2);
+	await expect(row(page, grace.title)).toBeVisible();
+	await filters.getByLabel('Instrument').selectOption('bass');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(ode.title);
+
+	// Sorting keeps the filters; clearing them keeps the search.
+	await page.getByRole('link', { name: 'Title' }).click();
+	await expect(page).toHaveURL(/sort=title/);
+	await expect(page).toHaveURL(/instrument=bass/);
+	await expect(rows(page)).toHaveCount(1);
+	await filters.getByRole('link', { name: 'Clear filters' }).click();
+	await expect(rows(page)).toHaveCount(3);
+	await expect(page).toHaveURL(new RegExp(`q=${token}`));
+	await expect(page).not.toHaveURL(/instrument=/);
 });

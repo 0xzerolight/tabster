@@ -118,6 +118,14 @@ export interface PlaylistPosition {
 	next: { id: number; title: string } | null;
 }
 
+/** What the library's filters offer. */
+export interface FilterOptions {
+	/** Guitar, bass and drums, then the other instrument families present, by name. */
+	instruments: { slug: string; name: string }[];
+	/** The tuning names present, A-Z. */
+	tunings: string[];
+}
+
 export interface LibraryPage {
 	items: LibraryItem[];
 	/** Tabs matching the search (all tabs without one). */

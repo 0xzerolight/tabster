@@ -3,13 +3,14 @@
 	import { resolve } from '$app/paths';
 	import DeleteTabDialog from '#lib/components/DeleteTabDialog.svelte';
 	import EditTabDialog from '#lib/components/EditTabDialog.svelte';
+	import LibraryFilters from '#lib/components/LibraryFilters.svelte';
 	import LibraryTable from '#lib/components/LibraryTable.svelte';
 	import NewTabDialog from '#lib/components/NewTabDialog.svelte';
 	import Pager from '#lib/components/Pager.svelte';
 	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
 	import SearchBox from '#lib/components/SearchBox.svelte';
 	import UploadList from '#lib/components/UploadList.svelte';
-	import { searchString } from '#lib/query.js';
+	import { hasFilters, NO_FILTERS, searchString } from '#lib/query.js';
 	import type { LibraryItem } from '#lib/types.js';
 	import { ACCEPTED_FILES, uploadTab, type UploadEntry } from '#lib/upload.js';
 	import type { PageProps } from './$types';
@@ -113,6 +114,10 @@
 		/>
 	</div>
 
+	{#if !data.libraryEmpty}
+		<LibraryFilters query={data.query} options={data.filters} />
+	{/if}
+
 	{#if uploads.length}
 		<UploadList entries={uploads} onclear={() => (uploads = [])} />
 	{/if}
@@ -128,8 +133,19 @@
 		</div>
 	{:else if data.page.total === 0}
 		<div class="empty">
-			<p>No tabs match “{data.query.q}”.</p>
-			<a href={resolve(`/${searchString({ ...data.query, q: '', page: 1 })}`)}>Clear the search</a>
+			{#if hasFilters(data.query)}
+				<p>
+					No tabs match {data.query.q.trim() ? `“${data.query.q}” and ` : ''}these filters.
+				</p>
+				<a href={resolve(`/${searchString({ ...data.query, ...NO_FILTERS, page: 1 })}`)}>
+					Clear the filters
+				</a>
+			{:else}
+				<p>No tabs match “{data.query.q}”.</p>
+				<a href={resolve(`/${searchString({ ...data.query, q: '', page: 1 })}`)}>
+					Clear the search
+				</a>
+			{/if}
 		</div>
 	{:else}
 		<LibraryTable

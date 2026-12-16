@@ -35,7 +35,7 @@
 	function sortHref(sort: LibrarySort) {
 		const dir =
 			query.sort === sort ? (query.dir === 'asc' ? 'desc' : 'asc') : defaultDirection(sort);
-		return resolve(`/${searchString({ q: query.q, sort, dir, page: 1 })}`);
+		return resolve(`/${searchString({ ...query, sort, dir, page: 1 })}`);
 	}
 
 	function ariaSort(sort: LibrarySort) {

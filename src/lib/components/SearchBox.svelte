@@ -15,6 +15,11 @@
 	let text = $derived(typed ?? query.q);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
+	/** Every other parameter of the current view, for the form's plain submission. */
+	let kept = $derived([
+		...new URLSearchParams(searchString({ ...query, q: '', page: 1 })).entries()
+	]);
+
 	function search(value: string) {
 		clearTimeout(timer);
 		const href = resolve(`/${searchString({ ...query, q: value, page: 1 })}`);
@@ -49,10 +54,10 @@
 		value={text}
 		{oninput}
 	/>
-	{#if query.sort !== 'added' || query.dir !== 'desc'}
-		<input type="hidden" name="sort" value={query.sort} />
-		<input type="hidden" name="dir" value={query.dir} />
-	{/if}
+	<!-- Without JavaScript the form submits these too: the sort and filters stay. -->
+	{#each kept as [name, value] (name)}
+		<input type="hidden" {name} {value} />
+	{/each}
 </form>
 
 <style>

@@ -240,6 +240,36 @@ export function instrumentFamily(program: number, isPercussion: boolean): string
 	return isPercussion ? 'Drums' : GM_FAMILIES[clampProgram(program) >> 3];
 }
 
+/** An instrument family as the library filters by it. */
+export interface InstrumentFamily {
+	/** For URLs: "guitar", "chromatic-percussion". */
+	slug: string;
+	name: string;
+	/** Its General MIDI programs, first and last; null for drums (percussion tracks). */
+	programs: [number, number] | null;
+}
+
+const slug = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
+
+/** Drums, then the General MIDI families in program order. */
+export const INSTRUMENT_FAMILIES: readonly InstrumentFamily[] = [
+	{ slug: 'drums', name: 'Drums', programs: null },
+	...GM_FAMILIES.map((name, index): InstrumentFamily => ({
+		slug: slug(name),
+		name,
+		programs: [index * 8, index * 8 + 7]
+	}))
+];
+
+export function familyBySlug(value: string): InstrumentFamily | null {
+	return INSTRUMENT_FAMILIES.find((family) => family.slug === value) ?? null;
+}
+
+/** The family a track belongs to, by its index in INSTRUMENT_FAMILIES. */
+export function familyIndex(program: number, isPercussion: boolean): number {
+	return isPercussion ? 0 : (clampProgram(program) >> 3) + 1;
+}
+
 export interface TimeSignature {
 	numerator: number;
 	denominator: number;
