@@ -420,7 +420,7 @@
 <svelte:window {onkeydown} />
 
 <svelte:head>
-	<title>{tab.title} · tabster</title>
+	<title>{tab.title} · Tabster</title>
 </svelte:head>
 
 <div

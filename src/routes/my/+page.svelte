@@ -68,7 +68,7 @@
 </script>
 
 <svelte:head>
-	<title>My tabs · tabster</title>
+	<title>My tabs · Tabster</title>
 </svelte:head>
 
 <div class="page">

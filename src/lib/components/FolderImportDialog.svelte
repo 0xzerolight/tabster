@@ -89,7 +89,7 @@
 	{#if status === null}
 		{#if !problem}<p class="muted" role="status">Loading…</p>{/if}
 	{:else if status.folder === null}
-		<p>Importing a folder needs a folder on the server for tabster to read:</p>
+		<p>Importing a folder needs a folder on the server for Tabster to read:</p>
 		<ol>
 			<li>
 				Set <code>TABSTER_IMPORT_DIR</code> to that folder, in <code>.env</code> or the server’s environment.
@@ -98,7 +98,7 @@
 				In Docker, mount the folder into the container (read-only is enough) and point the variable
 				at the mount, for example <code>/import</code>.
 			</li>
-			<li>Restart tabster, then come back here.</li>
+			<li>Restart Tabster, then come back here.</li>
 		</ol>
 		<p class="hint">Until then, Upload files and Upload a folder take files from this computer.</p>
 	{:else}

@@ -111,7 +111,7 @@
 </script>
 
 <svelte:head>
-	<title>Revisions · {tab.title} · tabster</title>
+	<title>Revisions · {tab.title} · Tabster</title>
 </svelte:head>
 
 <div class="page">

@@ -123,7 +123,7 @@
 <svelte:window {ondragenter} {ondragover} {ondragleave} {ondrop} />
 
 <svelte:head>
-	<title>Library · tabster</title>
+	<title>Library · Tabster</title>
 </svelte:head>
 
 <div class="page">

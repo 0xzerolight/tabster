@@ -71,7 +71,7 @@
 <div class="app">
 	{#if !bare}
 		<header>
-			<a class="brand" href={resolve('/')}>tabster</a>
+			<a class="brand" href={resolve('/')}>Tabster</a>
 			<nav aria-label="Main">
 				<a href={resolve('/')} aria-current={section === 'library' ? 'page' : undefined}>
 					Library
@@ -99,7 +99,7 @@
 				{#if connection.install}
 					<button
 						type="button"
-						title="Install tabster as an app on this device"
+						title="Install Tabster as an app on this device"
 						onclick={() => connection.promptInstall()}
 					>
 						<Icon name="download" />
@@ -129,7 +129,7 @@
 		<p class="offline" role="status">
 			<strong>Offline.</strong>
 			{connection.offline ? 'Tabs opened on this device still open and play; changes' : 'Changes'}
-			cannot be saved until tabster can be reached again.
+			cannot be saved until Tabster can be reached again.
 		</p>
 	{/if}
 	<main>

@@ -184,7 +184,7 @@ export function attachAudioFile(
 		return {
 			status: 'rejected',
 			code: 'unsupported',
-			reason: `This is not an audio file tabster can play: use ${AUDIO_FORMATS}.`
+			reason: `This is not an audio file Tabster can play: use ${AUDIO_FORMATS}.`
 		};
 	}
 	const label = cleanLabel(options.label ?? '') || labelFromFilename(options.filename ?? '');

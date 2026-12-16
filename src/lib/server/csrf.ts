@@ -3,7 +3,7 @@
 //
 // SvelteKit compares the Origin header with the origin the Node adapter builds
 // for the request, and without ORIGIN or a proxy header that adapter assumes
-// https://<host>. tabster is served over plain http by design (localhost, a LAN
+// https://<host>. Tabster is served over plain http by design (localhost, a LAN
 // address), where that check refuses every upload and delete from the page. So
 // the built-in check is off (`csrf.trustedOrigins: ['*']` in vite.config.ts)
 // and this one applies the same rule comparing hosts, not schemes. The hook
@@ -53,7 +53,7 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export function isCrossSiteRequest(request: Request, url: URL): boolean {
 	if (!MUTATING.has(request.method)) return false;
 	const type = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-	// Any other type needs a CORS preflight from another site, and tabster grants none.
+	// Any other type needs a CORS preflight from another site, and Tabster grants none.
 	if (type && !SIMPLE_TYPES.has(type)) return false;
 	const origin = request.headers.get('origin');
 	if (origin === null) return false;

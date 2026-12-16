@@ -132,7 +132,7 @@
 </script>
 
 <svelte:head>
-	<title>Tuner · tabster</title>
+	<title>Tuner · Tabster</title>
 </svelte:head>
 
 <div class="page">
@@ -151,7 +151,7 @@
 			<div class="note" role="note">
 				<p>
 					The tuner listens through the microphone, and browsers allow the microphone only on a
-					secure connection: open tabster over HTTPS, or on this computer at localhost.
+					secure connection: open Tabster over HTTPS, or on this computer at localhost.
 				</p>
 				<p class="muted">This page was opened over plain http at {page.url.host}.</p>
 			</div>

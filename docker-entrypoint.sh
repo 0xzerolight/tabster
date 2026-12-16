@@ -1,5 +1,5 @@
 #!/bin/sh
-# tabster container entrypoint.
+# Tabster container entrypoint.
 #
 # A bind-mounted data directory keeps its HOST ownership, so a host user whose
 # uid is not the image's 1000 cannot write it and the database fails to open.

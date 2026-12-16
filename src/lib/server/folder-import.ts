@@ -176,7 +176,7 @@ export function folderImportStatus(): FolderImport | null {
 
 /** The message for an import folder that is not set. */
 export const NOT_CONFIGURED =
-	'No import folder is set. Set TABSTER_IMPORT_DIR to a folder on the server (in Docker, a mounted one) and restart tabster.';
+	'No import folder is set. Set TABSTER_IMPORT_DIR to a folder on the server (in Docker, a mounted one) and restart Tabster.';
 
 /**
  * Starts importing the library's import folder in the background. The error

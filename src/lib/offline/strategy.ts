@@ -181,12 +181,12 @@ export function offlinePage(path: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Offline · tabster</title>
+<title>Offline · Tabster</title>
 <style>body{max-width:32rem;margin:0 auto;padding:2rem 1rem;font:15px/1.45 system-ui,sans-serif}</style>
 </head>
 <body>
 <h1>You are offline</h1>
-<p>${escaped} has not been opened on this device before, so it needs a connection to the tabster server.</p>
+<p>${escaped} has not been opened on this device before, so it needs a connection to the Tabster server.</p>
 <p>Tabs you have opened here still open and play: <a href="/">go to the library</a>.</p>
 </body>
 </html>`;

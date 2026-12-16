@@ -76,7 +76,7 @@
 </script>
 
 <svelte:head>
-	<title>{playlist.name} · tabster</title>
+	<title>{playlist.name} · Tabster</title>
 </svelte:head>
 
 <div class="page">

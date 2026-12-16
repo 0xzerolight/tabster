@@ -1,6 +1,6 @@
 {
-	"name": "tabster",
-	"short_name": "tabster",
+	"name": "Tabster",
+	"short_name": "Tabster",
 	"description": "Your guitar tabs: library, player and editor",
 	"start_url": "./",
 	"scope": "./",

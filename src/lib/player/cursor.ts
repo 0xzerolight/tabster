@@ -2,7 +2,7 @@
 // its staff lines and a pill surrounds the beat. alphaTab's own cursor covers
 // the whole line of notation instead, from the labels above the staff to the
 // rhythm row and the words under it. alphaTab still says where the cursor is
-// and when it moves (its cursor handler hook); only the shapes are tabster's.
+// and when it moves (its cursor handler hook); only the shapes are Tabster's.
 
 import * as alphaTab from '@coderline/alphatab';
 

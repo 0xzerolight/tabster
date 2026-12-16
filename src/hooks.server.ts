@@ -17,7 +17,7 @@ export const handle: Handle = ({ event, resolve }) => {
 	const host = event.request.headers.get('host');
 	if (!isAllowedHost(host, ORIGIN)) {
 		return new Response(
-			`tabster does not answer to the host name ${host ?? '(none)'}. Open it by its IP address, ` +
+			`Tabster does not answer to the host name ${host ?? '(none)'}. Open it by its IP address, ` +
 				'localhost or a local name, or set ORIGIN to the address you use ' +
 				'(for example ORIGIN=https://tabs.example.com) and restart it.\n',
 			{ status: 403 }

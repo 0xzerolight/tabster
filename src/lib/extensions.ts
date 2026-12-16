@@ -1,4 +1,4 @@
-// The file extensions of the formats tabster imports, shared by the upload
+// The file extensions of the formats Tabster imports, shared by the upload
 // picker, the browser's folder upload and the server's folder import; and the
 // audio formats a tab can have attached.
 

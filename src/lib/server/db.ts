@@ -47,7 +47,7 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 	const latest = migrations.at(-1)?.version ?? 0;
 	if (current > latest) {
 		throw new Error(
-			`The database is at schema version ${current}, newer than this version of tabster knows (${latest})`
+			`The database is at schema version ${current}, newer than this version of Tabster knows (${latest})`
 		);
 	}
 	for (const migration of migrations) {

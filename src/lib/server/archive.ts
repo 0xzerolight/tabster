@@ -1,7 +1,7 @@
 // The archive: a file that would leave the library for good (a deleted tab's
 // revisions and audio, a deleted revision, a removed audio file) is first
 // copied to <data dir>/archive/<Artist - Title (tab N)>/ under a readable
-// name. tabster only adds to the archive; the owner empties it by hand.
+// name. Tabster only adds to the archive; the owner empties it by hand.
 
 import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';

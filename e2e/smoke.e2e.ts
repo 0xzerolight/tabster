@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('the production build serves the app and its health check', async ({ page, request }) => {
 	await page.goto('/');
-	await expect(page).toHaveTitle(/tabster/);
+	await expect(page).toHaveTitle(/Tabster/);
 	await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
 
 	const health = await request.get('/healthz');
