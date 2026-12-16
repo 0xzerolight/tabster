@@ -10,6 +10,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { captureBars, cloneBeat } from './snapshot';
 import { emptyBeat, type Beat, type Score, type Staff } from './model';
 import {
+	allStaves,
 	blankColumn,
 	insertColumns,
 	removeColumns,
@@ -74,10 +75,20 @@ function fitBeat(beat: Beat, from: number, strings: number): Beat {
 	return copy;
 }
 
+/** A voice holding the single empty beat. */
+function emptyVoice(): alphaTab.model.Voice {
+	const voice = new alphaTab.model.Voice();
+	voice.addBeat(emptyBeat());
+	return voice;
+}
+
 /**
  * Pastes the clip into the caret's staff from the caret's bar on. Bars past
  * the end of the score are added to every track first. A bar with more
- * voices than the clip keeps them, empty.
+ * voices than the clip keeps them, empty. A clip with more voices than the
+ * staff gives every bar of the staff the extra voices, empty: alphaTab links
+ * each voice to the same voice of the next bar, so a staff's bars must all
+ * have them.
  */
 export function pasteStep(score: Score, staff: Staff, caret: Caret, clip: BarsClip): ScoreStep {
 	const first = caret.bar;
@@ -85,29 +96,26 @@ export function pasteStep(score: Score, staff: Staff, caret: Caret, clip: BarsCl
 	const like = score.masterBars.length - 1;
 	const added: BarColumn[] = Array.from({ length: missing }, () => blankColumn(score, like));
 	const existing = clip.bars.length - missing;
-	const before = Array.from({ length: existing }, (_, offset) => {
-		const bar = staff.bars[first + offset];
-		return { voices: bar.voices.length, beats: takeBeats(staff, first + offset) };
-	});
+	const before = Array.from({ length: existing }, (_, offset) => takeBeats(staff, first + offset));
 	// The pasted beats: built once, so redo puts back the same objects undo took out.
 	const pasted = clip.bars.map((voices) =>
 		voices.map((beats) => beats.map((beat) => fitBeat(beat, clip.strings, staff.tuning.length)))
 	);
+	const voices = Math.max(...clip.bars.map((bar) => bar.length));
+	const position = allStaves(score).indexOf(staff);
+	const bars = [...staff.bars, ...added.map((column) => column.bars[position])];
+	const extra = bars.map((bar) =>
+		Array.from({ length: Math.max(0, voices - bar.voices.length) }, emptyVoice)
+	);
 	return {
 		apply() {
 			insertColumns(score, score.masterBars.length, added);
-			pasted.forEach((voices, offset) => {
-				const bar = staff.bars[first + offset];
-				while (bar.voices.length < voices.length) bar.addVoice(new alphaTab.model.Voice());
-				putBeats(staff, first + offset, voices);
-			});
+			bars.forEach((bar, index) => extra[index].forEach((voice) => bar.addVoice(voice)));
+			pasted.forEach((voices, offset) => putBeats(staff, first + offset, voices));
 		},
 		revert() {
-			before.forEach(({ voices, beats }, offset) => {
-				const bar = staff.bars[first + offset];
-				bar.voices.splice(voices);
-				putBeats(staff, first + offset, beats);
-			});
+			before.forEach((beats, offset) => putBeats(staff, first + offset, beats));
+			bars.forEach((bar, index) => bar.voices.splice(bar.voices.length - extra[index].length));
 			removeColumns(score, score.masterBars.length - missing, missing);
 		},
 		firstBar: first,

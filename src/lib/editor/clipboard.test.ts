@@ -129,3 +129,57 @@ describe('copy and paste bars', () => {
 		expect(at(editor, 0, 2).pasteBars()).toBeNull();
 	});
 });
+
+describe('paste from a track with more voices', () => {
+	// Lead has a second voice; Rhythm has one.
+	const tex = String.raw`\title "Paste" \tempo 100
+\track "Lead" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+\voice
+:4 0.1 1.2 2.3 3.4 | :4 0.1 1.2 2.3 3.4 | :4 0.1 1.2 2.3 3.4
+\voice
+:1 0.6 | :1 0.5 | :1 0.6
+\track "Rhythm" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:1 3.6 | :1 5.6 | :1 7.6`;
+
+	const voiceCounts = (score: Score, track: number) =>
+		score.tracks[track].staves[0].bars.map((bar) => bar.voices.length);
+	const exportable = (score: Score) =>
+		new alphaTab.exporter.Gp7Exporter().export(score, null).byteLength > 0;
+
+	it('gives every bar of the staff the extra voice, and undo takes it away again', () => {
+		const editor = editorFor(tex);
+		const rhythm = describeScore(editor.score, 1);
+		editor.copyBars({ start: 0, end: 0 });
+		expect(at(editor, 0, 1).pasteBars()).not.toBeNull();
+		expect(voiceCounts(editor.score, 1)).toEqual([2, 2, 2]);
+		expect(bars(editor.score, 1)).toEqual(['4:0.1, 4:1.2, 4:2.3, 4:3.4', '1:5.6', '1:7.6']);
+		expect(editor.score.tracks[1].staves[0].bars[0].voices[1].beats.map(describeBeat)).toEqual([
+			'1:0.6'
+		]);
+		expect(exportable(editor.score)).toBe(true);
+
+		editor.undo();
+		expect(voiceCounts(editor.score, 1)).toEqual([1, 1, 1]);
+		expect(describeScore(editor.score, 1)).toBe(rhythm);
+		expect(exportable(editor.score)).toBe(true);
+		editor.redo();
+		expect(voiceCounts(editor.score, 1)).toEqual([2, 2, 2]);
+		expect(exportable(editor.score)).toBe(true);
+	});
+
+	it('gives bars added at the end the extra voice too', () => {
+		const editor = editorFor(tex);
+		editor.copyBars({ start: 0, end: 1 });
+		at(editor, 2, 1).pasteBars();
+		expect(voiceCounts(editor.score, 1)).toEqual([2, 2, 2, 2]);
+		expect(voiceCounts(editor.score, 0)).toEqual([2, 2, 2, 2]);
+		expect(exportable(editor.score)).toBe(true);
+		editor.undo();
+		expect(voiceCounts(editor.score, 1)).toEqual([1, 1, 1]);
+		expect(editor.score.masterBars).toHaveLength(3);
+	});
+});

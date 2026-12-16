@@ -290,9 +290,19 @@ export class EditorSession {
 		if (!editor || !this.open || this.busy || this.loading) return;
 		const variant =
 			action === 'copy' || action === 'cut' ? (input.variant ?? this.selection) : input.variant;
-		this.#apply(
-			performAction(editor, action, { ...input, variant, time: input.time ?? performance.now() })
-		);
+		let change: EditorChange | null;
+		try {
+			change = performAction(editor, action, {
+				...input,
+				variant,
+				time: input.time ?? performance.now()
+			});
+		} catch (error) {
+			// The editor put the score back as it was (Editor.change).
+			this.error = `That change could not be made, so the tab is as it was: ${(error as Error).message}.`;
+			return;
+		}
+		this.#apply(change);
 	}
 
 	/** Stores the draft as the tab's next revision, with an optional note. */

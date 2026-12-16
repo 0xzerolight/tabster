@@ -247,14 +247,22 @@ export class Editor {
 
 	/**
 	 * Applies a change to the score's shape (a step from structure.ts) and
-	 * records it for undo. Null when there is nothing to change.
+	 * records it for undo. Null when there is nothing to change. A step that
+	 * fails, or leaves a score alphaTab cannot finish, is taken back and its
+	 * error thrown: the score stays as it was.
 	 */
 	change(step: ScoreStep | false): Change | null {
 		this.#forgetDigit();
 		if (!step) return null;
 		const caretBefore = this.caret;
-		step.apply();
-		refinishScore(this.score, this.#settings);
+		try {
+			step.apply();
+			refinishScore(this.score, this.#settings);
+		} catch (error) {
+			step.revert();
+			refinishScore(this.score, this.#settings);
+			throw error;
+		}
 		this.caret = this.#settle(step.caret ?? this.caret);
 		this.history.push(new ScoreEdit(this.score, this.#settings, step, caretBefore, this.caret));
 		return { firstBar: step.firstBar, caret: this.caret, tracks: step.tracks };

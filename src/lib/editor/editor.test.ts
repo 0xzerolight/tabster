@@ -2,7 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
-import { barFill, Duration } from './model';
+import { barFill, Duration, emptyBeat } from './model';
 import { describeScore, editorFor, guitarTex, loadTex } from './testing';
 
 /** Puts the caret on a bar and beat (from 0) and a string as alphaTex counts it (1 the highest). */
@@ -375,5 +375,33 @@ describe('Guitar Pro round trip', () => {
 		const beat = reread.tracks[0].staves[0].bars[2].voices[0].beats[1];
 		expect(beat.notes[0].fret).toBe(15);
 		expect(beat.dots).toBe(1);
+	});
+});
+
+describe('a change alphaTab cannot finish', () => {
+	it('is taken back whole: the score, the caret and the history stay as they were', () => {
+		const editor = editorFor(guitarTex(':4 0.1 1.1 2.1 3.1 | :4 0.1 1.1 2.1 3.1 | :1 0.6'));
+		const before = describeScore(editor.score);
+		const caret = editor.caret;
+		const bar = editor.score.tracks[0].staves[0].bars[0];
+		const voice = new alphaTab.model.Voice();
+		voice.addBeat(emptyBeat());
+		// A second voice in the first bar only: alphaTab links it to a voice the next bar lacks.
+		const step = {
+			apply: () => bar.addVoice(voice),
+			revert: () => void bar.voices.splice(1),
+			firstBar: 0
+		};
+		expect(() => editor.change(step)).toThrow();
+		expect(bar.voices).toHaveLength(1);
+		expect(describeScore(editor.score)).toBe(before);
+		expect(editor.caret).toEqual(caret);
+		expect(editor.history.canUndo).toBe(false);
+		expect(
+			new alphaTab.exporter.Gp7Exporter().export(editor.score, null).byteLength
+		).toBeGreaterThan(0);
+		// The editor goes on working.
+		expect(editor.insertBar('after')).not.toBeNull();
+		expect(editor.history.canUndo).toBe(true);
 	});
 });
