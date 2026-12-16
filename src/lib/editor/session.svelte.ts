@@ -160,6 +160,11 @@ export class EditorSession {
 	revision = $state.raw<Revision>(null as unknown as Revision);
 	/** The last thing that went wrong, for the page to show. */
 	error = $state<string | null>(null);
+	/**
+	 * Set when opening found the draft made from another revision than the
+	 * current one: the owner opens it anyway or discards it.
+	 */
+	asking = $state(false);
 
 	#player: TabPlayer;
 	#tabId: string;
@@ -168,6 +173,10 @@ export class EditorSession {
 	#clipboard: BarsClip | null = null;
 	#saver: DraftSaver;
 	#unsubscribe: (() => void)[] = [];
+	/** The revision the draft was made from (id null once that revision is deleted). */
+	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
+	/** Whether the owner chose to open a draft made from another revision. */
+	#keepOlder = false;
 
 	constructor(options: EditorSessionOptions) {
 		this.#player = options.player;
@@ -175,6 +184,12 @@ export class EditorSession {
 		this.revision = options.revision;
 		this.hasDraft = options.draft !== null;
 		this.draftState = options.draft ? 'saved' : 'none';
+		if (options.draft) {
+			this.#base = {
+				id: options.draft.baseRevisionId,
+				number: options.draft.baseRevisionNumber
+			};
+		}
 		this.#saver = createDraftSaver({
 			url: resolve('/api/tabs/[id]/draft', { id: this.#tabId }),
 			build: () => this.#exportScore(),
@@ -198,6 +213,17 @@ export class EditorSession {
 		return this.#player.selection;
 	}
 
+	/**
+	 * The tab's draft when it was made from another revision than the current
+	 * one (one restored or deleted since): that revision's number, null once it
+	 * is deleted. Saving such a draft would undo what came after it.
+	 */
+	get olderDraft(): { number: number | null } | null {
+		const base = this.#base;
+		if (!this.hasDraft || !base || base.id === this.revision.id) return null;
+		return { number: base.number };
+	}
+
 	/** Whether some edit is not on the server yet: leaving now would lose it. */
 	get unsaved(): boolean {
 		return this.#saver.unsaved;
@@ -214,9 +240,18 @@ export class EditorSession {
 		return this.open ? this.close() : this.enter();
 	}
 
-	/** Opens the editor, on the draft if the tab has one. */
+	/**
+	 * Opens the editor, on the draft if the tab has one. A draft made from
+	 * another revision than the current one waits for the owner to choose
+	 * (`asking`): `openOlderDraft` or `discardOlderDraft`.
+	 */
 	async enter(): Promise<void> {
 		if (this.open || this.loading || !this.#player.score) return;
+		if (this.source !== 'draft' && this.olderDraft && !this.#keepOlder) {
+			this.asking = true;
+			return;
+		}
+		this.asking = false;
 		this.error = null;
 		// The editor plays what it edits: the synth, whatever audio was chosen, and
 		// shows the track it edits, whatever auto-switch would show.
@@ -338,6 +373,18 @@ export class EditorSession {
 		}
 	}
 
+	/** Opens the draft made from another revision, as the owner chose. */
+	openOlderDraft(): Promise<void> {
+		this.#keepOlder = true;
+		return this.enter();
+	}
+
+	/** Drops the draft made from another revision, then opens the editor on the current one. */
+	async discardOlderDraft(): Promise<void> {
+		this.asking = false;
+		if (await this.discardDraft()) await this.enter();
+	}
+
 	/** Drops the draft and goes back to the saved revision. */
 	async discardDraft(): Promise<boolean> {
 		if (!this.hasDraft || this.busy) return false;
@@ -402,6 +449,7 @@ export class EditorSession {
 		if (change && editor) {
 			if (change.firstBar !== null) {
 				this.source = 'draft';
+				if (!this.hasDraft) this.#base = { id: this.revision.id, number: this.revision.number };
 				this.hasDraft = true;
 				// After tracks came, went or changed, the player shows the caret's track.
 				this.#player.refresh(

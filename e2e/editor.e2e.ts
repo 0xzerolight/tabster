@@ -127,6 +127,56 @@ test('edits a note, undoes and redoes it, and keeps the draft over a reload', as
 	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
 });
 
+test('a draft made from another revision asks before it opens', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await editFirstBar(page);
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+
+	// Revision 1 is restored as revision 2 while the draft from revision 1 waits.
+	const restored = await request.post(`/api/tabs/${id}/revisions`, {
+		data: { from: 'revision', revision: 1 }
+	});
+	expect(restored.status()).toBe(201);
+	await open(page, id);
+	await expect(page.getByText('This tab has an unsaved draft made from revision 1.')).toBeVisible();
+
+	// E asks; Cancel leaves everything as it is.
+	const question = page.getByRole('dialog', { name: 'Draft from another revision' });
+	await page.keyboard.press('e');
+	await expect(question).toContainText('This draft was made from revision 1.');
+	await expect(question).toContainText('Revision 2 is the current one now');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await question.getByRole('button', { name: 'Cancel' }).click();
+	await expect(question).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+
+	// The notice's button asks too; opening it anyway opens the draft.
+	await page.getByRole('button', { name: 'Open the draft' }).click();
+	await redraw(page, () => question.getByRole('button', { name: 'Open the draft' }).click());
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-source', 'draft');
+	await expect(fret(page, 12)).toHaveCount(1);
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+
+	// Nothing went: after a reload it asks again, and discarding opens revision 2.
+	expect((await request.get(`/api/tabs/${id}/draft`)).status()).toBe(200);
+	await open(page, id);
+	await page.keyboard.press('e');
+	await redraw(page, () => question.getByRole('button', { name: 'Discard the draft' }).click());
+	await expect(question).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(fret(page, 12)).toHaveCount(0);
+	expect((await request.get(`/api/tabs/${id}/draft`)).status()).toBe(404);
+	expect((await revisionOf(request, id)).number).toBe(2);
+});
+
 test('saves the draft as the next revision', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

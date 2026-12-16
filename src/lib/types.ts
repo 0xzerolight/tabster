@@ -167,6 +167,8 @@ export interface Draft {
 	size: number;
 	/** The revision the editing started from; null once that revision is deleted. */
 	baseRevisionId: number | null;
+	/** That revision's number; null once it is deleted. */
+	baseRevisionNumber: number | null;
 	/** ISO 8601, UTC. */
 	updatedAt: string;
 }

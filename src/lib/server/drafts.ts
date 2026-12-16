@@ -11,16 +11,16 @@ interface DraftRow {
 	tab_id: number;
 	size: number;
 	base_revision_id: number | null;
+	base_revision_number: number | null;
 	updated_at: string;
 }
-
-const DRAFT_COLUMNS = 'tab_id, length(bytes) AS size, base_revision_id, updated_at';
 
 function toDraft(row: DraftRow): Draft {
 	return {
 		tabId: row.tab_id,
 		size: row.size,
 		baseRevisionId: row.base_revision_id,
+		baseRevisionNumber: row.base_revision_number,
 		updatedAt: row.updated_at
 	};
 }
@@ -37,7 +37,12 @@ function parseDraft(library: Library, bytes: Uint8Array) {
 /** The tab's draft, without its file; null when it has none. */
 export function getDraft(library: Library, tabId: number): Draft | null {
 	const row = library.db
-		.prepare(`SELECT ${DRAFT_COLUMNS} FROM drafts WHERE tab_id = ?`)
+		.prepare(
+			`SELECT drafts.tab_id, length(drafts.bytes) AS size, drafts.base_revision_id,
+				revisions.number AS base_revision_number, drafts.updated_at
+			 FROM drafts LEFT JOIN revisions ON revisions.id = drafts.base_revision_id
+			 WHERE drafts.tab_id = ?`
+		)
 		.get(tabId) as DraftRow | undefined;
 	return row ? toDraft(row) : null;
 }
@@ -53,7 +58,8 @@ export function readDraft(library: Library, tabId: number): Buffer | null {
 
 /**
  * Stores the file as the tab's draft, replacing the one it had. A new draft
- * starts from the tab's current revision. Returns null when the tab does not
+ * starts from the tab's current revision and keeps that base while it is
+ * replaced, so the editor can tell when another revision became current. Returns null when the tab does not
  * exist; throws ScoreRejectedError for a file that is empty, too large,
  * unreadable or not Guitar Pro 7.
  */
@@ -62,19 +68,18 @@ export function saveDraft(library: Library, tabId: number, bytes: Uint8Array): D
 		{ current_revision_id: number } | undefined;
 	if (!tab) return null;
 	parseDraft(library, bytes);
-	const row = library.db
+	library.db
 		.prepare(
 			`INSERT INTO drafts (tab_id, bytes, base_revision_id, updated_at) VALUES (?, ?, ?, ?)
-			 ON CONFLICT (tab_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at
-			 RETURNING ${DRAFT_COLUMNS}`
+			 ON CONFLICT (tab_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at`
 		)
-		.get(
+		.run(
 			tabId,
 			Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
 			tab.current_revision_id,
 			now()
-		) as DraftRow;
-	return toDraft(row);
+		);
+	return getDraft(library, tabId);
 }
 
 /** Drops the tab's draft; false when it had none. */

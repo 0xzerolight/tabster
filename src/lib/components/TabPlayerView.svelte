@@ -8,6 +8,7 @@
 	import AudioDialog from '#lib/components/AudioDialog.svelte';
 	import ChordSheet from '#lib/components/ChordSheet.svelte';
 	import ChordsMenu from '#lib/components/ChordsMenu.svelte';
+	import Dialog from '#lib/components/Dialog.svelte';
 	import DownloadMenu from '#lib/components/DownloadMenu.svelte';
 	import DrumLegend from '#lib/components/DrumLegend.svelte';
 	import EditorToolbar from '#lib/components/EditorToolbar.svelte';
@@ -510,7 +511,11 @@
 	{:else if session?.hasDraft || session?.error}
 		<p class="draft-notice" role="status">
 			{#if session.hasDraft}
-				This tab has an unsaved draft. The player plays revision {session.revision.number}.
+				This tab has an unsaved draft{#if session.olderDraft}
+					{session.olderDraft.number === null
+						? ' made from a revision that has since been deleted'
+						: ` made from revision ${session.olderDraft.number}`}{/if}. The player plays revision
+				{session.revision.number}.
 				<button type="button" disabled={session.loading} onclick={() => session?.enter()}>
 					Open the draft
 				</button>
@@ -951,6 +956,26 @@
 	/>
 {/snippet}
 
+{#if session?.asking && session.olderDraft}
+	{@const older = session.olderDraft}
+	<Dialog title="Draft from another revision" onclose={() => session && (session.asking = false)}>
+		<p class="older">
+			{older.number === null
+				? 'This draft was made from a revision that has since been deleted.'
+				: `This draft was made from revision ${older.number}.`}
+			Revision {session.revision.number} is the current one now, so saving the draft as a revision would
+			undo what changed in between.
+		</p>
+		<div class="choices">
+			<button type="button" onclick={() => session && (session.asking = false)}>Cancel</button>
+			<button type="button" class="danger" onclick={() => session?.discardOlderDraft()}>
+				Discard the draft
+			</button>
+			<button type="button" onclick={() => session?.openOlderDraft()}>Open the draft</button>
+		</div>
+	</Dialog>
+{/if}
+
 {#if managing && owner}
 	<AudioDialog
 		tabId={tab.id}
@@ -1127,6 +1152,17 @@
 		border-bottom: 1px solid var(--border);
 		background: var(--surface-2);
 		font-size: 0.9rem;
+	}
+
+	.older {
+		margin-bottom: 1rem;
+	}
+
+	.choices {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.5rem;
 	}
 
 	.draft-notice button {

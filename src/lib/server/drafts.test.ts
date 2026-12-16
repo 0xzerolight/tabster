@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Tab } from '#lib/types.js';
 import { deleteDraft, getDraft, readDraft, saveDraft, saveDraftAsRevision } from './drafts';
 import type { Library } from './library';
-import { listRevisions, readRevision } from './revisions';
+import { deleteRevision, listRevisions, readRevision, restoreRevision } from './revisions';
 import { ScoreRejectedError } from './score';
 import { deleteTab, getTab, importFile } from './tabs';
 import { createTestLibrary, fixtureBytes, fixtureGp7, type TestLibrary } from './testing';
@@ -38,6 +38,7 @@ describe('drafts', () => {
 			tabId: tab.id,
 			size: first.length,
 			baseRevisionId: tab.revision.id,
+			baseRevisionNumber: 1,
 			updatedAt: expect.any(String) as unknown
 		});
 		expect(new Uint8Array(readDraft(library, tab.id)!)).toEqual(first);
@@ -64,6 +65,32 @@ describe('drafts', () => {
 		expect(() => saveDraft(library, tab.id, new Uint8Array(0))).toThrow('The file is empty.');
 		expect(() => saveDraft(library, tab.id, new Uint8Array(65 * 1024))).toThrow(ScoreRejectedError);
 		expect(getDraft(library, tab.id)).toBeNull();
+	});
+
+	it('keeps the revision it was made from, after a restore and once that revision is deleted', () => {
+		saveDraft(library, tab.id, edited(5));
+		saveDraftAsRevision(library, tab.id);
+		const second = getTab(library, tab.id)!.revision;
+		expect(second.number).toBe(2);
+		saveDraft(library, tab.id, edited(7));
+		expect(getDraft(library, tab.id)).toMatchObject({
+			baseRevisionId: second.id,
+			baseRevisionNumber: 2
+		});
+
+		// Revision 1 is restored as revision 3: the draft still says it came from 2.
+		expect(restoreRevision(library, tab.id, 1)?.number).toBe(3);
+		saveDraft(library, tab.id, edited(9));
+		expect(getDraft(library, tab.id)).toMatchObject({
+			baseRevisionId: second.id,
+			baseRevisionNumber: 2
+		});
+
+		expect(deleteRevision(library, tab.id, 2).status).toBe('deleted');
+		expect(getDraft(library, tab.id)).toMatchObject({
+			baseRevisionId: null,
+			baseRevisionNumber: null
+		});
 	});
 
 	it('goes with its tab', () => {
