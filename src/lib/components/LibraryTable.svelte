@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import Icon from '#lib/components/Icon.svelte';
 	import { artistHref } from '#lib/links.js';
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
 	import { defaultDirection, searchString, type ListQuery } from '#lib/query.js';
@@ -45,9 +46,6 @@
 		return query.dir === 'asc' ? 'ascending' : 'descending';
 	}
 
-	const arrow = (sort: LibrarySort) =>
-		query.sort === sort ? (query.dir === 'asc' ? '↑' : '↓') : '';
-
 	/** On a phone the column headers give way to one sort menu. */
 	const SORTS: { value: `${LibrarySort}:${'asc' | 'desc'}`; label: string }[] = [
 		{ value: 'title:asc', label: 'Title A–Z' },
@@ -67,7 +65,10 @@
 {#snippet header(sort: LibrarySort, label: string, wide: boolean)}
 	<th class:wide aria-sort={ariaSort(sort)}>
 		<a href={sortHref(sort)} data-sveltekit-reset="false">
-			{label}<span class="arrow" aria-hidden="true">{arrow(sort)}</span>
+			{label}
+			{#if query.sort === sort}
+				<Icon name={query.dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} />
+			{/if}
 		</a>
 	</th>
 {/snippet}
@@ -85,9 +86,10 @@
 </label>
 
 <div class="scroller">
-	<table>
+	<table class="rows">
 		<thead>
 			<tr>
+				<th class="star"><span class="visually-hidden">Favourite</span></th>
 				{#each columns as column (column.sort)}
 					{@render header(column.sort, column.label, column.wide)}
 				{/each}
@@ -101,22 +103,20 @@
 		<tbody>
 			{#each items as item (item.id)}
 				<tr>
+					<td class="star">
+						<MarkToggle
+							tabId={item.id}
+							mark="favourite"
+							on={item.favourite}
+							title={item.title}
+							onchange={onmarked}
+						/>
+					</td>
 					<td class="title">
-						<div class="named">
-							<MarkToggle
-								tabId={item.id}
-								mark="favourite"
-								on={item.favourite}
-								title={item.title}
-								onchange={onmarked}
-							/>
-							<div>
-								<a href={resolve('/tab/[id]', { id: String(item.id) })}>{item.title}</a>
-								{#if item.artist}
-									<a class="inline-artist muted" href={artistHref(item.artist)}>{item.artist}</a>
-								{/if}
-							</div>
-						</div>
+						<a href={resolve('/tab/[id]', { id: String(item.id) })}>{item.title}</a>
+						{#if item.artist}
+							<a class="inline-artist" href={artistHref(item.artist)}>{item.artist}</a>
+						{/if}
 					</td>
 					<td class="wide">
 						{#if item.artist}
@@ -124,7 +124,7 @@
 						{/if}
 					</td>
 					<td class="wide tracks">
-						<span class="count" title="{item.trackCount} tracks">{item.trackCount}</span>
+						<span class="badge" title="{item.trackCount} tracks">{item.trackCount}</span>
 						{item.instruments.join(', ')}
 					</td>
 					<td class="wide">{item.tuning ?? '–'}</td>
@@ -133,32 +133,42 @@
 						<time datetime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
 					</td>
 					<td class="actions">
-						<MarkToggle
-							tabId={item.id}
-							mark="learned"
-							on={item.learned}
-							title={item.title}
-							onchange={onmarked}
-						/>
-						<button
-							type="button"
-							onclick={() => onplaylist(item)}
-							aria-label="Add {item.title} to a playlist"
-							title="Add to playlist"
-						>
-							+
-						</button>
-						<button type="button" onclick={() => onedit(item)} aria-label="Edit {item.title}">
-							Edit
-						</button>
-						<button
-							type="button"
-							class="danger"
-							onclick={() => ondelete(item)}
-							aria-label="Delete {item.title}"
-						>
-							Delete
-						</button>
+						<div>
+							<MarkToggle
+								tabId={item.id}
+								mark="learned"
+								on={item.learned}
+								title={item.title}
+								onchange={onmarked}
+							/>
+							<button
+								type="button"
+								class="ghost icon"
+								onclick={() => onplaylist(item)}
+								aria-label="Add {item.title} to a playlist"
+								title="Add to a playlist"
+							>
+								<Icon name="playlist" />
+							</button>
+							<button
+								type="button"
+								class="ghost icon"
+								onclick={() => onedit(item)}
+								aria-label="Edit {item.title}"
+								title="Edit the title and artist"
+							>
+								<Icon name="edit" />
+							</button>
+							<button
+								type="button"
+								class="ghost icon delete"
+								onclick={() => ondelete(item)}
+								aria-label="Delete {item.title}"
+								title="Delete"
+							>
+								<Icon name="trash" />
+							</button>
+						</div>
 					</td>
 				</tr>
 			{/each}
@@ -169,98 +179,111 @@
 <style>
 	.scroller {
 		overflow-x: auto;
+		border-top: 1px solid var(--border);
 	}
 
 	th a {
-		color: inherit;
 		display: inline-flex;
+		align-items: center;
 		gap: 0.25rem;
+		color: inherit;
 	}
 
-	.arrow {
-		color: var(--accent);
+	th a:hover,
+	th[aria-sort]:not([aria-sort='none']) a {
+		color: var(--text);
+		text-decoration: none;
 	}
 
-	td {
-		vertical-align: top;
+	.star {
+		width: 2.5rem;
+		padding: 0 0 0 0.5rem;
 	}
 
-	.named {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.25rem;
-		margin-left: -0.45rem;
+	.title,
+	.star + th {
+		padding-left: 0.25rem;
 	}
 
 	.title a {
-		font-weight: 600;
 		color: var(--text);
-	}
-
-	.title a:hover {
-		color: var(--accent);
+		font-weight: 600;
 	}
 
 	.title a.inline-artist {
 		display: none;
-		font-weight: normal;
 		color: var(--text-2);
+		font-size: var(--size-s);
+		font-weight: 400;
 	}
 
 	.artist {
-		color: var(--text);
+		color: inherit;
 	}
 
-	.artist:hover,
-	.title a.inline-artist:hover {
+	.title a:hover,
+	.artist:hover {
 		color: var(--accent);
+		text-decoration: none;
 	}
 
-	.count {
-		display: inline-block;
-		min-width: 1.5rem;
-		padding: 0 0.35rem;
+	.tracks .badge {
 		margin-right: 0.25rem;
-		border-radius: var(--radius);
-		background: var(--surface-2);
-		text-align: center;
-		font-size: 0.85rem;
 	}
 
 	.added {
 		white-space: nowrap;
-		color: var(--text-2);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.actions {
-		text-align: right;
-		white-space: nowrap;
+		width: 1%;
+		padding-right: 0.5rem;
 	}
 
-	.actions button {
-		padding: 0.2rem 0.55rem;
-		font-size: 0.85rem;
+	.actions div {
+		display: flex;
+		justify-content: flex-end;
+		gap: 0.125rem;
+	}
+
+	.actions button:not([aria-pressed='true']) {
+		color: var(--text-3);
+	}
+
+	.actions button:hover:not(:disabled) {
+		color: var(--text);
+	}
+
+	.actions .delete:hover:not(:disabled) {
+		color: var(--danger);
 	}
 
 	.sort {
 		display: none;
 		align-items: center;
 		gap: 0.5rem;
-		font-size: 0.9rem;
+		padding: 0.5rem 0.75rem;
+		border-top: 1px solid var(--border);
+		color: var(--text-2);
+		font-size: var(--size-s);
 	}
 
-	@media (max-width: 700px) {
+	.sort select {
+		flex: 1;
+	}
+
+	@media (max-width: 900px) {
 		.wide {
 			display: none;
 		}
 
 		.title a.inline-artist {
 			display: block;
-			font-size: 0.9rem;
 		}
 	}
 
-	/* A phone: a list, each tab's title and artist over its buttons. */
+	/* A phone: a list, each tab's title and artist between its star and its buttons. */
 	@media (max-width: 640px) {
 		.sort {
 			display: flex;
@@ -272,30 +295,35 @@
 
 		tr {
 			display: flex;
-			flex-wrap: wrap;
-			gap: 0.2rem 0;
-			padding: 0.5rem 0;
+			align-items: center;
+			padding: 0.375rem 0.25rem;
 			border-bottom: 1px solid var(--border);
 		}
 
+		tbody tr:last-child {
+			border-bottom: 0;
+		}
+
 		td {
+			height: auto;
 			padding: 0;
 			border: 0;
 		}
 
+		.star {
+			width: auto;
+		}
+
 		.title {
-			flex: 1 1 100%;
+			flex: 1;
+			min-width: 0;
+			padding-left: 0.25rem;
+			overflow-wrap: anywhere;
 		}
 
 		.actions {
-			flex: 1 1 100%;
-			padding-left: 1.6rem;
-			text-align: left;
-		}
-
-		.actions button {
-			min-height: 2.25rem;
-			padding: 0.2rem 0.75rem;
+			width: auto;
+			padding: 0;
 		}
 	}
 </style>

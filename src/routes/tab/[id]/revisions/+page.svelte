@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Dialog from '#lib/components/Dialog.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import RevisionCompare from '#lib/components/RevisionCompare.svelte';
 	import type { ApiError, Revision, RevisionSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
@@ -113,112 +114,123 @@
 	<title>Revisions · {tab.title} · tabster</title>
 </svelte:head>
 
-<section class="revisions" aria-label="Revisions">
-	<header>
+<div class="page">
+	<section class="revisions" aria-label="Revisions">
 		<a
-			class="back"
+			class="button ghost back"
 			href={resolve('/tab/[id]', { id: String(tab.id) })}
 			aria-label="Back to the tab"
 		>
-			←
+			<Icon name="arrow-left" />
+			{tab.title}
 		</a>
-		<div>
+		<header class="page-head">
 			<h1>Revisions</h1>
-			<p class="muted">{tab.title}{tab.artist ? ` · ${tab.artist}` : ''}</p>
+			<span class="muted">
+				{revisions.length === 1 ? '1 revision' : `${revisions.length} revisions`}{tab.artist
+					? ` · ${tab.artist}`
+					: ''}
+			</span>
+		</header>
+
+		{#if data.hasDraft}
+			<p class="muted note">
+				This tab also has an unsaved draft in the editor; restoring or deleting a revision leaves it
+				as it is.
+			</p>
+		{/if}
+		{#if message}<p class="note" role="status">{message}</p>{/if}
+		{#if problem}<p class="note problem" role="alert">{problem}</p>{/if}
+
+		<div class="card">
+			<div class="scroller">
+				<table class="rows">
+					<thead>
+						<tr>
+							<th>Revision</th>
+							<th>Date</th>
+							<th class="wide">Source</th>
+							<th class="wide">Note</th>
+							<th class="wide">Size</th>
+							<th><span class="visually-hidden">Actions</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each revisions as revision (revision.id)}
+							{@const current = revision.id === tab.revision.id}
+							{@const previous = before(revision)}
+							<tr
+								data-revision={revision.number}
+								data-current={current ? 'yes' : 'no'}
+								class:comparing={comparing === revision.number}
+							>
+								<td class="number">
+									{revision.number}
+									{#if current}<span class="badge">Current</span>{/if}
+								</td>
+								<td class="date">{dateFormat.format(new Date(revision.createdAt))}</td>
+								<td class="wide">{SOURCES[revision.source]}</td>
+								<td class="wide">{revision.note}</td>
+								<td class="wide size">{size(revision.size)}</td>
+								<td class="actions">
+									<div class="row-buttons">
+										<button
+											type="button"
+											class="ghost"
+											disabled={!previous}
+											aria-pressed={comparing === revision.number}
+											title={previous
+												? `Compare with revision ${previous.number}`
+												: 'The first revision has nothing before it'}
+											onclick={() =>
+												(comparing = comparing === revision.number ? null : revision.number)}
+										>
+											Compare
+										</button>
+										<button
+											type="button"
+											class="ghost"
+											disabled={busy || current}
+											title={current
+												? 'This is the current revision'
+												: `Copy revision ${revision.number} as the newest revision`}
+											onclick={() => restore(revision)}
+										>
+											Restore
+										</button>
+										<a class="button ghost" href={fileUrl(revision)} download>Download</a>
+										<button
+											type="button"
+											class="ghost delete"
+											disabled={busy || revisions.length === 1}
+											title={revisions.length === 1
+												? 'A tab keeps at least one revision'
+												: undefined}
+											onclick={() => (deleting = revision)}
+										>
+											Delete
+										</button>
+									</div>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
 		</div>
-	</header>
 
-	{#if data.hasDraft}
-		<p class="muted note">
-			This tab also has an unsaved draft in the editor; restoring or deleting a revision leaves it
-			as it is.
-		</p>
-	{/if}
-	{#if message}<p class="message" role="status">{message}</p>{/if}
-	{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-
-	<div class="scroller">
-		<table>
-			<thead>
-				<tr>
-					<th>Revision</th>
-					<th>Date</th>
-					<th class="wide">Source</th>
-					<th class="wide">Note</th>
-					<th class="wide">Size</th>
-					<th><span class="visually-hidden">Actions</span></th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each revisions as revision (revision.id)}
-					{@const current = revision.id === tab.revision.id}
-					{@const previous = before(revision)}
-					<tr
-						data-revision={revision.number}
-						data-current={current ? 'yes' : 'no'}
-						class:comparing={comparing === revision.number}
-					>
-						<td class="number">
-							{revision.number}
-							{#if current}<span class="badge">Current</span>{/if}
-						</td>
-						<td class="date">{dateFormat.format(new Date(revision.createdAt))}</td>
-						<td class="wide">{SOURCES[revision.source]}</td>
-						<td class="wide">{revision.note}</td>
-						<td class="wide size">{size(revision.size)}</td>
-						<td class="actions">
-							<div class="row-buttons">
-								<button
-									type="button"
-									disabled={!previous}
-									aria-pressed={comparing === revision.number}
-									title={previous
-										? `Compare with revision ${previous.number}`
-										: 'The first revision has nothing before it'}
-									onclick={() =>
-										(comparing = comparing === revision.number ? null : revision.number)}
-								>
-									Compare
-								</button>
-								<button
-									type="button"
-									disabled={busy || current}
-									title={current
-										? 'This is the current revision'
-										: `Copy revision ${revision.number} as the newest revision`}
-									onclick={() => restore(revision)}
-								>
-									Restore
-								</button>
-								<a class="button" href={fileUrl(revision)} download>Download</a>
-								<button
-									type="button"
-									class="danger"
-									disabled={busy || revisions.length === 1}
-									title={revisions.length === 1 ? 'A tab keeps at least one revision' : undefined}
-									onclick={() => (deleting = revision)}
-								>
-									Delete
-								</button>
-							</div>
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
-
-	{#if pair}
-		{#key `${pair.older.id}:${pair.newer.id}`}
-			<RevisionCompare
-				tabId={tab.id}
-				older={pair.older}
-				newer={pair.newer}
-				onclose={() => (comparing = null)}
-			/>
-		{/key}
-	{/if}
-</section>
+		{#if pair}
+			{#key `${pair.older.id}:${pair.newer.id}`}
+				<RevisionCompare
+					tabId={tab.id}
+					older={pair.older}
+					newer={pair.newer}
+					onclose={() => (comparing = null)}
+				/>
+			{/key}
+		{/if}
+	</section>
+</div>
 
 {#if deleting}
 	{@const target = deleting}
@@ -240,102 +252,58 @@
 
 <style>
 	.revisions {
-		display: flex;
-		flex-direction: column;
-		gap: var(--gap);
 		max-width: 96rem;
-		margin: 0 auto;
-		padding: 1rem;
 	}
 
-	header {
-		display: flex;
-		align-items: center;
-		gap: var(--gap);
-	}
-
-	header p {
-		margin: 0;
-	}
-
-	.back {
-		font-size: 1.3rem;
-		color: var(--text);
-	}
-
-	.note,
-	.message,
-	.problem {
-		margin: 0;
-	}
-
-	.problem {
-		color: var(--danger);
+	.note {
+		margin-bottom: 1rem;
 	}
 
 	.scroller {
 		overflow-x: auto;
+		border-radius: calc(var(--radius-l) - 1px);
 	}
 
-	td {
-		vertical-align: middle;
-	}
-
-	tr.comparing td {
-		background: var(--surface-2);
+	tr.comparing,
+	tr.comparing:hover {
+		background: var(--accent-soft);
 	}
 
 	.number {
+		color: var(--text);
 		font-weight: 600;
 		white-space: nowrap;
 	}
 
 	.badge {
-		margin-left: 0.35rem;
-		padding: 0.05rem 0.45rem;
-		border-radius: var(--radius);
-		background: var(--accent);
-		color: var(--accent-text);
-		font-size: 0.75rem;
-		font-weight: 600;
+		margin-left: 0.375rem;
+		background: var(--accent-soft);
+		color: var(--accent);
 	}
 
 	.date,
 	.size {
 		white-space: nowrap;
-		color: var(--text-2);
+	}
+
+	.actions {
+		width: 1%;
+		padding-right: 0.5rem;
 	}
 
 	.row-buttons {
 		display: flex;
-		flex-wrap: wrap;
 		justify-content: flex-end;
-		gap: 0.3rem;
+		gap: 0.125rem;
 	}
 
-	.row-buttons button,
-	.row-buttons .button {
-		padding: 0.2rem 0.55rem;
-		font-size: 0.85rem;
+	.delete:hover:not(:disabled) {
+		color: var(--danger);
 	}
 
-	.row-buttons .button {
-		color: var(--text);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
-	}
-
-	@media (max-width: 700px) {
+	@media (max-width: 900px) {
 		.wide {
 			display: none;
-		}
-
-		.date {
-			white-space: normal;
 		}
 	}
 
@@ -349,28 +317,30 @@
 			display: flex;
 			flex-wrap: wrap;
 			align-items: baseline;
-			gap: 0.3rem var(--gap);
-			padding: 0.5rem 0.25rem;
+			gap: 0.25rem var(--gap);
+			padding: 0.5rem 0.75rem 0.25rem;
 			border-bottom: 1px solid var(--border);
 		}
 
+		tbody tr:last-child {
+			border-bottom: 0;
+		}
+
 		td {
+			height: auto;
 			padding: 0;
 			border: 0;
 		}
 
 		.actions {
 			flex: 1 1 100%;
+			width: auto;
 		}
 
 		.row-buttons {
+			flex-wrap: wrap;
 			justify-content: flex-start;
-		}
-
-		.row-buttons button,
-		.row-buttons .button {
-			min-height: 2.25rem;
-			padding: 0.2rem 0.75rem;
+			margin-left: -0.625rem;
 		}
 	}
 </style>

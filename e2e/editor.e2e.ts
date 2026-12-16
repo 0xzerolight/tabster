@@ -360,7 +360,8 @@ test('creates a new blank tab, types notes into it and saves a revision', async 
 }) => {
 	const title = `Blank ${unique()}`;
 	await page.goto('/');
-	await page.getByRole('button', { name: 'New tab' }).click();
+	await page.getByRole('button', { name: 'Add tabs' }).click();
+	await page.getByRole('button', { name: 'New blank tab…' }).click();
 	const form = page.getByRole('dialog', { name: 'New tab' });
 	await form.getByRole('textbox', { name: 'Title' }).fill(title);
 	await form.getByRole('textbox', { name: 'Artist' }).fill('Nobody');

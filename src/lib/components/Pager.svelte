@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import Icon from '#lib/components/Icon.svelte';
 	import { searchString, type ListQuery } from '#lib/query.js';
 	import type { LibraryPage } from '#lib/types.js';
 
@@ -17,15 +18,22 @@
 
 {#if page.pageCount > 1}
 	<nav aria-label="Pages">
-		{#if page.page > 1}
-			<a class="button" href={href(page.page - 1)} rel="prev">Previous</a>
-		{/if}
-		<span class="muted">
-			{first}–{last} of {page.total} · page {page.page} of {page.pageCount}
+		<span>{first}–{last} of {page.total}</span>
+		<span class="steps">
+			{#if page.page > 1}
+				<a class="button ghost" href={href(page.page - 1)} rel="prev">
+					<Icon name="chevron-left" />
+					Previous
+				</a>
+			{/if}
+			<span>Page {page.page} of {page.pageCount}</span>
+			{#if page.page < page.pageCount}
+				<a class="button ghost" href={href(page.page + 1)} rel="next">
+					Next
+					<Icon name="chevron-right" />
+				</a>
+			{/if}
 		</span>
-		{#if page.page < page.pageCount}
-			<a class="button" href={href(page.page + 1)} rel="next">Next</a>
-		{/if}
 	</nav>
 {/if}
 
@@ -34,12 +42,17 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		justify-content: center;
-		gap: var(--gap);
-		padding: 1rem 0;
+		justify-content: space-between;
+		gap: 0.5rem var(--gap);
+		padding: 0.375rem 0.5rem 0.375rem 1rem;
+		border-top: 1px solid var(--border);
+		color: var(--text-3);
+		font-size: var(--size-s);
 	}
 
-	.button {
-		color: var(--text);
+	.steps {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
 	}
 </style>

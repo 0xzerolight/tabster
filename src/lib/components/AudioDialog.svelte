@@ -5,6 +5,7 @@
 	import type { ApiError, AudioSource } from '#lib/types.js';
 	import { youtubeVideoId } from '#lib/youtube.js';
 	import Dialog from './Dialog.svelte';
+	import Icon from './Icon.svelte';
 
 	// The audio attached to a tab: attach a file or a YouTube link, rename,
 	// remove. The player plays the tab against any of them (the source picker).
@@ -108,7 +109,7 @@
 </script>
 
 <Dialog title="Audio" {onclose}>
-	<p class="intro">
+	<p>
 		Play the tab against a recording: an audio file or a YouTube video. Choose it in the player’s
 		audio source; sync it there so the cursor follows the music.
 	</p>
@@ -129,12 +130,13 @@
 					</span>
 					<button
 						type="button"
-						class="danger"
+						class="ghost icon"
 						aria-label={`Remove ${entry.label}`}
+						title="Remove"
 						disabled={busy}
 						onclick={() => remove(entry)}
 					>
-						Remove
+						<Icon name="trash" />
 					</button>
 				</li>
 			{/each}
@@ -143,7 +145,7 @@
 		<p class="hint">No audio attached yet.</p>
 	{/if}
 
-	<form onsubmit={attach}>
+	<form class="form" onsubmit={attach}>
 		<div class="segmented" role="group" aria-label="Attach">
 			<button type="button" aria-pressed={kind === 'file'} onclick={() => (kind = 'file')}>
 				Audio file
@@ -152,18 +154,18 @@
 				YouTube link
 			</button>
 		</div>
-		<label>
+		<label class="field">
 			Label
 			<input type="text" name="label" maxlength="100" placeholder="Original, Backing track…" />
 		</label>
 		{#if kind === 'file'}
-			<label>
+			<label class="field">
 				Audio file
 				<input type="file" name="file" accept={['audio/*', ...AUDIO_EXTENSIONS].join(',')} />
 			</label>
 			<p class="hint">{AUDIO_FORMATS}; up to {megabytes(MAX_FILE_BYTES)}.</p>
 		{:else}
-			<label>
+			<label class="field">
 				YouTube link
 				<input
 					type="text"
@@ -184,18 +186,10 @@
 </Dialog>
 
 <style>
-	p {
-		margin: 0;
-	}
-
-	.intro {
-		margin-bottom: var(--gap);
-	}
-
 	.list {
 		display: grid;
-		gap: 0.4rem;
-		margin: 0 0 var(--gap);
+		gap: 0.375rem;
+		margin: 0;
 		padding: 0;
 		list-style: none;
 	}
@@ -211,59 +205,18 @@
 		min-width: 0;
 	}
 
-	.kind,
-	.hint {
-		color: var(--text-2);
-		font-size: 0.85rem;
-	}
-
 	.kind {
+		color: var(--text-3);
+		font-size: var(--size-s);
 		white-space: nowrap;
 	}
 
 	form {
-		display: grid;
-		gap: var(--gap);
 		padding-top: var(--gap);
 		border-top: 1px solid var(--border);
 	}
 
-	label {
-		display: grid;
-		gap: 0.25rem;
-		color: var(--text-2);
-		font-size: 0.9rem;
-	}
-
-	input {
-		color: var(--text);
-	}
-
 	.segmented {
-		display: inline-flex;
 		justify-self: start;
-	}
-
-	.segmented button {
-		border-radius: 0;
-	}
-
-	.segmented button:first-child {
-		border-radius: var(--radius) 0 0 var(--radius);
-	}
-
-	.segmented button:last-child {
-		margin-left: -1px;
-		border-radius: 0 var(--radius) var(--radius) 0;
-	}
-
-	.problem {
-		color: var(--danger);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
 	}
 </style>

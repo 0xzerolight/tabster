@@ -86,41 +86,43 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.5rem;
-		padding: 0.4rem 0;
-		border-bottom: 1px solid var(--border);
+		gap: 0.25rem 0.5rem;
+		min-height: 3rem;
+		padding: 0.25rem 0.5rem;
+		border-top: 1px solid var(--border);
 	}
 
 	/* Room for a title before the actions move to a line of their own. */
 	.text {
 		display: flex;
-		flex: 1 1 12rem;
+		flex: 1 1 8rem;
 		flex-direction: column;
 		min-width: 0;
 	}
 
 	.title {
 		overflow: hidden;
-		font-weight: 600;
 		color: var(--text);
+		font-weight: 600;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.title:hover {
-		color: var(--accent);
-	}
-
 	.details {
-		font-size: 0.85rem;
+		overflow: hidden;
+		font-size: var(--size-s);
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.artist {
 		color: inherit;
 	}
 
+	.title:hover,
 	.artist:hover {
 		color: var(--accent);
+		text-decoration: none;
 	}
 
 	.end {
@@ -129,6 +131,6 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
-		gap: 0.35rem;
+		gap: 0.125rem;
 	}
 </style>

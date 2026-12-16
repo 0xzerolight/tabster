@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import Icon from '#lib/components/Icon.svelte';
 	import { DIFFICULTIES, DIFFICULTY_LABELS } from '#lib/marks.js';
 	import {
 		hasFilters,
@@ -47,8 +48,9 @@
 	aria-controls={`${id}-filters`}
 	onclick={() => (unfolded = !unfolded)}
 >
+	<Icon name="sliders" />
 	Filters{count ? ` (${count} on)` : ''}
-	<span aria-hidden="true">{unfolded ? '▴' : '▾'}</span>
+	<Icon name={unfolded ? 'chevron-up' : 'chevron-down'} size={14} />
 </button>
 <div class="filters" class:unfolded id={`${id}-filters`} role="group" aria-label="Filters">
 	<select
@@ -94,7 +96,7 @@
 		<option value="yes">Learned</option>
 		<option value="no">Not learned</option>
 	</select>
-	<label class="check">
+	<label class="check" class:on={query.favourites}>
 		<input
 			type="checkbox"
 			checked={query.favourites}
@@ -103,7 +105,10 @@
 		Favourites only
 	</label>
 	{#if hasFilters(query)}
-		<a href={clearHref} data-sveltekit-reset="false">Clear filters</a>
+		<a class="button ghost" href={clearHref} data-sveltekit-reset="false">
+			<Icon name="x" size={14} />
+			Clear filters
+		</a>
 	{/if}
 </div>
 
@@ -117,32 +122,46 @@
 
 	select {
 		max-width: 12rem;
+		background-color: var(--bg);
+	}
+
+	/* A filter that is on stands out from those that are not. */
+	select:has(option:checked:not([value=''])) {
+		border-color: var(--accent);
+		background-color: var(--accent-soft);
 	}
 
 	.check {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.35rem;
+		gap: 0.375rem;
+		min-height: var(--control);
+		padding: 0 0.625rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--bg);
+		font-weight: 500;
 		white-space: nowrap;
+		cursor: pointer;
 	}
 
-	input[type='checkbox'] {
-		accent-color: var(--accent);
-	}
-
-	a {
-		font-size: 0.9rem;
+	.check.on {
+		border-color: var(--accent);
+		background: var(--accent-soft);
 	}
 
 	.fold {
 		display: none;
-		align-self: flex-start;
 	}
 
 	/* A phone, upright or on its side. */
 	@media (max-width: 640px), (max-height: 500px) {
 		.fold {
 			display: inline-flex;
+		}
+
+		.fold[aria-expanded='true'] {
+			margin-bottom: 0.5rem;
 		}
 
 		.filters:not(.unfolded) {

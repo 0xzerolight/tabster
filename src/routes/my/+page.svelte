@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import Icon from '#lib/components/Icon.svelte';
 	import TabList from '#lib/components/TabList.svelte';
 	import type { ApiError, HistoryItem, Playlist } from '#lib/types.js';
 	import type { PageProps } from './$types';
@@ -70,152 +71,141 @@
 	<title>My tabs · tabster</title>
 </svelte:head>
 
-<div class="my">
-	<h1>My tabs</h1>
-	<nav aria-label="Sections">
-		<a href="#favourites">Favourites</a>
-		<a href="#playlists">Playlists</a>
-		<a href="#history">History</a>
-		<a href="#learned">Learned</a>
-		<a href="#edited">Created or edited</a>
-	</nav>
-
-	<section id="favourites" aria-labelledby="favourites-heading">
-		<header>
-			<h2 id="favourites-heading">Favourites</h2>
-			<span class="muted">{count(data.favourites.length)}</span>
+<div class="page">
+	<div class="narrow">
+		<header class="page-head">
+			<h1>My tabs</h1>
+			<nav aria-label="Sections">
+				<a class="button ghost" href="#favourites">Favourites</a>
+				<a class="button ghost" href="#playlists">Playlists</a>
+				<a class="button ghost" href="#history">History</a>
+				<a class="button ghost" href="#learned">Learned</a>
+				<a class="button ghost" href="#edited">Created or edited</a>
+			</nav>
 		</header>
-		{#if data.favourites.length}
-			<TabList items={data.favourites} label="Favourites" onmarked={refresh} />
-		{:else}
-			<p class="muted empty">Star a tab in the library or the player to keep it here.</p>
-		{/if}
-	</section>
 
-	<section id="playlists" aria-labelledby="playlists-heading">
-		<header>
-			<h2 id="playlists-heading">Playlists</h2>
-			<span class="muted">
-				{data.playlists.length === 1 ? '1 playlist' : `${data.playlists.length} playlists`}
-			</span>
-		</header>
-		{#if data.playlists.length}
-			<ul class="playlists" aria-label="Playlists">
-				{#each data.playlists as playlist (playlist.id)}
-					<li>
-						<a href={resolve('/playlists/[id]', { id: String(playlist.id) })}>{playlist.name}</a>
-						<span class="muted">{count(playlist.tabCount)}</span>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		<form class="new-playlist" onsubmit={createPlaylist}>
-			<label class="visually-hidden" for="new-playlist">New playlist</label>
-			<input
-				id="new-playlist"
-				type="text"
-				placeholder="New playlist name"
-				maxlength="200"
-				required
-				bind:value={playlistName}
-			/>
-			<button type="submit" disabled={creating || !playlistName.trim()}>New playlist</button>
-		</form>
-		{#if playlistProblem}<p class="problem" role="alert">{playlistProblem}</p>{/if}
-	</section>
-
-	<section id="history" aria-labelledby="history-heading">
-		<header>
-			<h2 id="history-heading">History</h2>
-			<span class="muted">{count(data.history.length)}</span>
-			{#if data.history.length}
-				<button type="button" onclick={clearHistory} disabled={clearing}>Clear history</button>
+		<section class="card" id="favourites" aria-labelledby="favourites-heading">
+			<header class="card-head">
+				<Icon name="star" />
+				<h2 id="favourites-heading">Favourites</h2>
+				<span class="muted">{count(data.favourites.length)}</span>
+			</header>
+			{#if data.favourites.length}
+				<TabList items={data.favourites} label="Favourites" onmarked={refresh} />
+			{:else}
+				<p class="card-row muted">Star a tab in the library or the player to keep it here.</p>
 			{/if}
-		</header>
-		{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-		{#if data.history.length}
-			<TabList items={data.history} label="History" onmarked={refresh}>
-				{#snippet actions(item: HistoryItem)}
-					<time class="muted opened" datetime={item.openedAt}>
-						{dateFormat.format(new Date(item.openedAt))}
-					</time>
-				{/snippet}
-			</TabList>
-		{:else}
-			<p class="muted empty">Tabs you open appear here, the most recent first.</p>
-		{/if}
-	</section>
+		</section>
 
-	<section id="learned" aria-labelledby="learned-heading">
-		<header>
-			<h2 id="learned-heading">Learned</h2>
-			<span class="muted">{count(data.learned.length)}</span>
-		</header>
-		{#if data.learned.length}
-			<TabList items={data.learned} label="Learned" onmarked={refresh} />
-		{:else}
-			<p class="muted empty">Mark a tab as learned with its ✓ button.</p>
-		{/if}
-	</section>
+		<section class="card" id="playlists" aria-labelledby="playlists-heading">
+			<header class="card-head">
+				<Icon name="playlist" />
+				<h2 id="playlists-heading">Playlists</h2>
+				<span class="muted">
+					{data.playlists.length === 1 ? '1 playlist' : `${data.playlists.length} playlists`}
+				</span>
+			</header>
+			{#if data.playlists.length}
+				<ul class="playlists" aria-label="Playlists">
+					{#each data.playlists as playlist (playlist.id)}
+						<li>
+							<a href={resolve('/playlists/[id]', { id: String(playlist.id) })}>{playlist.name}</a>
+							<span class="muted">{count(playlist.tabCount)}</span>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<form class="card-row new-playlist" onsubmit={createPlaylist}>
+				<label class="visually-hidden" for="new-playlist">New playlist</label>
+				<input
+					id="new-playlist"
+					type="text"
+					placeholder="New playlist name"
+					maxlength="200"
+					required
+					bind:value={playlistName}
+				/>
+				<button type="submit" disabled={creating || !playlistName.trim()}>
+					<Icon name="plus" />
+					New playlist
+				</button>
+			</form>
+			{#if playlistProblem}<p class="card-row problem" role="alert">{playlistProblem}</p>{/if}
+		</section>
 
-	<section id="edited" aria-labelledby="edited-heading">
-		<header>
-			<h2 id="edited-heading">Created or edited here</h2>
-			<span class="muted">{count(data.edited.length)}</span>
-		</header>
-		{#if data.edited.length}
-			<TabList items={data.edited} label="Created or edited here" onmarked={refresh} />
-		{:else}
-			<p class="muted empty">Tabs you make with New tab or change in the editor appear here.</p>
-		{/if}
-	</section>
+		<section class="card" id="history" aria-labelledby="history-heading">
+			<header class="card-head">
+				<Icon name="history" />
+				<h2 id="history-heading">History</h2>
+				<span class="muted">{count(data.history.length)}</span>
+				{#if data.history.length}
+					<button type="button" class="ghost end" onclick={clearHistory} disabled={clearing}>
+						Clear history
+					</button>
+				{/if}
+			</header>
+			{#if problem}<p class="card-row problem" role="alert">{problem}</p>{/if}
+			{#if data.history.length}
+				<TabList items={data.history} label="History" onmarked={refresh}>
+					{#snippet actions(item: HistoryItem)}
+						<time class="muted opened" datetime={item.openedAt}>
+							{dateFormat.format(new Date(item.openedAt))}
+						</time>
+					{/snippet}
+				</TabList>
+			{:else}
+				<p class="card-row muted">Tabs you open appear here, the most recent first.</p>
+			{/if}
+		</section>
+
+		<section class="card" id="learned" aria-labelledby="learned-heading">
+			<header class="card-head">
+				<Icon name="learned" />
+				<h2 id="learned-heading">Learned</h2>
+				<span class="muted">{count(data.learned.length)}</span>
+			</header>
+			{#if data.learned.length}
+				<TabList items={data.learned} label="Learned" onmarked={refresh} />
+			{:else}
+				<p class="card-row muted">Mark a tab as learned with its tick button.</p>
+			{/if}
+		</section>
+
+		<section class="card" id="edited" aria-labelledby="edited-heading">
+			<header class="card-head">
+				<Icon name="edit" />
+				<h2 id="edited-heading">Created or edited here</h2>
+				<span class="muted">{count(data.edited.length)}</span>
+			</header>
+			{#if data.edited.length}
+				<TabList items={data.edited} label="Created or edited here" onmarked={refresh} />
+			{:else}
+				<p class="card-row muted">
+					Tabs you start with New blank tab or change in the editor appear here.
+				</p>
+			{/if}
+		</section>
+	</div>
 </div>
 
 <style>
-	.my {
-		display: flex;
-		flex-direction: column;
-		gap: 1.5rem;
-		max-width: 56rem;
-		margin: 0 auto;
-		padding: 1rem;
-	}
-
 	nav {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.4rem 1rem;
-		margin-top: -0.75rem;
-		font-size: 0.9rem;
+		gap: 0.125rem;
+		margin-left: auto;
 	}
 
 	section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
 		scroll-margin-top: 1rem;
 	}
 
-	section > header {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0.4rem var(--gap);
+	.card-head > :global(.icon) {
+		color: var(--text-3);
 	}
 
-	section > header button {
+	.card-head .end {
 		margin-left: auto;
-		padding: 0.2rem 0.6rem;
-		font-size: 0.85rem;
-	}
-
-	.empty,
-	.problem {
-		margin: 0;
-	}
-
-	.problem {
-		color: var(--danger);
 	}
 
 	.playlists {
@@ -226,40 +216,53 @@
 
 	.playlists li {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
+		justify-content: space-between;
 		gap: var(--gap);
-		padding: 0.4rem 0;
-		border-bottom: 1px solid var(--border);
+		min-height: 2.5rem;
+		padding: 0.25rem 1rem;
+		border-top: 1px solid var(--border);
 	}
 
 	.playlists a {
 		overflow-wrap: anywhere;
-		font-weight: 600;
 		color: var(--text);
+		font-weight: 600;
 	}
 
 	.playlists a:hover {
 		color: var(--accent);
+		text-decoration: none;
 	}
 
-	.playlists span {
-		font-size: 0.85rem;
+	.playlists span,
+	.opened {
+		font-size: var(--size-s);
 		white-space: nowrap;
+	}
+
+	.opened {
+		padding-right: 0.5rem;
 	}
 
 	.new-playlist {
 		display: flex;
 		gap: 0.5rem;
-		max-width: 28rem;
 	}
 
 	.new-playlist input {
 		flex: 1;
 		min-width: 0;
+		max-width: 22rem;
 	}
 
-	.opened {
-		font-size: 0.85rem;
-		white-space: nowrap;
+	@media (max-width: 640px) {
+		nav {
+			margin-left: -0.625rem;
+		}
+
+		.playlists li {
+			padding-inline: 0.75rem;
+		}
 	}
 </style>

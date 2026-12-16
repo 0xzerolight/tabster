@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import Icon from '#lib/components/Icon.svelte';
 	import { searchString, type ListQuery } from '#lib/query.js';
 
 	interface Props {
@@ -44,6 +45,7 @@
 
 <form method="get" role="search" {onsubmit}>
 	<label class="visually-hidden" for="library-search">Search the library</label>
+	<Icon name="search" />
 	<input
 		id="library-search"
 		type="search"
@@ -61,7 +63,22 @@
 </form>
 
 <style>
+	form {
+		position: relative;
+		display: flex;
+		align-items: center;
+		color: var(--text-3);
+	}
+
+	form :global(.icon) {
+		position: absolute;
+		left: 0.625rem;
+		pointer-events: none;
+	}
+
 	input[type='search'] {
 		width: 100%;
+		padding-left: 2rem;
+		background: var(--bg);
 	}
 </style>

@@ -135,145 +135,147 @@
 	<title>Tuner · tabster</title>
 </svelte:head>
 
-<section
-	class="tuner"
-	aria-label="Tuner"
-	data-state={problem ?? phase}
-	data-note={note?.name ?? ''}
-	data-cents={cents === null ? '' : Math.round(cents)}
-	data-string={string ? stringNumber(string.index, tuning.notes.length) : ''}
-	data-frequency={frequency === null ? '' : frequency.toFixed(2)}
->
-	<h1>Tuner</h1>
+<div class="page">
+	<section
+		class="tuner"
+		aria-label="Tuner"
+		data-state={problem ?? phase}
+		data-note={note?.name ?? ''}
+		data-cents={cents === null ? '' : Math.round(cents)}
+		data-string={string ? stringNumber(string.index, tuning.notes.length) : ''}
+		data-frequency={frequency === null ? '' : frequency.toFixed(2)}
+	>
+		<h1>Tuner</h1>
 
-	{#if problem === 'insecure'}
-		<div class="note" role="note">
-			<p>
-				The tuner listens through the microphone, and browsers allow the microphone only on a secure
-				connection: open tabster over HTTPS, or on this computer at localhost.
-			</p>
-			<p class="muted">This page was opened over plain http at {page.url.host}.</p>
-		</div>
-	{:else if problem === 'unsupported'}
-		<p class="note" role="note">This browser cannot record from a microphone.</p>
-	{:else}
-		<div class="settings">
-			<div class="segmented" role="group" aria-label="Mode">
-				{#each MODES as { mode, label } (mode)}
+		{#if problem === 'insecure'}
+			<div class="note" role="note">
+				<p>
+					The tuner listens through the microphone, and browsers allow the microphone only on a
+					secure connection: open tabster over HTTPS, or on this computer at localhost.
+				</p>
+				<p class="muted">This page was opened over plain http at {page.url.host}.</p>
+			</div>
+		{:else if problem === 'unsupported'}
+			<p class="note" role="note">This browser cannot record from a microphone.</p>
+		{:else}
+			<div class="settings">
+				<div class="segmented" role="group" aria-label="Mode">
+					{#each MODES as { mode, label } (mode)}
+						<button
+							type="button"
+							aria-pressed={settings.mode === mode}
+							onclick={() => change({ mode })}
+						>
+							{label}
+						</button>
+					{/each}
+				</div>
+				{#if settings.mode === 'strings'}
+					<select
+						aria-label="Tuning"
+						value={selected}
+						onchange={(event) => choose(event.currentTarget.value)}
+					>
+						{#each groups as group (group)}
+							<optgroup label={group}>
+								{#each options.filter((option) => option.group === group) as option (option.key)}
+									<option value={option.key}>{option.label}</option>
+								{/each}
+							</optgroup>
+						{/each}
+					</select>
+				{/if}
+				<label class="reference">
+					A4 =
+					<input
+						type="number"
+						aria-label="Reference pitch (A4) in hertz"
+						min={REFERENCE.min}
+						max={REFERENCE.max}
+						step="1"
+						value={settings.reference}
+						onchange={(event) => setReference(event.currentTarget)}
+					/>
+					Hz
+				</label>
+			</div>
+
+			<div class="display" class:quiet={frequency === null} class:in-tune={inTune}>
+				<p class="target" aria-live="polite">
+					{#if string}
+						<span class="name">{noteName(string.midi)}</span>
+						<span class="detail">String {stringNumber(string.index, tuning.notes.length)}</span>
+					{:else if note}
+						<span class="name">{note.name}</span>
+					{:else}
+						<span class="name">–</span>
+					{/if}
+				</p>
+				<div
+					class="meter"
+					role="meter"
+					aria-label="Cents off"
+					aria-valuemin={-50}
+					aria-valuemax={50}
+					aria-valuenow={cents === null ? 0 : Math.max(-50, Math.min(50, Math.round(cents)))}
+				>
+					<span class="scale" aria-hidden="true">
+						<span>−50</span><span>0</span><span>+50</span>
+					</span>
+					<span class="zone" aria-hidden="true"></span>
+					{#if cents !== null}
+						<span
+							class="needle"
+							aria-hidden="true"
+							style:left="{50 + Math.max(-50, Math.min(50, cents))}%"
+						></span>
+					{/if}
+				</div>
+				<p class="advice" role="status">
+					{#if cents === null}
+						{phase === 'listening' ? 'Play a string' : ' '}
+					{:else}
+						{tuneText(cents)}
+					{/if}
+				</p>
+				<p class="heard muted">
+					{#if frequency !== null && note}
+						Hearing {note.name}, {frequency.toFixed(1)} Hz
+					{:else}
+						&nbsp;
+					{/if}
+				</p>
+			</div>
+
+			{#if settings.mode === 'strings'}
+				<ol class="strings" aria-label="Strings">
+					{#each tuning.notes as midi, index (index)}
+						<li aria-current={string?.index === index ? 'true' : undefined}>
+							<span class="number">{stringNumber(index, tuning.notes.length)}</span>
+							{noteName(midi)}
+						</li>
+					{/each}
+				</ol>
+			{/if}
+
+			<div class="actions">
+				{#if phase === 'listening'}
+					<button type="button" onclick={stop}>Stop</button>
+				{:else}
 					<button
 						type="button"
-						aria-pressed={settings.mode === mode}
-						onclick={() => change({ mode })}
+						class="primary"
+						disabled={problem === undefined || phase === 'starting'}
+						onclick={start}
 					>
-						{label}
+						{phase === 'starting' ? 'Starting…' : 'Start tuner'}
 					</button>
-				{/each}
-			</div>
-			{#if settings.mode === 'strings'}
-				<select
-					aria-label="Tuning"
-					value={selected}
-					onchange={(event) => choose(event.currentTarget.value)}
-				>
-					{#each groups as group (group)}
-						<optgroup label={group}>
-							{#each options.filter((option) => option.group === group) as option (option.key)}
-								<option value={option.key}>{option.label}</option>
-							{/each}
-						</optgroup>
-					{/each}
-				</select>
-			{/if}
-			<label class="reference">
-				A4 =
-				<input
-					type="number"
-					aria-label="Reference pitch (A4) in hertz"
-					min={REFERENCE.min}
-					max={REFERENCE.max}
-					step="1"
-					value={settings.reference}
-					onchange={(event) => setReference(event.currentTarget)}
-				/>
-				Hz
-			</label>
-		</div>
-
-		<div class="display" class:quiet={frequency === null} class:in-tune={inTune}>
-			<p class="target" aria-live="polite">
-				{#if string}
-					<span class="name">{noteName(string.midi)}</span>
-					<span class="detail">String {stringNumber(string.index, tuning.notes.length)}</span>
-				{:else if note}
-					<span class="name">{note.name}</span>
-				{:else}
-					<span class="name">–</span>
-				{/if}
-			</p>
-			<div
-				class="meter"
-				role="meter"
-				aria-label="Cents off"
-				aria-valuemin={-50}
-				aria-valuemax={50}
-				aria-valuenow={cents === null ? 0 : Math.max(-50, Math.min(50, Math.round(cents)))}
-			>
-				<span class="scale" aria-hidden="true">
-					<span>−50</span><span>0</span><span>+50</span>
-				</span>
-				<span class="zone" aria-hidden="true"></span>
-				{#if cents !== null}
-					<span
-						class="needle"
-						aria-hidden="true"
-						style:left="{50 + Math.max(-50, Math.min(50, cents))}%"
-					></span>
 				{/if}
 			</div>
-			<p class="advice" role="status">
-				{#if cents === null}
-					{phase === 'listening' ? 'Play a string' : ' '}
-				{:else}
-					{tuneText(cents)}
-				{/if}
-			</p>
-			<p class="heard muted">
-				{#if frequency !== null && note}
-					Hearing {note.name}, {frequency.toFixed(1)} Hz
-				{:else}
-					&nbsp;
-				{/if}
-			</p>
-		</div>
-
-		{#if settings.mode === 'strings'}
-			<ol class="strings" aria-label="Strings">
-				{#each tuning.notes as midi, index (index)}
-					<li aria-current={string?.index === index ? 'true' : undefined}>
-						<span class="number">{stringNumber(index, tuning.notes.length)}</span>
-						{noteName(midi)}
-					</li>
-				{/each}
-			</ol>
+			{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 		{/if}
-
-		<div class="actions">
-			{#if phase === 'listening'}
-				<button type="button" onclick={stop}>Stop</button>
-			{:else}
-				<button
-					type="button"
-					class="primary"
-					disabled={problem === undefined || phase === 'starting'}
-					onclick={start}
-				>
-					{phase === 'starting' ? 'Starting…' : 'Start tuner'}
-				</button>
-			{/if}
-		</div>
-		{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-	{/if}
-</section>
+	</section>
+</div>
 
 <style>
 	.tuner {
@@ -281,24 +283,15 @@
 		flex-direction: column;
 		gap: 1rem;
 		max-width: 34rem;
-		margin: 0 auto;
-		padding: 1rem;
 	}
 
 	.note {
-		margin: 0;
+		display: grid;
+		gap: 0.375rem;
 		padding: 0.75rem 1rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-l);
 		background: var(--surface);
-	}
-
-	.note p {
-		margin: 0 0 0.4rem;
-	}
-
-	.note p:last-child {
-		margin: 0;
 	}
 
 	.settings {
@@ -309,39 +302,21 @@
 	}
 
 	.settings select {
-		flex: 1 1 14rem;
+		flex: 1 1 12rem;
 		min-width: 0;
-	}
-
-	.segmented {
-		display: inline-flex;
-	}
-
-	.segmented button {
-		border-radius: 0;
-	}
-
-	.segmented button:first-child {
-		border-radius: var(--radius) 0 0 var(--radius);
-	}
-
-	.segmented button:last-child {
-		border-radius: 0 var(--radius) var(--radius) 0;
-	}
-
-	.segmented button + button {
-		margin-left: -1px;
 	}
 
 	.reference {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.35rem;
+		gap: 0.375rem;
+		color: var(--text-2);
 		white-space: nowrap;
 	}
 
 	.reference input {
-		width: 5rem;
+		width: 4.5rem;
+		color: var(--text);
 	}
 
 	.display {
@@ -349,23 +324,23 @@
 		flex-direction: column;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 1.25rem 1rem 1rem;
+		padding: 1.5rem 1.25rem 1rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: var(--radius-l);
 		background: var(--surface);
 	}
 
 	.target {
 		display: flex;
 		align-items: baseline;
-		gap: 0.6rem;
-		margin: 0;
+		gap: 0.625rem;
 	}
 
 	.name {
-		font-size: 3.5rem;
+		font-size: var(--size-3xl);
 		font-weight: 700;
 		line-height: 1;
+		letter-spacing: -0.02em;
 	}
 
 	.detail {
@@ -373,7 +348,7 @@
 	}
 
 	.quiet .name {
-		color: var(--text-2);
+		color: var(--text-3);
 	}
 
 	.in-tune .name,
@@ -384,18 +359,20 @@
 	.meter {
 		position: relative;
 		width: 100%;
-		height: 3rem;
-		border-bottom: 2px solid var(--border);
+		height: 3.25rem;
+		border-bottom: 2px solid var(--border-strong);
+		/* A tick every ten cents. */
+		background: repeating-linear-gradient(to right, var(--border-strong) 0 1px, transparent 1px 10%)
+			bottom left / calc(100% + 1px) 0.5rem no-repeat;
 	}
 
 	.scale {
 		position: absolute;
-		inset: auto 0 0.2rem;
+		inset: 0 0 auto;
 		display: flex;
 		justify-content: space-between;
-		color: var(--text-2);
-		font-family: var(--mono);
-		font-size: 0.75rem;
+		color: var(--text-3);
+		font-size: var(--size-xs);
 	}
 
 	/* The in-tune zone, ±5 cents around the middle. */
@@ -405,8 +382,8 @@
 		bottom: 0;
 		left: 45%;
 		width: 10%;
-		border-radius: var(--radius) var(--radius) 0 0;
-		background: color-mix(in srgb, var(--ok) 18%, transparent);
+		border-radius: var(--radius-s) var(--radius-s) 0 0;
+		background: color-mix(in srgb, var(--ok) 16%, transparent);
 	}
 
 	.needle {
@@ -426,21 +403,19 @@
 
 	.advice {
 		min-height: 1.45em;
-		margin: 0;
-		font-size: 1.1rem;
+		font-size: var(--size-l);
 		font-weight: 600;
 	}
 
 	.heard {
-		margin: 0;
-		font-size: 0.9rem;
+		font-size: var(--size-s);
 	}
 
 	.strings {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: center;
-		gap: 0.4rem;
+		gap: 0.375rem;
 		margin: 0;
 		padding: 0;
 		list-style: none;
@@ -451,7 +426,7 @@
 		flex-direction: column;
 		align-items: center;
 		min-width: 3rem;
-		padding: 0.35rem 0.5rem;
+		padding: 0.375rem 0.5rem;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		background: var(--surface);
@@ -460,14 +435,14 @@
 
 	.strings li[aria-current='true'] {
 		border-color: var(--accent);
-		background: var(--accent);
-		color: var(--accent-text);
+		background: var(--accent-soft);
+		color: var(--accent);
 	}
 
 	.number {
-		font-size: 0.75rem;
-		font-weight: normal;
-		opacity: 0.75;
+		color: var(--text-3);
+		font-size: var(--size-xs);
+		font-weight: 500;
 	}
 
 	.actions {
@@ -477,12 +452,12 @@
 
 	.actions button {
 		min-width: 10rem;
-		padding: 0.6rem 1.2rem;
+		min-height: 2.5rem;
 	}
 
 	.failure {
-		margin: 0;
 		color: var(--danger);
+		text-align: center;
 	}
 
 	/* A phone on its side: the reading beside the settings, strings and button. */
@@ -493,7 +468,6 @@
 			align-items: start;
 			gap: 0.75rem 1rem;
 			max-width: 56rem;
-			padding: 0.75rem 1rem;
 		}
 
 		.tuner > :global(*) {

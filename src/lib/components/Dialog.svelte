@@ -29,7 +29,9 @@
 	}}
 >
 	<h2 id="dialog-title">{title}</h2>
-	{@render children()}
+	<div class="body">
+		{@render children()}
+	</div>
 </dialog>
 
 <style>
@@ -50,5 +52,11 @@
 
 	h2 {
 		margin-bottom: 0.875rem;
+	}
+
+	/* One rhythm for whatever a dialog holds: text, fields, its buttons. */
+	.body {
+		display: grid;
+		gap: var(--gap);
 	}
 </style>

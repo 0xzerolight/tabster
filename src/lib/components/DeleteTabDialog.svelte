@@ -50,19 +50,3 @@
 		<button type="button" class="danger" onclick={remove} disabled={deleting}>Delete</button>
 	</div>
 </Dialog>
-
-<style>
-	p {
-		margin: 0 0 var(--gap);
-	}
-
-	.problem {
-		color: var(--danger);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
-	}
-</style>

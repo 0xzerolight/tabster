@@ -84,9 +84,9 @@
 	}
 </script>
 
-<div class="fields">
+<div class="form">
 	{#if named}
-		<label>
+		<label class="field">
 			Track name
 			<input
 				type="text"
@@ -97,7 +97,7 @@
 		</label>
 	{/if}
 	{#if instrumentShown}
-		<label>
+		<label class="field">
 			Instrument
 			<select
 				value={spec.instrument}
@@ -110,8 +110,8 @@
 		</label>
 	{/if}
 	{#if stringed}
-		<div class="row">
-			<label>
+		<div class="fields">
+			<label class="field">
 				Strings
 				<select
 					value={spec.tuning.length}
@@ -122,7 +122,7 @@
 					{/each}
 				</select>
 			</label>
-			<label class="wide">
+			<label class="field wide">
 				Tuning
 				<select value={preset} onchange={(event) => setPreset(event.currentTarget.value)}>
 					{#each TUNING_PRESETS[spec.tuning.length] ?? [] as each (each.name)}
@@ -131,7 +131,7 @@
 					<option value="custom">Custom…</option>
 				</select>
 			</label>
-			<label>
+			<label class="field">
 				Capo
 				<input type="number" min="0" max={MAX_CAPO} required bind:value={spec.capo} />
 			</label>
@@ -163,64 +163,44 @@
 </div>
 
 <style>
-	.fields {
-		display: grid;
-		gap: var(--gap);
-	}
-
-	label {
-		display: grid;
-		gap: 0.25rem;
-		font-size: 0.9rem;
-		color: var(--text-2);
-	}
-
-	input,
-	select {
-		width: 100%;
-		color: var(--text);
-	}
-
-	.row {
-		display: flex;
-		gap: var(--gap);
-	}
-
-	.row label {
-		flex: 1 1 4rem;
-	}
-
-	.row .wide {
-		flex: 3 1 10rem;
+	.fields .wide {
+		flex: 3 1 0;
 	}
 
 	fieldset {
 		margin: 0;
-		padding: 0.5rem;
+		padding: 0.5rem 0.625rem 0.625rem;
 		border: 1px solid var(--border);
 		border-radius: var(--radius);
 	}
 
 	legend {
-		font-size: 0.85rem;
+		padding: 0 0.25rem;
 		color: var(--text-2);
+		font-size: var(--size-s);
+		font-weight: 500;
 	}
 
 	.strings {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
-		gap: 0.4rem;
+		gap: 0.375rem;
 	}
 
 	.strings label {
+		display: grid;
 		grid-template-columns: auto 1fr;
 		align-items: center;
-		gap: 0.3rem;
+		gap: 0.375rem;
+		font-size: var(--size-s);
+	}
+
+	.strings select {
+		width: 100%;
 	}
 
 	.notes {
-		margin: 0;
 		font-family: var(--mono);
-		font-size: 0.85rem;
+		font-size: var(--size-s);
 	}
 </style>

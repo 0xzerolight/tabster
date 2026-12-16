@@ -892,7 +892,7 @@
 		</li>
 	</ul>
 	<hr class="menu-rule" />
-	<label class="field">
+	<label class="setting">
 		<span>Layout</span>
 		<select
 			aria-label="Layout"
@@ -904,7 +904,7 @@
 			{/each}
 		</select>
 	</label>
-	<label class="field">
+	<label class="setting">
 		<span>Zoom</span>
 		<select
 			aria-label="Zoom"
@@ -1506,7 +1506,7 @@
 	}
 
 	/* ---- Menus ---- */
-	.field {
+	.setting {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -1514,7 +1514,7 @@
 		padding-left: 0.5rem;
 	}
 
-	.field select {
+	.setting select {
 		min-width: 7.5rem;
 	}
 

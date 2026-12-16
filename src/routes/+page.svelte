@@ -4,11 +4,13 @@
 	import DeleteTabDialog from '#lib/components/DeleteTabDialog.svelte';
 	import EditTabDialog from '#lib/components/EditTabDialog.svelte';
 	import FolderImportDialog from '#lib/components/FolderImportDialog.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import LibraryFilters from '#lib/components/LibraryFilters.svelte';
 	import LibraryTable from '#lib/components/LibraryTable.svelte';
 	import NewTabDialog from '#lib/components/NewTabDialog.svelte';
 	import Pager from '#lib/components/Pager.svelte';
 	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
+	import Popover from '#lib/components/Popover.svelte';
 	import SearchBox from '#lib/components/SearchBox.svelte';
 	import UploadList from '#lib/components/UploadList.svelte';
 	import { hasFilters, NO_FILTERS, searchString } from '#lib/query.js';
@@ -33,6 +35,12 @@
 	let collecting = $state<LibraryItem | null>(null);
 	let creating = $state(false);
 	let importing = $state(false);
+	/** The "Add tabs" menu. */
+	let adding = $state(false);
+	const add = (start: () => void) => {
+		adding = false;
+		start();
+	};
 	let fileInput: HTMLInputElement;
 	let folderInput: HTMLInputElement;
 	/** Said when a chosen or dropped folder holds no tab files. */
@@ -118,108 +126,147 @@
 	<title>Library · tabster</title>
 </svelte:head>
 
-<section class="library">
-	<div class="toolbar">
-		<h1>Library</h1>
+<div class="page">
+	<section class="card">
+		<div class="head">
+			<h1>Library</h1>
+			{#if !data.libraryEmpty}
+				<span class="count">{data.page.total} {data.page.total === 1 ? 'tab' : 'tabs'}</span>
+				<div class="search">
+					<SearchBox query={data.query} />
+				</div>
+			{/if}
+			<div class="add">
+				<Popover
+					title="Add tabs"
+					kind="primary"
+					align="end"
+					open={adding}
+					ontoggle={() => (adding = !adding)}
+					onclose={() => (adding = false)}
+				>
+					{#snippet button()}
+						<Icon name="plus" />
+						Add tabs
+						<Icon name="chevron-down" size={14} />
+					{/snippet}
+					<ul class="menu">
+						<li>
+							<button type="button" onclick={() => add(() => fileInput.click())}>
+								<Icon name="upload" />
+								Upload files…
+							</button>
+						</li>
+						<li>
+							<button
+								type="button"
+								title="The tab files of a folder on this computer, subfolders included"
+								onclick={() => add(() => folderInput.click())}
+							>
+								<Icon name="folder" />
+								Upload a folder…
+							</button>
+						</li>
+						<li>
+							<button
+								type="button"
+								title="The tab files of a folder on the server"
+								onclick={() => add(() => (importing = true))}
+							>
+								<Icon name="server" />
+								Import a server folder…
+							</button>
+						</li>
+					</ul>
+					<hr class="menu-rule" />
+					<ul class="menu">
+						<li>
+							<button type="button" onclick={() => add(() => (creating = true))}>
+								<Icon name="file-plus" />
+								New blank tab…
+							</button>
+						</li>
+					</ul>
+					<p class="menu-label">or drop files or folders anywhere on this page</p>
+				</Popover>
+			</div>
+			<input
+				class="visually-hidden"
+				type="file"
+				multiple
+				accept={ACCEPTED_FILES}
+				aria-label="Upload tab files"
+				tabindex="-1"
+				bind:this={fileInput}
+				onchange={onpick}
+			/>
+			<input
+				class="visually-hidden"
+				type="file"
+				webkitdirectory
+				aria-label="Upload a folder of tab files"
+				tabindex="-1"
+				bind:this={folderInput}
+				onchange={onpickfolder}
+			/>
+		</div>
+
 		{#if !data.libraryEmpty}
-			<span class="muted total">{data.page.total} {data.page.total === 1 ? 'tab' : 'tabs'}</span>
-			<div class="search">
-				<SearchBox query={data.query} />
+			<div class="band">
+				<LibraryFilters query={data.query} options={data.filters} />
 			</div>
 		{/if}
-		<div class="upload">
-			<button type="button" onclick={() => (creating = true)}>New tab</button>
-			<button
-				type="button"
-				title="Import the tab files of a folder on the server"
-				onclick={() => (importing = true)}
-			>
-				Import folder
-			</button>
-			<button type="button" class="primary" onclick={() => fileInput.click()}>Upload</button>
-			<button
-				type="button"
-				title="Upload the tab files of a folder on this computer, subfolders included"
-				onclick={() => folderInput.click()}
-			>
-				Upload folder
-			</button>
-			<span class="muted hint">or drop files or folders here</span>
-		</div>
-		<input
-			class="visually-hidden"
-			type="file"
-			multiple
-			accept={ACCEPTED_FILES}
-			aria-label="Upload tab files"
-			tabindex="-1"
-			bind:this={fileInput}
-			onchange={onpick}
-		/>
-		<input
-			class="visually-hidden"
-			type="file"
-			webkitdirectory
-			aria-label="Upload a folder of tab files"
-			tabindex="-1"
-			bind:this={folderInput}
-			onchange={onpickfolder}
-		/>
-	</div>
 
-	{#if !data.libraryEmpty}
-		<LibraryFilters query={data.query} options={data.filters} />
-	{/if}
+		{#if notice}<p class="band muted" role="status">{notice}</p>{/if}
 
-	{#if notice}<p class="muted notice" role="status">{notice}</p>{/if}
+		{#if uploads.length}
+			<UploadList entries={uploads} onclear={() => (uploads = [])} />
+		{/if}
 
-	{#if uploads.length}
-		<UploadList entries={uploads} onclear={() => (uploads = [])} />
-	{/if}
-
-	{#if data.libraryEmpty}
-		<div class="empty">
-			<h2>Your library is empty</h2>
-			<p class="muted">
-				Upload Guitar Pro (.gp, .gp3–.gp5, .gpx), MusicXML, Capella or alphaTex files with the
-				Upload button, or drop them anywhere on this page. New tab starts an empty one in the
-				editor.
-			</p>
-		</div>
-	{:else if data.page.total === 0}
-		<div class="empty">
-			{#if hasFilters(data.query)}
-				<p>
-					No tabs match {data.query.q.trim() ? `“${data.query.q}” and ` : ''}these filters.
+		{#if data.libraryEmpty}
+			<div class="empty">
+				<Icon name="music" size={28} />
+				<h2>Your library is empty</h2>
+				<p class="muted">
+					Add Guitar Pro (.gp, .gp3–.gp5, .gpx), MusicXML, Capella or alphaTex files with Add tabs,
+					or drop them anywhere on this page. A new blank tab starts in the editor.
 				</p>
-				<a href={resolve(`/${searchString({ ...data.query, ...NO_FILTERS, page: 1 })}`)}>
-					Clear the filters
-				</a>
-			{:else}
-				<p>No tabs match “{data.query.q}”.</p>
-				<a href={resolve(`/${searchString({ ...data.query, q: '', page: 1 })}`)}>
-					Clear the search
-				</a>
-			{/if}
-		</div>
-	{:else}
-		<LibraryTable
-			items={data.page.items}
-			query={data.query}
-			onedit={(item: LibraryItem) => {
-				editing = item;
-			}}
-			ondelete={(item: LibraryItem) => {
-				deleting = item;
-			}}
-			onplaylist={(item: LibraryItem) => {
-				collecting = item;
-			}}
-			onmarked={refresh}
-		/>
-		<Pager query={data.query} page={data.page} />
-	{/if}
-</section>
+			</div>
+		{:else if data.page.total === 0}
+			<div class="empty">
+				{#if hasFilters(data.query)}
+					<p>
+						No tabs match {data.query.q.trim() ? `“${data.query.q}” and ` : ''}these filters.
+					</p>
+					<a href={resolve(`/${searchString({ ...data.query, ...NO_FILTERS, page: 1 })}`)}>
+						Clear the filters
+					</a>
+				{:else}
+					<p>No tabs match “{data.query.q}”.</p>
+					<a href={resolve(`/${searchString({ ...data.query, q: '', page: 1 })}`)}>
+						Clear the search
+					</a>
+				{/if}
+			</div>
+		{:else}
+			<LibraryTable
+				items={data.page.items}
+				query={data.query}
+				onedit={(item: LibraryItem) => {
+					editing = item;
+				}}
+				ondelete={(item: LibraryItem) => {
+					deleting = item;
+				}}
+				onplaylist={(item: LibraryItem) => {
+					collecting = item;
+				}}
+				onmarked={refresh}
+			/>
+			<Pager query={data.query} page={data.page} />
+		{/if}
+	</section>
+</div>
 
 {#if dragDepth > 0}
 	<div class="drop" aria-hidden="true">
@@ -266,88 +313,99 @@
 {/if}
 
 <style>
-	.library {
-		display: flex;
-		flex-direction: column;
-		gap: var(--gap);
-		max-width: 72rem;
-		margin: 0 auto;
-		padding: 1rem;
+	.card {
+		border: 1px solid var(--border);
+		border-radius: var(--radius-l);
+		background: var(--surface);
 	}
 
-	.toolbar {
+	.head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--gap);
+		gap: 0.5rem 0.75rem;
+		padding: 0.75rem 1rem;
 	}
 
-	.total {
-		font-size: 0.9rem;
+	.count {
+		color: var(--text-3);
 	}
 
 	.search {
 		flex: 1;
 		min-width: 12rem;
-		max-width: 28rem;
+		max-width: 22rem;
+		margin-left: 0.5rem;
 	}
 
-	.upload {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--gap);
+	.add {
 		margin-left: auto;
 	}
 
-	.hint {
-		font-size: 0.85rem;
-	}
-
-	.notice {
-		margin: 0;
+	.band {
+		padding: 0.5rem 1rem;
+		border-top: 1px solid var(--border);
 	}
 
 	.empty {
-		padding: 3rem 1rem;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 4rem 1rem;
+		border-top: 1px solid var(--border);
+		color: var(--text-3);
 		text-align: center;
 	}
 
-	.empty h2 {
-		margin-bottom: 0.5rem;
+	.empty h2,
+	.empty p:not(.muted) {
+		color: var(--text);
 	}
 
 	.empty p {
 		max-width: 32rem;
-		margin: 0 auto 0.5rem;
 	}
 
 	.drop {
 		position: fixed;
-		inset: 0;
+		inset: 0.75rem;
+		z-index: 30;
 		display: grid;
 		place-items: center;
-		background: color-mix(in srgb, var(--bg) 85%, transparent);
-		border: 3px dashed var(--accent);
+		border: 2px dashed var(--accent);
+		border-radius: var(--radius-l);
+		background: color-mix(in srgb, var(--bg) 88%, transparent);
 		pointer-events: none;
-		z-index: 10;
 	}
 
 	.drop p {
-		font-size: 1.3rem;
-		font-weight: 650;
 		color: var(--accent);
+		font-size: var(--size-xl);
+		font-weight: 650;
 	}
 
-	@media (max-width: 700px) {
-		.hint {
-			display: none;
+	/* A phone: the card is the page. */
+	@media (max-width: 640px) {
+		.page {
+			padding: 0;
+		}
+
+		.card {
+			border-width: 0 0 1px;
+			border-radius: 0;
+		}
+
+		.head,
+		.band {
+			padding-inline: 0.75rem;
 		}
 
 		.search {
 			order: 1;
 			flex-basis: 100%;
 			max-width: none;
+			margin-left: 0;
 		}
 	}
 </style>

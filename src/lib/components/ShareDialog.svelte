@@ -80,7 +80,7 @@
 			/>
 			<button type="button" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
 		</div>
-		<p class="muted">
+		<p class="hint">
 			Behind a reverse proxy, exposing <code>/s/</code> with <code>/_app/</code>,
 			<code>/font/</code> and <code>/soundfont/</code> is enough for the link to work.
 		</p>
@@ -106,39 +106,14 @@
 </Dialog>
 
 <style>
-	p {
-		margin: 0 0 var(--gap);
-	}
-
 	.link {
 		display: flex;
 		gap: 0.5rem;
-		margin-bottom: var(--gap);
 	}
 
 	.link input {
 		flex: 1;
 		min-width: 0;
 		font-family: var(--mono);
-		font-size: 0.85rem;
-	}
-
-	code {
-		font-family: var(--mono);
-		font-size: 0.85em;
-	}
-
-	.muted {
-		font-size: 0.85rem;
-	}
-
-	.problem {
-		color: var(--danger);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
 	}
 </style>

@@ -38,7 +38,8 @@ test('imports a folder from the server, with progress and a summary', async ({ p
 	put('Folk/cover.jpg', 'not a tab');
 
 	await page.goto('/');
-	await page.getByRole('button', { name: 'Import folder' }).click();
+	await page.getByRole('button', { name: 'Add tabs' }).click();
+	await page.getByRole('button', { name: 'Import a server folder…' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Import folder' });
 	await expect(dialog).toContainText(IMPORT_DIR.replace(/\/$/, ''));
 	// "Import again" once an earlier test or run has imported.
@@ -66,7 +67,8 @@ test('imports a folder from the server, with progress and a summary', async ({ p
 	await expect(page.locator('tbody tr')).toHaveCount(2);
 
 	// Again: everything is already there.
-	await page.getByRole('button', { name: 'Import folder' }).click();
+	await page.getByRole('button', { name: 'Add tabs' }).click();
+	await page.getByRole('button', { name: 'Import a server folder…' }).click();
 	await expect(progress).toHaveAttribute('data-state', 'done');
 	await dialog.getByRole('button', { name: 'Import again' }).click();
 	await expect(progress).toHaveAttribute('data-state', 'done');

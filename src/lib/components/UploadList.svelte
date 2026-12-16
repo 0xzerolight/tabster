@@ -35,7 +35,7 @@
 		<span class="muted" aria-live="polite">
 			{pending > 0 ? `${pending} to go` : ''}{pending > 0 && counts ? ' · ' : ''}{counts}
 		</span>
-		<button type="button" onclick={onclear} disabled={pending > 0}>Clear</button>
+		<button type="button" class="ghost" onclick={onclear} disabled={pending > 0}>Clear</button>
 	</header>
 	<ul>
 		{#each entries as entry (entry.key)}
@@ -55,10 +55,8 @@
 
 <style>
 	section {
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		padding: 0.5rem 0.75rem;
+		padding: 0.5rem 1rem;
+		border-top: 1px solid var(--border);
 	}
 
 	header {
@@ -67,19 +65,18 @@
 		gap: var(--gap);
 	}
 
-	header span {
-		flex: 1;
-		font-size: 0.9rem;
+	h2 {
+		font-size: var(--size-m);
 	}
 
-	header button {
-		padding: 0.2rem 0.55rem;
-		font-size: 0.85rem;
+	header span {
+		flex: 1;
+		font-size: var(--size-s);
 	}
 
 	ul {
 		list-style: none;
-		margin: 0.5rem 0 0;
+		margin: 0.25rem 0 0;
 		padding: 0;
 		max-height: 14rem;
 		overflow-y: auto;
@@ -90,14 +87,13 @@
 		flex-wrap: wrap;
 		align-items: baseline;
 		gap: 0.25rem 0.75rem;
-		padding: 0.3rem 0;
+		padding: 0.3125rem 0;
 		border-top: 1px solid var(--border);
-		font-size: 0.9rem;
+		font-size: var(--size-s);
 	}
 
 	.name {
 		font-family: var(--mono);
-		font-size: 0.85rem;
 		overflow-wrap: anywhere;
 	}
 
@@ -112,7 +108,7 @@
 
 	.waiting .state,
 	.uploading .state {
-		color: var(--text-2);
+		color: var(--text-3);
 	}
 
 	.imported .state {
@@ -120,10 +116,16 @@
 	}
 
 	.duplicate .state {
-		color: var(--accent);
+		color: var(--text-2);
 	}
 
 	.rejected .state {
 		color: var(--danger);
+	}
+
+	@media (max-width: 640px) {
+		section {
+			padding-inline: 0.75rem;
+		}
 	}
 </style>

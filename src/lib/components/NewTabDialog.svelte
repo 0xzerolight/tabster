@@ -64,18 +64,18 @@
 </script>
 
 <Dialog title="New tab" {onclose}>
-	<form {onsubmit}>
-		<label>
+	<form class="form" {onsubmit}>
+		<label class="field">
 			Title
 			<input type="text" name="title" required maxlength={TITLE_MAX_LENGTH} />
 		</label>
-		<label>
+		<label class="field">
 			Artist
 			<input type="text" name="artist" maxlength={TITLE_MAX_LENGTH} />
 		</label>
 		<TrackFields bind:spec={track} named={false} />
-		<div class="row">
-			<label>
+		<div class="fields">
+			<label class="field">
 				Tempo (BPM)
 				<input
 					type="number"
@@ -85,11 +85,11 @@
 					bind:value={tempo}
 				/>
 			</label>
-			<label>
+			<label class="field">
 				Beats per bar
 				<input type="number" min="1" max={MAX_NUMERATOR} required bind:value={numerator} />
 			</label>
-			<label>
+			<label class="field">
 				Note value
 				<select bind:value={denominator}>
 					{#each DENOMINATORS as value (value)}
@@ -107,43 +107,3 @@
 		</div>
 	</form>
 </Dialog>
-
-<style>
-	form {
-		display: grid;
-		gap: var(--gap);
-	}
-
-	label {
-		display: grid;
-		gap: 0.25rem;
-		font-size: 0.9rem;
-		color: var(--text-2);
-	}
-
-	input,
-	select {
-		width: 100%;
-		color: var(--text);
-	}
-
-	.row {
-		display: flex;
-		gap: var(--gap);
-	}
-
-	.row label {
-		flex: 1 1 0;
-	}
-
-	.problem {
-		margin: 0;
-		color: var(--danger);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
-	}
-</style>

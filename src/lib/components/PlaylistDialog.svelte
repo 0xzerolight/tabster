@@ -107,14 +107,14 @@
 							onchange={(event) => set(playlist, event.currentTarget.checked)}
 						/>
 						<span class="name">{playlist.name}</span>
-						<span class="muted count">{playlist.tabCount}</span>
+						<span class="badge">{playlist.tabCount}</span>
 					</label>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 	<form onsubmit={create}>
-		<label>
+		<label class="field">
 			New playlist
 			<input type="text" bind:value={name} required maxlength="200" placeholder="Name" />
 		</label>
@@ -129,34 +129,36 @@
 </Dialog>
 
 <style>
-	p {
-		margin: 0 0 var(--gap);
-	}
-
 	.tab {
-		margin-top: -0.4rem;
+		margin-top: -0.75rem;
 		overflow-wrap: anywhere;
 	}
 
 	ul {
 		max-height: 16rem;
-		margin: 0 0 var(--gap);
+		margin: 0;
 		padding: 0;
 		overflow-y: auto;
 		list-style: none;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+	}
+
+	li + li {
+		border-top: 1px solid var(--border);
 	}
 
 	li label {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 0.3rem 0;
-		border-bottom: 1px solid var(--border);
+		min-height: var(--control);
+		padding: 0.25rem 0.625rem;
 		cursor: pointer;
 	}
 
-	input[type='checkbox'] {
-		accent-color: var(--accent);
+	li label:hover {
+		background: var(--surface-2);
 	}
 
 	.name {
@@ -164,38 +166,15 @@
 		overflow-wrap: anywhere;
 	}
 
-	.count {
-		font-size: 0.85rem;
-	}
-
 	form {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: flex-end;
 		gap: 0.5rem;
-		margin-bottom: var(--gap);
 	}
 
 	form label {
-		display: grid;
 		flex: 1;
-		gap: 0.25rem;
 		min-width: 10rem;
-		font-size: 0.9rem;
-		color: var(--text-2);
-	}
-
-	form input {
-		min-width: 0;
-		color: var(--text);
-	}
-
-	.problem {
-		color: var(--danger);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
 	}
 </style>

@@ -154,15 +154,19 @@
 	--size-l: 0.9375rem;
 	--size-xl: 1.125rem;
 	--size-2xl: 1.5rem;
+	--size-3xl: 3.5rem;
 
 	/* The height of a button, an input, a row of a menu. */
 	--control: 1.875rem;
+	/* The text size of a field; iOS zooms into one whose text is smaller than 1rem. */
+	--field-size: var(--size-m);
 }
 
 /* Room for a finger. */
 @media (pointer: coarse) {
 	:root {
 		--control: 2.25rem;
+		--field-size: 1rem;
 	}
 }
 
@@ -351,10 +355,35 @@ textarea {
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 	background: var(--surface);
+	font-size: var(--field-size);
 }
 
 textarea {
 	padding: 0.375rem 0.625rem;
+}
+
+input[type='file'] {
+	max-width: 100%;
+	color: var(--text-2);
+	font-size: var(--size-s);
+}
+
+input[type='file']::file-selector-button {
+	min-height: var(--control);
+	margin-right: 0.625rem;
+	padding: 0 0.625rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+	font-size: var(--size-m);
+	font-weight: 500;
+	cursor: pointer;
+}
+
+input[type='file']::file-selector-button:hover {
+	background: var(--surface-2);
 }
 
 input::placeholder,
@@ -385,16 +414,59 @@ input[type='radio'] {
 	accent-color: var(--accent);
 }
 
-/* iOS zooms into a field whose text is smaller than this. */
-@media (pointer: coarse) {
-	input[type='text'],
-	input[type='search'],
-	input[type='number'],
-	input[type='url'],
-	select,
-	textarea {
-		font-size: 1rem;
-	}
+/* ---- Forms: labelled fields one under another, as in a dialog ---- */
+.form {
+	display: grid;
+	gap: var(--gap);
+}
+
+/* A label over its field. */
+.field {
+	display: grid;
+	align-content: start;
+	gap: 0.25rem;
+	min-width: 0;
+	color: var(--text-2);
+	font-size: var(--size-s);
+	font-weight: 500;
+}
+
+.field > :is(input, select, textarea) {
+	width: 100%;
+	min-width: 0;
+	color: var(--text);
+}
+
+/* Fields side by side. */
+.fields {
+	display: flex;
+	gap: var(--gap);
+}
+
+.fields > * {
+	flex: 1 1 0;
+}
+
+/* The buttons that end a dialog or a form. */
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+
+.problem {
+	color: var(--danger);
+}
+
+.hint {
+	color: var(--text-3);
+	font-size: var(--size-s);
+}
+
+code {
+	font-family: var(--mono);
+	font-size: 0.92em;
 }
 
 :focus-visible {
@@ -419,6 +491,28 @@ th {
 	color: var(--text-3);
 	font-size: var(--size-s);
 	font-weight: 500;
+}
+
+/* A table of things, a row each, in a card (`:where` so a component's own rules win). */
+:where(table.rows) :is(th, td) {
+	height: 2.75rem;
+	padding-block: 0;
+	color: var(--text-2);
+}
+
+:where(table.rows) th {
+	height: 2.125rem;
+	background: var(--surface-2);
+	color: var(--text-3);
+	white-space: nowrap;
+}
+
+:where(table.rows) tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+:where(table.rows) tbody tr:hover {
+	background: color-mix(in srgb, var(--surface-2) 50%, transparent);
 }
 
 /* ---- Small pieces ---- */
@@ -457,11 +551,12 @@ kbd {
 	text-transform: uppercase;
 }
 
-/* A page that scrolls inside the app: one centred column. */
+/* A page that scrolls inside the app: one centred column, wide (a table) or narrow (lists). */
 .page {
 	height: 100%;
 	overflow: auto;
 	padding: 1.5rem;
+	scroll-behavior: smooth;
 }
 
 .page > * {
@@ -469,9 +564,69 @@ kbd {
 	margin-inline: auto;
 }
 
+.page > .narrow {
+	max-width: 56rem;
+}
+
+/* What a page opens with: its heading, a count, its buttons. */
+.page-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.75rem;
+	margin-bottom: 1rem;
+}
+
+.page-head h1 {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+/* The way back, over a page's heading. */
+.back {
+	margin: -0.25rem 0 0.25rem -0.625rem;
+}
+
+/* ---- Cards: a framed block of a page ---- */
+.card {
+	border: 1px solid var(--border);
+	border-radius: var(--radius-l);
+	background: var(--surface);
+}
+
+.card + .card {
+	margin-top: 1rem;
+}
+
+.card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 0.75rem;
+	min-height: 3rem;
+	padding: 0.5rem 1rem;
+}
+
+/* A line of a card under its head: a note, a form. */
+.card-row {
+	padding: 0.625rem 1rem;
+	border-top: 1px solid var(--border);
+}
+
 @media (max-width: 640px) {
 	.page {
 		padding: 1rem 0.75rem;
+	}
+
+	.card-head,
+	.card-row {
+		padding-inline: 0.75rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.page {
+		scroll-behavior: auto;
 	}
 }
 

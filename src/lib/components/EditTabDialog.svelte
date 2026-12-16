@@ -53,20 +53,20 @@
 </script>
 
 <Dialog title="Edit tab" {onclose}>
-	<form {onsubmit}>
-		<label>
+	<form class="form" {onsubmit}>
+		<label class="field">
 			Title
 			<input type="text" name="title" value={item.title} required maxlength="500" />
 		</label>
-		<label>
+		<label class="field">
 			Artist
 			<input type="text" name="artist" value={item.artist} maxlength="500" />
 		</label>
-		<label>
+		<label class="field">
 			Album
 			<input type="text" name="album" value={item.album} maxlength="500" />
 		</label>
-		<label>
+		<label class="field">
 			Difficulty
 			<select name="difficulty" value={item.difficulty ?? ''}>
 				<option value="">Not set</option>
@@ -84,33 +84,3 @@
 		</div>
 	</form>
 </Dialog>
-
-<style>
-	form {
-		display: grid;
-		gap: var(--gap);
-	}
-
-	label {
-		display: grid;
-		gap: 0.25rem;
-		font-size: 0.9rem;
-		color: var(--text-2);
-	}
-
-	input,
-	select {
-		color: var(--text);
-	}
-
-	.problem {
-		margin: 0;
-		color: var(--danger);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
-	}
-</style>

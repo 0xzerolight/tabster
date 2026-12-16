@@ -21,67 +21,57 @@
 	<title>Artists · tabster</title>
 </svelte:head>
 
-<div class="artists">
-	<div class="toolbar">
-		<h1>Artists</h1>
-		<span class="muted">
-			{data.artists.length === 1 ? '1 artist' : `${data.artists.length} artists`}
-		</span>
-		{#if data.artists.length}
-			<label class="visually-hidden" for="artist-filter">Find an artist</label>
-			<input
-				id="artist-filter"
-				type="search"
-				placeholder="Find an artist"
-				autocomplete="off"
-				bind:value={filter}
-			/>
-		{/if}
-	</div>
+<div class="page">
+	<section class="card narrow">
+		<div class="card-head">
+			<h1>Artists</h1>
+			<span class="muted">
+				{data.artists.length === 1 ? '1 artist' : `${data.artists.length} artists`}
+			</span>
+			{#if data.artists.length}
+				<label class="visually-hidden" for="artist-filter">Find an artist</label>
+				<input
+					id="artist-filter"
+					type="search"
+					placeholder="Find an artist"
+					autocomplete="off"
+					bind:value={filter}
+				/>
+			{/if}
+		</div>
 
-	{#if !data.artists.length}
-		<p class="muted">No tab has an artist yet. Set one with Edit in the library.</p>
-	{:else if !shown.length}
-		<p class="muted">No artist matches “{filter}”.</p>
-	{:else}
-		<ul aria-label="Artists">
-			{#each shown as artist (artist.name)}
-				<li>
-					<a href={artistHref(artist.name)}>{artist.name}</a>
-					<span class="muted">{count(artist.tabCount)}</span>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+		{#if !data.artists.length}
+			<p class="card-row muted">
+				No tab has an artist yet. Set one with the edit button of a row in the library.
+			</p>
+		{:else if !shown.length}
+			<p class="card-row muted">No artist matches “{filter}”.</p>
+		{:else}
+			<ul aria-label="Artists">
+				{#each shown as artist (artist.name)}
+					<li>
+						<a href={artistHref(artist.name)}>{artist.name}</a>
+						<span class="muted">{count(artist.tabCount)}</span>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</section>
 </div>
 
 <style>
-	.artists {
-		display: flex;
-		flex-direction: column;
-		gap: var(--gap);
-		max-width: 56rem;
-		margin: 0 auto;
-		padding: 1rem;
-	}
-
-	.toolbar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--gap);
-	}
-
-	.toolbar input {
+	input {
 		flex: 1;
 		min-width: 12rem;
-		max-width: 24rem;
+		max-width: 20rem;
 		margin-left: auto;
+		background: var(--bg);
 	}
 
 	ul {
 		margin: 0;
-		padding: 0;
+		padding: 0.5rem 1rem 0.75rem;
+		border-top: 1px solid var(--border);
 		columns: 3 16rem;
 		column-gap: 2rem;
 		list-style: none;
@@ -92,27 +82,30 @@
 		align-items: baseline;
 		justify-content: space-between;
 		gap: var(--gap);
-		padding: 0.3rem 0;
+		padding: 0.4375rem 0;
 		border-bottom: 1px solid var(--border);
 		break-inside: avoid;
 	}
 
 	a {
 		overflow-wrap: anywhere;
-		font-weight: 600;
 		color: var(--text);
+		font-weight: 600;
 	}
 
 	a:hover {
 		color: var(--accent);
+		text-decoration: none;
 	}
 
-	span {
-		font-size: 0.85rem;
+	li span {
+		font-size: var(--size-s);
 		white-space: nowrap;
 	}
 
-	p {
-		margin: 0;
+	@media (max-width: 640px) {
+		ul {
+			padding-inline: 0.75rem;
+		}
 	}
 </style>

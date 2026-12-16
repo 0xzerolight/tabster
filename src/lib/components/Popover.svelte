@@ -18,8 +18,8 @@
 		/** Tooltip, e.g. naming the key. */
 		hint?: string;
 		disabled?: boolean;
-		/** The button's look: framed, or quiet until pointed at. */
-		kind?: 'framed' | 'ghost';
+		/** The button's look: framed, quiet until pointed at, or the page's main action. */
+		kind?: 'framed' | 'ghost' | 'primary';
 		/** The button is only an icon: square. */
 		icon?: boolean;
 		button: Snippet;
@@ -85,7 +85,7 @@
 <div class="popover" bind:this={root}>
 	<button
 		type="button"
-		class={[kind === 'ghost' && 'ghost', icon && 'icon']}
+		class={[kind !== 'framed' && kind, icon && 'icon']}
 		aria-expanded={open}
 		aria-controls={`${id}-panel`}
 		aria-label={label}
@@ -135,7 +135,7 @@
 	}
 
 	/* An open popover's button stays lit. */
-	.popover > button[aria-expanded='true'] {
+	.popover > button[aria-expanded='true']:not(.primary) {
 		background: var(--surface-2);
 		color: var(--text);
 	}

@@ -5,6 +5,7 @@
 	import { barList, compareScores, scoreJson, type TrackChanges } from '#lib/editor/compare.js';
 	import { parseScore } from '#lib/player/player.svelte.js';
 	import type { Revision } from '#lib/types.js';
+	import Icon from './Icon.svelte';
 	import ScorePane from './ScorePane.svelte';
 
 	// Two revisions of a tab, one track at a time: side by side on a wide
@@ -89,7 +90,7 @@
 </script>
 
 <section
-	class="compare"
+	class="compare card"
 	aria-label="Compare revisions"
 	data-status={status}
 	data-older={older.number}
@@ -121,15 +122,18 @@
 				</div>
 			{/if}
 		{/if}
-		<button type="button" class="close" onclick={onclose}>Close</button>
+		<button type="button" class="ghost close" onclick={onclose}>
+			<Icon name="x" />
+			Close
+		</button>
 	</div>
 
 	{#if status === 'loading'}
-		<p class="muted">Loading both revisions…</p>
+		<p class="line muted">Loading both revisions…</p>
 	{:else if status === 'error'}
-		<p class="problem" role="alert">{problem}</p>
+		<p class="line problem" role="alert">{problem}</p>
 	{:else if loaded.older && loaded.newer}
-		<p class="summary" role="status">{summary(current)}</p>
+		<p class="line" role="status">{summary(current)}</p>
 		<div class="panes" class:wide>
 			{#if wide || shown === 'older'}
 				{#if has('older')}
@@ -161,56 +165,31 @@
 
 <style>
 	.compare {
-		display: grid;
-		gap: var(--gap);
-		padding-top: var(--gap);
-		border-top: 1px solid var(--border);
+		margin-top: 1rem;
 	}
 
 	.head {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--gap);
+		gap: 0.5rem var(--gap);
+		min-height: 3rem;
+		padding: 0.5rem 0.5rem 0.5rem 1rem;
 	}
 
 	.close {
 		margin-left: auto;
 	}
 
-	.segmented {
-		display: inline-flex;
-	}
-
-	.segmented button {
-		border-radius: 0;
-	}
-
-	.segmented button:first-child {
-		border-radius: var(--radius) 0 0 var(--radius);
-	}
-
-	.segmented button:last-child {
-		border-radius: 0 var(--radius) var(--radius) 0;
-	}
-
-	.segmented button + button {
-		margin-left: -1px;
-	}
-
-	.summary,
-	.problem {
-		margin: 0;
-	}
-
-	.problem {
-		color: var(--danger);
+	.line {
+		padding: 0 1rem 0.75rem;
 	}
 
 	.panes {
 		display: grid;
 		gap: var(--gap);
 		align-items: start;
+		padding: 0 1rem 1rem;
 	}
 
 	.panes.wide {
@@ -218,9 +197,19 @@
 	}
 
 	.missing {
-		margin: 0;
 		padding: 1rem;
-		border: 1px dashed var(--border);
+		border: 1px dashed var(--border-strong);
 		border-radius: var(--radius);
+	}
+
+	@media (max-width: 640px) {
+		.head {
+			padding-left: 0.75rem;
+		}
+
+		.line,
+		.panes {
+			padding-inline: 0.75rem;
+		}
 	}
 </style>

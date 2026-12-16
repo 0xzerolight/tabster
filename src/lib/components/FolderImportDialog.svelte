@@ -100,7 +100,7 @@
 			</li>
 			<li>Restart tabster, then come back here.</li>
 		</ol>
-		<p class="muted">Until then, Upload and Upload folder take files from this computer.</p>
+		<p class="hint">Until then, Upload files and Upload a folder take files from this computer.</p>
 	{:else}
 		{@const job = status.job}
 		<p>
@@ -168,12 +168,8 @@
 </Dialog>
 
 <style>
-	p,
 	ol {
-		margin: 0 0 var(--gap);
-	}
-
-	ol {
+		margin: 0;
 		padding-left: 1.25rem;
 	}
 
@@ -181,13 +177,17 @@
 		margin-top: 0.25rem;
 	}
 
-	code {
-		font-family: var(--mono);
-		font-size: 0.85em;
-	}
-
 	.folder {
 		overflow-wrap: anywhere;
+	}
+
+	.progress {
+		display: grid;
+		gap: 0.5rem;
+	}
+
+	.progress:empty {
+		display: none;
 	}
 
 	progress {
@@ -199,7 +199,7 @@
 		display: block;
 		overflow: hidden;
 		font-family: var(--mono);
-		font-size: 0.8rem;
+		font-size: var(--size-s);
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -210,7 +210,7 @@
 
 	.entries {
 		max-height: 14rem;
-		margin: 0 0 var(--gap);
+		margin: 0;
 		padding: 0;
 		overflow-y: auto;
 		list-style: none;
@@ -219,11 +219,11 @@
 	.entries li {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 0.15rem 0.6rem;
+		gap: 0.125rem 0.625rem;
 		margin: 0;
-		padding: 0.3rem 0;
+		padding: 0.3125rem 0;
 		border-top: 1px solid var(--border);
-		font-size: 0.85rem;
+		font-size: var(--size-s);
 	}
 
 	.path {
@@ -236,7 +236,7 @@
 	}
 
 	.duplicate .state {
-		color: var(--accent);
+		color: var(--text-2);
 	}
 
 	.rejected .state {
@@ -246,15 +246,5 @@
 	.reason {
 		flex-basis: 100%;
 		color: var(--text-2);
-	}
-
-	.problem {
-		color: var(--danger);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
 	}
 </style>

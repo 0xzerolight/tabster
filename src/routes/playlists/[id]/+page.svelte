@@ -2,6 +2,7 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Dialog from '#lib/components/Dialog.svelte';
+	import Icon from '#lib/components/Icon.svelte';
 	import TabList from '#lib/components/TabList.svelte';
 	import type { ApiError, LibraryItem } from '#lib/types.js';
 	import type { PageProps } from './$types';
@@ -78,93 +79,101 @@
 	<title>{playlist.name} · tabster</title>
 </svelte:head>
 
-<div class="playlist">
-	<header>
-		<p class="muted kind">
-			<a href={resolve('/my')}>My tabs</a> · Playlist
-		</p>
-		<h1>{playlist.name}</h1>
-		<div class="tools">
-			<span class="muted">{count(data.items.length)}</span>
+<div class="page">
+	<div class="narrow">
+		<a class="button ghost back" href={resolve('/my')}>
+			<Icon name="arrow-left" />
+			My tabs
+		</a>
+		<header class="page-head">
+			<h1>{playlist.name}</h1>
+			<span class="muted">Playlist · {count(data.items.length)}</span>
+			<div class="tools">
+				{#if data.items.length}
+					<a class="button primary" href={inPlaylist(data.items[0])}>
+						<Icon name="play" size={14} />
+						Open the first tab
+					</a>
+				{/if}
+				<button
+					type="button"
+					onclick={() => {
+						problem = '';
+						renaming = true;
+					}}
+				>
+					Rename
+				</button>
+				<button
+					type="button"
+					class="danger"
+					onclick={() => {
+						problem = '';
+						deleting = true;
+					}}
+				>
+					Delete
+				</button>
+			</div>
+		</header>
+
+		{#if problem && !renaming && !deleting}<p class="problem" role="alert">{problem}</p>{/if}
+
+		<section class="card">
 			{#if data.items.length}
-				<a class="button primary" href={inPlaylist(data.items[0])}>Open the first tab</a>
+				<TabList
+					items={data.items}
+					label="Tabs in {playlist.name}"
+					href={inPlaylist}
+					onmarked={refresh}
+				>
+					{#snippet actions(item: LibraryItem, index: number)}
+						<button
+							type="button"
+							class="ghost icon"
+							aria-label="Move {item.title} up"
+							title="Move up"
+							disabled={busy || index === 0}
+							onclick={() => move(item, index)}
+						>
+							<Icon name="arrow-up" />
+						</button>
+						<button
+							type="button"
+							class="ghost icon"
+							aria-label="Move {item.title} down"
+							title="Move down"
+							disabled={busy || index === data.items.length - 1}
+							onclick={() => move(item, index + 2)}
+						>
+							<Icon name="arrow-down" />
+						</button>
+						<button
+							type="button"
+							class="ghost icon"
+							aria-label="Remove {item.title} from the playlist"
+							title="Remove from the playlist"
+							disabled={busy}
+							onclick={() => remove(item)}
+						>
+							<Icon name="x" />
+						</button>
+					{/snippet}
+				</TabList>
+			{:else}
+				<p class="empty muted">
+					This playlist is empty. Add tabs with the playlist button of a row in the
+					<a href={resolve('/')}>library</a>, or with More, Add to playlist on a tab’s page.
+				</p>
 			{/if}
-			<button
-				type="button"
-				onclick={() => {
-					problem = '';
-					renaming = true;
-				}}
-			>
-				Rename
-			</button>
-			<button
-				type="button"
-				class="danger"
-				onclick={() => {
-					problem = '';
-					deleting = true;
-				}}
-			>
-				Delete
-			</button>
-		</div>
-	</header>
-
-	{#if problem && !renaming && !deleting}<p class="problem" role="alert">{problem}</p>{/if}
-
-	{#if data.items.length}
-		<TabList
-			items={data.items}
-			label="Tabs in {playlist.name}"
-			href={inPlaylist}
-			onmarked={refresh}
-		>
-			{#snippet actions(item: LibraryItem, index: number)}
-				<button
-					type="button"
-					class="small"
-					aria-label="Move {item.title} up"
-					title="Move up"
-					disabled={busy || index === 0}
-					onclick={() => move(item, index)}
-				>
-					↑
-				</button>
-				<button
-					type="button"
-					class="small"
-					aria-label="Move {item.title} down"
-					title="Move down"
-					disabled={busy || index === data.items.length - 1}
-					onclick={() => move(item, index + 2)}
-				>
-					↓
-				</button>
-				<button
-					type="button"
-					class="small"
-					aria-label="Remove {item.title} from the playlist"
-					title="Remove from the playlist"
-					disabled={busy}
-					onclick={() => remove(item)}
-				>
-					Remove
-				</button>
-			{/snippet}
-		</TabList>
-	{:else}
-		<p class="muted empty">
-			This playlist is empty. Add tabs with the + button in the <a href={resolve('/')}>library</a>
-			or with Playlists on a tab’s page.
-		</p>
-	{/if}
+		</section>
+	</div>
 </div>
 
 {#if renaming}
 	<Dialog title="Rename playlist" onclose={() => (renaming = false)}>
-		<form class="dialog-form" onsubmit={rename}>
-			<label>
+		<form class="form" onsubmit={rename}>
+			<label class="field">
 				Name
 				<input type="text" name="name" value={playlist.name} required maxlength="200" />
 			</label>
@@ -189,79 +198,31 @@
 {/if}
 
 <style>
-	.playlist {
-		display: flex;
-		flex-direction: column;
-		gap: var(--gap);
-		max-width: 56rem;
-		margin: 0 auto;
-		padding: 1rem;
-	}
-
-	header {
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-	}
-
-	.kind {
-		margin: 0;
-		font-size: 0.85rem;
-	}
-
-	h1 {
-		overflow-wrap: anywhere;
-	}
-
 	.tools {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem;
-	}
-
-	.tools .button.primary:hover {
-		filter: brightness(1.08);
-		background: var(--accent);
-	}
-
-	.small {
-		padding: 0.2rem 0.55rem;
-		font-size: 0.85rem;
-	}
-
-	p {
-		margin: 0;
+		margin-left: auto;
 	}
 
 	.problem {
-		color: var(--danger);
+		margin-bottom: 1rem;
 	}
 
-	.dialog-form {
-		display: grid;
-		gap: var(--gap);
+	/* The first row of the list needs no line over it. */
+	.card :global(li:first-child) {
+		border-top: 0;
 	}
 
-	.dialog-form label {
-		display: grid;
-		gap: 0.25rem;
-		font-size: 0.9rem;
-		color: var(--text-2);
+	.empty {
+		padding: 1rem;
 	}
 
-	.dialog-form input {
-		color: var(--text);
-	}
-
-	.buttons {
-		display: flex;
-		justify-content: flex-end;
-		gap: 0.5rem;
-		margin-top: var(--gap);
-	}
-
-	.dialog-form .buttons {
-		margin-top: 0;
+	@media (max-width: 640px) {
+		.tools {
+			flex-basis: 100%;
+			margin-left: 0;
+		}
 	}
 </style>

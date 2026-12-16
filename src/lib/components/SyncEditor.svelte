@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Icon from '#lib/components/Icon.svelte';
 	import type { SaveState } from '#lib/player/persist.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import {
@@ -99,7 +100,7 @@
 				begins; then nudge the points until the cursor sits on the music.
 			</p>
 			<span class="save" class:failure={saving === 'error'} role="status">{SAVE_TEXT[saving]}</span>
-			<button type="button" onclick={onclose}>Done</button>
+			<button type="button" class="primary" onclick={onclose}>Done</button>
 		</header>
 		<div class="tools">
 			<label class="time">
@@ -118,17 +119,19 @@
 				type="button"
 				aria-label="Bar 1 earlier"
 				title={`${NUDGE} ms earlier`}
+				class="icon"
 				onclick={() => nudgeBarOne(-NUDGE)}
 			>
-				−
+				<Icon name="minus" />
 			</button>
 			<button
 				type="button"
 				aria-label="Bar 1 later"
 				title={`${NUDGE} ms later`}
+				class="icon"
 				onclick={() => nudgeBarOne(NUDGE)}
 			>
-				+
+				<Icon name="plus" />
 			</button>
 			<button
 				type="button"
@@ -140,7 +143,6 @@
 			</button>
 			<button
 				type="button"
-				class="primary"
 				disabled={!ready}
 				title="The barline nearest the cursor is at the audio’s current time (Enter repeats it)"
 				onclick={() => player.markBar()}
@@ -163,29 +165,32 @@
 						/>
 						<button
 							type="button"
+							class="icon"
 							aria-label={`${barName(point)} earlier`}
 							title={`${NUDGE} ms earlier`}
 							onclick={() =>
 								player.setSync(nudgePoint(points, syncKey(point), -NUDGE, player.played))}
 						>
-							−
+							<Icon name="minus" />
 						</button>
 						<button
 							type="button"
+							class="icon"
 							aria-label={`${barName(point)} later`}
 							title={`${NUDGE} ms later`}
 							onclick={() =>
 								player.setSync(nudgePoint(points, syncKey(point), NUDGE, player.played))}
 						>
-							+
+							<Icon name="plus" />
 						</button>
 						<button
 							type="button"
-							class="danger"
+							class="ghost icon"
 							aria-label={`Delete ${barName(point)}`}
+							title="Delete this point"
 							onclick={() => player.setSync(removePoint(points, syncKey(point)))}
 						>
-							Delete
+							<Icon name="trash" />
 						</button>
 					</li>
 				{/each}
@@ -200,30 +205,30 @@
 	.sync {
 		display: grid;
 		gap: 0.5rem;
-		padding: 0.5rem 1rem;
+		padding: 0.625rem 1rem;
 		border-bottom: 1px solid var(--border);
-		background: var(--surface-2);
-		font-size: 0.9rem;
+		background: var(--surface);
 	}
 
 	header {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: baseline;
+		align-items: center;
 		gap: 0.25rem var(--gap);
 	}
 
 	h2 {
-		font-size: 1rem;
+		font-size: var(--size-m);
 	}
 
 	header p {
 		flex: 1 1 20rem;
-		margin: 0;
+		font-size: var(--size-s);
 	}
 
 	.save {
-		color: var(--text-2);
+		color: var(--text-3);
+		font-size: var(--size-s);
 	}
 
 	.failure {
@@ -235,27 +240,25 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 0.4rem;
+		gap: 0.375rem;
 	}
 
 	.time {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.4rem;
+		gap: 0.375rem;
+		color: var(--text-2);
 	}
 
 	input[type='number'] {
-		width: 7rem;
+		width: 6.5rem;
+		color: var(--text);
 		font-family: var(--mono);
-	}
-
-	button {
-		padding: 0.25rem 0.6rem;
 	}
 
 	.points {
 		display: grid;
-		gap: 0.3rem;
+		gap: 0.25rem;
 		max-height: 9rem;
 		margin: 0;
 		padding: 0;
@@ -265,10 +268,11 @@
 
 	.bar {
 		min-width: 8.5rem;
+		color: var(--text-2);
 	}
 
 	.empty {
-		margin: 0;
+		font-size: var(--size-s);
 	}
 
 	/* A phone on its side: the notation and the video keep most of the height. */
