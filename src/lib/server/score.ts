@@ -3,6 +3,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { tooLargeReason } from '#lib/limits.js';
 import { instrumentName, noteName, tuningName } from '#lib/music.js';
+import { isFretted } from '#lib/tunings.js';
 import type { ScoreFormat, Track } from '#lib/types.js';
 
 // ScoreLoader logs every importer that fails on a file; a rejected upload is
@@ -172,7 +173,7 @@ export function readTracks(score: Score): Track[] {
 		const staff = track.staves[0];
 		const isPercussion = track.staves.some((candidate) => candidate.isPercussion);
 		// alphaTab lists strings from the highest; the library stores them lowest first.
-		const strings = isPercussion || !staff ? [] : [...staff.tuning].reverse();
+		const strings = isPercussion || !staff || !isFretted(staff) ? [] : [...staff.tuning].reverse();
 		const instrument = track.playbackInfo.program;
 		return {
 			position,

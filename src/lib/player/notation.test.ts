@@ -3,9 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import { applyNotation, nextNotation, viewFlags, withFileNotation } from './notation';
 
-const guitar = { isPercussion: false, tuning: [64, 59, 55, 50, 45, 40] };
-const drums = { isPercussion: true, tuning: [] };
-const flute = { isPercussion: false, tuning: [] };
+const staffOf = (program: number, isPercussion: boolean, tuning: number[]) => ({
+	index: 0,
+	isPercussion,
+	tuning,
+	track: { playbackInfo: { program } }
+});
+const guitar = staffOf(25, false, [64, 59, 55, 50, 45, 40]);
+const drums = staffOf(0, true, []);
+const flute = staffOf(73, false, []);
+// A piano staff saved by the editor: alphaTab's Guitar Pro writer gave it a guitar's tuning.
+const savedPiano = staffOf(0, false, [64, 59, 55, 50, 45, 40]);
 
 const shown = (staff: alphaTab.model.Staff) => ({
 	tab: staff.showTablature,
@@ -29,7 +37,7 @@ describe('viewFlags', () => {
 	});
 
 	it('always shows standard notation for drums and instruments without strings', () => {
-		for (const staff of [drums, flute]) {
+		for (const staff of [drums, flute, savedPiano]) {
 			for (const notation of ['tab', 'score', 'both'] as const) {
 				expect(viewFlags(staff, notation)).toMatchObject({
 					showTablature: false,

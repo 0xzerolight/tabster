@@ -83,3 +83,41 @@ export function findPreset(notes: readonly number[]): TuningPreset | null {
 
 /** Whether a General MIDI program is a bass (they default to 4 strings). */
 export const isBassProgram = (program: number) => program >= 32 && program <= 39;
+
+/**
+ * The tunings alphaTab's Guitar Pro writer gives a staff without strings
+ * (piano, voice), highest string first as alphaTab has them: Guitar Pro needs
+ * a string and a fret on every note. A track's first staff gets six strings,
+ * the others five (alphaTab's `Tuning.getDefaultTuningFor`).
+ */
+export const STAND_IN_TUNINGS = {
+	first: [64, 59, 55, 50, 45, 40],
+	other: [43, 38, 33, 28, 23]
+} as const;
+
+/** What says whether an alphaTab staff is fretted. */
+export interface StaffShape {
+	/** The staff's place in its track. */
+	index: number;
+	isPercussion: boolean;
+	/** Highest string first; empty without strings. */
+	tuning: readonly number[];
+	track: { playbackInfo: { program: number } };
+}
+
+/**
+ * Whether a staff has strings to draw as tablature and to edit: not
+ * percussion, with a tuning, and not a staff without strings that went
+ * through a Guitar Pro file (the editor saves one): that has alphaTab's
+ * stand-in tuning on an instrument that is not a guitar or a bass.
+ */
+export function isFretted(staff: StaffShape): boolean {
+	if (staff.isPercussion || staff.tuning.length === 0) return false;
+	const program = staff.track.playbackInfo.program;
+	if (program >= 24 && program <= 39) return true;
+	const standIn = staff.index === 0 ? STAND_IN_TUNINGS.first : STAND_IN_TUNINGS.other;
+	return !(
+		staff.tuning.length === standIn.length &&
+		staff.tuning.every((note, index) => note === standIn[index])
+	);
+}

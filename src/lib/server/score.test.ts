@@ -1,9 +1,15 @@
+import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { Editor } from '#lib/editor/editor.js';
+import { editableStaff } from '#lib/editor/model.js';
+import { exportGp7 } from '#lib/player/gp7.js';
+import { hasTablature } from '#lib/player/notation.js';
 import {
 	checkSize,
 	namesFromFilename,
 	parseScore,
 	readMetadata,
+	readTracks,
 	resolveNames,
 	ScoreRejectedError
 } from './score';
@@ -157,6 +163,54 @@ describe('parseScore and readMetadata', () => {
 		const error = rejection(new TextEncoder().encode('\\title "x"\n\\nosuchtag 1\n:4 0.6'));
 		expect(error.code).toBe('unreadable');
 		expect(error.message).toMatch(/^Not a valid alphaTex file: line 2, column \d+: /);
+	});
+});
+
+describe('a staff without strings, saved by the editor', () => {
+	const tex = String.raw`\title "Duet" \tempo 100
+\track "Guitar" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:4 0.1 1.2 2.3 3.4 | :1 0.6
+\track "Piano" { instrument acousticgrandpiano }
+\staff { score }
+:1 (C4 E4 G4) | :4 C3 E3 G3 C4
+\track "Voice" { instrument choiraahs }
+\staff { score }
+:2 G4 A4 | :1 B4`;
+
+	it('stays without strings: drawn, edited and listed as before', () => {
+		const settings = new alphaTab.Settings();
+		const original = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
+		const editor = new Editor(original, settings, 0);
+		editor.caret = { ...editor.caret, bar: 0, beat: 0, string: 6 };
+		expect(editor.typeDigit(5, 0)).not.toBeNull();
+		const saved = parseScore(exportGp7(original, settings)).score;
+
+		// The pitches are kept; alphaTab's writer gave the staves a guitar's strings.
+		expect(saved.tracks[1].staves[0].tuning).toHaveLength(6);
+		const pitches = (score: alphaTab.model.Score) =>
+			score.tracks[1].staves[0].bars.flatMap((bar) =>
+				bar.voices[0].beats.flatMap((beat) => beat.notes.map((note) => note.realValue))
+			);
+		expect(pitches(saved)).toEqual(pitches(original));
+
+		for (const score of [original, saved]) {
+			const [guitar, piano, voice] = score.tracks;
+			expect(hasTablature(guitar.staves[0])).toBe(true);
+			expect(editableStaff(guitar)).not.toBeNull();
+			for (const track of [piano, voice]) {
+				expect(hasTablature(track.staves[0])).toBe(false);
+				expect(editableStaff(track)).toBeNull();
+			}
+			expect(
+				readTracks(score).map((track) => [track.name, track.stringCount, track.tuningName])
+			).toEqual([
+				['Guitar', 6, 'E Standard'],
+				['Piano', 0, null],
+				['Voice', 0, null]
+			]);
+		}
 	});
 });
 

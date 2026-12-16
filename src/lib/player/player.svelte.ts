@@ -21,6 +21,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
+import { isFretted } from '#lib/tunings.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
 import { planSwitches, trackActivity } from './autoswitch';
 import { CHORD_ROOM, placeChords, type ChordLabel } from './chord-labels';
@@ -161,9 +162,10 @@ export interface PlayerOptions {
 const isPercussion = (track: alphaTab.model.Track) =>
 	track.staves.some((staff) => staff.isPercussion);
 
-/** A track's open strings from the lowest (alphaTab lists them from the highest). */
+/** A fretted track's open strings from the lowest (alphaTab lists them from the highest). */
 function trackTuning(track: alphaTab.model.Track): number[] {
-	return isPercussion(track) ? [] : [...(track.staves[0]?.tuning ?? [])].reverse();
+	const staff = track.staves[0];
+	return isPercussion(track) || !staff || !isFretted(staff) ? [] : [...staff.tuning].reverse();
 }
 
 /** What the track picker says under a track's name. */

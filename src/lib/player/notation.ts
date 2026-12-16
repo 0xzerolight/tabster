@@ -4,6 +4,7 @@
 // own flags are remembered, so an export writes the file as it was.
 
 import type * as alphaTab from '@coderline/alphatab';
+import { isFretted, type StaffShape } from '#lib/tunings.js';
 import type { Notation } from './state';
 
 type Staff = alphaTab.model.Staff;
@@ -23,19 +24,16 @@ function flagsOf(staff: Staff): StaffFlags {
 	return { showTablature, showStandardNotation, showSlash, showNumbered };
 }
 
-/** Whether a staff can be drawn as tablature: it has strings and is not percussion. */
-export function hasTablature(staff: Pick<Staff, 'isPercussion' | 'tuning'>): boolean {
-	return !staff.isPercussion && staff.tuning.length > 0;
+/** Whether a staff can be drawn as tablature: it is fretted (see `isFretted`). */
+export function hasTablature(staff: StaffShape): boolean {
+	return isFretted(staff);
 }
 
 /**
  * The flags a staff gets in a view. Staves without strings (drums, piano,
  * voice) always show standard notation, the only one they have.
  */
-export function viewFlags(
-	staff: Pick<Staff, 'isPercussion' | 'tuning'>,
-	notation: Notation
-): StaffFlags {
+export function viewFlags(staff: StaffShape, notation: Notation): StaffFlags {
 	const tab = hasTablature(staff);
 	return {
 		showTablature: tab && notation !== 'score',
