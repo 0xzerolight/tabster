@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '#lib/marks.js';
 	import type { ApiError, LibraryItem, TabPatch } from '#lib/types.js';
 	import Dialog from './Dialog.svelte';
 
@@ -22,10 +23,12 @@
 			const value = form.get(name);
 			return typeof value === 'string' ? value : '';
 		};
+		const difficulty = field('difficulty');
 		const patch: TabPatch = {
 			title: field('title'),
 			artist: field('artist'),
-			album: field('album')
+			album: field('album'),
+			difficulty: isDifficulty(difficulty) ? difficulty : null
 		};
 		saving = true;
 		problem = '';
@@ -63,6 +66,15 @@
 			Album
 			<input type="text" name="album" value={item.album} maxlength="500" />
 		</label>
+		<label>
+			Difficulty
+			<select name="difficulty" value={item.difficulty ?? ''}>
+				<option value="">Not set</option>
+				{#each DIFFICULTIES as level (level)}
+					<option value={level}>{DIFFICULTY_LABELS[level]}</option>
+				{/each}
+			</select>
+		</label>
 		{#if problem}
 			<p class="problem" role="alert">{problem}</p>
 		{/if}
@@ -86,7 +98,8 @@
 		color: var(--muted);
 	}
 
-	input {
+	input,
+	select {
 		color: var(--text);
 	}
 

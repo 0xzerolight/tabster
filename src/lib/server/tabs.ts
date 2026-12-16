@@ -6,7 +6,16 @@ import { blankScore, type NewTabSpec } from '#lib/editor/tracks.js';
 import { downloadName } from '#lib/filename.js';
 import { instrumentFamily, noteLetter } from '#lib/music.js';
 import { DEFAULT_QUERY, type ListQuery } from '#lib/query.js';
-import type { LibraryItem, LibraryPage, LibrarySort, Revision, Tab, TabPatch } from '#lib/types.js';
+import { isDifficulty } from '#lib/marks.js';
+import type {
+	LibraryItem,
+	LibraryPage,
+	LibrarySort,
+	Revision,
+	Tab,
+	TabMarks,
+	TabPatch
+} from '#lib/types.js';
 import { hashBytes, readBlob } from './blobs';
 import type { Library } from './library';
 import {
@@ -32,13 +41,27 @@ interface TabRow {
 	current_revision_id: number;
 	created_at: string;
 	updated_at: string;
+	difficulty: TabMarks['difficulty'];
+	favourited_at: string | null;
+	learned_at: string | null;
+}
+
+/** The marks columns, as `toMarks` reads them. */
+const MARK_COLUMNS = 'difficulty, favourited_at, learned_at';
+
+function toMarks(row: Pick<TabRow, 'difficulty' | 'favourited_at' | 'learned_at'>): TabMarks {
+	return {
+		difficulty: row.difficulty,
+		favourite: row.favourited_at !== null,
+		learned: row.learned_at !== null
+	};
 }
 
 export function getTab(library: Library, id: number): Tab | null {
 	const { db } = library;
 	const tab = db
 		.prepare(
-			`SELECT id, title, artist, album, current_revision_id, created_at, updated_at,
+			`SELECT id, title, artist, album, current_revision_id, created_at, updated_at, ${MARK_COLUMNS},
 			        (SELECT count(*) FROM revisions WHERE tab_id = tabs.id) AS revision_count
 			 FROM tabs WHERE id = ?`
 		)
@@ -59,7 +82,8 @@ export function getTab(library: Library, id: number): Tab | null {
 		updatedAt: tab.updated_at,
 		revision: toRevision(revision),
 		revisionCount: tab.revision_count,
-		tracks: tracks.map(toTrack)
+		tracks: tracks.map(toTrack),
+		...toMarks(tab)
 	};
 }
 
@@ -138,17 +162,27 @@ export function createBlankTab(library: Library, spec: NewTabSpec): Tab {
 export const FIELD_MAX_LENGTH = 500;
 
 /**
- * Checks a PATCH body: an object with at least one of title, artist and album,
- * all strings, title not blank. Returns the trimmed patch or the problem.
+ * Checks a PATCH body: an object with at least one of title, artist, album
+ * (strings, title not blank) and difficulty (one of the levels, or null to
+ * clear it). Returns the trimmed patch or the problem.
  */
 export function validatePatch(body: unknown): { patch: TabPatch } | { error: string } {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) {
 		return { error: 'The body must be a JSON object.' };
 	}
 	const patch: TabPatch = {};
-	for (const [key, value] of Object.entries(body)) {
+	for (const [key, value] of Object.entries(body) as [string, unknown][]) {
+		if (key === 'difficulty') {
+			if (value !== null && !isDifficulty(value)) {
+				return { error: 'difficulty must be beginner, intermediate, advanced or null.' };
+			}
+			patch.difficulty = value;
+			continue;
+		}
 		if (key !== 'title' && key !== 'artist' && key !== 'album') {
-			return { error: `Unknown field "${key}"; only title, artist and album can be changed.` };
+			return {
+				error: `Unknown field "${key}"; only title, artist, album and difficulty can be changed.`
+			};
 		}
 		if (typeof value !== 'string') return { error: `${key} must be a string.` };
 		const trimmed = value.replace(/\s+/g, ' ').trim();
@@ -158,14 +192,16 @@ export function validatePatch(body: unknown): { patch: TabPatch } | { error: str
 		patch[key] = trimmed;
 	}
 	if (Object.keys(patch).length === 0)
-		return { error: 'Nothing to change: send title, artist or album.' };
+		return { error: 'Nothing to change: send title, artist, album or difficulty.' };
 	if (patch.title === '') return { error: 'The title cannot be empty.' };
 	return { patch };
 }
 
 /** Applies a validated patch; null when the tab does not exist. */
 export function updateTab(library: Library, id: number, patch: TabPatch): Tab | null {
-	const fields = (['title', 'artist', 'album'] as const).filter((key) => patch[key] !== undefined);
+	const fields = (['title', 'artist', 'album', 'difficulty'] as const).filter(
+		(key) => patch[key] !== undefined
+	);
 	const assignments = [...fields.map((key) => `${key} = @${key}`), 'updated_at = @updatedAt'];
 	const { changes } = library.db
 		.prepare(`UPDATE tabs SET ${assignments.join(', ')} WHERE id = @id`)
@@ -258,6 +294,45 @@ function summarise(tracks: TrackRow[]): Pick<LibraryItem, 'trackCount' | 'instru
 	return { trackCount: tracks.length, instruments, tuning };
 }
 
+/** The columns `toItems` reads, for a query over `tabs t`. */
+const ITEM_COLUMNS =
+	't.id, t.title, t.artist, t.album, t.created_at, t.difficulty, t.favourited_at, t.learned_at';
+
+type ItemRow = Pick<
+	TabRow,
+	'id' | 'title' | 'artist' | 'album' | 'created_at' | 'difficulty' | 'favourited_at' | 'learned_at'
+>;
+
+/** Library rows for tabs read with ITEM_COLUMNS, in the same order, with their tracks summarised. */
+function toItems(library: Library, rows: ItemRow[]): LibraryItem[] {
+	const tracks = library.db
+		.prepare(
+			`SELECT * FROM tracks WHERE tab_id IN (SELECT value FROM json_each(?))
+			 ORDER BY tab_id, position`
+		)
+		.all(JSON.stringify(rows.map((row) => row.id))) as TrackRow[];
+	const tracksByTab = Map.groupBy(tracks, (track) => track.tab_id);
+	return rows.map((row) => ({
+		id: row.id,
+		title: row.title,
+		artist: row.artist,
+		album: row.album,
+		createdAt: row.created_at,
+		...summarise(tracksByTab.get(row.id) ?? []),
+		...toMarks(row)
+	}));
+}
+
+/** Library rows for these tabs, in the order given; ids of missing tabs are skipped. */
+export function itemsByIds(library: Library, ids: number[]): LibraryItem[] {
+	const rows = library.db
+		.prepare(
+			`SELECT ${ITEM_COLUMNS} FROM json_each(?) AS j JOIN tabs t ON t.id = j.value ORDER BY j.key`
+		)
+		.all(JSON.stringify(ids)) as ItemRow[];
+	return toItems(library, rows);
+}
+
 /** One page of the library, searched and sorted. */
 export function listTabs(library: Library, query: Partial<ListQuery> = {}): LibraryPage {
 	const { db } = library;
@@ -276,30 +351,17 @@ export function listTabs(library: Library, query: Partial<ListQuery> = {}): Libr
 	const direction = dir === 'asc' ? 'ASC' : 'DESC';
 	const rows = db
 		.prepare(
-			`SELECT t.id, t.title, t.artist, t.album, t.created_at FROM tabs t ${where}
+			`SELECT ${ITEM_COLUMNS} FROM tabs t ${where}
 			 ORDER BY ${ORDER_BY[sort].replaceAll('{dir}', direction)}
 			 LIMIT @limit OFFSET @offset`
 		)
-		.all({ ...(match ? { match } : {}), limit: size, offset: (current - 1) * size }) as Pick<
-		TabRow,
-		'id' | 'title' | 'artist' | 'album' | 'created_at'
-	>[];
-	const tracks = db
-		.prepare(
-			`SELECT * FROM tracks WHERE tab_id IN (SELECT value FROM json_each(?))
-			 ORDER BY tab_id, position`
-		)
-		.all(JSON.stringify(rows.map((row) => row.id))) as TrackRow[];
-	const tracksByTab = Map.groupBy(tracks, (track) => track.tab_id);
+		.all({
+			...(match ? { match } : {}),
+			limit: size,
+			offset: (current - 1) * size
+		}) as ItemRow[];
 	return {
-		items: rows.map((row) => ({
-			id: row.id,
-			title: row.title,
-			artist: row.artist,
-			album: row.album,
-			createdAt: row.created_at,
-			...summarise(tracksByTab.get(row.id) ?? [])
-		})),
+		items: toItems(library, rows),
 		total,
 		page: current,
 		pageSize: size,

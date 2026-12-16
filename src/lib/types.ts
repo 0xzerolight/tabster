@@ -43,8 +43,19 @@ export interface Revision {
 	createdAt: string;
 }
 
+/** How hard a tab is, as the owner rates it. */
+export type Difficulty = 'beginner' | 'intermediate' | 'advanced';
+
+/** The owner's marks on a tab. */
+export interface TabMarks {
+	/** Null until the owner sets one. */
+	difficulty: Difficulty | null;
+	favourite: boolean;
+	learned: boolean;
+}
+
 /** A tab with its current revision and that revision's tracks: `GET /api/tabs/[id]`. */
-export interface Tab {
+export interface Tab extends TabMarks {
 	id: number;
 	title: string;
 	artist: string;
@@ -61,7 +72,7 @@ export type LibrarySort = 'title' | 'artist' | 'added';
 export type SortDirection = 'asc' | 'desc';
 
 /** One row of the library table. */
-export interface LibraryItem {
+export interface LibraryItem extends TabMarks {
 	id: number;
 	title: string;
 	artist: string;
@@ -95,6 +106,8 @@ export interface TabPatch {
 	title?: string;
 	artist?: string;
 	album?: string;
+	/** null clears it. */
+	difficulty?: Difficulty | null;
 }
 
 /**

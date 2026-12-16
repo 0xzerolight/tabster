@@ -139,6 +139,7 @@
 			ondelete={(item: LibraryItem) => {
 				deleting = item;
 			}}
+			onmarked={refresh}
 		/>
 		<Pager query={data.query} page={data.page} />
 	{/if}

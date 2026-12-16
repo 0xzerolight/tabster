@@ -1,16 +1,20 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { DIFFICULTY_LABELS } from '#lib/marks.js';
 	import { defaultDirection, searchString, type ListQuery } from '#lib/query.js';
 	import type { LibraryItem, LibrarySort } from '#lib/types.js';
+	import MarkToggle from './MarkToggle.svelte';
 
 	interface Props {
 		items: LibraryItem[];
 		query: ListQuery;
 		onedit: (item: LibraryItem) => void;
 		ondelete: (item: LibraryItem) => void;
+		/** After a favourite or learned mark was saved. */
+		onmarked: () => unknown;
 	}
 
-	let { items, query, onedit, ondelete }: Props = $props();
+	let { items, query, onedit, ondelete, onmarked }: Props = $props();
 
 	const columns: { sort: LibrarySort; label: string; wide: boolean }[] = [
 		{ sort: 'title', label: 'Title', wide: false },
@@ -58,6 +62,7 @@
 				{/each}
 				<th class="wide">Tracks</th>
 				<th class="wide">Tuning</th>
+				<th class="wide">Difficulty</th>
 				{@render header('added', 'Added', true)}
 				<th><span class="visually-hidden">Actions</span></th>
 			</tr>
@@ -66,8 +71,19 @@
 			{#each items as item (item.id)}
 				<tr>
 					<td class="title">
-						<a href={resolve('/tab/[id]', { id: String(item.id) })}>{item.title}</a>
-						{#if item.artist}<span class="inline-artist muted">{item.artist}</span>{/if}
+						<div class="named">
+							<MarkToggle
+								tabId={item.id}
+								mark="favourite"
+								on={item.favourite}
+								title={item.title}
+								onchange={onmarked}
+							/>
+							<div>
+								<a href={resolve('/tab/[id]', { id: String(item.id) })}>{item.title}</a>
+								{#if item.artist}<span class="inline-artist muted">{item.artist}</span>{/if}
+							</div>
+						</div>
 					</td>
 					<td class="wide">{item.artist}</td>
 					<td class="wide tracks">
@@ -75,10 +91,18 @@
 						{item.instruments.join(', ')}
 					</td>
 					<td class="wide">{item.tuning ?? '–'}</td>
+					<td class="wide">{item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : '–'}</td>
 					<td class="wide added">
 						<time datetime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
 					</td>
 					<td class="actions">
+						<MarkToggle
+							tabId={item.id}
+							mark="learned"
+							on={item.learned}
+							title={item.title}
+							onchange={onmarked}
+						/>
 						<button type="button" onclick={() => onedit(item)} aria-label="Edit {item.title}">
 							Edit
 						</button>
@@ -114,6 +138,13 @@
 
 	td {
 		vertical-align: top;
+	}
+
+	.named {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.25rem;
+		margin-left: -0.45rem;
 	}
 
 	.title a {

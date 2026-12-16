@@ -1,0 +1,57 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '#lib/marks.js';
+	import type { Difficulty } from '#lib/types.js';
+
+	// The tab's difficulty on the player page, saved as soon as it is picked.
+
+	interface Props {
+		tabId: number;
+		value: Difficulty | null;
+	}
+
+	let { tabId, value }: Props = $props();
+
+	/** The value chosen here, once chosen; the page's data until then. */
+	let chosen = $state<{ value: Difficulty | null } | null>(null);
+	let shown = $derived(chosen ? chosen.value : value);
+	let failed = $state(false);
+
+	async function onchange(event: Event & { currentTarget: HTMLSelectElement }) {
+		const previous = shown;
+		const choice = event.currentTarget.value;
+		const difficulty = isDifficulty(choice) ? choice : null;
+		chosen = { value: difficulty };
+		failed = false;
+		try {
+			const response = await fetch(resolve('/api/tabs/[id]', { id: String(tabId) }), {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ difficulty })
+			});
+			if (!response.ok) throw new Error(String(response.status));
+		} catch {
+			chosen = { value: previous };
+			failed = true;
+		}
+	}
+</script>
+
+<select
+	aria-label="Difficulty"
+	class:failed
+	title={failed ? 'The server could not save the difficulty; try again.' : 'Difficulty'}
+	value={shown ?? ''}
+	{onchange}
+>
+	<option value="">Difficulty: not set</option>
+	{#each DIFFICULTIES as level (level)}
+		<option value={level}>{DIFFICULTY_LABELS[level]}</option>
+	{/each}
+</select>
+
+<style>
+	.failed {
+		border-color: var(--danger);
+	}
+</style>
