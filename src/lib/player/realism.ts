@@ -3,7 +3,8 @@
 // generated so that
 //
 // - the bends of notes that ties and legato slides carry on to bend the note
-//   that sounds them (bends.ts);
+//   that sounds them, and vibratos keep a guitarist's rate and bend only up
+//   (bends.ts);
 // - palm-muted, dead and harmonic notes play the technique sounds Tabster's
 //   SoundFont holds for their program, in banks of their own
 //   (scripts/sounds/build.ts): the channel switches to the bank just for the
@@ -20,7 +21,7 @@
 // (synth-export.ts), so it imports alphaTab's core module, as that does.
 
 import * as alphaTab from '@coderline/alphatab/core';
-import { barOf, chainOf, rewriteBends } from './bends';
+import { barOf, chainOf, rewriteBends, type TempoAt } from './bends';
 
 type Beat = alphaTab.model.Beat;
 type Note = alphaTab.model.Note;
@@ -64,8 +65,14 @@ export function rewriteMidi(
 		owners.set(track.playbackInfo.primaryChannel, track);
 		owners.set(track.playbackInfo.secondaryChannel, track);
 	}
+	const tempos = midi.events.filter(
+		(event): event is alphaTab.midi.TempoChangeEvent =>
+			event instanceof alphaTab.midi.TempoChangeEvent
+	);
+	const tempoAt = (tick: number) =>
+		tempos.findLast((tempo) => tempo.tick <= tick)?.beatsPerMinute ?? score.tempo;
 	for (const track of midi.tracks) {
-		const events = rewriteEvents(track.events, midi.tickShift, owners, lookup, variants);
+		const events = rewriteEvents(track.events, midi.tickShift, owners, lookup, variants, tempoAt);
 		track.events.length = 0;
 		for (const event of events) track.events.push(event);
 	}
@@ -76,7 +83,8 @@ function rewriteEvents(
 	tickShift: number,
 	owners: Map<number, Track>,
 	lookup: alphaTab.midi.MidiTickLookup,
-	variants: VariantTable
+	variants: VariantTable,
+	tempoAt: TempoAt
 ): MidiEvent[] {
 	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
 	for (const event of events) {
@@ -85,7 +93,7 @@ function rewriteEvents(
 		const played = track && find(lookup, track, event.tick - tickShift, event.noteKey);
 		if (played) traced.set(event, played);
 	}
-	rewriteBends(events, traced, tickShift);
+	events = rewriteBends(events, traced, tickShift, tempoAt);
 
 	const programs = new Map<number, number>();
 	const banks = new Map<number, number>();
