@@ -65,6 +65,17 @@ describe('validatePatch', () => {
 		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { paper: 1 }).paper).toBe('system');
 	});
 
+	it('takes chord detection on or off, off by default', () => {
+		expect(validatePatch(PREFERENCE_RULES, { detectChords: true })).toEqual({
+			patch: { detectChords: true }
+		});
+		expect(validatePatch(PREFERENCE_RULES, { detectChords: 'yes' })).toEqual({
+			error: 'detectChords must be true or false.'
+		});
+		expect(DEFAULT_PREFERENCES.detectChords).toBe(false);
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, {}).detectChords).toBe(false);
+	});
+
 	it('refuses wrong preference values', () => {
 		expect(validatePatch(PREFERENCE_RULES, { metronome: 1 })).toEqual({
 			error: 'metronome must be true or false.'

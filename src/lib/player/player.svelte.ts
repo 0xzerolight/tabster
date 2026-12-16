@@ -7,7 +7,7 @@
 // synthesizer with the mixer, pitch and selection kept.
 //
 // The reactive fields (`status`, `state`, `preferences`, `tracks`, `mixer`,
-// `selection`, `looping`, `selectionRects`, `sources`, `source`) are what the
+// `selection`, `looping`, `selectionRects`, `chordLabels`, `sources`, `source`) are what the
 // page renders; change them only through the methods, which apply the change
 // to alphaTab and save what is remembered on the server.
 //
@@ -22,6 +22,8 @@
 import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
+import { CHORD_ROOM, placeChords, type ChordLabel } from './chord-labels';
+import { detectChords, suggestedChords, trackChords, type ChordMark } from './chords';
 import { lineStep } from './lines';
 import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
@@ -219,6 +221,8 @@ export class TabPlayer {
 	speeds = $state.raw<number[] | null>(null);
 	/** The bars in playing order, repeats included (for the sync editor). */
 	played = $state.raw<PlayedBar[]>([]);
+	/** Detected chord names to draw above the shown track ("Detect chords"); empty while off. */
+	chordLabels = $state.raw<ChordLabel[]>([]);
 
 	#options: PlayerOptions;
 	#unsubscribe: (() => void)[] = [];
@@ -245,6 +249,8 @@ export class TabPlayer {
 	#resumeTick: number | null = null;
 	/** The colours alphaTab draws with. */
 	#paper: PaperColours;
+	/** The score's detected chords, worked out when first shown after a load or an edit. */
+	#detected: ChordMark[] | null = null;
 
 	constructor(options: PlayerOptions) {
 		this.#options = options;
@@ -266,7 +272,8 @@ export class TabPlayer {
 			display: {
 				layoutMode: this.#layoutMode(this.preferences.layout),
 				scale: this.preferences.zoom / 100,
-				resources: { ...options.paper }
+				resources: { ...options.paper },
+				firstNotationStaffPaddingTop: this.#chordRoom()
 			},
 			player: {
 				playerMode:
@@ -325,6 +332,7 @@ export class TabPlayer {
 			this.status.phase = 'ready';
 			this.status.renderCount++;
 			this.#drawSelection();
+			this.#drawChords();
 		});
 		on(api.error, (error) => {
 			if (this.status.phase === 'loading') this.status.phase = 'error';
@@ -699,11 +707,24 @@ export class TabPlayer {
 		this.#rerender();
 	}
 
+	/** Detected chord names above the tab, on or off; the score and its exports never get them. */
+	setDetectChords(on: boolean): void {
+		if (on === this.preferences.detectChords) return;
+		this.preferences.detectChords = on;
+		this.#options.savePreferences({ detectChords: on });
+		this.api.settings.display.firstNotationStaffPaddingTop = this.#chordRoom();
+		this.#rerender();
+	}
+
 	/** alphaTab's print view of the shown track, on A4 pages, on light paper whatever is shown. */
 	print(): void {
 		if (this.status.phase !== 'ready') return;
 		this.api.print(undefined, {
-			display: { layoutMode: alphaTab.LayoutMode.Page, resources: lightPaperColours() }
+			display: {
+				layoutMode: alphaTab.LayoutMode.Page,
+				resources: lightPaperColours(),
+				firstNotationStaffPaddingTop: 0
+			}
 		});
 	}
 
@@ -754,6 +775,28 @@ export class TabPlayer {
 		if (this.score) this.api.render();
 	}
 
+	/** The room above each line for detected chord names, while they show. */
+	#chordRoom(): number {
+		return this.preferences.detectChords ? CHORD_ROOM : 0;
+	}
+
+	/** Places the detected chords on the notation just drawn. */
+	#drawChords(): void {
+		const score = this.score;
+		const lookup = this.api.boundsLookup;
+		const track = score?.tracks[this.state.track];
+		if (!this.preferences.detectChords || !score || !lookup || !track) {
+			if (this.chordLabels.length) this.chordLabels = [];
+			return;
+		}
+		this.#detected ??= detectChords(score);
+		this.chordLabels = placeChords(
+			lookup,
+			track,
+			suggestedChords(this.#detected, trackChords(track))
+		);
+	}
+
 	/** The bar playing at a tick (playedBeatChanged does not fire on seeks while paused). */
 	#barAt(tick: number): number {
 		return this.api.tickCache?.findBeat(this.#trackLookup, tick)?.masterBar.masterBar.index ?? 0;
@@ -802,6 +845,7 @@ export class TabPlayer {
 				(edited ? mixes.get(track) : this.mixer[index]) ?? { volume: 100, mute: false, solo: false }
 		);
 		this.#mixed = [...score.tracks];
+		this.#detected = null;
 		this.status.barCount = score.masterBars.length;
 		if (this.state.track >= score.tracks.length) this.state.track = 0;
 		this.#trackLookup = trackLookup(this.state.track);

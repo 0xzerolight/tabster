@@ -15,6 +15,11 @@ export function noteName(midi: number): string {
 	return `${NOTE_NAMES[pitchClass(midi)]}${Math.floor(midi / 12) - 1}`;
 }
 
+/** A pitch class (or any MIDI note) as guitarists name tuning roots and chords: "C#", "Eb", "F#". */
+export function pitchClassName(midi: number): string {
+	return ROOT_NAMES[pitchClass(midi)];
+}
+
 /** Strips the octave: "Eb4" is "Eb". */
 export function noteLetter(name: string): string {
 	return name.replace(/-?\d+$/, '');
@@ -27,7 +32,7 @@ interface TuningShape {
 	name: (strings: number[]) => string;
 }
 
-const root = (midi: number) => ROOT_NAMES[pitchClass(midi)];
+const root = pitchClassName;
 
 // "Standard" is named after the string that plays the part of a guitar's low E
 // (the second string of a 5-string bass or a 7-string guitar), so a 7-string in

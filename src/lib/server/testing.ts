@@ -13,7 +13,8 @@ export const FIXTURES = [
 	'ode-to-joy',
 	'scarborough-fair',
 	'greensleeves',
-	'amazing-grace'
+	'amazing-grace',
+	'saints'
 ] as const;
 export type Fixture = (typeof FIXTURES)[number];
 

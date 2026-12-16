@@ -54,6 +54,8 @@ export interface PlayerPreferences {
 	audioVolume: number;
 	/** The notation's paper (print is always light). */
 	paper: Paper;
+	/** Detected chord names shown above the tab (suggestions; never saved into the file). */
+	detectChords: boolean;
 }
 
 export const DEFAULT_TAB_STATE: TabState = {
@@ -71,7 +73,8 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
 	zoom: 100,
 	masterVolume: 100,
 	audioVolume: 100,
-	paper: 'system'
+	paper: 'system',
+	detectChords: false
 };
 
 /** Checks one field's value; `describe` completes "<field> must be ...". */
@@ -119,7 +122,8 @@ export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
 	zoom: whole(ZOOM_LIMITS.min, ZOOM_LIMITS.max),
 	masterVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
 	audioVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
-	paper: oneOf(PAPERS)
+	paper: oneOf(PAPERS),
+	detectChords: flag
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>

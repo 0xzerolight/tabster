@@ -1,0 +1,222 @@
+import * as alphaTab from '@coderline/alphatab';
+import { describe, expect, it } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
+import {
+	chordChanges,
+	detectChords,
+	nameChord,
+	storedChords,
+	suggestedChords,
+	trackChords,
+	transposeChord,
+	type ChordMark
+} from './chords';
+
+const load = (tex: string) => alphaTab.importer.ScoreLoader.loadAlphaTex(tex);
+
+/** A guitar in standard tuning playing the bars given (alphaTex: fret.string, string 1 the highest). */
+const guitar = (bars: string, ts = '4 4') =>
+	load(`\\ts (${ts})
+\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+${bars}`);
+
+/** The chord of each bar (or half bar), as "bar:name" with bars from 1 and ".5" for a second half. */
+const named = (marks: ChordMark[], score: alphaTab.model.Score) =>
+	marks.map((mark) => {
+		const half =
+			mark.start > 0 && mark.start * 2 === score.masterBars[mark.bar].calculateDuration();
+		return `${mark.bar + 1}${half ? '.5' : ''}:${mark.name}`;
+	});
+
+const detect = (score: alphaTab.model.Score) => named(detectChords(score), score);
+
+const OPEN = {
+	E: '(0.6 2.5 2.4 1.3 0.2 0.1)',
+	Am: '(0.5 2.4 2.3 1.2 0.1)',
+	C: '(3.5 2.4 0.3 1.2 0.1)',
+	G: '(3.6 2.5 0.4 0.3 0.2 3.1)',
+	D: '(0.4 2.3 3.2 2.1)',
+	Em: '(0.6 2.5 2.4 0.3 0.2 0.1)',
+	E5: '(0.6 2.5)',
+	A5: '(0.5 2.4 2.3)',
+	G7: '(3.6 2.5 0.4 0.3 0.2 1.1)',
+	D7: '(0.4 2.3 1.2 2.1)',
+	Cmaj7: '(3.5 2.4 0.3 0.2 0.1)',
+	Am7: '(0.5 2.4 0.3 1.2 0.1)',
+	Dsus4: '(0.4 2.3 3.2 3.1)',
+	Dsus2: '(0.4 2.3 3.2 0.1)',
+	'D/F#': '(2.6 0.4 2.3 3.2 2.1)',
+	'C/G': '(3.6 3.5 2.4 0.3 1.2 0.1)'
+};
+
+describe('detectChords', () => {
+	it.each(Object.entries(OPEN))('names an open %s chord', (name, shape) => {
+		expect(detect(guitar(`:1 ${shape} |`))).toEqual([`1:${name}`]);
+	});
+
+	it('names a chord strummed in rhythm, and one per half bar when it changes', () => {
+		const score = guitar(`:4 ${OPEN.G} ${OPEN.G} :8 ${OPEN.G} ${OPEN.G} :4 ${OPEN.G} |
+			:2 ${OPEN.C} ${OPEN.D} |
+			:2 ${OPEN.Em} ${OPEN.Em} |`);
+		expect(detect(score)).toEqual(['1:G', '2:C', '2.5:D', '3:Em']);
+	});
+
+	it('finds the chord under a melody and across tracks', () => {
+		// The chord on one track, the bass on another, the melody with passing notes on a third.
+		const score = load(`\\ts (4 4)
+\\track "Rhythm" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:1 (0.4 2.3 3.2 2.1) | :1 (3.5 2.4 0.3 1.2 0.1) |
+\\track "Lead" { instrument overdrivenguitar }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:4 2.1 3.1 2.1 0.1 | :2 0.1 :8 1.1 3.1 1.1 0.1 |
+\\track "Bass" { instrument electricbassfinger }
+\\staff { tabs }
+\\tuning (G2 D2 A1 E1)
+:1 2.4 | :1 3.3 |`);
+		// D with F# in the bass (the bass's F#1), then C with its melody's passing D.
+		expect(detect(score)).toEqual(['1:D/F#', '2:C']);
+	});
+
+	it('has no chord for a melody alone, octaves or rests', () => {
+		expect(detect(guitar(':4 0.1 1.1 3.1 1.1 | :2 (0.6 2.4) (0.6 0.1) | :1 r |'))).toEqual([]);
+	});
+
+	it('names a chord over a bass note outside it', () => {
+		// C over the open D string; G over the open A string.
+		expect(detect(guitar(':1 (0.4 0.3 1.2 0.1) | :1 (0.5 0.3 0.2 3.2) |'))).toEqual([
+			'1:C/D',
+			'2:G/A'
+		]);
+	});
+
+	it('ignores drums and keeps whole bars of odd metres whole', () => {
+		const score = load(`\\ts (3 4)
+\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:4 ${OPEN.Am} ${OPEN.Am} ${OPEN.Am} |
+\\track "Drums" { instrument percussion }
+\\staff { score }
+\\articulation defaults
+:4 KickHit SnareHit SnareHit |`);
+		expect(detect(score)).toEqual(['1:Am']);
+	});
+
+	it('suggests the changes of a song across its tracks', () => {
+		const score = load(fixtureText('saints'));
+		expect(named(chordChanges(detectChords(score)), score)).toEqual([
+			'1:G',
+			'3:C',
+			'4:D7',
+			'5:G',
+			'6:Bm',
+			'7:Em',
+			'7.5:D7',
+			'8:G'
+		]);
+	});
+});
+
+describe('nameChord', () => {
+	const notes = (...pitches: number[]) => pitches.map((pitch) => ({ pitch, weight: 1 }));
+
+	it('names sevenths, sus chords and the rest of the shapes on their root', () => {
+		expect(nameChord(notes(48, 52, 55, 58))).toBe('C7');
+		expect(nameChord(notes(57, 60, 64, 67))).toBe('Am7');
+		expect(nameChord(notes(48, 52, 55, 59))).toBe('Cmaj7');
+		expect(nameChord(notes(50, 55, 57))).toBe('Dsus4');
+		expect(nameChord(notes(50, 52, 57))).toBe('Dsus2');
+		expect(nameChord(notes(47, 50, 53))).toBe('Bdim');
+		expect(nameChord(notes(48, 52, 56))).toBe('Caug');
+		expect(nameChord(notes(48, 52, 55, 57))).toBe('C6');
+		expect(nameChord(notes(48, 52, 58))).toBe('C7');
+		expect(nameChord(notes(42, 49))).toBe('F#5');
+		expect(nameChord(notes(46, 50, 53))).toBe('Bb');
+		expect(nameChord(notes(51, 54, 58))).toBe('Ebm');
+	});
+
+	it('drops the briefest note that fits no chord', () => {
+		const chord = notes(43, 47, 50, 55);
+		expect(nameChord([...chord, { pitch: 60, weight: 0.25 }])).toBe('G');
+		expect(nameChord([])).toBeNull();
+		expect(
+			nameChord([
+				{ pitch: 40, weight: 0 },
+				{ pitch: 47, weight: 0 }
+			])
+		).toBeNull();
+	});
+});
+
+describe('storedChords and chordChanges', () => {
+	it('reads the chord names written in the file', () => {
+		const score = load(fixtureText('amazing-grace'));
+		expect(named(storedChords(score), score)).toEqual(['2:G', '4:C', '5:D7', '6:G']);
+	});
+
+	it('keeps where the chord changes', () => {
+		const marks = [
+			{ bar: 0, start: 0, name: 'G' },
+			{ bar: 1, start: 0, name: 'G' },
+			{ bar: 2, start: 0, name: 'C' },
+			{ bar: 2, start: 960, name: 'G' },
+			{ bar: 3, start: 0, name: 'G' }
+		];
+		expect(chordChanges(marks).map((mark) => mark.bar)).toEqual([0, 2, 2]);
+		expect(chordChanges([])).toEqual([]);
+		// The same chord again after a bar without one.
+		const gap = [
+			{ bar: 0, start: 0, name: 'G' },
+			{ bar: 2, start: 0, name: 'G' }
+		];
+		expect(chordChanges(gap)).toEqual(gap);
+	});
+
+	it('reads a track’s own chord names', () => {
+		const score = load(fixtureText('amazing-grace'));
+		expect(trackChords(score.tracks[0]).map((mark) => mark.name)).toEqual(['G', 'C', 'D7', 'G']);
+		expect(trackChords(load(fixtureText('saints')).tracks[1])).toEqual([]);
+	});
+
+	it('suggests detected chords where the track names none, as changes from its own', () => {
+		const mark = (bar: number, name: string, start = 0) => ({ bar, start, name });
+		const detected = [mark(0, 'G'), mark(1, 'G'), mark(2, 'C'), mark(3, 'C'), mark(4, 'D')];
+		expect(suggestedChords(detected, [])).toEqual([mark(0, 'G'), mark(2, 'C'), mark(4, 'D')]);
+		// The track's own Cadd9 in the third bar: the fourth bar's C is a change from it.
+		expect(suggestedChords(detected, [mark(2, 'Cadd9')])).toEqual([
+			mark(0, 'G'),
+			mark(3, 'C'),
+			mark(4, 'D')
+		]);
+		// Its own C halfway through the fourth bar: the fifth bar's D is the next change.
+		expect(suggestedChords(detected, [mark(3, 'C', 960)])).toEqual([
+			mark(0, 'G'),
+			mark(2, 'C'),
+			mark(4, 'D')
+		]);
+	});
+});
+
+describe('transposeChord', () => {
+	it('re-names a chord for a capo: the shape is the chord moved down', () => {
+		expect(transposeChord('D', -2)).toBe('C');
+		expect(transposeChord('A7', -2)).toBe('G7');
+		expect(transposeChord('F#m', -2)).toBe('Em');
+		expect(transposeChord('Bb', -1)).toBe('A');
+		expect(transposeChord('C', -1)).toBe('B');
+		expect(transposeChord('D/F#', -2)).toBe('C/E');
+		expect(transposeChord('Ebmaj7', -3)).toBe('Cmaj7');
+		expect(transposeChord('G', 2)).toBe('A');
+	});
+
+	it('leaves names that are no chords, and whole octaves, as they are', () => {
+		expect(transposeChord('N.C.', -2)).toBe('N.C.');
+		expect(transposeChord('Intro', -3)).toBe('Intro');
+		expect(transposeChord('Am', -12)).toBe('Am');
+	});
+});

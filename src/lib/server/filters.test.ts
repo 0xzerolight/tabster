@@ -19,7 +19,8 @@ import {
 
 let test: TestLibrary;
 let library: Library;
-let tabs: Record<Fixture, Tab>;
+/** The fixtures these tests import (the library's filters are checked against them). */
+let tabs: Record<Exclude<Fixture, 'saints'>, Tab>;
 
 function imported(bytes: Uint8Array, filename: string): Tab {
 	const result = importFile(library, bytes, filename);

@@ -400,6 +400,7 @@
 	data-sync-count={player?.syncSource?.sync.length ?? 0}
 	data-sync-save={syncSave}
 	data-paper={shade}
+	data-chords={(player?.preferences.detectChords ?? startPreferences.detectChords) ? 'on' : 'off'}
 >
 	<header class="bar top">
 		{#if owner}
@@ -444,6 +445,14 @@
 						</button>
 					{/each}
 				</div>
+				<button
+					type="button"
+					aria-pressed={player.preferences.detectChords}
+					title="Suggest chord names above the tab, from the notes every track plays"
+					onclick={() => player?.setDetectChords(!player.preferences.detectChords)}
+				>
+					Detect chords
+				</button>
 				<select
 					aria-label="Layout"
 					value={player.preferences.layout}
@@ -600,6 +609,19 @@
 					</div>
 				{/if}
 				<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
+				{#if player?.chordLabels.length}
+					<ol class="suggestions" aria-label="Detected chords">
+						{#each player.chordLabels as label (`${label.bar}:${label.x}`)}
+							<li
+								style:left="{label.x}px"
+								style:top="{label.y}px"
+								style:font-size="{(13 * player.preferences.zoom) / 100}px"
+							>
+								{label.name}
+							</li>
+						{/each}
+					</ol>
+				{/if}
 			</div>
 			{#if player?.status.phase === 'error'}
 				<p class="notice error" role="alert">{player.status.error}</p>
@@ -895,6 +917,23 @@
 
 	.editing > div {
 		position: absolute;
+	}
+
+	/* Detected chord names, over the room alphaTab leaves above each line. */
+	.suggestions {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		pointer-events: none;
+	}
+
+	.suggestions li {
+		position: absolute;
+		color: var(--paper-chord);
+		font-family: var(--font);
+		font-weight: 600;
+		line-height: 1;
+		white-space: nowrap;
 	}
 
 	.mark {

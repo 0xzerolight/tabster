@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 // copy of a fixture (its title tagged with a token) and starts from the
 // default player preferences, which are global.
 
-type Fixture = 'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace';
+type Fixture = 'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace' | 'saints';
 
 const fixture = (name: Fixture) =>
 	readFileSync(new URL(`./fixtures/${name}.alphatex`, import.meta.url), 'utf8');
@@ -80,7 +80,8 @@ test.beforeEach(async ({ request }) => {
 			layout: 'page',
 			zoom: 100,
 			masterVolume: 100,
-			paper: 'system'
+			paper: 'system',
+			detectChords: false
 		}
 	});
 	expect(response.status()).toBe(200);
@@ -405,6 +406,55 @@ test('shows the lyrics and chord names in the file', async ({ page, request }) =
 	await open(page, tab.id);
 	await expect(notation(page).locator('text', { hasText: 'grace' }).first()).toBeVisible();
 	await expect(notation(page).locator('text', { hasText: /^D7$/ }).first()).toBeVisible();
+	// Detected chords leave the file's own names as they are.
+	await redraw(page, () => page.getByRole('button', { name: 'Detect chords' }).click());
+	await expect.poll(() => notation(page).locator('text', { hasText: /^D7$/ }).count()).toBe(1);
+});
+
+test('Detect chords suggests chord names above the tab and leaves the file alone', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Download' }).click();
+	const before = await downloaded(page, 'Guitar Pro (.gp)');
+	await page.keyboard.press('Escape');
+
+	const toggle = page.getByRole('button', { name: 'Detect chords' });
+	const suggestions = page.getByRole('list', { name: 'Detected chords' }).getByRole('listitem');
+	await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+	await expect(suggestions).toHaveCount(0);
+	await redraw(page, () => toggle.click());
+	await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+	await expect(player(page)).toHaveAttribute('data-chords', 'on');
+	// One name where the chord changes, from the rhythm guitar and bass under the lead.
+	await expect(suggestions).toHaveText(['G', 'C', 'D7', 'G', 'Bm', 'Em', 'D7', 'G']);
+	// Above the first line's staff, left to right.
+	const staff = await notation(page).locator('svg').first().boundingBox();
+	const first = await suggestions.nth(0).boundingBox();
+	const second = await suggestions.nth(1).boundingBox();
+	expect(first && second && staff).toBeTruthy();
+	expect(second!.x).toBeGreaterThan(first!.x);
+	expect(first!.y).toBeGreaterThanOrEqual(staff!.y);
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get('/api/preferences/player')).json()).toMatchObject({
+		detectChords: true
+	});
+
+	// The suggestions are not in the score: the Guitar Pro file is the same.
+	await page.getByRole('button', { name: 'Download' }).click();
+	const after = await downloaded(page, 'Guitar Pro (.gp)');
+	await page.keyboard.press('Escape');
+	expect(after.bytes.equals(before.bytes)).toBe(true);
+
+	// Remembered, and off again.
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(suggestions).toHaveCount(8);
+	await redraw(page, () => toggle.click());
+	await expect(suggestions).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-chords', 'off');
 });
 
 test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
