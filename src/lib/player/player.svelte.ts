@@ -22,6 +22,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
+import { lineStep } from './lines';
 import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
 import { applyNotation, nextNotation } from './notation';
@@ -444,6 +445,47 @@ export class TabPlayer {
 		const target =
 			direction > 0 ? (found.nextBeat?.beat ?? found.beat.nextBeat) : found.beat.previousBeat;
 		if (target) this.seekToBeat(target);
+	}
+
+	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
+	moveLine(direction: -1 | 1): void {
+		const lookup = this.api.boundsLookup;
+		const found = this.api.tickCache?.findBeat(this.#trackLookup, this.api.tickPosition);
+		if (!lookup || !found) return;
+		const bar = found.beat.voice.bar.index;
+		const bounds =
+			lookup.findBeat(found.beat)?.visualBounds ?? lookup.findMasterBarByIndex(bar)?.visualBounds;
+		if (!bounds) return;
+		const lines = lookup.staffSystems.map((system) =>
+			system.bars.map((each) => ({
+				index: each.index,
+				x: each.visualBounds.x,
+				w: each.visualBounds.w
+			}))
+		);
+		const target = lineStep(lines, bar, bounds.x + bounds.w / 2, direction);
+		if (!target) return;
+		const beat =
+			lookup.findMasterBarByIndex(target.bar)?.findBeatAtPos(target.x) ??
+			this.score?.tracks[this.state.track]?.staves[0]?.bars[target.bar]?.voices[0]?.beats[0];
+		if (!beat) return;
+		this.seekToBeat(beat);
+		this.#reveal(lookup.findMasterBarByIndex(target.bar)?.staffSystemBounds?.realBounds);
+	}
+
+	/** Scrolls a line of the notation into view (alphaTab scrolls to its cursor only while playing). */
+	#reveal(line: alphaTab.rendering.Bounds | undefined): void {
+		const { element, viewport } = this.#options;
+		if (!line) return;
+		const top =
+			element.getBoundingClientRect().top -
+			viewport.getBoundingClientRect().top +
+			viewport.scrollTop;
+		const start = top + line.y;
+		const end = start + line.h;
+		if (start < viewport.scrollTop || end > viewport.scrollTop + viewport.clientHeight) {
+			viewport.scrollTop = start;
+		}
 	}
 
 	// Tracks and mixer

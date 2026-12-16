@@ -2,13 +2,16 @@
 // (plus exact Shift/Alt) to an action name; the page maps action names to what
 // they do. To add a key, add a binding here and handle its action on the page.
 // E opens the tab editor, whose own keys (#lib/editor/keys.ts) take precedence
-// while it is open. Kept free for later stages: Alt+L.
+// while it is open (Up and Down move between strings there). Kept free for
+// later stages: Alt+L.
 
 export type PlayerAction =
 	| 'playPause'
 	| 'toLoopStart'
 	| 'cursorBack'
 	| 'cursorForward'
+	| 'lineUp'
+	| 'lineDown'
 	| 'tracks'
 	| 'speed'
 	| 'loop'
@@ -44,6 +47,8 @@ export const PLAYER_KEYS: readonly KeyBinding[] = [
 	{ key: 'ArrowRight', action: 'cursorForward', repeat: true, label: '→' },
 	{ key: 'ArrowLeft', shift: true, action: 'loopEndBack', repeat: true, label: 'Shift+←' },
 	{ key: 'ArrowRight', shift: true, action: 'loopEndForward', repeat: true, label: 'Shift+→' },
+	{ key: 'ArrowUp', action: 'lineUp', repeat: true, label: '↑' },
+	{ key: 'ArrowDown', action: 'lineDown', repeat: true, label: '↓' },
 	{ key: 't', action: 'tracks', label: 'T' },
 	{ key: 's', action: 'speed', label: 'S' },
 	{ key: 'l', action: 'loop', label: 'L' },

@@ -266,6 +266,10 @@
 				return current.moveCursor(-1);
 			case 'cursorForward':
 				return current.moveCursor(1);
+			case 'lineUp':
+				return current.moveLine(-1);
+			case 'lineDown':
+				return current.moveLine(1);
 			case 'loopEndBack':
 				return current.moveLoopEnd(-1);
 			case 'loopEndForward':

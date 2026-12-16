@@ -27,6 +27,8 @@ describe('bindingFor', () => {
 		expect(action('ArrowRight')).toBe('cursorForward');
 		expect(action('ArrowLeft', { shiftKey: true })).toBe('loopEndBack');
 		expect(action('ArrowRight', { shiftKey: true })).toBe('loopEndForward');
+		expect(action('ArrowUp')).toBe('lineUp');
+		expect(action('ArrowDown')).toBe('lineDown');
 		expect(action('t')).toBe('tracks');
 		expect(action('s')).toBe('speed');
 		expect(action('l')).toBe('loop');
@@ -51,15 +53,14 @@ describe('bindingFor', () => {
 		expect(action(' ', { ctrlKey: true })).toBeUndefined();
 	});
 
-	it('leaves Alt+L, Up and Down free for the editor and later tools', () => {
+	it('leaves Alt+L free for later tools', () => {
 		expect(action('l', { altKey: true })).toBeUndefined();
-		expect(action('ArrowUp')).toBeUndefined();
-		expect(action('ArrowDown')).toBeUndefined();
 	});
 
 	it('repeats cursor moves on a held key, but not toggles', () => {
 		expect(action('ArrowRight', { repeat: true })).toBe('cursorForward');
 		expect(action('ArrowRight', { repeat: true, shiftKey: true })).toBe('loopEndForward');
+		expect(action('ArrowDown', { repeat: true })).toBe('lineDown');
 		expect(action('l', { repeat: true })).toBeUndefined();
 		expect(action(' ', { repeat: true })).toBeUndefined();
 	});

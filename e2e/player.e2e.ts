@@ -457,6 +457,64 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await popup.close();
 });
 
+test('Up and Down move the cursor a line of the notation, outside the editor', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const first = await barBox(page);
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '500');
+
+	// Down: the bar under the cursor on the next line, the first of that line here.
+	await page.keyboard.press('ArrowDown');
+	await expect.poll(async () => (await barBox(page)).y).toBeGreaterThan(first.y + first.height);
+	const below = await barBox(page);
+	const bar = await number(page, 'bar');
+	expect(bar).toBeGreaterThan(1);
+	expect(below.x).toBeLessThan(first.x + first.width);
+	// The last line: nowhere further down.
+	await page.keyboard.press('ArrowDown');
+	await expect(player(page)).toHaveAttribute('data-bar', String(bar));
+
+	// Up: back to the first line, then nowhere further up.
+	await page.keyboard.press('ArrowUp');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect.poll(async () => (await barBox(page)).y).toBe(first.y);
+	await page.keyboard.press('ArrowUp');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+
+	// In the editor Up and Down move between strings instead.
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	const caret = await attribute(page, 'caret');
+	await page.keyboard.press('ArrowDown');
+	await expect(player(page)).not.toHaveAttribute('data-caret', caret);
+	expect((await attribute(page, 'caret')).split(':')[0]).toBe(caret.split(':')[0]);
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+});
+
+test('Down keeps the cursor’s line in view', async ({ page, request }) => {
+	await page.setViewportSize({ width: 480, height: 640 });
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await redraw(page, () => page.getByLabel('Zoom').selectOption('150'));
+	const viewport = page.locator('.viewport');
+	for (let line = 0; line < 3; line++) {
+		const bar = await number(page, 'bar');
+		await page.keyboard.press('ArrowDown');
+		await expect.poll(() => number(page, 'bar')).toBeGreaterThan(bar);
+	}
+	await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+	await expect
+		.poll(async () => {
+			const [bar, view] = await Promise.all([barBox(page), viewport.boundingBox()]);
+			return bar.y >= view!.y - 1 && bar.y + bar.height <= view!.y + view!.height + 1;
+		})
+		.toBe(true);
+});
+
 test('prints through alphaTab’s print view', async ({ page, request }) => {
 	const tab = await upload(request, 'scarborough-fair');
 	await open(page, tab.id);
