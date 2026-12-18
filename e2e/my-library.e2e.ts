@@ -55,6 +55,21 @@ async function openTab(page: Page, id: number) {
 	expect((await recorded).status()).toBe(204);
 }
 
+/** Runs `action` and waits until the server has answered its mark request and the page has drawn the result. */
+async function saved(
+	page: Page,
+	id: number,
+	mark: 'favourite' | 'learned',
+	action: () => Promise<unknown>
+) {
+	const answered = page.waitForResponse((response) =>
+		response.url().endsWith(`/api/tabs/${id}/${mark}`)
+	);
+	await action();
+	expect((await answered).ok()).toBe(true);
+	await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+}
+
 test('favourites and learned marks from a library row and from the player', async ({
 	page,
 	request
@@ -79,9 +94,11 @@ test('favourites and learned marks from a library row and from the player', asyn
 	// The star is beside the title; the learned mark is in the More menu.
 	await page.getByRole('button', { name: 'More', exact: true }).click();
 	await expect(learned).toHaveAttribute('aria-pressed', 'false');
-	await learned.click();
+	// Each mark keeps its new state once the server has saved it: read after
+	// the answer and a frame, not while the request is still out.
+	await saved(page, ode.id, 'learned', () => learned.click());
 	await expect(learned).toHaveAttribute('aria-pressed', 'true');
-	await playerStar.click();
+	await saved(page, ode.id, 'favourite', () => playerStar.click());
 	await expect(playerStar).toHaveAttribute('aria-pressed', 'false');
 
 	await library(page, token);

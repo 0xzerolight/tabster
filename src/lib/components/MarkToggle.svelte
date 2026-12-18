@@ -20,9 +20,11 @@
 
 	let { tabId, mark, on, title, labelled = false, onchange }: Props = $props();
 
-	/** The state asked for, until the server has answered. */
-	let pending = $state<boolean | null>(null);
-	let pressed = $derived(pending ?? on);
+	/**
+	 * The mark shown: `on`, or the state asked for since, kept once the server
+	 * has saved it (a page that does not reload its data still shows it).
+	 */
+	let pressed = $derived(on);
 	let failed = $state(false);
 
 	const WORDS: Record<Mark, { label: string; hint: [string, string] }> = {
@@ -32,7 +34,7 @@
 
 	async function toggle() {
 		const next = !pressed;
-		pending = next;
+		pressed = next;
 		failed = false;
 		try {
 			const url =
@@ -43,9 +45,8 @@
 			if (!response.ok) throw new Error(String(response.status));
 			await onchange?.();
 		} catch {
+			pressed = !next;
 			failed = true;
-		} finally {
-			pending = null;
 		}
 	}
 </script>
