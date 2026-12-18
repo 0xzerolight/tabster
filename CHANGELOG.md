@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-18
+
 First public release. Tabster keeps a library of the owner's own tab files on their server and plays, edits and exports them in any browser, with the practice tools of an online tab player and no accounts. It ships as a Docker image for amd64 and arm64.
 
 ### Added
@@ -33,3 +35,6 @@ First public release. Tabster keeps a library of the owner's own tab files on th
 - **System, light and dark themes with a blue, green or rust highlight (Appearance).** The notation follows the theme.
 - **Deleted tab files and audio kept in `data/archive/`.** Named after the tab; empty the folder by hand.
 - **Docker image for amd64 and arm64 (`ghcr.io/0xzerolight/tabster`).** Runs as `PUID`/`PGID` and fixes the data folder's owner at start. No sign-in, so the compose file listens on `127.0.0.1` only; host names a DNS-rebinding page could use are refused.
+
+[Unreleased]: https://github.com/0xzerolight/tabster/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/0xzerolight/tabster/releases/tag/v1.0.0
