@@ -9,16 +9,6 @@ Thanks for helping out. Tabster is a solo-maintained, self-hosted guitar tab lib
 - Security vulnerabilities: see [SECURITY.md](SECURITY.md). Do not open a public issue.
 - Code of Conduct: see [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
-### What Tabster is not
-
-These are settled; a feature request against them will be closed.
-
-- **Single-user.** No accounts, no sign-in, no per-user data. Favourites, playlists, history and settings are one set for the server.
-- **No AI features.** No transcription, no assistant, no stem separation.
-- **No tab catalogues.** Tabs come from the owner's own files and the editor. Tabster never fetches tabs from Songsterr, Ultimate Guitar or any other site.
-
-Where nothing else decides a behaviour, Tabster does what Songsterr does.
-
 ## Development setup
 
 ```bash
