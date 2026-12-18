@@ -54,22 +54,104 @@
 			"direct": true
 		},
 		{
-			"source": "bass-finger",
+			"source": "black-and-blue",
 			"programs": [33],
 			"name": "Finger Bass",
+			"sfz": {
+				"samples": "Programs",
+				"transpose": -12,
+				"every": 2,
+				"maps": [
+					{
+						"file": "Programs/maps/darkblack_reg_mp_map.sfz",
+						"velocities": [0, 71]
+					},
+					{
+						"file": "Programs/maps/darkblack_reg_mf_map.sfz",
+						"velocities": [72, 127]
+					}
+				]
+			},
 			"keys": [21, 76],
-			"tail": 5,
+			"tail": 4,
+			"takes": [4, 3, 3],
+			"layers": 2,
+			"release": 0.08
+		},
+		{
+			"source": "black-and-blue",
+			"programs": [34],
+			"name": "Pick Bass",
+			"sfz": {
+				"samples": "Programs",
+				"transpose": -12,
+				"every": 2,
+				"maps": [
+					{
+						"file": "Programs/maps/babyblue_reg_f_map.sfz",
+						"velocities": [0, 71]
+					},
+					{
+						"file": "Programs/maps/babyblue_reg_ff_map.sfz",
+						"velocities": [72, 127]
+					}
+				]
+			},
+			"keys": [21, 76],
+			"tail": 4,
+			"takes": [4, 3, 3],
+			"layers": 2,
+			"release": 0.08
+		},
+		{
+			"source": "black-and-blue",
+			"programs": [33, 34],
+			"name": "Bass Ghost Note",
+			"sound": "dead",
+			"sfz": {
+				"samples": "Programs",
+				"transpose": -12,
+				"every": 4,
+				"maps": [
+					{
+						"file": "Programs/maps/darkblack_ghost_f_map.sfz",
+						"velocities": [0, 127]
+					}
+				]
+			},
+			"keys": [21, 76],
+			"tail": 0.8,
+			"takes": [0.8, 0.8, 0.8],
 			"layers": 1,
 			"release": 0.08
 		},
 		{
-			"source": "bass-pick",
-			"programs": [34],
-			"name": "Pick Bass",
-			"keys": [21, 76],
-			"tail": 5,
+			"source": "emilyguitar",
+			"programs": [26, 27, 28, 29, 30],
+			"name": "Muted Strings",
+			"sound": "dead",
+			"sfz": {
+				"maps": [
+					{
+						"file": "Emilyguitar/emily_basic.sfz",
+						"velocities": [0, 127],
+						"keys": [91, 95]
+					}
+				],
+				"unpitched": {
+					"92": [28, 44],
+					"94": [45, 49],
+					"91": [50, 54],
+					"93": [55, 63],
+					"95": [64, 108]
+				}
+			},
+			"keys": [28, 108],
+			"tail": 0.5,
+			"takes": [0.5, 0.5, 0.5],
 			"layers": 1,
-			"release": 0.08
+			"release": 0.05,
+			"gain": 4
 		}
 	],
 	"drums": {

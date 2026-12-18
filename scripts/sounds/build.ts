@@ -27,6 +27,7 @@ import { format, resolveConfig } from 'prettier';
 import { BANKS, MAX_TAKES } from '../../src/lib/player/banks.ts';
 import { SOFT_LAYER, voicingOf } from '../../src/lib/player/effects/voicings.ts';
 import { renderAudio } from './listen.ts';
+import { loadSfz, type Sfz } from './sfz.ts';
 import {
 	audioToWav,
 	BasicInstrument,
@@ -59,7 +60,11 @@ export interface Source {
 	homepage: string;
 	url: string;
 	sha256: string;
-	/** The SoundFont inside the downloaded archive; absent when the download is the SoundFont. */
+	/**
+	 * The SoundFont inside the downloaded archive; absent when the download is
+	 * the SoundFont, or when the source is an SFZ instrument, whose parts say
+	 * which of its maps they play (`MelodicPart.sfz`).
+	 */
 	file?: string;
 	/** A licence text inside the archive that must go with the sounds. */
 	licenceFile?: string;
@@ -101,6 +106,18 @@ export interface MelodicPart {
 	direct?: boolean;
 	/** Plays this technique's sound (the recipe's `variants`) as its own, like General MIDI's muted guitar. */
 	technique?: 'palmMute';
+	/** The maps it plays of a source that is an SFZ instrument. */
+	sfz?: Sfz;
+	/**
+	 * It is not its programs' own sound but their sound for this technique,
+	 * recorded as such (a bass's ghost notes, a guitar's muted strings): it
+	 * goes to the technique's banks, in place of the sound the recipe's
+	 * `variants` would make of the programs' own samples. It has at most as
+	 * many takes as each program, and is levelled with it.
+	 */
+	sound?: 'dead';
+	/** Decibels louder than recorded. */
+	gain?: number;
 }
 
 /** A source drum key played at a General MIDI key. */
@@ -250,6 +267,9 @@ const REBUILT = new Set([G.pan, G.keyRange, G.velRange, G.velocity, G.instrument
 
 // --- Sources -----------------------------------------------------------------
 
+/** Downloads whose SHA-256 this run has checked: some are large, and several parts read them. */
+const checked = new Set<string>();
+
 /**
  * Downloads (once, checked against its SHA-256) and unpacks a source; returns
  * the path of a file inside it, its SoundFont unless told otherwise.
@@ -269,20 +289,23 @@ export async function sourceFile(id: string, inside = SOURCES[id]?.file): Promis
 		if (!response.ok) throw new Error(`${source.url}: HTTP ${response.status}`);
 		writeFileSync(download, new Uint8Array(await response.arrayBuffer()));
 	}
-	const hash = createHash('sha256').update(readFileSync(download)).digest('hex');
-	if (hash !== source.sha256)
-		throw new Error(`${download}: SHA-256 ${hash}, expected ${source.sha256}`);
+	if (!checked.has(download)) {
+		const hash = createHash('sha256').update(readFileSync(download)).digest('hex');
+		if (hash !== source.sha256)
+			throw new Error(`${download}: SHA-256 ${hash}, expected ${source.sha256}`);
+		checked.add(download);
+	}
 	if (!inside) return download;
 
 	const unpacked = path.join(
 		CACHE,
 		'unpacked',
-		path.basename(download).replace(/\.(7z|tar\.xz)$/, '')
+		path.basename(download).replace(/\.(7z|zip|tar\.xz)$/, '')
 	);
 	const file = path.join(unpacked, inside);
 	if (!existsSync(file)) {
 		mkdirSync(unpacked, { recursive: true });
-		if (download.endsWith('.7z')) await run('7z', ['x', '-y', `-o${unpacked}`, download]);
+		if (/\.(7z|zip)$/.test(download)) await run('7z', ['x', '-y', `-o${unpacked}`, download]);
 		else await run('tar', ['-xJf', download, '-C', unpacked]);
 		if (!existsSync(file)) throw new Error(`${inside} is not in ${download}`);
 	}
@@ -404,9 +427,15 @@ function bakeModulators(bank: BasicSoundBank): BasicSoundBank {
 	return bank;
 }
 
-/** A source's bank, downloaded if need be, with its modulators baked in. */
-async function openSource(id: string): Promise<BasicSoundBank> {
-	return bakeModulators(loadBank(await sourceFile(id)));
+/**
+ * A source's bank, downloaded if need be, with its modulators baked in; of an
+ * SFZ instrument, the maps `sfz` names.
+ */
+async function openSource(id: string, sfz?: Sfz): Promise<BasicSoundBank> {
+	if (!sfz) return bakeModulators(loadBank(await sourceFile(id)));
+	const first = sfz.maps[0].file;
+	const root = (await sourceFile(id, first)).slice(0, -first.length);
+	return loadSfz(root, sfz);
 }
 
 // --- Trimming ----------------------------------------------------------------
@@ -746,7 +775,8 @@ function addPreset(
 
 /**
  * A part's instrument, once per take: the first in bank 0 under each of its
- * programs, each further one in a bank of its own.
+ * programs, each further one in a bank of its own; in the banks of its
+ * technique, when it is the programs' sound for one.
  */
 function melodicPart(
 	bank: BasicSoundBank,
@@ -781,11 +811,17 @@ function melodicPart(
 			// Both layers are stored at full level: an amp must get the soft one lower.
 			if (part.direct && zone.velRange.max < loudFrom)
 				zone.setGenerator(G.initialAttenuation, Math.round(-SOFT_LAYER * 10 * 0.4), false);
+			if (part.gain)
+				zone.setGenerator(
+					G.initialAttenuation,
+					zone.getGenerator(G.initialAttenuation, 0) + Math.round(-part.gain * 10 * 0.4),
+					false
+				);
 		}
 		instrument.globalZone.setGenerator(G.releaseVolEnv, timecents(part.release));
 		hoist(instrument);
 		const presets = part.programs.map((program) =>
-			addPreset(bank, instrument, part.name, program, bankOf('plain', take))
+			addPreset(bank, instrument, part.name, program, bankOf(part.sound ?? 'plain', take))
 		);
 		if (!muting) return;
 		const muted = mutedInstrument(bank, presets[0], presets[0].zones[0], muting, 'pm');
@@ -1039,9 +1075,8 @@ export async function build(recipe: Recipe): Promise<{
 }> {
 	await BasicSoundBank.ready;
 	// The player's amps and the recipe must agree on which programs are a guitar's own signal.
-	const direct = new Set(
-		recipe.melodic.filter((part) => part.direct).flatMap((part) => part.programs)
-	);
+	const own = recipe.melodic.filter((part) => !part.sound);
+	const direct = new Set(own.filter((part) => part.direct).flatMap((part) => part.programs));
 	for (let program = 0; program < 128; program++) {
 		if (direct.has(program) !== (voicingOf(program, false).amp !== undefined))
 			throw new Error(
@@ -1049,7 +1084,18 @@ export async function build(recipe: Recipe): Promise<{
 			);
 	}
 	const bank = await openSource(recipe.base);
-	const replaced = new Set(recipe.melodic.flatMap((part) => part.programs));
+	const replaced = new Set(own.flatMap((part) => part.programs));
+	for (const part of recipe.melodic) {
+		if (!part.sound) continue;
+		const takes = 1 + (part.takes?.length ?? 0);
+		for (const program of part.programs) {
+			const mine = own.find((other) => other.programs.includes(program));
+			if (!mine || 1 + (mine.takes?.length ?? 0) < takes)
+				throw new Error(
+					`${part.name} is a sound of program ${program}, which has no part of as many takes`
+				);
+		}
+	}
 	// Only the General MIDI presets stay: alphaTab decodes every bank's preset of
 	// a program a song uses, and every kit's samples of the keys it plays.
 	for (const preset of [...bank.presets]) {
@@ -1071,7 +1117,7 @@ export async function build(recipe: Recipe): Promise<{
 			bank,
 			maker,
 			part,
-			await openSource(part.source),
+			await openSource(part.source, part.sfz),
 			recipe.loudFrom,
 			part.technique && recipe.variants?.[part.technique]
 		);
@@ -1092,7 +1138,7 @@ export async function build(recipe: Recipe): Promise<{
 	console.log(`Levelling to ${recipe.loudness} LUFS`);
 	const trims = level(bank, recipe.loudness, kitZones, baseKit);
 	const sounds: Record<number, ProgramSounds> = {};
-	for (const part of recipe.melodic) {
+	for (const part of own) {
 		const tails = [part.tail, ...(part.takes ?? [])];
 		for (const program of part.programs) {
 			sounds[program] = {
@@ -1100,6 +1146,24 @@ export async function build(recipe: Recipe): Promise<{
 				banks: { plain: tails.map((_, take) => bankOf('plain', take)) },
 				...(part.layers === 2 ? { loudFrom: recipe.loudFrom } : {})
 			};
+		}
+	}
+	for (const part of recipe.melodic) {
+		const sound = part.sound;
+		if (!sound) continue;
+		for (const program of part.programs) {
+			const preset = (bankMSB: number) =>
+				bank.presets.find(
+					(other) => !other.isGMGSDrum && other.program === program && other.bankMSB === bankMSB
+				)!;
+			const keys = Array.from({ length: 128 }, (_, key) => key);
+			checkKeys(
+				preset(bankOf(sound, 0)),
+				keys.filter((key) => plays(preset(0), key))
+			);
+			sounds[program].banks[sound] = [part.tail, ...(part.takes ?? [])].map((_, take) =>
+				bankOf(sound, take)
+			);
 		}
 	}
 	if (recipe.variants) addVariants(bank, recipe.variants, sounds);
@@ -1343,6 +1407,8 @@ function addVariants(
 		const keys = Array.from({ length: 128 }, (_, key) => key).filter((key) => plays(takes[0], key));
 		const banks = (sounds[program] ??= { banks: { plain: [0] } }).banks;
 		for (const technique of ['palmMute', 'dead'] as const) {
+			// A part of the recipe is this sound already.
+			if (banks[technique]) continue;
 			const muting = variants[technique];
 			const label = technique === 'dead' ? 'dead' : 'pm';
 			banks[technique] = takes.map((preset, take) => {

@@ -107,25 +107,23 @@
 		"licenceFile": "FSS-SteelStringGuitar-SF2-20200521/gpl.txt",
 		"notice": "Copyright 2008 Gary Campion. Modified 2016-2020 by roberto@zenvoid.org for the FreePats project, and by the build script of Tabster. The FreePats special exception is extended to this version of the sounds: a composition that uses them and mixes them into itself is not, because of them alone, covered by the GNU General Public License. Their source is the original sound bank above and scripts/sounds/build.ts in the source code of Tabster."
 	},
-	"bass-finger": {
-		"name": "FreePats Finger Bass YR (2019-09-30)",
-		"author": "Andrea Biasior, edited for the FreePats project",
+	"black-and-blue": {
+		"name": "Karoryfer Samples Black And Blue Basses 1.002",
+		"author": "Drogomir Smolken (Karoryfer Samples)",
 		"licence": "CC0 1.0",
 		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-		"homepage": "https://freepats.zenvoid.org/ElectricGuitar/clean-electric-bass.html",
-		"url": "https://github.com/freepats/electric-bass-YR/releases/download/2019-09-30/FingerBassYR-SF2-20190930.7z",
-		"sha256": "f5b5cfe04435a9e9037d1f97d515dc596535acf26637db9579d724cd757f179e",
-		"file": "FingerBassYR SF2-20190930/FingerBassYR 20190930.sf2"
+		"homepage": "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses",
+		"url": "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses/releases/download/v1.002/Black_And_Blue_Basses_1002.zip",
+		"sha256": "cf77fc782abf996826fe75cfd948d356968de7c8b967c471c6a433835d2b4f55"
 	},
-	"bass-pick": {
-		"name": "FreePats Picked Bass YR (2019-09-30)",
-		"author": "Andrea Biasior, edited for the FreePats project",
+	"emilyguitar": {
+		"name": "Karoryfer Samples Emilyguitar 1.001",
+		"author": "Drogomir Smolken (Karoryfer Samples)",
 		"licence": "CC0 1.0",
 		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-		"homepage": "https://freepats.zenvoid.org/ElectricGuitar/clean-electric-bass.html",
-		"url": "https://github.com/freepats/electric-bass-YR/releases/download/2019-09-30/PickedBassYR-SF2-20190930.7z",
-		"sha256": "e6bff767c352cd27de2de8cfff326d0849a76bb38d876075eecd5ffd2dc5afd0",
-		"file": "PickedBassYR SF2-20190930/PickedBassYR 20190930.sf2"
+		"homepage": "https://github.com/sfzinstruments/karoryfer.emilyguitar",
+		"url": "https://github.com/sfzinstruments/karoryfer.emilyguitar/releases/download/v1.001/Karoryfer.Emilyguitar.v1.001.zip",
+		"sha256": "ffef3b28972763820bee73660a25cf47ea6e13b184342fd5d325a5631598cacb"
 	},
 	"muldjord": {
 		"name": "MuldjordKit, FreePats version (2020-10-18)",
