@@ -7,6 +7,8 @@
 			"name": "Nylon Guitar",
 			"keys": [28, 108],
 			"tail": 6,
+			"takes": [6, 6],
+			"borrowed": true,
 			"layers": 2,
 			"release": 0.15
 		},
@@ -16,6 +18,8 @@
 			"name": "Steel Guitar",
 			"keys": [28, 108],
 			"tail": 6,
+			"takes": [6, 6],
+			"borrowed": true,
 			"layers": 2,
 			"release": 0.15
 		},

@@ -72,6 +72,16 @@ function brightPower(audio: Float32Array, from: number, to: number): number {
 	return sum / Math.max(1, end - start);
 }
 
+/** The power of the top end only: of what changes fastest from frame to frame. */
+function topPower(audio: Float32Array, from: number, to: number): number {
+	const start = Math.max(3, Math.round(from * SAMPLE_RATE));
+	const end = Math.min(audio.length, Math.round(to * SAMPLE_RATE));
+	let sum = 0;
+	for (let i = start; i < end; i++)
+		sum += (audio[i] - 3 * audio[i - 1] + 3 * audio[i - 2] - audio[i - 3]) ** 2;
+	return sum / Math.max(1, end - start);
+}
+
 const guitar = (program: number, notes: string, tempo = 120) => {
 	const bass = program >= 32 && program <= 39;
 	return `\\tempo ${tempo}
@@ -197,6 +207,17 @@ export async function main(): Promise<void> {
 			brightPower(hammered, 0.505, 0.525) / brightPower(picked, 0.505, 0.525)
 		);
 		fact(`${name}: a hammer-on's attack`, `${softer.toFixed(1)} dB`, softer <= -3, 'under -3 dB');
+	}
+	console.log();
+
+	// A note played piano against the same note forte: how much less of it is top end.
+	for (const [program, name] of PROGRAMS.filter(([program]) => voicingOf(program, false).duller)) {
+		const share = (dynamic: string) => {
+			const audio = play(guitar(program, `:2 5.3{dy ${dynamic}} r |`));
+			return topPower(audio, 0.01, 0.3) / power(audio, 0.01, 0.3);
+		};
+		const duller = decibels(share('p') / share('f'));
+		fact(`${name}: a soft note's top end`, `${duller.toFixed(1)} dB`, duller <= -3, 'under -3 dB');
 	}
 	console.log();
 

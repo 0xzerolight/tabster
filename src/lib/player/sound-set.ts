@@ -3,7 +3,7 @@
 import type { SoundTable } from './realism';
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
-export const SOUNDFONT = '/sounds/tabster-f0d02de5.sf3';
+export const SOUNDFONT = '/sounds/tabster-37d4b0ba.sf3';
 
 /** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */
 export const TRIMS: Record<number, number> = {
@@ -17,11 +17,25 @@ export const TRIMS: Record<number, number> = {
 /** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */
 export const SOUNDS: SoundTable = {
 	'24': {
-		banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] },
+		tails: [6, 6, 6],
+		banks: {
+			plain: [0, 71, 72],
+			palmMute: [80, 81, 82],
+			dead: [90, 91, 92],
+			legato: [110, 111, 112],
+			harmonic: [100]
+		},
 		loudFrom: 72
 	},
 	'25': {
-		banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] },
+		tails: [6, 6, 6],
+		banks: {
+			plain: [0, 71, 72],
+			palmMute: [80, 81, 82],
+			dead: [90, 91, 92],
+			legato: [110, 111, 112],
+			harmonic: [100]
+		},
 		loudFrom: 72
 	},
 	'26': {

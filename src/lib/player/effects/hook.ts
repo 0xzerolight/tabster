@@ -39,16 +39,24 @@ interface Preset {
 	regions: Region[] | null;
 }
 
-/** A sample as a preset plays it: where it starts and ends in its frames. */
+/** A sample as a preset plays it: where it starts and ends in its frames, the velocities it answers up to, its filter. */
 interface Region {
 	offset: number;
 	end: number;
 	sampleRate: number;
+	hiVel: number;
+	initialFilterFc: number;
+	modEnvToFilterFc: number;
+	modLfoToFilterFc: number;
 }
 
 interface Voice {
 	playingPreset: number;
 	playingChannel: number;
+	/** Which note-on started it, counted by the synthesizer. */
+	playIndex: number;
+	region: Region | null;
+	lowPass: { active: boolean; setup: (frequency: number) => void };
 	noteGainDb: number;
 	panFactorLeft: number;
 	panFactorRight: number;
@@ -77,6 +85,7 @@ interface Synth {
 	presets: Preset[] | null;
 	_channels: { channelList: Channel[] } | null;
 	_voices: Voice[];
+	_voicePlayIndex: number;
 	_metronomeChannel: number;
 	_fillWorkingBuffer: (
 		this: Synth,
@@ -348,8 +357,49 @@ function patchSynth(proto: Synth): void {
 		noteOn.call(this, preset, key, velocity);
 		if (this._voices.length === 0) return;
 		patchVoice(Object.getPrototypeOf(this._voices[0]) as Voice);
-		proto.noteOn = noteOn;
+		soften(this, preset, velocity);
 	};
+}
+
+/** The velocities alphaTab plays forte and mezzo-piano at: what the louder and the softer layer of samples were recorded as. */
+const FORTE_VELOCITY = 95;
+const MEZZO_PIANO_VELOCITY = 63;
+/** A frequency in the cents a SoundFont counts filter cutoffs in, and back. */
+const cents = (hertz: number) => 1200 * Math.log2(hertz / 8.176);
+const hertz = (cents: number) => 8.176 * 2 ** (cents / 1200);
+
+/**
+ * Plays the voices a note-on just started duller, the further its velocity
+ * is under the dynamic their samples were recorded at (voicings.ts `duller`).
+ * A SoundFont says this with a modulator, which alphaTab does not read. Not
+ * for a sound whose filter moves as it plays (a palm mute): alphaTab sets
+ * that one anew for every block; nor for a note the fretting hand sounds,
+ * whose sound is duller already (alphaTab plays it a dynamic lower).
+ */
+function soften(synth: Synth, presetIndex: number, velocity: number): void {
+	const preset = synth.presets?.[presetIndex];
+	if (!preset) return;
+	const duller = voicingOf(preset.presetNumber, preset.bank === PERCUSSION_BANK).duller;
+	if (!duller) return;
+	if (preset.bank >= BANKS.legato && preset.bank < BANKS.legato + MAX_TAKES) return;
+	if (typeof synth._voicePlayIndex !== 'number') {
+		throw new Error(
+			"alphaTab's synthesizer does not count its notes: Tabster's effects need updating."
+		);
+	}
+	const played = (velocity * 127) | 0;
+	for (const voice of synth._voices) {
+		const region = voice.region;
+		if (voice.playingPreset !== presetIndex || voice.playIndex !== synth._voicePlayIndex - 1)
+			continue;
+		if (!region || region.modEnvToFilterFc !== 0 || region.modLfoToFilterFc !== 0) continue;
+		const recorded = region.hiVel >= FORTE_VELOCITY ? FORTE_VELOCITY : MEZZO_PIANO_VELOCITY;
+		if (played >= recorded) continue;
+		const cutoff =
+			Math.min(region.initialFilterFc, cents(duller.top)) - duller.cents * (recorded - played);
+		voice.lowPass.active = true;
+		voice.lowPass.setup(hertz(cutoff) / synth.outSampleRate);
+	}
 }
 
 function patchVoice(proto: Voice): void {

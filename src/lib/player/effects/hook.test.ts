@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
-import { BANKS, LEGATO_SKIP } from '../banks';
+import { BANKS, LEGATO_SKIP, MAX_TAKES } from '../banks';
 import { effectsOf, installEffects, silentOutput } from './hook';
 import { CEILING } from './limiter';
 
@@ -298,13 +298,15 @@ describe('the legato sounds', () => {
 				}[];
 			}
 		).presets.filter((preset) => preset.presetNumber === 25);
-		const legato = presets.filter((preset) => preset.bank === BANKS.legato);
-		expect(legato).toHaveLength(1);
-		expect(legato[0].regions.length).toBeGreaterThan(0);
-		for (const region of legato[0].regions) {
+		const isLegato = (preset: { bank: number }) =>
+			preset.bank >= BANKS.legato && preset.bank < BANKS.legato + MAX_TAKES;
+		const legato = presets.filter(isLegato);
+		// One for each take of the guitar's notes.
+		expect(legato).toHaveLength(SOUNDS[25].tails?.length ?? 1);
+		for (const region of legato.flatMap((preset) => preset.regions)) {
 			expect(region.offset).toBe(Math.round(LEGATO_SKIP * region.sampleRate));
 		}
-		const others = presets.filter((preset) => preset.bank !== BANKS.legato);
+		const others = presets.filter((preset) => !isLegato(preset));
 		expect(others.length).toBeGreaterThan(1);
 		expect(others.every((preset) => preset.regions.every((region) => region.offset === 0))).toBe(
 			true
@@ -312,17 +314,46 @@ describe('the legato sounds', () => {
 	});
 
 	it('come in duller than a picked note', () => {
-		/** How bright the second note's first 20 ms are. */
-		const brightness = (notes: string) => {
-			const audio = side(
-				rendered(exporterOf(`\\tempo 120\n${GUITAR.replace('30', '25')}${notes}`, true)),
-				0
-			);
+		/** How bright the first 20 ms of every second note are, over two bars of pairs on four strings. */
+		const brightness = (first: string) => {
+			const pairs = [3, 2, 4, 1].map((string) => `5.${string}${first} 7.${string}`);
+			const tab = `\\tempo 120\n${GUITAR.replace('30', '25')}:4 ${pairs.slice(0, 2).join(' ')} | ${pairs.slice(2).join(' ')} |`;
+			const audio = side(rendered(exporterOf(tab, true)), 0);
 			let sum = 0;
-			for (let i = Math.round(0.505 * SAMPLE_RATE); i < 0.525 * SAMPLE_RATE; i++)
-				sum += (audio[i] - audio[i - 1]) ** 2;
+			for (let pair = 0; pair < 4; pair++) {
+				const from = Math.round((pair + 0.505) * SAMPLE_RATE);
+				for (let i = from; i < from + 0.02 * SAMPLE_RATE; i++)
+					sum += (audio[i] - audio[i - 1]) ** 2;
+			}
 			return sum;
 		};
-		expect(brightness(':4 5.3{h} 7.3 r r |')).toBeLessThan(brightness(':4 5.3 7.3 r r |') / 4);
+		expect(brightness('{h}')).toBeLessThan(brightness('') / 2);
+	});
+});
+
+describe('a softer note of an acoustic guitar', () => {
+	/** How much of a note's first 0.3 s is in its top end (what changes fastest from frame to frame). */
+	const brightness = (program: number, dynamic: string) => {
+		const tab = `\\tempo 120\n${GUITAR.replace('30', String(program))}:2 5.3{dy ${dynamic}} r |`;
+		const audio = side(rendered(exporterOf(tab, true)), 0);
+		let top = 0;
+		let all = 0;
+		for (let i = Math.round(0.01 * SAMPLE_RATE); i < 0.3 * SAMPLE_RATE; i++) {
+			top += (audio[i] - 3 * audio[i - 1] + 3 * audio[i - 2] - audio[i - 3]) ** 2;
+			all += audio[i] ** 2;
+		}
+		return top / all;
+	};
+
+	it('is duller, not only quieter', () => {
+		for (const program of [24, 25]) {
+			const forte = brightness(program, 'f');
+			expect(brightness(program, 'mp')).toBeLessThan(forte * 0.8);
+			expect(brightness(program, 'pp')).toBeLessThan(brightness(program, 'mp') * 0.8);
+		}
+	});
+
+	it('is as bright as the sample at forte and above', () => {
+		expect(brightness(24, 'fff')).toBeCloseTo(brightness(24, 'f'), 6);
 	});
 });

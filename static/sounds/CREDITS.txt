@@ -1,7 +1,7 @@
 Tabster's sounds
 ================
 
-tabster-f0d02de5.sf3 is Tabster's SoundFont. scripts/sounds/build.ts builds it
+tabster-37d4b0ba.sf3 is Tabster's SoundFont. scripts/sounds/build.ts builds it
 from the sound banks below, following scripts/sounds/tabster.json: their
 samples are cut shorter, mixed to mono and re-encoded as Ogg Vorbis, and their
 levels and filter settings are changed.

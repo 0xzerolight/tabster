@@ -106,6 +106,13 @@ export interface MelodicPart {
 	direct?: boolean;
 	/** Plays this technique's sound (the recipe's `variants`) as its own, like General MIDI's muted guitar. */
 	technique?: 'palmMute';
+	/**
+	 * Its further takes are not recordings of their own: each key plays the
+	 * sample of the key above, then that of the key below, at its own pitch.
+	 * For a source that recorded every note once, a semitone apart. Takes as
+	 * long as the first share its samples and cost no memory.
+	 */
+	borrowed?: boolean;
 	/** The maps it plays of a source that is an SFZ instrument. */
 	sfz?: Sfz;
 	/**
@@ -789,15 +796,40 @@ function melodicPart(
 	const source = sourceZones(from);
 	const tails = [part.tail, ...(part.takes ?? [])];
 	if (tails.length > MAX_TAKES) throw new Error(`${part.name} has more than ${MAX_TAKES} takes`);
+	if (part.borrowed && tails.length > 3)
+		throw new Error(`${part.name} borrows more than two takes: a key has two beside it`);
+	/** The key ranges the source has samples for, lowest first. */
+	const ranges = [
+		...new Map(
+			source.zones.map((zone) => [`${zone.keyRange.min}-${zone.keyRange.max}`, zone.keyRange])
+		).values()
+	].sort((a, b) => a.min - b.min);
+	/** The range whose samples a range plays in a borrowed take: the one above, then the one below; at either end, the second on the other side. */
+	const lender = (range: number, take: number) => {
+		const step = take === 1 ? 1 : -1;
+		return ranges[range + step] ? range + step : range - 2 * step;
+	};
 	tails.forEach((tail, take) => {
+		const lent = part.borrowed && take > 0;
 		const instrument = trimmedInstrument(
 			bank,
 			maker,
 			take === 0 ? part.name : `${part.name.slice(0, 17)} t${take + 1}`,
 			source,
-			(zones) => keepLayers(voicesOf(zones), part.layers, take, loudFrom),
+			(zones) => keepLayers(voicesOf(zones), part.layers, part.borrowed ? 0 : take, loudFrom),
 			() => tail,
-			(zone) => [{ min: zone.keyRange.min, max: zone.keyRange.max }]
+			(zone) => {
+				if (!lent) return [{ min: zone.keyRange.min, max: zone.keyRange.max }];
+				const own = ranges.findIndex((range) => range.min === zone.keyRange.min);
+				const root = zone.getGenerator(G.overridingRootKey, -1);
+				return ranges
+					.filter((_, range) => lender(range, take) === own)
+					.map((range) => ({
+						min: range.min,
+						max: range.max,
+						root: root >= 0 ? root : voiceOf(zone).originalKey
+					}));
+			}
 		);
 		// The lowest and highest samples stretch to the keys the instrument must reach.
 		const lowest = Math.min(...instrument.zones.map((zone) => zone.keyRange.min));

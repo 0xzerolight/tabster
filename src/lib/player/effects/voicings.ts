@@ -16,6 +16,13 @@ export interface Voicing {
 	send: number;
 	/** The amp the track plays through: its samples are a guitar's own signal. */
 	amp?: AmpSettings;
+	/**
+	 * A string plucked softly is duller, and a sample turned down is only
+	 * quieter: its notes go through a low-pass filter that closes from `top`
+	 * hertz by `cents` for each step of velocity a note is played under the
+	 * dynamic its sample was recorded at.
+	 */
+	duller?: { top: number; cents: number };
 }
 
 /**
@@ -34,6 +41,12 @@ const DRUMS: Voicing = { send: gain(-14) };
 const BASS: Voicing = { send: gain(-24) };
 const OTHER: Voicing = { send: gain(-16) };
 /**
+ * The nylon and steel guitars' sources recorded (nearly) every note at one
+ * strength. Each written dynamic under it (16 steps of velocity) takes about
+ * half an octave off the top: mezzo-piano is cut from 6 kHz, piano from 4 kHz.
+ */
+const ACOUSTIC: Voicing = { send: gain(-16), duller: { top: 13000, cents: 41 } };
+/**
  * The electric guitars are one guitar through four amps (the SoundFont holds
  * its signal once, see scripts/sounds/tabster.json); a distorted one fills
  * the room by itself and is sent there less. General MIDI's muted guitar is
@@ -51,6 +64,7 @@ const AMPED: Record<number, Voicing> = {
 export function voicingOf(program: number, percussion: boolean): Voicing {
 	if (percussion) return DRUMS;
 	if (program in AMPED) return AMPED[program];
+	if (program === 24 || program === 25) return ACOUSTIC;
 	if (program >= 32 && program <= 39) return BASS;
 	return OTHER;
 }
