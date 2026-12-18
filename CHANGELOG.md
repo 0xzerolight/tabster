@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+First public release. Tabster keeps a library of the owner's own tab files on their server and plays, edits and exports them in any browser, with the practice tools of an online tab player and no accounts. It ships as a Docker image for amd64 and arm64.
+
+### Added
+
+- **Tab library (Library).** Search by title, artist or album; sort by title, artist or date added; filter by instrument, tuning, difficulty, favourites and learned.
+- **Imports of Guitar Pro, MusicXML, Capella and alphaTex files (Library -> Add tabs).** Upload files or a whole folder (picked or dropped), or import a folder on the server set by `TABSTER_IMPORT_DIR`. Every file is parsed before it is stored, and a file already in the library is reported as a duplicate.
+- **Player with tab, sheet music or both, every track and a mixer.** Page or horizontal layout and zoom; the shown track, speed, pitch and notation are remembered per tab.
+- **Practice tools.** Bar loops (drag across bars, long press on a phone, or Shift+arrows), speed from 25% to 200% at the same pitch, count-in, metronome, transposing up to an octave either way, and mute and solo per track.
+- **Play-along with recordings and YouTube videos (Audio source -> Attach or manage audio).** Attach audio files or YouTube links to a tab and place sync points between bars and the recording (Sync). A Guitar Pro file's own audio plays until another source is chosen.
+- **Recorded guitar, bass and drum sounds.** Tabster's own SoundFont, built from free sound banks: several takes per note, palm mutes, dead notes, harmonics, unpicked hammer-ons and pull-offs, strummed chords, an amp for electric guitars and a shared room. The same tab sounds the same on every play.
+- **Detected chord names and a printable chords view (View).** Names are suggested from every pitched track and never saved into the file; the chords view follows a capo.
+- **Auto-switch to a playing track of the same instrument family (Tracks).** While the shown track rests, the view moves to one that plays, and back.
+- **Drum legend (Legend, or Alt+L).** The pieces the drum track plays, with their notation.
+- **Keyboard shortcuts for the player and the editor.** The player's follow Songsterr's; the editor lists its own (Editor keys).
+- **Tab editor (Edit, or E).** Notes, durations, techniques, bars, time signatures, tempo, repeats and tracks; drafts save as you go. Undo and redo, copy and paste of bars, and a fret pad on phones. Saving makes the next revision; drums cannot be edited yet.
+- **Blank tabs (Library -> Add tabs -> New blank tab).** Four empty bars on one track, opened in the editor.
+- **Revisions (More -> Revisions).** Compare bar by bar, restore, download or delete. Every upload, save and restore is a revision; the last one cannot be deleted.
+- **Downloads as Guitar Pro, MIDI, WAV and MP3 (More -> Download).** WAV and MP3 are rendered with Tabster's sounds in the browser.
+- **Printing of the notation or the chords view (More -> Print).** Always on light paper.
+- **Favourites, learned marks, difficulty, history and playlists (My tabs).** Playlists can be reordered, and a tab opened from one steps to the previous or next. Saved on the server, so every browser sees the same.
+- **Read-only share links (More -> Share).** A player for one tab and its audio, without the rest of the library; the link can be revoked.
+- **Tuner with string and chromatic modes (Tuner).** Opens on the shown track's tuning from the player; needs the microphone, so HTTPS or localhost.
+- **Offline use and installing as an app over HTTPS or on localhost.** Tabs opened once play without a connection. Over plain `http://` the header says why both are missing.
+- **Phone layout with touch gestures.** Long press selects bars, double tap plays; the other controls move to a sheet.
+- **System, light and dark themes with a blue, green or rust highlight (Appearance).** The notation follows the theme.
+- **Deleted tab files and audio kept in `data/archive/`.** Named after the tab; empty the folder by hand.
+- **Docker image for amd64 and arm64 (`ghcr.io/0xzerolight/tabster`).** Runs as `PUID`/`PGID` and fixes the data folder's owner at start. No sign-in, so the compose file listens on `127.0.0.1` only; host names a DNS-rebinding page could use are refused.
