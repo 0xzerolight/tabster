@@ -1,0 +1,117 @@
+name: Release
+
+# A version tag (vX.Y.Z) publishes ghcr.io/0xzerolight/tabster as X.Y.Z and
+# latest, for amd64 and arm64, once the gate passes on the tagged commit. A
+# manual run is a dry run: the same builds and smoke tests, nothing pushed.
+# The GitHub Release itself is created by hand with its notes.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Never cancel a run that may be pushing an image.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag matches package.json
+        if: github.event_name == 'push'
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # arm64 runs under emulation: the Dockerfile's build stage runs natively,
+      # so only the runtime stage's few commands are emulated.
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      # Each platform is built into the local engine and started once, so an
+      # image whose server or database binding cannot start is never pushed.
+      - name: Build amd64
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: tabster:amd64
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,scope=amd64,mode=max
+
+      - name: Build arm64
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/arm64
+          load: true
+          tags: tabster:arm64
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,scope=arm64,mode=max
+
+      - name: Smoke test
+        run: |
+          smoke() {
+            docker run -d --name "tabster-$1" --platform "linux/$1" -p "127.0.0.1:$2:3000" "tabster:$1"
+            for _ in $(seq 60); do
+              if curl -fsS "http://127.0.0.1:$2/healthz"; then
+                echo " ($1)"
+                return 0
+              fi
+              sleep 2
+            done
+            docker logs "tabster-$1"
+            return 1
+          }
+          smoke amd64 3001
+          smoke arm64 3002
+
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: type=semver,pattern={{version}}
+          labels: org.opencontainers.image.licenses=AGPL-3.0-or-later
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: |
+            type=gha,scope=amd64
+            type=gha,scope=arm64

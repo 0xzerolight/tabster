@@ -1,11 +1,13 @@
-FROM node:26-alpine AS build
+# The build stage runs on the builder's own platform, also for an arm64 image:
+# its output is platform-free, because better-sqlite3 ships every platform's
+# prebuilt binary (musl included) and picks one at run time. So no compiler is
+# needed, and an emulated build runs only the runtime stage's commands.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 
 WORKDIR /app
 
 # Dependencies first, so this layer is rebuilt only when the lockfile changes.
-# --ignore-scripts skips the `prepare` hook, which needs the sources. No
-# compiler is needed: better-sqlite3 ships its prebuilt binaries (musl
-# included) inside the package.
+# --ignore-scripts skips the `prepare` hook, which needs the sources.
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --ignore-scripts
 

@@ -1,6 +1,8 @@
 services:
   tabster:
-    build: .
+    image: ghcr.io/0xzerolight/tabster:latest
+    # To run this checkout instead: replace the line above with `build: .`,
+    # then `docker compose up -d --build`.
     # Loopback only: Tabster has no sign-in, so anything that can reach this
     # port can edit and delete the library. Widen deliberately, never by accident.
     ports:
