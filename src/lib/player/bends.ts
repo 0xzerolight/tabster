@@ -79,7 +79,7 @@ export function barOf(from: BarLookup, note: Note): BarLookup | null {
 }
 
 /** Which bends alphaTab writes for a note, as MidiFileGenerator picks them. */
-function bendsOf(note: Note): 'bend' | 'slide' | 'vibrato' | null {
+export function bendsOf(note: Note): 'bend' | 'slide' | 'vibrato' | null {
 	const beat = note.beat;
 	if (beat.hasRasgueado || note.ornament !== NoteOrnament.None || note.isTrill || beat.isTremolo) {
 		return null;
@@ -160,9 +160,13 @@ class Lanes {
 	}
 }
 
+/** The cycle in which a vibrato reaches its depth: a finger starts it small. */
+export const VIBRATO_GROWS = 3;
+
 /**
  * A vibrato from `from` to `to` around `base` (a bend value): rising from it
- * and falling back, at a rate set in time, not ticks.
+ * and falling back, at a rate set in time, not ticks, a little further each
+ * time at first.
  */
 function vibrato(
 	type: alphaTab.model.VibratoType,
@@ -176,8 +180,9 @@ function vibrato(
 	const step = ticksPerSecond / hertz / VIBRATO_STEPS;
 	const bends: { tick: number; value: number }[] = [];
 	for (let tick = from; tick < to; tick += step) {
-		const phase = (2 * Math.PI * hertz * (tick - from)) / ticksPerSecond;
-		const rise = (semitones * SEMITONE * (1 - Math.cos(phase))) / 2;
+		const cycles = (hertz * (tick - from)) / ticksPerSecond;
+		const depth = semitones * SEMITONE * Math.min(1, (1 + cycles) / VIBRATO_GROWS);
+		const rise = (depth * (1 - Math.cos(2 * Math.PI * cycles))) / 2;
 		bends.push({ tick: Math.round(tick), value: Math.round(base + rise) });
 	}
 	bends.push({ tick: to, value: base });

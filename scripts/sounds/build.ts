@@ -24,6 +24,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { format, resolveConfig } from 'prettier';
+import { BANKS, MAX_TAKES } from '../../src/lib/player/banks.ts';
 import { SOFT_LAYER, voicingOf } from '../../src/lib/player/effects/voicings.ts';
 import { renderAudio } from './listen.ts';
 import {
@@ -155,24 +156,30 @@ export interface Harmonic {
 	plain: number[];
 }
 
+/**
+ * Notes the fretting hand sounds (hammered on, pulled off, tapped): the
+ * program's own samples from past the pick's attack (banks.ts `LEGATO_SKIP`),
+ * which the synthesizer skips, coming in softly.
+ */
+export interface Legato {
+	/** Seconds the note takes to come in. */
+	attack: number;
+	/** The low-pass filter's cutoff in hertz: a string not picked is a little duller. */
+	cutoff: number;
+	/** Decibels louder than the program's own sound (alphaTab already plays these notes a dynamic softer). */
+	gain: number;
+}
+
 /** Technique sounds for some programs, in banks of their own (BANKS) that realism.ts switches to. */
 export interface Variants {
 	programs: number[];
 	palmMute: Muting;
 	dead: Muting;
 	harmonic: Harmonic;
+	legato: Legato;
 }
 
-/**
- * Where a program's sounds beyond its own (bank 0) go: the first bank of its
- * further takes and of each technique sound. A take's bank is that plus its
- * number, from 0. No General MIDI, GS or XG file uses these banks for a
- * melodic program.
- */
-export const BANKS = { plain: 70, palmMute: 80, dead: 90, harmonic: 100 } as const;
 export type Technique = Exclude<keyof typeof BANKS, 'plain'>;
-/** The takes a program may have: the banks from one kind of sound to the next. */
-const MAX_TAKES = 10;
 
 function bankOf(kind: keyof typeof BANKS, take: number): number {
 	return kind === 'plain' && take === 0 ? 0 : BANKS[kind] + take;
@@ -184,6 +191,8 @@ export interface ProgramSounds {
 	tails?: number[];
 	/** The bank of each take, of the plain sound and of each technique sound. */
 	banks: Partial<Record<keyof typeof BANKS, number[]>>;
+	/** The velocity from which it plays its louder layer, when it has two. */
+	loudFrom?: number;
 }
 
 export interface Recipe {
@@ -225,6 +234,7 @@ const G = {
 	sustainModEnv: 29 as GeneratorType,
 	keynumToModEnvHold: 31 as GeneratorType,
 	keynumToModEnvDecay: 32 as GeneratorType,
+	attackVolEnv: 34 as GeneratorType,
 	holdVolEnv: 35 as GeneratorType,
 	decayVolEnv: 36 as GeneratorType,
 	sustainVolEnv: 37 as GeneratorType,
@@ -1083,10 +1093,14 @@ export async function build(recipe: Recipe): Promise<{
 	const trims = level(bank, recipe.loudness, kitZones, baseKit);
 	const sounds: Record<number, ProgramSounds> = {};
 	for (const part of recipe.melodic) {
-		if (!part.takes) continue;
-		const tails = [part.tail, ...part.takes];
-		for (const program of part.programs)
-			sounds[program] = { tails, banks: { plain: tails.map((_, take) => bankOf('plain', take)) } };
+		const tails = [part.tail, ...(part.takes ?? [])];
+		for (const program of part.programs) {
+			sounds[program] = {
+				...(part.takes ? { tails } : {}),
+				banks: { plain: tails.map((_, take) => bankOf('plain', take)) },
+				...(part.layers === 2 ? { loudFrom: recipe.loudFrom } : {})
+			};
+		}
 	}
 	if (recipe.variants) addVariants(bank, recipe.variants, sounds);
 	bank.soundBankInfo.name = 'Tabster';
@@ -1197,6 +1211,33 @@ function mutedInstrument(
 	return muted;
 }
 
+/** Generators a legato sound sets itself. */
+const COMING_IN = [G.attackVolEnv, G.initialFilterFc];
+
+/** A preset zone's instrument copied to come in softly and a little duller; the samples are shared. */
+function legatoInstrument(
+	bank: BasicSoundBank,
+	preset: BasicPreset,
+	presetZone: PresetZone,
+	legato: Legato
+): BasicInstrument {
+	const instrument = presetZone.instrument;
+	const slurred = new BasicInstrument();
+	slurred.name = `${instrument.name.slice(0, 15)} leg`;
+	copyZone(instrument.globalZone, slurred.globalZone, COMING_IN);
+	for (const zone of instrument.zones) {
+		const copy = movedZone(slurred, preset, presetZone, zone, COMING_IN);
+		copy.setGenerator(G.attackVolEnv, timecents(legato.attack));
+		copy.setGenerator(
+			G.initialFilterFc,
+			Math.min(copy.getGenerator(G.initialFilterFc, 13500), cents(legato.cutoff))
+		);
+	}
+	hoist(slurred);
+	bank.addInstruments(slurred);
+	return slurred;
+}
+
 /**
  * A preset zone's instrument copied for harmonics: a zone per key, each
  * filtered at a multiple of its key's frequency (no generator follows the key,
@@ -1259,8 +1300,8 @@ function checkKeys(preset: BasicPreset, keys: number[]): void {
 
 /**
  * Adds the technique sounds, each program's own samples (no free bank has
- * real ones): palm-muted and dead notes muffled and short, for each take;
- * harmonics filtered down to their fundamental, the first take only (they are
+ * real ones): palm-muted and dead notes muffled and short and legato notes
+ * without the pick, for each take; harmonics filtered down to their fundamental, the first take only (they are
  * rare, and a zone a key costs many generators). Variants copy their
  * program's levelled attenuation. Adds the banks each program has to `sounds`.
  */
@@ -1321,6 +1362,22 @@ function addVariants(
 				return muted.bankMSB;
 			});
 		}
+		banks.legato = takes.map((preset, take) => {
+			const slurred = variantPreset(
+				bank,
+				preset,
+				'legato',
+				bankOf('legato', take),
+				COMING_IN,
+				variants.legato.gain,
+				(zone) =>
+					shared('legato', preset, zone, COMING_IN, () =>
+						legatoInstrument(bank, preset, zone, variants.legato)
+					)
+			);
+			checkKeys(slurred, keys);
+			return slurred.bankMSB;
+		});
 		if (!variants.harmonic.plain.includes(program)) {
 			const preset = takes[0];
 			const harmonic = variantPreset(

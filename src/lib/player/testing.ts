@@ -6,7 +6,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { BEND_CENTRE, SEMITONE } from './bends';
 import { rewriteMidi, type SoundTable } from './realism';
 
-const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103] };
+const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103], legato: [104] };
 
 /** A SoundFont's table with one take of everything: steel, clean and distorted guitars with technique sounds. */
 export const SOUNDS: SoundTable = {
@@ -17,12 +17,19 @@ export const SOUNDS: SoundTable = {
 
 /**
  * The same with takes, as Tabster's has them: four of the clean guitar's
- * notes, the last two short, with palm mutes of each and one harmonic.
+ * notes, the last two short, with palm mutes and legato notes of each and one
+ * harmonic, in two layers of samples.
  */
 export const TAKES: SoundTable = {
 	27: {
 		tails: [6, 6, 3, 3],
-		banks: { plain: [0, 71, 72, 73], palmMute: [80, 81, 82, 83], harmonic: [100] }
+		banks: {
+			plain: [0, 71, 72, 73],
+			palmMute: [80, 81, 82, 83],
+			harmonic: [100],
+			legato: [110, 111, 112, 113]
+		},
+		loudFrom: 72
 	}
 };
 
@@ -52,7 +59,11 @@ export function midiOf(tex: string, sounds: SoundTable | null = SOUNDS): alphaTa
 export function rewrittenMidi(
 	program: number,
 	notes: string,
-	{ sounds = SOUNDS, bank = 0, tempo = 120 } = {}
+	{
+		sounds = SOUNDS,
+		bank = 0,
+		tempo = 120
+	}: { sounds?: SoundTable | null; bank?: number; tempo?: number } = {}
 ): alphaTab.midi.MidiFile {
 	return midiOf(
 		`\\tempo ${tempo}

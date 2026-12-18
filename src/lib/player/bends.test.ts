@@ -96,6 +96,18 @@ describe('rewriteMidi: vibrato', () => {
 		expect([Math.min(...wide), Math.max(...wide)]).toEqual([62, 63]);
 	});
 
+	it('starts small: each of its first shakes goes further, the third all the way', () => {
+		const midi = rewrittenMidi(30, ':1 7.3{v} |');
+		// 5.5 shakes a second, 1920 ticks a second.
+		const cycle = (2 * Q) / 5.5;
+		const peak = (i: number) =>
+			Math.max(...pitchCurve(midi, Math.ceil(i * cycle), Math.floor((i + 1) * cycle))) - 62;
+		expect(peak(0)).toBeCloseTo(0.25, 1);
+		expect(peak(1)).toBeGreaterThan(peak(0) + 0.1);
+		expect(peak(2)).toBeGreaterThan(peak(1) + 0.05);
+		expect([peak(2), peak(3), peak(8)]).toEqual([0.5, 0.5, 0.5]);
+	});
+
 	it('shakes a tied bend around its bent pitch', () => {
 		const midi = rewrittenMidi(30, ':4 7.3{b (0 4)} -.3{v} r r |');
 		const held = pitchCurve(midi, Q, 2 * Q - 8);

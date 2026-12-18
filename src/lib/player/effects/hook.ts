@@ -3,6 +3,7 @@
 // voices on a bus of its own first, so a track can go through its own chain
 // (voicings.ts), sends the buses to one room (reverb.ts) and limits the sum
 // (limiter.ts). The metronome and the count-in stay as alphaTab plays them.
+// It also starts the SoundFont's legato sounds past the pick (banks.ts).
 //
 // An electric guitar's bus goes through an amp (amp.ts). Its voices play into
 // it as the guitar gives them, in mono and at the level of the note alone;
@@ -22,6 +23,7 @@
 // alphaTab it is handed.
 
 import type * as AlphaTab from '@coderline/alphatab';
+import { BANKS, LEGATO_SKIP, MAX_TAKES } from '../banks';
 import { TRIMS } from '../sound-set';
 import { Amp } from './amp';
 import { Limiter } from './limiter';
@@ -34,6 +36,14 @@ type Core = Pick<typeof AlphaTab, 'synth'>;
 interface Preset {
 	presetNumber: number;
 	bank: number;
+	regions: Region[] | null;
+}
+
+/** A sample as a preset plays it: where it starts and ends in its frames. */
+interface Region {
+	offset: number;
+	end: number;
+	sampleRate: number;
 }
 
 interface Voice {
@@ -76,6 +86,7 @@ interface Synth {
 	) => unknown;
 	channelMidiControl: (this: Synth, channel: number, controller: number, value: number) => void;
 	noteOn: (this: Synth, preset: number, key: number, velocity: number) => void;
+	loadPresets: (this: Synth, ...args: unknown[]) => void;
 }
 
 /** alphaTab's bank for drum kits. */
@@ -282,7 +293,12 @@ export function effectsOf(synthesizer: unknown): Effects {
 const PATCHED = new WeakSet<object>();
 
 function patchSynth(proto: Synth): void {
-	for (const method of ['_fillWorkingBuffer', 'channelMidiControl', 'noteOn'] as const) {
+	for (const method of [
+		'_fillWorkingBuffer',
+		'channelMidiControl',
+		'noteOn',
+		'loadPresets'
+	] as const) {
 		if (typeof proto[method] !== 'function') {
 			throw new Error(`alphaTab's synthesizer has no ${method}: Tabster's effects need updating.`);
 		}
@@ -311,6 +327,18 @@ function patchSynth(proto: Synth): void {
 	proto.channelMidiControl = function (this: Synth, channel, controller, value) {
 		if (controller === BUS_CONTROLLER) effectsOf(this).gather(channel, value);
 		else control.call(this, channel, controller, value);
+	};
+
+	// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
+	const loadPresets = proto.loadPresets;
+	proto.loadPresets = function (this: Synth, ...args) {
+		loadPresets.apply(this, args);
+		for (const preset of this.presets ?? []) {
+			if (preset.bank < BANKS.legato || preset.bank >= BANKS.legato + MAX_TAKES) continue;
+			for (const region of preset.regions ?? []) {
+				region.offset = Math.min(Math.round(LEGATO_SKIP * region.sampleRate), region.end);
+			}
+		}
 	};
 
 	// Voices are made by the first note: their class is patched then, before

@@ -1,13 +1,19 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { BUS_CONTROLLER } from './effects/voicings';
-import { played, Q, rewrittenMidi, SOUNDS, TAKES } from './testing';
+import { midiOf, played, Q, rewrittenMidi, SOUNDS, TAKES } from './testing';
 
 /** Each note of a one-track tab as the synthesizer plays it, after the rewrite. */
 const rewritten = (program: number, notes: string, sounds = SOUNDS, bank = 0, tempo = 120) =>
 	played(rewrittenMidi(program, notes, { sounds, bank, tempo }));
 
 const banksOf = (notes: { bank: number }[]) => notes.map((note) => note.bank);
+
+/** The ticks of a tab's note-ons as alphaTab makes them and after the rewrite. */
+const midiTicks = (program: number, notes: string) => ({
+	plain: played(rewrittenMidi(program, notes, { sounds: null })).map((note) => note.tick),
+	rewritten: rewritten(program, notes).map((note) => note.tick)
+});
 
 describe('rewriteMidi: technique sounds', () => {
 	it('plays palm-muted, dead and harmonic notes with their sounds, the rest with the track’s', () => {
@@ -18,10 +24,11 @@ describe('rewriteMidi: technique sounds', () => {
 
 	it('switches only the palm-muted note of a chord', () => {
 		const notes = rewritten(30, ':2 (0.6{pm} 2.5 2.4) (0.6 2.5{pm} 2.4) |');
-		const bank = (tick: number, key: number) =>
-			notes.find((note) => note.tick === tick && note.key === key)?.bank;
+		// A strum starts each string a little after the last: by the half bar, then.
+		const bank = (half: number, key: number) =>
+			notes.find((note) => Math.floor(note.tick / (2 * Q)) === half && note.key === key)?.bank;
 		expect([bank(0, 40), bank(0, 47), bank(0, 52)]).toEqual([101, 0, 0]);
-		expect([bank(2 * Q, 40), bank(2 * Q, 47), bank(2 * Q, 52)]).toEqual([0, 101, 0]);
+		expect([bank(1, 40), bank(1, 47), bank(1, 52)]).toEqual([0, 101, 0]);
 	});
 
 	it('follows instrument changes, and leaves programs without the sounds alone', () => {
@@ -196,5 +203,175 @@ describe('rewriteMidi: tracks', () => {
 		]);
 		const firstNote = midi.events.findIndex((event) => event instanceof alphaTab.midi.NoteOnEvent);
 		expect(midi.events.indexOf(markers[1])).toBeLessThan(firstNote);
+	});
+});
+
+describe('rewriteMidi: legato', () => {
+	it('plays hammered-on, pulled-off and tapped notes without the pick', () => {
+		const notes = rewritten(30, ':8 5.3{h} 7.3{h} 5.3 7.3{lht} 5.3 5.3{tt} r r |');
+		expect(banksOf(notes)).toEqual([0, 104, 104, 104, 0, 104]);
+		expect(notes.every((note) => note.program === 30)).toBe(true);
+	});
+
+	it('picks a trill’s first note only', () => {
+		const notes = rewritten(30, ':4 5.3{tr 7 16} 5.3 r r |');
+		const trill = notes.filter((note) => note.tick < Q);
+		expect(trill.map((note) => note.key)).toEqual([60, 62, 60, 62]);
+		expect(banksOf(trill)).toEqual([0, 104, 104, 104]);
+		expect(banksOf(notes.filter((note) => note.tick >= Q))).toEqual([0]);
+	});
+
+	it('keeps a muted note’s own sound when it is hammered on', () => {
+		expect(banksOf(rewritten(30, ':4 5.3{h} 7.3{pm} r r |'))).toEqual([0, 101]);
+	});
+
+	it('plays the take’s legato sound', () => {
+		const notes = rewritten(27, ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |', TAKES);
+		const slurred = banksOf(notes.slice(1));
+		expect(slurred.every((bank) => bank >= 110 && bank <= 113)).toBe(true);
+		expect(new Set(slurred).size).toBeGreaterThan(1);
+	});
+});
+
+/** A tick's worth of seconds at 120 beats a minute. */
+const TICK = 60 / (120 * Q);
+const E_MAJOR = '(0.6 2.5 2.4 1.3 0.2 0.1)';
+
+describe('rewriteMidi: strums', () => {
+	it('strikes a chord’s strings one after the other from the lowest, never before the beat', () => {
+		const notes = rewritten(25, `:2 r ${E_MAJOR} |`);
+		expect(notes.map((note) => note.key)).toEqual([40, 47, 52, 56, 59, 64]);
+		const starts = notes.map((note) => note.tick - 2 * Q);
+		expect(starts[0]).toBe(0);
+		expect(starts.every((start, i) => i === 0 || start > starts[i - 1])).toBe(true);
+		// Struck by itself: 8 to 15 ms across the six strings.
+		const width = starts[5] * TICK;
+		expect(width).toBeGreaterThanOrEqual(0.0075);
+		expect(width).toBeLessThanOrEqual(0.0155);
+		expect(notes.every((note) => note.end === 4 * Q)).toBe(true);
+	});
+
+	it('strums a run of chords down on the count and up between, more slowly', () => {
+		const notes = rewritten(25, `:8 ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} r r r r |`);
+		const chord = (i: number) => notes.filter((note) => Math.floor(note.tick / (Q / 2)) === i);
+		const byTime = (i: number) =>
+			chord(i)
+				.sort((a, b) => a.tick - b.tick)
+				.map((note) => note.key);
+		expect(byTime(0)).toEqual([40, 47, 52, 56, 59, 64]);
+		expect(byTime(1)).toEqual([64, 59, 56, 52, 47, 40]);
+		expect(byTime(2)).toEqual([40, 47, 52, 56, 59, 64]);
+		// Eighths at 120: the hand's way down and up is half a second, 11% of it is over the 40 ms it takes at most.
+		for (let i = 0; i < 4; i++) {
+			const ticks = chord(i).map((note) => note.tick - (i * Q) / 2);
+			expect(Math.min(...ticks)).toBe(0);
+			expect(Math.max(...ticks) * TICK).toBeCloseTo(0.04, 3);
+		}
+	});
+
+	it('strikes chords a quarter note apart all down', () => {
+		const notes = rewritten(25, `:4 ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} |`);
+		for (let i = 0; i < 4; i++) {
+			const chord = notes.filter((note) => Math.floor(note.tick / Q) === i);
+			expect(chord.sort((a, b) => a.tick - b.tick).map((note) => note.key)).toEqual([
+				40, 47, 52, 56, 59, 64
+			]);
+		}
+	});
+
+	it('crosses fewer strings in less time, and follows a written pick stroke', () => {
+		const power = rewritten(30, ':8 (0.6 2.5 2.4) (0.6 2.5 2.4){su} r r r r r r |');
+		const first = power.filter((note) => note.tick < Q / 2);
+		const second = power.filter((note) => note.tick >= Q / 2);
+		expect(Math.max(...first.map((note) => note.tick)) * TICK).toBeCloseTo(0.016, 3);
+		expect(second.sort((a, b) => a.tick - b.tick).map((note) => note.key)).toEqual([52, 47, 40]);
+	});
+
+	it('leaves a chord with a written brush, an arpeggio or a bass’s to alphaTab', () => {
+		const brushed = midiTicks(30, ':4 (0.6 2.5 2.4){bd 240} r r r |');
+		expect(brushed.rewritten).toEqual(brushed.plain);
+		const bass = rewritten(33, ':4 (0.4 2.3) r r r |');
+		expect(bass.map((note) => note.tick)).toEqual([0, 0]);
+	});
+
+	it('switches a strummed note’s sound at the note’s own tick', () => {
+		const midi = rewrittenMidi(27, `:2 (0.6{pm} 2.5{pm} 2.4{pm} 1.3 0.2 0.1) r |`, {
+			sounds: TAKES
+		});
+		const notes = played(midi);
+		expect(
+			notes.filter((note) => note.bank >= 80 && note.bank <= 83).map((note) => note.key)
+		).toEqual([40, 47, 52]);
+		// Each switch to a bank sits with the note-on it is for.
+		midi.events.forEach((event, index) => {
+			if (!(event instanceof alphaTab.midi.ControlChangeEvent)) return;
+			if (event.controller !== alphaTab.midi.ControllerType.BankSelectCoarse) return;
+			if (event.value === 0) return;
+			const on = midi.events[index + 2];
+			expect(on).toBeInstanceOf(alphaTab.midi.NoteOnEvent);
+			expect([midi.events[index + 1].tick, on.tick]).toEqual([event.tick, event.tick]);
+		});
+		expect(new Set(notes.map((note) => note.tick)).size).toBe(6);
+	});
+
+	it('keeps a bent note of a chord on the beat, with its bend', () => {
+		const notes = rewritten(30, ':2 (0.6 2.5 2.4{b (0 4)}) r |');
+		expect(notes.find((note) => note.key === 52)?.tick).toBe(0);
+		expect(notes.find((note) => note.key === 47)?.tick).toBeGreaterThan(0);
+	});
+});
+
+describe('rewriteMidi: strength', () => {
+	const line = ':8 5.3 5.3 5.3 5.3 5.3 5.3 5.3 5.3 | 5.3 5.3 5.3 5.3 5.3 5.3 5.3 5.3 |';
+
+	it('strikes no two notes quite alike, a bar’s first the hardest, the same every time', () => {
+		const velocities = rewritten(30, line).map((note) => note.velocity);
+		expect(new Set(velocities).size).toBeGreaterThan(3);
+		// Forte is 95: within a decibel and a bit either way, the first of each bar a decibel up.
+		expect(Math.min(...velocities)).toBeGreaterThanOrEqual(87);
+		expect(Math.max(...velocities)).toBeLessThanOrEqual(116);
+		const mean = (values: number[]) =>
+			values.reduce((sum, value) => sum + value, 0) / values.length;
+		const firsts = [velocities[0], velocities[8]];
+		const others = velocities.filter((_, i) => i % 8 !== 0);
+		expect(mean(firsts)).toBeGreaterThan(mean(others) + 5);
+		expect(rewritten(30, line).map((note) => note.velocity)).toEqual(velocities);
+	});
+
+	it('plays an upstroke lighter and each string of a strum softer than the last', () => {
+		const notes = rewritten(25, `:8 ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} r r r r |`);
+		const chord = (i: number) =>
+			notes
+				.filter((note) => Math.floor(note.tick / (Q / 2)) === i)
+				.sort((a, b) => a.tick - b.tick)
+				.map((note) => note.velocity);
+		const mean = (values: number[]) =>
+			values.reduce((sum, value) => sum + value, 0) / values.length;
+		expect(mean(chord(2))).toBeGreaterThan(mean(chord(1)) + 8);
+		expect(chord(2)[0]).toBeGreaterThan(chord(2)[5] + 10);
+	});
+
+	it('keeps a note in the layer of samples its written dynamic plays', () => {
+		const soft = rewritten(
+			27,
+			`:8 ${E_MAJOR}{dy mp} ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} r r r r |`,
+			TAKES
+		);
+		const loud = rewritten(
+			27,
+			`:8 ${E_MAJOR}{dy mf} ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} r r r r |`,
+			TAKES
+		);
+		expect(soft.length).toBe(24);
+		expect(soft.every((note) => note.velocity < 72)).toBe(true);
+		expect(loud.every((note) => note.velocity >= 72)).toBe(true);
+		expect(new Set(loud.map((note) => note.velocity)).size).toBeGreaterThan(1);
+	});
+
+	it('leaves a drum kit’s and a piano’s notes to their own rules', () => {
+		const piano = played(
+			midiOf('\\tempo 120\n\\track "Piano" { instrument 0 }\n\\staff { score }\n:4 C4 C4 C4 C4 |')
+		);
+		expect(piano.map((note) => note.velocity)).toEqual([95, 95, 95, 95]);
 	});
 });

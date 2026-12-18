@@ -3,7 +3,7 @@
 import type { SoundTable } from './realism';
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
-export const SOUNDFONT = '/sounds/tabster-f5694292.sf3';
+export const SOUNDFONT = '/sounds/tabster-8c6f2bd9.sf3';
 
 /** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */
 export const TRIMS: Record<number, number> = {
@@ -16,16 +16,24 @@ export const TRIMS: Record<number, number> = {
 
 /** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */
 export const SOUNDS: SoundTable = {
-	'24': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'25': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
+	'24': {
+		banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] },
+		loudFrom: 72
+	},
+	'25': {
+		banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] },
+		loudFrom: 72
+	},
 	'26': {
 		tails: [6, 6, 3, 3],
 		banks: {
 			plain: [0, 71, 72, 73],
 			palmMute: [80, 81, 82, 83],
 			dead: [90, 91, 92, 93],
+			legato: [110, 111, 112, 113],
 			harmonic: [100]
-		}
+		},
+		loudFrom: 72
 	},
 	'27': {
 		tails: [6, 6, 3, 3],
@@ -33,8 +41,10 @@ export const SOUNDS: SoundTable = {
 			plain: [0, 71, 72, 73],
 			palmMute: [80, 81, 82, 83],
 			dead: [90, 91, 92, 93],
+			legato: [110, 111, 112, 113],
 			harmonic: [100]
-		}
+		},
+		loudFrom: 72
 	},
 	'28': {
 		tails: [6, 6, 3, 3],
@@ -42,24 +52,38 @@ export const SOUNDS: SoundTable = {
 			plain: [0, 71, 72, 73],
 			palmMute: [80, 81, 82, 83],
 			dead: [90, 91, 92, 93],
+			legato: [110, 111, 112, 113],
 			harmonic: [100]
-		}
+		},
+		loudFrom: 72
 	},
 	'29': {
 		tails: [6, 6, 3, 3],
-		banks: { plain: [0, 71, 72, 73], palmMute: [80, 81, 82, 83], dead: [90, 91, 92, 93] }
+		banks: {
+			plain: [0, 71, 72, 73],
+			palmMute: [80, 81, 82, 83],
+			dead: [90, 91, 92, 93],
+			legato: [110, 111, 112, 113]
+		},
+		loudFrom: 72
 	},
 	'30': {
 		tails: [6, 6, 3, 3],
-		banks: { plain: [0, 71, 72, 73], palmMute: [80, 81, 82, 83], dead: [90, 91, 92, 93] }
+		banks: {
+			plain: [0, 71, 72, 73],
+			palmMute: [80, 81, 82, 83],
+			dead: [90, 91, 92, 93],
+			legato: [110, 111, 112, 113]
+		},
+		loudFrom: 72
 	},
-	'31': { banks: { plain: [0], palmMute: [80], dead: [90] } },
-	'32': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'33': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'34': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'35': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'36': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'37': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'38': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } },
-	'39': { banks: { plain: [0], palmMute: [80], dead: [90], harmonic: [100] } }
+	'31': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110] } },
+	'32': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'33': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'34': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'35': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'36': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'37': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'38': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'39': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } }
 };

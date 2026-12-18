@@ -8,6 +8,17 @@
 // makes repeated notes sound like a machine, so a string never plays the same
 // take twice in a row.
 //
+// Strums: written as one moment, a chord's strings are struck one after the
+// other as the pick crosses them, the first the hardest. A chord by itself is
+// struck fast; in a run of chords the hand swings down and up in time and
+// crosses the strings more slowly. A string only ever starts later than
+// written: a note moved earlier would be lost when playback starts or loops
+// at its beat.
+//
+// Strength: no two strokes are equally hard. The first beat of a bar is
+// leaned on, an upstroke is lighter, and each note differs a little from the
+// last.
+//
 // Pure (no DOM, no alphaTab).
 
 import { SPEED_LIMITS } from './state';
@@ -33,6 +44,35 @@ export function chance(...seeds: number[]): number {
  * under a bend, and fades out at its end.
  */
 const SHORT_TAKE_USE = 0.75;
+
+/** A chord as a hand strums it. */
+export interface Chord {
+	/** The tick it is written at. */
+	tick: number;
+	/** The strings struck, as alphaTab numbers them: 1 is the lowest. */
+	strings: readonly number[];
+	/** Seconds to the nearest chord beside it in a run of chords; 0 for a chord struck by itself. */
+	spacing: number;
+	/** An upstroke: from the highest string to the lowest. */
+	up: boolean;
+}
+
+/** Seconds from one string to the next in a chord struck by itself: 8 to 15 ms across six. */
+const STRUCK = { min: 0.0016, max: 0.003 };
+/**
+ * In a run of chords the pick crosses six strings in this share of the hand's
+ * way down and up again (twice the time from chord to chord), in `SLOWEST`
+ * seconds at most.
+ */
+const SWING_SHARE = 0.11;
+const SLOWEST = 0.04;
+const STRINGS = 6;
+/** Decibels each string is softer than the one struck before it. */
+const NEXT_STRING = -0.4;
+/** Decibels the first beat of a bar and an upstroke are louder than written, and how far any note may differ. */
+const DOWNBEAT = 1;
+const UPSTROKE = -1.5;
+const SPREAD = 0.7;
 
 /** The choices made for one track's notes, in the order they play. */
 export class Performer {
@@ -62,5 +102,26 @@ export class Performer {
 		const take = free[Math.floor(chance(this.#track, string, tick) * free.length)];
 		this.#last.set(string, take);
 		return take;
+	}
+
+	/**
+	 * When a string of a chord is struck, in seconds after the chord's first,
+	 * and how hard, in decibels beside it.
+	 */
+	strum(chord: Chord, string: number): { delay: number; gain: number } {
+		const order = [...chord.strings].sort((a, b) => (chord.up ? b - a : a - b));
+		const place = order.indexOf(string);
+		if (place <= 0) return { delay: 0, gain: 0 };
+		const gap =
+			chord.spacing > 0
+				? Math.min(SLOWEST, SWING_SHARE * 2 * chord.spacing) / (STRINGS - 1)
+				: STRUCK.min + chance(this.#track, chord.tick, 1) * (STRUCK.max - STRUCK.min);
+		return { delay: place * gap, gain: place * NEXT_STRING };
+	}
+
+	/** Decibels a note is struck harder than written. */
+	strength(string: number, tick: number, downbeat: boolean, upstroke: boolean): number {
+		const own = (chance(this.#track, string, tick, 2) * 2 - 1) * SPREAD;
+		return (downbeat ? DOWNBEAT : 0) + (upstroke ? UPSTROKE : 0) + own;
 	}
 }

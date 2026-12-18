@@ -196,6 +196,11 @@
 			"ratio": 2.5,
 			"gain": 2,
 			"plain": [29, 30, 31]
+		},
+		"legato": {
+			"attack": 0.008,
+			"cutoff": 6000,
+			"gain": -2.4
 		}
 	}
 }

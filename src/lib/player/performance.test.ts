@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chance, Performer } from './performance';
+import { chance, Performer, type Chord } from './performance';
 
 describe('chance', () => {
 	it('gives the same number from 0 to 1 for the same seeds, every time', () => {
@@ -53,5 +53,68 @@ describe('Performer: takes', () => {
 		const other = new Performer(1);
 		const takes = Array.from({ length: 200 }, (_, i) => other.take(6, i * 240, 0.25, tails));
 		expect(takes).not.toEqual(run(0.25));
+	});
+});
+
+describe('Performer: strums', () => {
+	const six = [1, 2, 3, 4, 5, 6];
+	const chord = (over: Partial<Chord> = {}): Chord => ({
+		tick: 960,
+		strings: six,
+		spacing: 0,
+		up: false,
+		...over
+	});
+	const delays = (of: Chord) => {
+		const performer = new Performer(0);
+		return of.strings.map((string) => performer.strum(of, string).delay);
+	};
+
+	it('strikes a chord by itself from its lowest string in 8 to 15 ms, evenly', () => {
+		for (let tick = 0; tick < 50 * 960; tick += 960) {
+			const times = delays(chord({ tick }));
+			expect(times[0]).toBe(0);
+			expect(times[5]).toBeGreaterThanOrEqual(0.008);
+			expect(times[5]).toBeLessThanOrEqual(0.015);
+			expect(times[3] - times[2]).toBeCloseTo(times[5] / 5, 6);
+		}
+	});
+
+	it('strikes an upstroke from the highest string', () => {
+		const times = delays(chord({ up: true }));
+		expect(times[5]).toBe(0);
+		expect(times.every((time, i) => i === 5 || time > times[i + 1])).toBe(true);
+	});
+
+	it('crosses the strings of a run in 11% of the way down and up, 40 ms at most', () => {
+		// Sixteenths at 120: an eighth of a second apart.
+		expect(delays(chord({ spacing: 0.125 }))[5]).toBeCloseTo(0.0275, 6);
+		expect(delays(chord({ spacing: 0.5 }))[5]).toBeCloseTo(0.04, 6);
+		// Three strings are two fifths of the way across six.
+		expect(delays(chord({ spacing: 0.5, strings: [1, 2, 3] }))[2]).toBeCloseTo(0.016, 6);
+	});
+
+	it('strikes each string a little softer than the one before', () => {
+		const performer = new Performer(0);
+		const gains = six.map((string) => performer.strum(chord(), string).gain);
+		expect(gains[0]).toBe(0);
+		gains.slice(1).forEach((gain, i) => expect(gain).toBeCloseTo(-0.4 * (i + 1), 6));
+	});
+});
+
+describe('Performer: strength', () => {
+	const performer = new Performer(0);
+	const plain = Array.from({ length: 500 }, (_, i) => performer.strength(3, i * 240, false, false));
+
+	it('differs a little from note to note, the same every time', () => {
+		expect(Math.min(...plain)).toBeGreaterThanOrEqual(-0.7);
+		expect(Math.max(...plain)).toBeLessThanOrEqual(0.7);
+		expect(Math.max(...plain) - Math.min(...plain)).toBeGreaterThan(1);
+		expect(new Performer(0).strength(3, 240, false, false)).toBe(plain[1]);
+	});
+
+	it('leans on a bar’s first beat and lightens an upstroke', () => {
+		expect(performer.strength(3, 240, true, false)).toBeCloseTo(plain[1] + 1, 6);
+		expect(performer.strength(3, 240, false, true)).toBeCloseTo(plain[1] - 1.5, 6);
 	});
 });

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
+import { BANKS, LEGATO_SKIP } from '../banks';
 import { effectsOf, installEffects, silentOutput } from './hook';
 import { CEILING } from './limiter';
 
@@ -282,5 +283,46 @@ describe('an electric guitar’s amp', () => {
 		);
 		const doubled = chord.map((value) => value * 2);
 		expect(farthest(louder, doubled)).toBeLessThan(peak(doubled) * 1e-3);
+	});
+});
+
+describe('the legato sounds', () => {
+	it('start past the pick, the others at their sample’s start', () => {
+		const { synthesizer } = exporterOf(ACOUSTIC_DUO, true);
+		const presets = (
+			synthesizer as {
+				presets: {
+					presetNumber: number;
+					bank: number;
+					regions: { offset: number; sampleRate: number }[];
+				}[];
+			}
+		).presets.filter((preset) => preset.presetNumber === 25);
+		const legato = presets.filter((preset) => preset.bank === BANKS.legato);
+		expect(legato).toHaveLength(1);
+		expect(legato[0].regions.length).toBeGreaterThan(0);
+		for (const region of legato[0].regions) {
+			expect(region.offset).toBe(Math.round(LEGATO_SKIP * region.sampleRate));
+		}
+		const others = presets.filter((preset) => preset.bank !== BANKS.legato);
+		expect(others.length).toBeGreaterThan(1);
+		expect(others.every((preset) => preset.regions.every((region) => region.offset === 0))).toBe(
+			true
+		);
+	});
+
+	it('come in duller than a picked note', () => {
+		/** How bright the second note's first 20 ms are. */
+		const brightness = (notes: string) => {
+			const audio = side(
+				rendered(exporterOf(`\\tempo 120\n${GUITAR.replace('30', '25')}${notes}`, true)),
+				0
+			);
+			let sum = 0;
+			for (let i = Math.round(0.505 * SAMPLE_RATE); i < 0.525 * SAMPLE_RATE; i++)
+				sum += (audio[i] - audio[i - 1]) ** 2;
+			return sum;
+		};
+		expect(brightness(':4 5.3{h} 7.3 r r |')).toBeLessThan(brightness(':4 5.3 7.3 r r |') / 4);
 	});
 });

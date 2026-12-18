@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drumTab, midiOf, played, Q, rewrittenMidi } from './testing';
+import { drumTab, midiOf, played, Q } from './testing';
 
 const HAT = 42;
 const sixteenths = drumTab(
@@ -64,7 +64,11 @@ describe('feelDrums', () => {
 		const velocities = () => hits(sixteenths, HAT).map((hat) => hat.velocity);
 		expect(velocities()).toEqual(velocities());
 
-		const guitar = played(rewrittenMidi(30, ':8 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 |'));
-		expect(new Set(guitar.map((note) => note.velocity)).size).toBe(1);
+		const piano = played(
+			midiOf(
+				'\\tempo 120\n\\track "Piano" { instrument 0 }\n\\staff { score }\n:8 C4 C4 C4 C4 C4 C4 C4 C4 |'
+			)
+		);
+		expect(new Set(piano.map((note) => note.velocity)).size).toBe(1);
 	});
 });

@@ -9,8 +9,14 @@
 //   SoundFont holds for their program, in banks of their own
 //   (scripts/sounds/build.ts): the channel switches to the bank just for the
 //   note's start, so the other notes of a chord and the mixer are untouched;
+// - hammered-on, pulled-off and tapped notes and the later notes of a trill
+//   play a sound without the pick's attack, another of those banks;
 // - a note the SoundFont holds several takes of plays the one performance.ts
 //   picks, in the same way: each take is a bank;
+// - a chord's strings start one after the other, as a pick crosses them, and
+//   every note is struck a little harder or softer than the last
+//   (performance.ts): only ever later than written, so that a note still
+//   sounds when playback starts or loops at its beat;
 // - drum hits get a drummer's accents (drum-feel.ts);
 // - notes on clean and acoustic guitars ring until their string plays again,
 //   a rest, or the end of the bar, as a real guitar's do; a note held on by
@@ -26,10 +32,10 @@
 // (synth-export.ts), so it imports alphaTab's core module, as that does.
 
 import * as alphaTab from '@coderline/alphatab/core';
-import { barOf, chainOf, rewriteBends, type TempoAt } from './bends';
+import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
 import { feelDrums } from './drum-feel';
 import { BUS_CONTROLLER } from './effects/voicings';
-import { Performer } from './performance';
+import { Performer, type Chord } from './performance';
 
 type Beat = alphaTab.model.Beat;
 type Note = alphaTab.model.Note;
@@ -37,7 +43,7 @@ type Track = alphaTab.model.Track;
 type MidiEvent = alphaTab.midi.MidiEvent;
 type BarLookup = alphaTab.midi.MasterBarTickLookup;
 
-export type Technique = 'palmMute' | 'dead' | 'harmonic';
+export type Technique = 'palmMute' | 'dead' | 'harmonic' | 'legato';
 
 /** A program's sounds in Tabster's SoundFont beyond its own, in bank 0. */
 export interface ProgramSounds {
@@ -48,6 +54,12 @@ export interface ProgramSounds {
 	 * has. A sound with fewer takes than the program plays its first for the rest.
 	 */
 	readonly banks: Readonly<Partial<Record<'plain' | Technique, readonly number[]>>>;
+	/**
+	 * The velocity from which it plays its louder layer of samples, when it
+	 * has two: a note struck harder or softer than written stays in the layer
+	 * of its written dynamic.
+	 */
+	readonly loudFrom?: number;
 }
 
 /** The sounds of each program that has any (sound-set.ts `SOUNDS`). */
@@ -71,6 +83,8 @@ export function techniqueOf(note: Note): Technique | null {
 	if (note.isDead) return 'dead';
 	if (note.harmonicType !== alphaTab.model.HarmonicType.None) return 'harmonic';
 	if (note.isPalmMute) return 'palmMute';
+	// Sounded by the fretting hand, or by a finger of the other on the fretboard: not picked.
+	if (note.isHammerPullDestination || note.isLeftHandTapped || note.beat.tap) return 'legato';
 	return null;
 }
 
@@ -175,6 +189,8 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	const switches = new Map<number, { bank: number; program: number }>();
 	/** Note-offs moved later, which go before anything else at their new tick. */
 	const moved = new Set<MidiEvent>();
+	/** The trills that have started, by note and pass of its bar: their later notes are not picked. */
+	const trilling = new Set<string>();
 
 	events.forEach((event, index) => {
 		if (event instanceof alphaTab.midi.ProgramChangeEvent) {
@@ -187,23 +203,41 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			const program = programs.get(event.channel) ?? 0;
 			const end = RINGING_PROGRAMS.has(program) ? ringEnd(played) : null;
 			if (end !== null) ring(events, index, end + tickShift, moved);
+			const { note, beat, bar } = played;
+			const performer = performers.get(note.beat.voice.bar.staff.track)!;
+			const off = noteOff(events, index)?.tick ?? event.tick;
+			const trill = `${bar.start}:${note.id}`;
+			const picked = !note.isTrill || !trilling.has(trill);
+			trilling.add(trill);
 			// A track on a bank of its own is left alone.
-			const mine = sounds[program];
-			if (!mine || ((banks.get(event.channel) ?? 0) & 2047) !== 0) return;
-			const { note } = played;
-			const take = mine.tails
-				? performers
-						.get(note.beat.voice.bar.staff.track)!
-						.take(
+			const mine = (banks.get(event.channel) ?? 0) & 2047 ? undefined : sounds[program];
+			if (mine) {
+				const take = mine.tails
+					? performer.take(
 							note.isStringed ? note.string : -event.noteKey,
 							event.tick - tickShift,
-							seconds(event.tick, noteOff(events, index)?.tick ?? event.tick),
+							seconds(event.tick, off),
 							mine.tails
 						)
-				: 0;
-			const takes = mine.banks[techniqueOf(note) ?? 'plain'];
-			const bank = takes?.[take] ?? takes?.[0] ?? 0;
-			if (bank !== 0) switches.set(index, { bank, program });
+					: 0;
+				const takes = mine.banks[techniqueOf(note) ?? (picked ? 'plain' : 'legato')];
+				const bank = takes?.[take] ?? takes?.[0] ?? 0;
+				if (bank !== 0) switches.set(index, { bank, program });
+			}
+			if (!note.isStringed) return;
+			// The hand: last, so that everything above saw the note where it is written.
+			const tick = event.tick - tickShift;
+			const chord = picked
+				? chordOf(played, tick, program, (ticks) => seconds(event.tick, event.tick + ticks))
+				: null;
+			const stroke = chord ? performer.strum(chord, note.string) : { delay: 0, gain: 0 };
+			const gain =
+				stroke.gain + performer.strength(note.string, tick, beat.playbackStart === 0, !!chord?.up);
+			event.noteVelocity = struck(event.noteVelocity, gain, mine?.loudFrom);
+			// Its own bends are written from its beat on: it stays with them.
+			if (stroke.delay === 0 || bendsOf(note) || beat.hasWhammyBar) return;
+			const ticks = Math.round((stroke.delay * tempoAt(event.tick) * QUARTER) / 60);
+			event.tick += Math.min(ticks, Math.floor((off - event.tick) / 2));
 		}
 	});
 
@@ -288,7 +322,9 @@ function find(
 					if (Math.abs(distance) >= Math.max(beat.playbackDuration, 1)) continue;
 					for (const note of beat.notes) {
 						if (Math.abs(distance) >= bestDistance) continue;
-						if (note.calculateRealValue(false, true) !== key) continue;
+						// A trill plays its note and the one it trills with, turn about.
+						const trilled = note.isTrill && note.stringTuning + note.trillFret === key;
+						if (note.calculateRealValue(false, true) !== key && !trilled) continue;
 						best = { note, beat, bar };
 						bestDistance = Math.abs(distance);
 					}
@@ -297,6 +333,77 @@ function find(
 		}
 	}
 	return best;
+}
+
+/** The notes of a beat a pick strikes: those on a string that do not carry on a tied one. */
+const strings = (beat: Beat) =>
+	beat.notes.filter((note) => note.isStringed && !note.isTieDestination);
+
+/**
+ * Whether a beat is a chord a hand strums as it likes: one with no stroke
+ * written out for it (a brush or an arpeggio, which alphaTab plays itself, a
+ * rasgueado, tremolo picking, a trill, a grace beat).
+ */
+function strummed(beat: Beat): boolean {
+	return (
+		!beat.isRest &&
+		beat.graceType === alphaTab.model.GraceType.None &&
+		beat.brushType === alphaTab.model.BrushType.None &&
+		!beat.isTremolo &&
+		!beat.hasRasgueado &&
+		!beat.notes.some((note) => note.isTrill) &&
+		strings(beat).length >= 2
+	);
+}
+
+/** Programs whose chords are plucked together, not strummed: the basses. */
+const PLUCKED = (program: number) => program >= 32 && program <= 39;
+/** The strings from which a chord is one of a strumming hand's, when the chords beside it are too. */
+const STRUMMING = 3;
+/** The ticks between chords up to which the hand comes back up on every other one: eighths. Slower chords are all struck down. */
+const SWUNG = QUARTER / 2;
+
+/**
+ * A note's chord as a hand strums it (performance.ts), if it does. A chord
+ * with others beside it is one of a run: the hand goes down and up in time,
+ * and in eighths or faster strikes down on the count and up between, unless
+ * the tab says how.
+ */
+function chordOf(
+	{ beat }: Played,
+	tick: number,
+	program: number,
+	secondsOf: (ticks: number) => number
+): Chord | null {
+	if (PLUCKED(program) || !strummed(beat)) return null;
+	const struckStrings = strings(beat).map((note) => note.string);
+	const run = (other: Beat | null) =>
+		other && other.voice === beat.voice && strummed(other) && strings(other).length >= STRUMMING;
+	const gaps = [beat.previousBeat, beat.nextBeat]
+		.filter((other) => struckStrings.length >= STRUMMING && run(other))
+		.map((other) => Math.abs(other!.playbackStart - beat.playbackStart))
+		.filter((gap) => gap > 0);
+	const gap = gaps.length > 0 ? Math.min(...gaps) : 0;
+	const { Up, Down } = alphaTab.model.PickStroke;
+	const up =
+		beat.pickStroke === Up ||
+		(beat.pickStroke !== Down &&
+			gap > 0 &&
+			gap <= SWUNG &&
+			Math.round(beat.playbackStart / gap) % 2 === 1);
+	return { tick, strings: struckStrings, spacing: gap > 0 ? secondsOf(gap) : 0, up };
+}
+
+/**
+ * A velocity some decibels louder (alphaTab's synthesizer plays a velocity as
+ * a gain), kept on its side of `loudFrom`: harder or softer, but the same
+ * layer of samples.
+ */
+function struck(velocity: number, decibels: number, loudFrom?: number): number {
+	const moved = Math.round(velocity * 10 ** (decibels / 20));
+	const [min, max] =
+		loudFrom === undefined ? [1, 127] : velocity >= loudFrom ? [loudFrom, 127] : [1, loudFrom - 1];
+	return Math.max(min, Math.min(max, moved));
 }
 
 /**
