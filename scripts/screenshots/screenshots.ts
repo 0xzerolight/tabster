@@ -54,7 +54,7 @@ async function shot(page: Page, name: string, upTo?: Locator) {
 	await page.screenshot({ path: out(name), clip });
 }
 
-test('README screenshots', async ({ page, request, browser }) => {
+test('README screenshots', async ({ page, request }) => {
 	await ok(
 		request.patch('/api/preferences/appearance', { data: { theme: 'dark', accent: 'blue' } })
 	);
@@ -102,16 +102,6 @@ test('README screenshots', async ({ page, request, browser }) => {
 	).toBeVisible();
 	await shot(page, 'player');
 
-	// Choosing the chords view closes the menu (Escape would leave the view too).
-	await page.getByRole('button', { name: 'View', exact: true }).click();
-	await page
-		.getByRole('dialog', { name: 'View' })
-		.getByRole('button', { name: 'Chords view' })
-		.click();
-	await expect(player(page)).toHaveAttribute('data-view', 'chords');
-	await expect(page.getByRole('dialog', { name: 'View' })).toHaveCount(0);
-	await shot(page, 'chords');
-
 	// The editor, its caret on the bend in bar 7.
 	await open(page, id);
 	await page.keyboard.press('e');
@@ -123,14 +113,6 @@ test('README screenshots', async ({ page, request, browser }) => {
 	await shot(page, 'editor');
 	await page.keyboard.press('e');
 	await expect(player(page)).toHaveAttribute('data-editor', 'off');
-
-	// Light theme, tab and sheet music together.
-	await ok(request.patch('/api/preferences/appearance', { data: { theme: 'light' } }));
-	await ok(request.patch(`/api/tabs/${id}/state`, { data: { notation: 'both' } }));
-	await open(page, id);
-	await shot(page, 'player-light');
-	await ok(request.patch('/api/preferences/appearance', { data: { theme: 'dark' } }));
-	await ok(request.patch(`/api/tabs/${id}/state`, { data: { notation: 'tab' } }));
 
 	// Revision 2 plays bar 3 on the G string; the revisions screen compares it.
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(demo);
@@ -157,19 +139,4 @@ test('README screenshots', async ({ page, request, browser }) => {
 	await expect(compare).toHaveAttribute('data-status', 'ready');
 	await expect(compare.locator('.changed')).toHaveCount(2);
 	await shot(page, 'revisions');
-
-	// A phone, upright, at the usual zoom.
-	await ok(request.patch('/api/preferences/player', { data: { zoom: 100 } }));
-	const phone = await browser.newContext({
-		baseURL: test.info().project.use.baseURL,
-		viewport: { width: 390, height: 844 },
-		deviceScaleFactor: 2,
-		isMobile: true,
-		hasTouch: true,
-		serviceWorkers: 'block'
-	});
-	const phonePage = await phone.newPage();
-	await open(phonePage, id);
-	await shot(phonePage, 'phone');
-	await phone.close();
 });

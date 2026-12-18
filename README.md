@@ -24,11 +24,9 @@ Please leave a ⭐ star if Tabster helped you - it helps others find it :).
 
 ### More screens
 
-|     ![Library](.github/screenshots/library.png)      |   ![Editor](.github/screenshots/editor.png)    | ![Revisions](.github/screenshots/revisions.png) |
-| :--------------------------------------------------: | :--------------------------------------------: | :---------------------------------------------: |
-|                       Library                        |                     Editor                     |                    Revisions                    |
-| ![Light theme](.github/screenshots/player-light.png) | ![Chords view](.github/screenshots/chords.png) |     ![Phone](.github/screenshots/phone.png)     |
-|           Light theme, tab and sheet music           |                  Chords view                   |                      Phone                      |
+| ![Library](.github/screenshots/library.png) | ![Editor](.github/screenshots/editor.png) | ![Revisions](.github/screenshots/revisions.png) |
+| :-----------------------------------------: | :---------------------------------------: | :---------------------------------------------: |
+|                   Library                   |                  Editor                   |                    Revisions                    |
 
 ## Installation
 
