@@ -1,6 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
 import { BANKS, LEGATO_SKIP, MAX_TAKES } from '../banks';
@@ -10,6 +10,10 @@ import { voicingOf } from './voicings';
 
 // The effects inside alphaTab's synthesizer, with Tabster's SoundFont: these
 // play through every internal of alphaTab's that hook.ts wraps.
+
+// Each test renders the song through the whole synthesizer: under 2 s here,
+// but a shared CI runner can take three times as long.
+vi.setConfig({ testTimeout: 30_000 });
 
 const SAMPLE_RATE = 44100;
 const soundFont = new Uint8Array(
