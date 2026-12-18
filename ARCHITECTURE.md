@@ -1,0 +1,113 @@
+# Architecture
+
+How Tabster is put together, for contributors. Start with [CONTRIBUTING.md](CONTRIBUTING.md) for setup and the test commands.
+
+## Overview
+
+```
+browser                                      server (one Node process)
+┌───────────────────────────────┐            ┌──────────────────────────────────┐
+│ SvelteKit pages               │  HTTP/JSON │ SvelteKit routes                 │
+│ alphaTab: draw, play, export  │ ◄────────► │  pages, /api/*, /s/* (shares)    │
+│  └ worker: synth + effects    │            │ src/lib/server: library logic    │
+│ service worker: offline copies│            │  ├ tabster.db  (SQLite)          │
+└───────────────────────────────┘            │  ├ blobs/      (files by hash)   │
+                                             │  └ archive/    (removed files)   │
+                                             └──────────────────────────────────┘
+```
+
+One process, one database file and the files beside it, all under the data directory (`TABSTER_DATA_DIR`, `./data` by default). The server stores and serves files; reading, drawing, playing, editing and exporting tabs happen in the browser, through [alphaTab](https://www.alphatab.net/). The server runs alphaTab too, but only to check and describe a file before storing it.
+
+SvelteKit 3 has no `svelte.config.js`: its options live in the `sveltekit({...})` call in `vite.config.ts`, beside the alphaTab Vite plugin and Tabster's own plugin for the synthesizer worker.
+
+## Repository layout
+
+| Path                                 | What lives there                                                                           |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `src/routes/`                        | Pages (`+page.svelte`, `+page.server.ts`) and JSON endpoints (`+server.ts`, under `api/`). |
+| `src/lib/server/`                    | Everything that touches the database or the disk. Never imported from browser code.        |
+| `src/lib/player/`                    | The alphaTab wrapper and everything the player does: notation, cursor, sound, exports.     |
+| `src/lib/editor/`                    | The tab editor: commands, caret, undo, drafts.                                             |
+| `src/lib/components/`                | Svelte components.                                                                         |
+| `src/lib/tuner/`, `src/lib/offline/` | The tuner; the service worker's rules and the offline notice.                              |
+| `src/lib/*.ts`                       | Code shared by browser and server: types, music names, tunings, library URL parameters.    |
+| `src/service-worker/`                | The service worker, with its own tsconfig.                                                 |
+| `src/app.css`                        | Design tokens and base element styles.                                                     |
+| `e2e/`                               | Browser tests and their alphaTex fixtures.                                                 |
+| `scripts/sounds/`                    | The SoundFont build and the listening bench.                                               |
+| `scripts/screenshots/`               | The README's screenshots.                                                                  |
+
+Imports from `src/lib` use the `#lib/...` alias.
+
+## Storage
+
+A **tab** has **revisions**; a revision is one file, stored once under its content hash in `blobs/`. An upload is revision 1, each editor save or restore the next one. Revision numbers are never reused, and deleting a revision never deletes the last one.
+
+| Thing                                                                            | Where                                            |
+| -------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Tabs, revisions, metadata, marks (favourite, learned, difficulty)                | `server/tabs.ts`, `revisions.ts`, `marks.ts`     |
+| One editor draft per tab (a GP7 file)                                            | `server/drafts.ts`                               |
+| Audio attached to a tab: a file (a blob) or a YouTube link, with its sync points | `server/audio.ts`                                |
+| History, playlists, share links                                                  | `server/history.ts`, `playlists.ts`, `shares.ts` |
+| Per-tab player state and the preferences (player, tuner, appearance)             | `server/player-state.ts`, JSON documents         |
+| Files by hash                                                                    | `server/blobs.ts`                                |
+
+- **Uploads are untrusted.** `server/score.ts` stores a file only after alphaTab has parsed it, and reads title, artist, tracks and tunings from the result. Names on disk are hashes, never the uploaded name.
+- **Migrations** are numbered SQL files in `server/migrations/`, run by `server/db.ts` when the library opens. A schema change is a new file.
+- **Archive.** Deleting a tab, a revision or an audio file copies every blob nothing refers to any more into `archive/<Artist - Title (tab N)>/`, inside the same transaction; a failed copy rolls the deletion back. Drafts are not archived. The owner empties the folder by hand.
+- **Player state** is a JSON document per tab and per preference set, so a new remembered field needs no migration: add it with its default and validation rule in `player/state.ts`.
+
+## Server
+
+- **Endpoints** live under `src/routes/api/` and answer JSON; errors are `{ message }`. File endpoints send an ETag (the hash), and audio supports Range requests (`server/http.ts`).
+- **Host and cross-site checks** (`hooks.server.ts`, `server/csrf.ts`) replace SvelteKit's own, which refused every form over plain `http`. A request whose `Host` is not an IP address, `localhost`, a one-label name, a `.local`/`.lan`/`.home.arpa`/`.internal`/`.test` name or `ORIGIN`'s host name gets a 403, so a page using DNS rebinding cannot reach the library.
+- **Folder import** (`server/folder-import.ts`) copies tab files from `TABSTER_IMPORT_DIR` as one in-memory job that the browser polls.
+- **Share links** (`/s/[token]`) open a read-only player for one tab and serve only its file and audio; they use no `/api/` endpoint.
+- **`/healthz`** answers when the server and its database do; the Docker image's health check calls it.
+
+## Player
+
+The player screen is `components/TabPlayerView.svelte`, mounted once per tab. `player/player.svelte.ts` (`TabPlayer`) owns alphaTab's `AlphaTabApi`, created in `onMount` and destroyed on the way out. Keep that instance in a plain field, never in `$state`: Svelte would wrap alphaTab's internals in a deep proxy.
+
+- **Notation.** alphaTab draws staves, numbers and effects. Tabster draws the rest in `NotationOverlay.svelte` from alphaTab's layout (`player/overlay.ts`): rhythm under the tab (`rhythm.ts`), lyrics (`lyrics.ts`), detected chord names (`chord-labels.ts`). `labels.ts` rewrites alphaTab's effect texts, and `notation.ts` holds the view settings, restoring the file's own when exporting. Colours come from the theme (`paper.ts`).
+- **Cursor and loops.** `cursor.ts` replaces alphaTab's cursor (a bar tint and a beat marker); `loop.ts` turns selections into whole-bar loops; `touch.ts` adds long press and double tap on phones.
+- **Keys.** `keys.ts` maps keys to actions, as Songsterr does. The page runs the actions.
+- **Remembered state.** The shown track, speed, pitch and notation are saved per tab, the rest as preferences (`persist.ts`, debounced). Every browser sees the same.
+- **Audio sources.** A tab plays from the synthesizer, from audio inside a Guitar Pro file, or from an attached recording or YouTube video. Recordings run alphaTab in its external-media mode, driven by `media.ts` (`youtube-media.ts` loads the YouTube player on demand); `sync.ts` holds the sync points between bars and the recording, which the owner places in `SyncEditor.svelte`.
+- **Exports.** `export.ts` lists the downloads. Guitar Pro goes through `gp7.ts`. WAV and MP3 render the tab in a worker (`synth-export.worker.ts`), and MP3 is encoded in another (`mp3.worker.ts`, LAME compiled to WebAssembly). MIDI is alphaTab's own.
+- **Chords and auto-switch.** `chords.ts` names the chord under each beat from every pitched track, and `chord-sheet.ts` builds the chords view. `autoswitch.ts` plans which track to show while the chosen one rests.
+
+## Sound
+
+Tabster's SoundFont (`static/sounds/`) is built from free sound banks by `scripts/sounds/build.ts`, following `scripts/sounds/tabster.json`. The same inputs always give the same bytes. The build also writes `player/sound-set.ts`, which lists each program's takes and technique sounds and must match the SoundFont.
+
+Before playback, the MIDI alphaTab generates is rewritten (`api.midiLoad`) so that it sounds played rather than sequenced, the same way every time:
+
+- `bends.ts` joins slides and ties into single notes and plays vibrato at a guitarist's rate.
+- `realism.ts` picks a sample bank for each note: plain, palm mute, dead note, harmonic, or legato (hammer-ons, pull-offs, taps), plus the take, from `banks.ts`. It also lets the acoustic and clean guitars ring until the next note on the same string.
+- `performance.ts` varies takes, strums chords slightly late and sets each note's strength; `drum-feel.ts` accents and varies the drums. All of it is seeded by track, string and position.
+
+alphaTab's synthesizer runs in its own worker. `player/effects/hook.ts` patches it there (installed by a plugin in `vite.config.ts`): each track gets its own bus, electric guitars go through an amp model (`amp.ts`, `voicings.ts`), then a shared room (`reverb.ts`) and a limiter (`limiter.ts`). WAV and MP3 exports run the same chain.
+
+## Editor
+
+The editor edits the loaded score in place; `player.refresh()` then redraws from the first changed bar and reloads the sound.
+
+- **Core** (`editor/`, no DOM): `editor.ts` holds the caret and runs commands (`commands.ts`, `actions.ts`, keys in `keys.ts`). Undo keeps copies of the bars around a change (`snapshot.ts`); whole-score changes (bars, time signature, tempo, repeats, tracks) are steps with apply and revert (`structure.ts`, `tracks.ts`). `clipboard.ts` copies and pastes bars.
+- **Session** (`session.svelte.ts`): opens and closes the editor, autosaves the draft as you edit (`draft.ts`), and saves it as the next revision or discards it.
+- **Limits:** fretted tracks only, on their first staff and first voice. Drums cannot be edited yet.
+
+`editor/compare.ts` powers the revisions screen: it round-trips both revisions through GP7 and lines up their bars to find the changed ones.
+
+## Offline and phones
+
+- **Service worker** (`src/service-worker/index.ts`): caches the app, the pages and data the owner opened, the media, and the SoundFont across versions. Its rules are pure functions in `offline/strategy.ts`; a deletion through the app drops the matching offline copies. Service workers and the microphone need HTTPS or `localhost`; `offline/connection.svelte.ts` says so when they are missing.
+- **Phone layout:** below 640 pixels wide or 500 high, the player and editor switch to a compact layout with a sheet for the other controls.
+
+## Tuner
+
+`tuner/pitch.ts` detects the pitch of microphone frames (YIN). `notes.ts` finds the nearest note or string and smooths the reading, and `settings.ts` holds the modes and tunings, saved as the tuner preferences.
+
+## Tests
+
+Unit tests sit beside the code and run in Node with Vitest. Browser tests (`e2e/`) run Playwright against the production build with a throwaway data directory. Components expose their state as `data-*` attributes on `.player` and named regions and dialogs, so the tests can read them. The commands are in [CONTRIBUTING.md](CONTRIBUTING.md#tests).
