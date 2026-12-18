@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest a new feature or enhancement for Tabster.
+title: '[Feature]: '
+labels:
+  - feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing an idea. Before filing, please skim existing Issues and Discussions
+        in case it has already been raised.
+
+        Tabster is single-user by design, has no AI features, and never fetches tabs from
+        tab sites: requests against those are out of scope (CONTRIBUTING.md -> What Tabster is not).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / use case
+      description: What problem does this solve? What practice or editing workflow would it enable or improve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How would you like this to work? If another tab player does it well, say which and how.
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, references, related projects, anything else.
+    validations:
+      required: false

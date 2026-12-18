@@ -1,0 +1,102 @@
+name: Bug report
+description: Report a bug to help improve Tabster.
+title: '[Bug]: '
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to file a bug report.
+        Please fill in as much detail as you can - it makes the fix faster.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What went wrong? Include what you expected to happen and what actually happened.
+      placeholder: When I do X, Y happens instead of Z.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps that reliably trigger the bug.
+      placeholder: |
+        1. Open a tab.
+        2. Turn on Loop and select bars 3-4.
+        3. Press Play.
+        4. Observe the error.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Tabster version
+      description: |
+        e.g. 1.0.0. Please update to the latest release first to see if that fixes the bug. With Docker: `docker image inspect ghcr.io/0xzerolight/tabster:latest --format '{{ index .Config.Labels "org.opencontainers.image.version" }}'`. From source: the commit (`git rev-parse --short HEAD`).
+      placeholder: 1.0.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Install method
+      description: How do you run Tabster?
+      options:
+        - Docker image (ghcr.io)
+        - Docker, built from source
+        - Node.js, from source
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: e.g. Firefox 146 on Windows 11, Safari on iPhone 16, Chrome on Android.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How you open Tabster
+      options:
+        - http://localhost
+        - Plain http:// on a network address
+        - HTTPS (reverse proxy)
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server log and browser console (optional)
+      description: The server's output around the error (`docker compose logs tabster`), and any errors in the browser's developer console.
+      render: shell
+    validations:
+      required: false
+
+  - type: upload
+    id: tab_file
+    attributes:
+      label: Tab file (optional)
+      description: |
+        If the bug shows with one file, zip it and attach the `.zip` (GitHub does not take `.gp` files) - but only a file you may share: one you wrote yourself, or a public-domain piece. Do not upload tabs copied from tab sites.
+    validations:
+      required: false
+      accept: '.zip,.txt'
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, the file format, the track or instrument involved, anything else that may be relevant.
+    validations:
+      required: false
