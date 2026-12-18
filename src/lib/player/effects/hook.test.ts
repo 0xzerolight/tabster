@@ -6,6 +6,7 @@ import { songExporter, songMidi, type SongExporter } from '../synth-export';
 import { BANKS, LEGATO_SKIP, MAX_TAKES } from '../banks';
 import { effectsOf, installEffects, silentOutput } from './hook';
 import { CEILING } from './limiter';
+import { voicingOf } from './voicings';
 
 // The effects inside alphaTab's synthesizer, with Tabster's SoundFont: these
 // play through every internal of alphaTab's that hook.ts wraps.
@@ -271,6 +272,18 @@ describe('an electric guitar’s amp', () => {
 		};
 		for (let channel = 0; channel < 16; channel++) synthesizer.channelSetMute(channel, true);
 		expect(peak(rendered(exporter))).toBe(0);
+	});
+
+	it('gives way to another amp set for its program, on the sound bench', () => {
+		const through = (program: number) => {
+			const { score, settings } = song(driven(`:2 (${ROOT} ${FIFTH}) r |`));
+			const amp = voicingOf(program, false).amp!;
+			return rendered(
+				songExporter(score, settings, [soundFont], mix, SOUNDS, { dry: true, amps: { 30: amp } })
+			);
+		};
+		expect(farthest(through(30), chord)).toBe(0);
+		expect(farthest(through(27), chord)).toBeGreaterThan(peak(chord) / 10);
 	});
 
 	it('is levelled after it, by the SoundFont’s trim for its program', () => {

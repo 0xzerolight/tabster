@@ -8,6 +8,7 @@
 // would make itself alphaTab's worker and bring alphaTab's own worker chunks.
 
 import * as alphaTab from '@coderline/alphatab/core';
+import type { AmpSettings } from './effects/amp';
 import { effectsOf, installEffects, silentOutput } from './effects/hook';
 import { rewriteMidi, type SoundTable } from './realism';
 
@@ -75,6 +76,8 @@ export interface RenderOptions {
 	dry?: boolean;
 	/** The levels of the programs with an amp (sound-set.ts `TRIMS`), for another SoundFont than the app's. */
 	trims?: Readonly<Record<number, number>>;
+	/** Amps to try in place of some programs' own (effects/hook.ts `amps`), on the sound bench. */
+	amps?: Readonly<Record<number, AmpSettings>>;
 }
 
 /** Seconds rendered after the song's end: the room dying away. */
@@ -92,7 +95,7 @@ export function songExporter(
 	soundFonts: Uint8Array[],
 	mix: SynthMix,
 	sounds: SoundTable | null,
-	{ dry = false, trims }: RenderOptions = {}
+	{ dry = false, trims, amps }: RenderOptions = {}
 ): SongExporter {
 	const { midi, generator } = songMidi(score, settings, sounds);
 	const options = new alphaTab.synth.AudioExportOptions();
@@ -128,6 +131,7 @@ export function songExporter(
 	effects.room = !dry;
 	effects.limiter = !dry;
 	if (trims) effects.trims = trims;
+	if (amps) effects.amps = amps;
 
 	let end = 0;
 	let tail = dry ? 0 : Math.ceil((TAIL * mix.sampleRate) / BLOCK);

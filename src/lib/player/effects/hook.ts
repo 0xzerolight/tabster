@@ -25,7 +25,7 @@
 import type * as AlphaTab from '@coderline/alphatab';
 import { BANKS, LEGATO_SKIP, MAX_TAKES } from '../banks';
 import { TRIMS } from '../sound-set';
-import { Amp } from './amp';
+import { Amp, type AmpSettings } from './amp';
 import { Limiter } from './limiter';
 import { Reverb } from './reverb';
 import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
@@ -150,6 +150,12 @@ export class Effects {
 	 * plays.
 	 */
 	trims: Readonly<Record<number, number>> = TRIMS;
+	/**
+	 * Amps that stand in for the ones of some programs with an amp
+	 * (voicings.ts), by program: for trying one out on the sound bench. Set
+	 * before a note plays.
+	 */
+	amps: Readonly<Record<number, AmpSettings>> = {};
 
 	readonly #sampleRate: number;
 	readonly #reverb: Reverb;
@@ -201,9 +207,11 @@ export class Effects {
 		const key = channel * SOUNDS + sound;
 		let bus = this.#buses.get(key);
 		if (!bus) {
+			const voicing = voicingOf(sound, sound === KIT);
+			const amp = voicing.amp && this.amps[sound];
 			bus = new Bus(
 				channel,
-				voicingOf(sound, sound === KIT),
+				amp ? { ...voicing, amp } : voicing,
 				this.#sampleRate,
 				10 ** ((this.trims[sound] ?? 0) / 20)
 			);

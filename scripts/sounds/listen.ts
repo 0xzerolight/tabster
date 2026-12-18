@@ -215,9 +215,10 @@ export async function render(
 	soundFonts: Uint8Array[],
 	out: string,
 	sounds: SoundTable | null = null,
-	trims: Readonly<Record<number, number>> = TRIMS
+	trims: Readonly<Record<number, number>> = TRIMS,
+	amps?: RenderOptions['amps']
 ): Promise<Rendering> {
-	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, sounds, { trims });
+	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, sounds, { trims, amps });
 	const wav = out.replace(/\.mp3$/, '.wav');
 	writeFileSync(wav, encodeWav(audio.chunks, { sampleRate: SAMPLE_RATE, channels: 2 }));
 	await run('lame', ['--quiet', '-V', '2', wav, out]);
@@ -290,16 +291,17 @@ function candidate(spec: string): Candidate {
 	const files = list.split('+');
 	const soundFonts = files.map((file) => new Uint8Array(readFileSync(file)));
 	const table = files[files.length - 1].replace(/\.sf3$/, '.json');
-	const { sounds, trims } = existsSync(table)
+	const { sounds, trims, amps } = existsSync(table)
 		? (JSON.parse(readFileSync(table, 'utf8')) as {
 				sounds: SoundTable;
 				trims: Record<number, number>;
+				amps?: RenderOptions['amps'];
 			})
 		: { sounds: SOUNDS, trims: TRIMS };
 	return {
 		name,
 		render: (piece, out) =>
-			render(piece, soundFonts, out, flag === 'realism' ? sounds : null, trims)
+			render(piece, soundFonts, out, flag === 'realism' ? sounds : null, trims, amps)
 	};
 }
 
