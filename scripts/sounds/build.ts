@@ -59,7 +59,14 @@ export interface Source {
 	licenceUrl: string;
 	homepage: string;
 	url: string;
-	sha256: string;
+	/** Absent for a `local` source. */
+	sha256?: string;
+	/**
+	 * A folder of the cache that a script fills with what it takes of the
+	 * download, which is too large to fetch whole (egipt.ts): the source's
+	 * files are looked up there.
+	 */
+	local?: string;
 	/**
 	 * The SoundFont inside the downloaded archive; absent when the download is
 	 * the SoundFont, or when the source is an SFZ instrument, whose parts say
@@ -122,7 +129,7 @@ export interface MelodicPart {
 	 * `variants` would make of the programs' own samples. It has at most as
 	 * many takes as each program, and is levelled with it.
 	 */
-	sound?: 'dead';
+	sound?: 'dead' | 'palmMute';
 	/** Decibels louder than recorded. */
 	gain?: number;
 }
@@ -284,6 +291,12 @@ const checked = new Set<string>();
 export async function sourceFile(id: string, inside = SOURCES[id]?.file): Promise<string> {
 	const source = SOURCES[id];
 	if (!source) throw new Error(`Unknown source "${id}"`);
+	if (source.local) {
+		const file = path.join(CACHE, source.local, inside ?? '');
+		if (!inside || !existsSync(file))
+			throw new Error(`${file} is not there: ${source.name} is fetched by a script of its own`);
+		return file;
+	}
 	const downloads = path.join(CACHE, 'downloads');
 	mkdirSync(downloads, { recursive: true });
 	const download = path.join(

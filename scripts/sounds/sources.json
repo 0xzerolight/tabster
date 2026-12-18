@@ -134,5 +134,14 @@
 		"url": "https://github.com/freepats/muldjordkit/releases/download/2020-10-18/MuldjordKit-SF2-20201018.7z",
 		"sha256": "aef4c9e0a96f9a899a7838f65ff07565f6af247bbb4ff31e24dba3331a671a96",
 		"file": "MuldjordKit-SF2-20201018/MuldjordKit 20201018.sf2"
+	},
+	"eg-ipt": {
+		"name": "EG-IPT Dataset (Electric Guitar Instrumental Playing Techniques)",
+		"author": "Marco Fiorini, Nicolas Brochec, Joakim Borg and Riccardo Pasini",
+		"licence": "CC BY 4.0",
+		"licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+		"homepage": "https://doi.org/10.5281/zenodo.15205644",
+		"url": "https://zenodo.org/api/records/15205644/files/EG-IPT.zip/content",
+		"local": "egipt"
 	}
 }

@@ -1,7 +1,7 @@
 // Reads the sample maps of an SFZ instrument as a SoundFont bank, for
 // build.ts: some sources (Karoryfer's) publish no SoundFont. Only what a map
-// says of each region is read: its sample, its keys and its turn in a round
-// robin. The source (sources.json) says which velocities each map answers:
+// says of each region is read: its sample, its keys, its turn in a round
+// robin, and how much louder and sharper it is to play. The source (sources.json) says which velocities each map answers:
 // what an SFZ program does with them (key switches, filters on controllers)
 // has no SoundFont counterpart.
 
@@ -80,7 +80,11 @@ export function regionsOf(text: string): Region[] {
 
 /** A WAV file's first channel and its sample rate: PCM of 16, 24 or 32 bits, or 32-bit float. */
 export function readWav(file: string): { audio: Float32Array; sampleRate: number } {
-	const bytes = readFileSync(file);
+	return parseWav(readFileSync(file), file);
+}
+
+/** The same of a WAV file's bytes; `file` names it in errors. */
+export function parseWav(bytes: Buffer, file: string): { audio: Float32Array; sampleRate: number } {
 	if (bytes.toString('latin1', 0, 4) !== 'RIFF' || bytes.toString('latin1', 8, 12) !== 'WAVE')
 		throw new Error(`${file} is not a WAV file`);
 	let format: { tag: number; channels: number; sampleRate: number; bits: number } | null = null;
@@ -127,6 +131,14 @@ function whole(region: Region, name: string, fallback?: number): number {
 	return Number(value);
 }
 
+/** A number an opcode gives, or 0. */
+function decimal(region: Region, name: string): number {
+	const value = Number(region[name] ?? 0);
+	if (!Number.isFinite(value))
+		throw new Error(`SFZ region of ${region.sample}: ${name}=${region[name]} is not a number`);
+	return value;
+}
+
 /**
  * An SFZ source as a bank of one preset and one instrument, as build.ts reads
  * a SoundFont source: a zone per region, the takes of a key and strength named
@@ -147,6 +159,9 @@ export function loadSfz(root: string, sfz: Sfz): BasicSoundBank {
 					high: whole(region, 'hikey', key),
 					centre: whole(region, 'pitch_keycenter', key < 0 ? low : key),
 					turn: whole(region, 'seq_position', 1),
+					// Decibels louder and cents sharper than recorded.
+					volume: decimal(region, 'volume'),
+					tune: Math.round(decimal(region, 'tune')),
 					order,
 					velocities: map.velocities
 				};
@@ -177,6 +192,10 @@ export function loadSfz(root: string, sfz: Sfz): BasicSoundBank {
 		if (read.has(`${group}:${region.file}`)) continue;
 		read.add(`${group}:${region.file}`);
 		const { audio, sampleRate } = readWav(region.file);
+		if (region.volume !== 0) {
+			const gain = 10 ** (region.volume / 20);
+			for (let i = 0; i < audio.length; i++) audio[i] *= gain;
+		}
 		const turn = (turns.get(group) ?? 0) + 1;
 		turns.set(group, turn);
 		// The keys left out are those up to the next one kept, or to the top.
@@ -190,7 +209,7 @@ export function loadSfz(root: string, sfz: Sfz): BasicSoundBank {
 			`${path.basename(region.file, '.wav').slice(0, 36)} #${String(turn).padStart(2, '0')}`,
 			sampleRate,
 			band ? band[0] : region.centre + shift,
-			0,
+			region.tune,
 			SampleTypes.monoSample,
 			0,
 			audio.length - 1
