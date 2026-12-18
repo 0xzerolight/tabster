@@ -1,0 +1,54 @@
+// Ode to Joy: the theme from the last movement of Beethoven's Symphony No. 9
+// (1824) with Schiller's words (1785), both public domain, arranged by hand for
+// Tabster's README screenshots (make screenshots). Four tracks, sections, words
+// under the first eight bars, and a hammer-on, slide, bend and vibrato for the
+// tab view to draw; the file names no chords, so Detect chords finds them.
+\title "Ode to Joy"
+\artist "Ludwig van Beethoven"
+\album "Symphony No. 9"
+\tempo 112
+
+\track "Lead Guitar" { instrument overdrivenguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+\lyrics "Freu de schö ner Göt ter fun ken Toch ter aus E ly si um Wir be tre ten feu er trun ken Himm li sche dein Hei lig tum"
+\section "Theme"
+:4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 | 1.2 1.2 3.2 0.1 | 0.1{d} :8 3.2 :2 3.2{v} |
+:4 5.2 5.2 6.2 8.2 | 8.2 6.2 5.2{sl} 3.2 | 1.2 1.2 3.2 3.2{b (0 4)} | 3.2{d} :8 1.2 :2 1.2{v} |
+\section "Bridge"
+:4 3.2 3.2 0.1 1.2 | 3.2 :8 0.1{h} 1.1 :4 0.1 1.2 | 3.2 :8 0.1{h} 1.1 :4 0.1 3.2 | 1.2 3.2 :2 0.3{v} |
+\section "Theme"
+:4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 | 1.2 1.2 3.2 0.1 | 3.2{d} :8 1.2 :2 1.2{v} |
+
+\track "Rhythm Guitar" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:4 (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) | :4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) |
+:4 (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) | :4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) |
+:4 (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) | :4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) |
+:4 (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) | :4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) |
+:4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) | :4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) |
+:4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) | :2 (0.4 2.3 1.2 2.1) (3.6 2.5 0.4 0.3 0.2 3.1) |
+:4 (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) | :4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) |
+:4 (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) (3.5 2.4 0.3 1.2 0.1) | :4 (3.6 2.5 0.4 0.3 0.2 3.1) (3.6 2.5 0.4 0.3 0.2 3.1) :2 (3.5 2.4 0.3 1.2 0.1) |
+
+\track "Bass" { instrument electricbassfinger }
+\staff { tabs }
+\tuning (G2 D2 A1 E1)
+:4 3.3 3.3 5.2 3.3 | :4 3.4 3.4 0.2 3.4 | :4 3.3 3.3 5.2 3.3 | :4 3.4 3.4 0.2 3.4 |
+:4 3.3 3.3 5.2 3.3 | :4 3.4 3.4 0.2 3.4 | :4 3.3 3.3 5.2 3.3 | :4 3.4 0.2 3.3 5.2 |
+:4 3.4 0.2 3.3 5.2 | :4 3.4 0.2 3.3 5.2 | :4 3.4 3.4 0.2 3.4 | :2 0.2 3.4 |
+:4 3.3 3.3 5.2 3.3 | :4 3.4 3.4 0.2 3.4 | :4 3.3 3.3 5.2 3.3 | :4 3.4 0.2 :2 3.3 |
+
+\track "Drums" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+:8 (KickHit CrashMediumHit) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed | :8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed |
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed | :8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed |
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed | :8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed |
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed | :8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed :16 SnareHit SnareHit HighTomHit HighTomHit MidTomHit MidTomHit LowFloorTomHit LowFloorTomHit |
+:8 (KickHit CrashMediumHit) RideMiddle (SnareHit RideMiddle) RideMiddle (KickHit RideMiddle) (KickHit RideMiddle) (SnareHit RideMiddle) RideMiddle | :8 (KickHit RideMiddle) RideMiddle (SnareHit RideMiddle) RideMiddle (KickHit RideMiddle) (KickHit RideMiddle) (SnareHit RideMiddle) RideMiddle |
+:8 (KickHit RideMiddle) RideMiddle (SnareHit RideMiddle) RideMiddle (KickHit RideMiddle) (KickHit RideMiddle) (SnareHit RideMiddle) RideMiddle | :8 (KickHit RideMiddle) RideMiddle (SnareHit RideMiddle) RideMiddle :16 SnareHit SnareHit HighTomHit HighTomHit MidTomHit MidTomHit LowFloorTomHit LowFloorTomHit |
+:8 (KickHit CrashMediumHit) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed | :8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed |
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) (KickHit HiHatClosed) (SnareHit HiHatClosed) HiHatClosed | :4 (KickHit CrashMediumHit) :8 SnareHit SnareHit :4 (KickHit SnareHit) (KickHit CrashMediumHit) |

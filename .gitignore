@@ -27,6 +27,7 @@ vite.config.ts.timestamp-*
 test-results/
 playwright-report/
 /.e2e-data/
+/.screenshots-data/
 
 # The owner's tabs and database
 /data/

@@ -1,4 +1,4 @@
-.PHONY: dev check test build e2e ci
+.PHONY: dev check test build e2e ci screenshots
 
 dev:
 	npm run dev
@@ -23,3 +23,8 @@ e2e: build
 
 # The gate.
 ci: check test e2e
+
+# The README's pictures (.github/screenshots/), from the production build.
+screenshots: build
+	npx playwright install chromium
+	npx playwright test -c scripts/screenshots
