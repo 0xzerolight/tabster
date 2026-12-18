@@ -135,12 +135,6 @@ If you want to support the project, please share it with others who may benefit 
 Bug reports and feature requests -> [Issues](https://github.com/0xzerolight/tabster/issues).
 General questions and discussion -> [Discussions](https://github.com/0xzerolight/tabster/discussions).
 
-## Acknowledgements
-
-- **[alphaTab](https://www.alphatab.net/)** by CoderLine - reads, draws and plays the tabs.
-- **Sounds** from GeneralUser GS (S. Christian Collins), FreePats (with Gary Campion's steel-string guitar), Karoryfer Samples (Drogomir Smolken) and MuldjordKit (Lars Muldjord). Sources and licences: [CREDITS.txt](static/sounds/CREDITS.txt).
-- **Fonts**: Bravura (Steinberg) for the notation, Inter (Rasmus Andersson) for the interface.
-
 ## License
 
 GNU Affero General Public License v3.0 or later. See [LICENSE](LICENSE). The sounds keep their own licences, listed in [CREDITS.txt](static/sounds/CREDITS.txt).
