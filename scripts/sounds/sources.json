@@ -143,5 +143,14 @@
 		"homepage": "https://doi.org/10.5281/zenodo.15205644",
 		"url": "https://zenodo.org/api/records/15205644/files/EG-IPT.zip/content",
 		"local": "egipt"
+	},
+	"jester-brutal": {
+		"name": "Jester's Brutal Pack 1.0 (guitar cabinet impulse responses)",
+		"author": "Bastian Karschewski (Jester Dyne Productions)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://www.jester-dyne-productions.com/brutal-ir-pack/",
+		"url": "https://www.jester-dyne-productions.com/content/files/2023/04/JestersBrutalPack_1.0.zip",
+		"sha256": "299dc053f01ebd1e980459adc48f9c6b8a8c7af91917b4f946512eefdbb311ea"
 	}
 }

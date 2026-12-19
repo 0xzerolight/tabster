@@ -26,6 +26,7 @@ import { promisify } from 'node:util';
 import { format, resolveConfig } from 'prettier';
 import { BANKS, MAX_TAKES } from '../../src/lib/player/banks.ts';
 import { SOFT_LAYER, voicingOf } from '../../src/lib/player/effects/voicings.ts';
+import type { RenderOptions } from '../../src/lib/player/synth-export.ts';
 import { renderAudio } from './listen.ts';
 import { loadSfz, type Sfz } from './sfz.ts';
 import {
@@ -1035,11 +1036,16 @@ export const GROOVE = `\\tempo 100
 :8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed |
 :4 (KickHit CrashMediumHit) RideMiddle HighTomHit LowTomHit |`;
 
-/** How loud alphaTab plays an alphaTex probe with a SoundFont, in LUFS. */
-function measure(soundFont: Uint8Array, alphaTex: string, what: string): number {
+/** How loud alphaTab plays an alphaTex probe with a SoundFont, in LUFS: through the amps of voicings.ts, or `amps` in place of some. */
+export function measure(
+	soundFont: Uint8Array,
+	alphaTex: string,
+	what: string,
+	amps?: RenderOptions['amps']
+): number {
 	// The sound alone: a room would add to it, and a limiter hold it down. A
 	// program with an amp as the amp puts it out, not yet turned up or down.
-	const audio = renderAudio(alphaTex, [soundFont], null, { dry: true, trims: {} });
+	const audio = renderAudio(alphaTex, [soundFont], null, { dry: true, trims: {}, amps });
 	if (!Number.isFinite(audio.loudness))
 		throw new Error(`${what} renders as ${audio.loudness} LUFS`);
 	return audio.loudness;
