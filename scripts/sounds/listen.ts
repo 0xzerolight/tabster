@@ -1,7 +1,7 @@
 // Renders tabs through alphaTab's own synthesizer with several SoundFonts, for
 // choosing and tuning Tabster's by ear:
 //
-//   node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] ...
+//   node scripts/sounds/run.js listen <out-dir> [--tabs <dir>] <name>=<file>[+<file>...][:realism] ...
 //
 // Each name is one candidate: its files are loaded in order, later ones
 // replacing the earlier ones' presets. `:realism` plays it as the app does,
@@ -16,6 +16,11 @@
 // `<name>=@<dir>/<stored>` is a column rendered earlier: candidate <stored> of
 // the page in <dir>, copied as it is. That is how a page shows the sounds of
 // before a change beside today's: the code that made them is gone.
+//
+// `--tabs <dir>` plays the tab files of a folder (any format alphaTab reads) in
+// place of the demos: songs of your own, which an ear knows better than a demo.
+// Keep that folder out of the repo, which holds no tabs but its own
+// (.sounds-cache/ is ignored).
 
 import * as alphaTab from '@coderline/alphatab';
 import { execFile } from 'node:child_process';
@@ -58,7 +63,12 @@ export interface Piece {
 	file: string;
 }
 
-export function pieces(): Piece[] {
+export function pieces(tabs?: string): Piece[] {
+	if (tabs !== undefined) {
+		return readdirSync(tabs)
+			.sort()
+			.map((file) => ({ name: path.parse(file).name, file: path.join(tabs, file) }));
+	}
 	const dirs = [path.join(import.meta.dirname, 'demos'), path.join(ROOT, 'e2e/fixtures')];
 	return dirs.flatMap((dir) =>
 		readdirSync(dir)
@@ -94,18 +104,22 @@ export interface Audio {
 }
 
 /**
- * Renders an alphaTex tab with the given SoundFonts, as the browser's
- * synthesizer would play it: with the app's playing realism for a SoundFont
- * with these `sounds`, or as alphaTab makes its MIDI.
+ * Renders a tab (alphaTex, or the bytes of a file in any format alphaTab
+ * reads) with the given SoundFonts, as the browser's synthesizer would play
+ * it: with the app's playing realism for a SoundFont with these `sounds`, or
+ * as alphaTab makes its MIDI.
  */
 export function renderAudio(
-	alphaTex: string,
+	tab: string | Uint8Array,
 	soundFonts: Uint8Array[],
 	sounds: SoundTable | null = null,
 	options: RenderOptions = {}
 ): Audio {
 	const settings = new alphaTab.Settings();
-	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings);
+	const score =
+		typeof tab === 'string'
+			? alphaTab.importer.ScoreLoader.loadAlphaTex(tab, settings)
+			: alphaTab.importer.ScoreLoader.loadScoreFromBytes(tab, settings);
 	const mix = {
 		sampleRate: SAMPLE_RATE,
 		masterVolume: 1,
@@ -218,7 +232,10 @@ export async function render(
 	trims: Readonly<Record<number, number>> = TRIMS,
 	amps?: RenderOptions['amps']
 ): Promise<Rendering> {
-	const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, sounds, { trims, amps });
+	const tab = piece.file.endsWith('.alphatex')
+		? readFileSync(piece.file, 'utf8')
+		: new Uint8Array(readFileSync(piece.file));
+	const audio = renderAudio(tab, soundFonts, sounds, { trims, amps });
 	const wav = out.replace(/\.mp3$/, '.wav');
 	writeFileSync(wav, encodeWav(audio.chunks, { sampleRate: SAMPLE_RATE, channels: 2 }));
 	await run('lame', ['--quiet', '-V', '2', wav, out]);
@@ -305,19 +322,21 @@ function candidate(spec: string): Candidate {
 	};
 }
 
-/** node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] | <name>=@<dir>/<stored> ... */
+/** node scripts/sounds/run.js listen <out-dir> [--tabs <dir>] <name>=<file>[+<file>...][:realism] | <name>=@<dir>/<stored> ... */
 export async function main(args: string[]): Promise<void> {
-	const [out, ...specs] = args;
+	const [out, ...rest] = args;
+	const tabs = rest[0] === '--tabs' ? rest[1] : undefined;
+	const specs = rest[0] === '--tabs' ? rest.slice(2) : rest;
 	if (!out || specs.length === 0) {
 		throw new Error(
-			'usage: node scripts/sounds/run.js listen <out-dir> <name>=<file>[+<file>...][:realism] | <name>=@<dir>/<stored> ...'
+			'usage: node scripts/sounds/run.js listen <out-dir> [--tabs <dir>] <name>=<file>[+<file>...][:realism] | <name>=@<dir>/<stored> ...'
 		);
 	}
 	mkdirSync(out, { recursive: true });
 	const candidates = specs.map(candidate);
 	const stored: Stored = Object.fromEntries(candidates.map((c) => [c.name, {}]));
 	const rows: [Piece, (Rendering | null)[]][] = [];
-	for (const piece of pieces()) {
+	for (const piece of pieces(tabs)) {
 		const renderings: (Rendering | null)[] = [];
 		for (const candidate of candidates) {
 			const rendering = await candidate.render(
