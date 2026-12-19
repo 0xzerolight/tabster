@@ -32,6 +32,7 @@
 // (synth-export.ts), so it imports alphaTab's core module, as that does.
 
 import * as alphaTab from '@coderline/alphatab/core';
+import { AGE_CONTROLLER, HAMMER_ON, LEGATO_AGE, PULL_OFF } from './banks';
 import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
 import { feelDrums } from './drum-feel';
 import { BUS_CONTROLLER } from './effects/voicings';
@@ -67,6 +68,8 @@ export type SoundTable = Readonly<Record<number, ProgramSounds>>;
 
 /** alphaTab's MIDI ticks per quarter note. */
 const QUARTER = 960;
+/** How much softer alphaTab plays a note for each dynamic it is under another, in velocity. */
+const DYNAMIC = 16;
 
 /** Programs whose notes ring on: nylon, steel, jazz and clean electric guitars. */
 export const RINGING_PROGRAMS: ReadonlySet<number> = new Set([24, 25, 26, 27]);
@@ -186,7 +189,7 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	const programs = new Map<number, number>();
 	const banks = new Map<number, number>();
 	/** Bank and program to switch to around a note-on, by its index. */
-	const switches = new Map<number, { bank: number; program: number }>();
+	const switches = new Map<number, { bank: number; program: number; age: number | null }>();
 	/** Note-offs moved later, which go before anything else at their new tick. */
 	const moved = new Set<MidiEvent>();
 	/** The trills that have started, by note and pass of its bar: their later notes are not picked. */
@@ -211,18 +214,27 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			trilling.add(trill);
 			// A track on a bank of its own is left alone.
 			const mine = (banks.get(event.channel) ?? 0) & 2047 ? undefined : sounds[program];
+			/** For a hammered or pulled note with a sound of its own: the seconds its string has rung. */
+			let age: number | null = null;
 			if (mine) {
+				const sound = techniqueOf(note) ?? (picked ? 'plain' : 'legato');
+				const takes = mine.banks[sound];
+				// A tapped note is struck anew, and a trill's later notes follow too fast to tell.
+				const slurred = sound === 'legato' && !!takes && picked && !tapped(note);
+				if (slurred && note.hammerPullOrigin) {
+					const ticks = rungFor(note, note.hammerPullOrigin);
+					age = Math.min(LEGATO_AGE, seconds(event.tick - Math.max(0, ticks), event.tick));
+				}
 				const take = mine.tails
 					? performer.take(
 							note.isStringed ? note.string : -event.noteKey,
 							event.tick - tickShift,
-							seconds(event.tick, off),
+							seconds(event.tick, off) + (age ?? 0),
 							mine.tails
 						)
 					: 0;
-				const takes = mine.banks[techniqueOf(note) ?? (picked ? 'plain' : 'legato')];
 				const bank = takes?.[take] ?? takes?.[0] ?? 0;
-				if (bank !== 0) switches.set(index, { bank, program });
+				if (bank !== 0) switches.set(index, { bank, program, age });
 			}
 			if (!note.isStringed) return;
 			// The hand: last, so that everything above saw the note where it is written.
@@ -233,7 +245,15 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			const stroke = chord ? performer.strum(chord, note.string) : { delay: 0, gain: 0 };
 			const gain =
 				stroke.gain + performer.strength(note.string, tick, beat.playbackStart === 0, !!chord?.up);
-			event.noteVelocity = struck(event.noteVelocity, gain, mine?.loudFrom);
+			if (age === null) {
+				event.noteVelocity = struck(event.noteVelocity, gain, mine?.loudFrom);
+			} else {
+				// alphaTab plays it a dynamic softer; here its place in its sample makes it softer.
+				const written = Math.min(127, event.noteVelocity + DYNAMIC);
+				const pulled = note.realValue < note.hammerPullOrigin!.realValue;
+				const slur = HAMMER_ON + (pulled ? PULL_OFF : 0);
+				event.noteVelocity = struck(written, gain + slur, mine?.loudFrom);
+			}
 			// Its own bends are written from its beat on: it stays with them.
 			if (stroke.delay === 0 || bendsOf(note) || beat.hasWhammyBar) return;
 			const ticks = Math.round((stroke.delay * tempoAt(event.tick) * QUARTER) / 60);
@@ -253,6 +273,17 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 		}
 		const on = event as alphaTab.midi.NoteOnEvent;
 		select(on, change.bank, change.program).forEach(add);
+		if (change.age !== null) {
+			add(
+				new alphaTab.midi.ControlChangeEvent(
+					on.track,
+					on.tick,
+					on.channel,
+					AGE_CONTROLLER as alphaTab.midi.ControllerType,
+					Math.round((change.age / LEGATO_AGE) * 127)
+				)
+			);
+		}
 		add(on);
 		select(on, 0, change.program).forEach(add);
 	});
@@ -392,6 +423,20 @@ function chordOf(
 			gap <= SWUNG &&
 			Math.round(beat.playbackStart / gap) % 2 === 1);
 	return { tick, strings: struckStrings, spacing: gap > 0 ? secondsOf(gap) : 0, up };
+}
+
+/** Whether a finger of either hand sounds a note by tapping it on to the fretboard. */
+const tapped = (note: Note) => note.isLeftHandTapped || note.beat.tap;
+
+/**
+ * The ticks a hammered or pulled note's string has rung when the note sounds:
+ * since the note it comes from was struck, which for a tied one is where its
+ * tie started.
+ */
+function rungFor(note: Note, origin: Note): number {
+	let struck = origin;
+	while (struck.isTieDestination && struck.tieOrigin) struck = struck.tieOrigin;
+	return note.beat.absolutePlaybackStart - struck.beat.absolutePlaybackStart;
 }
 
 /**

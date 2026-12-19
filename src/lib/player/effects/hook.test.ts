@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
-import { BANKS, LEGATO_SKIP, MAX_TAKES } from '../banks';
+import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
 import { effectsOf, installEffects, silentOutput } from './hook';
 import { CEILING } from './limiter';
 import { voicingOf } from './voicings';
@@ -345,6 +345,87 @@ describe('the legato sounds', () => {
 			return sum;
 		};
 		expect(brightness('{h}')).toBeLessThan(brightness('') / 2);
+	});
+});
+
+describe('a hammered or pulled note', () => {
+	const acoustic = GUITAR.replace('30', '25');
+	/** The left side of a one-guitar tab, dry. */
+	const sound = (notes: string) =>
+		side(rendered(exporterOf(`\\tempo 120\n${acoustic}${notes}`, true)), 0);
+	/** The level of a stretch of it, in decibels. */
+	const level = (audio: Float32Array, from: number, to: number) => {
+		let sum = 0;
+		const [first, last] = [Math.round(from * SAMPLE_RATE), Math.round(to * SAMPLE_RATE)];
+		for (let i = first; i < last; i++) sum += audio[i] ** 2;
+		return 10 * Math.log10(sum / (last - first));
+	};
+
+	it('comes in at the level its string has sunk to, not at a fresh note’s', () => {
+		// A hammer-on half a second after the pick, and the string's level just before it.
+		const audio = sound(':4 5.3{h} :2 7.3 r |');
+		const before = level(audio, 0.46, 0.495);
+		const hammered = level(audio, 0.52, 0.56);
+		expect(hammered - before).toBeLessThan(2);
+		expect(hammered - before).toBeGreaterThan(-6);
+		// Picked instead, the second note is well above it.
+		const picked = sound(':4 5.3 :2 7.3 r |');
+		expect(level(picked, 0.52, 0.56) - level(picked, 0.46, 0.495)).toBeGreaterThan(5);
+	});
+
+	it('is softer the longer its string has rung', () => {
+		const soon = sound(':16 5.3{h} :2 7.3 r r |');
+		const late = sound(':4 5.3{h} :2 7.3 r |');
+		expect(level(late, 0.52, 0.72)).toBeLessThan(level(soon, 0.145, 0.345) - 3);
+	});
+
+	it('sounds in every note of a long run, which does not fade away', () => {
+		const run = ':8 5.3{h} 7.3{h} 9.3{h} 7.3{h} 5.3{h} 7.3{h} 9.3{h} 7.3 |';
+		const audio = sound(run);
+		const notes = Array.from({ length: 8 }, (_, i) => level(audio, i / 4 + 0.03, i / 4 + 0.23));
+		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 16);
+		expect(Math.min(...notes.slice(4))).toBeGreaterThan(Math.max(...notes.slice(1, 4)) - 6);
+	});
+
+	it('leaves a trill as loud as it was from first to last', () => {
+		const audio = sound(':1 5.3{tr 7 16} |');
+		const quarters = Array.from({ length: 8 }, (_, i) => level(audio, i / 4, (i + 1) / 4));
+		expect(Math.max(...quarters) - Math.min(...quarters)).toBeLessThan(4);
+	});
+
+	it('starts its voices further into their samples, and the next note’s where they start', () => {
+		const { synthesizer } = exporterOf(ACOUSTIC_DUO, true);
+		const synth = synthesizer as {
+			presets: { presetNumber: number; bank: number }[];
+			_voices: {
+				playingPreset: number;
+				sourceSamplePosition: number;
+				region: { offset: number; sampleRate: number };
+			}[];
+			_channels: { channelList: { presetIndex: number }[] };
+			channelMidiControl: (channel: number, controller: number, value: number) => void;
+			channelNoteOn: (channel: number, key: number, velocity: number) => void;
+		};
+		const preset = synth.presets.findIndex(
+			(candidate) => candidate.presetNumber === 25 && candidate.bank === BANKS.legato
+		);
+		synth._channels.channelList[0].presetIndex = preset;
+		const started = (key: number) => {
+			const before = new Set(synth._voices.filter((voice) => voice.playingPreset === preset));
+			synth.channelNoteOn(0, key, 0.75);
+			return synth._voices.filter((voice) => voice.playingPreset === preset && !before.has(voice));
+		};
+		synth.channelMidiControl(0, AGE_CONTROLLER, 127);
+		const aged = started(62);
+		expect(aged.length).toBeGreaterThan(0);
+		for (const voice of aged) {
+			expect(voice.sourceSamplePosition - voice.region.offset).toBe(
+				Math.round(LEGATO_AGE * voice.region.sampleRate)
+			);
+		}
+		const fresh = started(64);
+		expect(fresh.length).toBeGreaterThan(0);
+		for (const voice of fresh) expect(voice.sourceSamplePosition).toBe(voice.region.offset);
 	});
 });
 

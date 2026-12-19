@@ -3,7 +3,8 @@
 // voices on a bus of its own first, so a track can go through its own chain
 // (voicings.ts), sends the buses to one room (reverb.ts) and limits the sum
 // (limiter.ts). The metronome and the count-in stay as alphaTab plays them.
-// It also starts the SoundFont's legato sounds past the pick (banks.ts).
+// It also starts the SoundFont's legato sounds past the pick, and a hammered
+// or pulled note as far into its sample as its string has rung (banks.ts).
 //
 // An electric guitar's bus goes through an amp (amp.ts). Its voices play into
 // it as the guitar gives them, in mono and at the level of the note alone;
@@ -23,7 +24,7 @@
 // alphaTab it is handed.
 
 import type * as AlphaTab from '@coderline/alphatab';
-import { BANKS, LEGATO_SKIP, MAX_TAKES } from '../banks';
+import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
 import { TRIMS } from '../sound-set';
 import { Amp, type AmpSettings } from './amp';
 import { Limiter } from './limiter';
@@ -56,6 +57,8 @@ interface Voice {
 	/** Which note-on started it, counted by the synthesizer. */
 	playIndex: number;
 	region: Region | null;
+	/** Where it is in its sample, in the sample's frames. */
+	sourceSamplePosition: number;
 	lowPass: { active: boolean; setup: (frequency: number) => void };
 	noteGainDb: number;
 	panFactorLeft: number;
@@ -83,7 +86,8 @@ interface Synth {
 	outSampleRate: number;
 	globalGainDb: number;
 	presets: Preset[] | null;
-	_channels: { channelList: Channel[] } | null;
+	/** `activeChannel`: the channel of the note-on being played. */
+	_channels: { channelList: Channel[]; activeChannel: number } | null;
 	_voices: Voice[];
 	_voicePlayIndex: number;
 	_metronomeChannel: number;
@@ -163,6 +167,8 @@ export class Effects {
 	readonly #buses = new Map<number, Bus>();
 	/** The channel each channel's track gathers on (BUS_CONTROLLER). */
 	readonly #gathers = new Map<number, number>();
+	/** The seconds the string of each channel's next note has rung (AGE_CONTROLLER). */
+	readonly #rung = new Map<number, number>();
 	/** The sound of each of the synthesizer's presets: its program, or KIT. */
 	#presets: Preset[] | null = null;
 	#sounds: number[] = [];
@@ -177,6 +183,18 @@ export class Effects {
 
 	gather(channel: number, on: number): void {
 		this.#gathers.set(channel, on);
+	}
+
+	/** A channel's next note is hammered or pulled on a string that has rung for so many seconds. */
+	rung(channel: number, seconds: number): void {
+		this.#rung.set(channel, seconds);
+	}
+
+	/** The seconds the string of the note a channel now plays has rung: said once, for that note alone. */
+	rungFor(channel: number): number {
+		const seconds = this.#rung.get(channel) ?? 0;
+		this.#rung.delete(channel);
+		return seconds;
 	}
 
 	/** Forgets every sound still ringing: playback goes on elsewhere. */
@@ -343,7 +361,9 @@ function patchSynth(proto: Synth): void {
 	const control = proto.channelMidiControl;
 	proto.channelMidiControl = function (this: Synth, channel, controller, value) {
 		if (controller === BUS_CONTROLLER) effectsOf(this).gather(channel, value);
-		else control.call(this, channel, controller, value);
+		else if (controller === AGE_CONTROLLER) {
+			effectsOf(this).rung(channel, (value / 127) * LEGATO_AGE);
+		} else control.call(this, channel, controller, value);
 	};
 
 	// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
@@ -363,10 +383,36 @@ function patchSynth(proto: Synth): void {
 	const noteOn = proto.noteOn;
 	proto.noteOn = function (this: Synth, preset, key, velocity) {
 		noteOn.call(this, preset, key, velocity);
+		const rung = effectsOf(this).rungFor(this._channels?.activeChannel ?? -1);
 		if (this._voices.length === 0) return;
 		patchVoice(Object.getPrototypeOf(this._voices[0]) as Voice);
 		soften(this, preset, velocity);
+		if (rung > 0 && velocity > 0) older(this, preset, rung);
 	};
+}
+
+/**
+ * Starts the voices a note-on just started as far into their samples as the
+ * note's string has rung (banks.ts `AGE_CONTROLLER`), never past the middle
+ * of a sample: a short one still sounds.
+ */
+function older(synth: Synth, presetIndex: number, seconds: number): void {
+	for (const voice of synth._voices) {
+		const region = voice.region;
+		if (voice.playingPreset !== presetIndex || voice.playIndex !== synth._voicePlayIndex - 1)
+			continue;
+		if (!region) continue;
+		if (typeof voice.sourceSamplePosition !== 'number') {
+			throw new Error(
+				"alphaTab's voices do not say where they are in their sample: Tabster's effects need updating."
+			);
+		}
+		const skipped = Math.min(
+			Math.round(seconds * region.sampleRate),
+			(region.end - region.offset) >> 1
+		);
+		voice.sourceSamplePosition = region.offset + Math.max(0, skipped);
+	}
 }
 
 /** The velocities alphaTab plays forte and mezzo-piano at: what the louder and the softer layer of samples were recorded as. */
@@ -382,7 +428,7 @@ const hertz = (cents: number) => 8.176 * 2 ** (cents / 1200);
  * A SoundFont says this with a modulator, which alphaTab does not read. Not
  * for a sound whose filter moves as it plays (a palm mute): alphaTab sets
  * that one anew for every block; nor for a note the fretting hand sounds,
- * whose sound is duller already (alphaTab plays it a dynamic lower).
+ * whose sound is duller already.
  */
 function soften(synth: Synth, presetIndex: number, velocity: number): void {
 	const preset = synth.presets?.[presetIndex];

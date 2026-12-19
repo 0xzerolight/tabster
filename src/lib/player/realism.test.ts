@@ -1,5 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { AGE_CONTROLLER, LEGATO_AGE } from './banks';
 import { BUS_CONTROLLER } from './effects/voicings';
 import { midiOf, played, Q, rewrittenMidi, SOUNDS, TAKES } from './testing';
 
@@ -230,6 +231,89 @@ describe('rewriteMidi: legato', () => {
 		const slurred = banksOf(notes.slice(1));
 		expect(slurred.every((bank) => bank >= 110 && bank <= 113)).toBe(true);
 		expect(new Set(slurred).size).toBeGreaterThan(1);
+	});
+});
+
+/**
+ * What a tab's MIDI tells the synthesizer of how long strings have rung: the
+ * tick and the seconds of each such message, and whether the very next event
+ * is a note-on of its channel at its tick.
+ */
+function ages(midi: alphaTab.midi.MidiFile) {
+	return midi.events.flatMap((event, i) => {
+		if (!(event instanceof alphaTab.midi.ControlChangeEvent)) return [];
+		if ((event.controller as number) !== AGE_CONTROLLER) return [];
+		const next = midi.events[i + 1];
+		return [
+			{
+				tick: event.tick - midi.tickShift,
+				seconds: Math.round((event.value / 127) * LEGATO_AGE * 100) / 100,
+				beforeItsNote:
+					next instanceof alphaTab.midi.NoteOnEvent &&
+					next.tick === event.tick &&
+					next.channel === event.channel
+			}
+		];
+	});
+}
+
+describe('rewriteMidi: hammer-ons and pull-offs', () => {
+	it('says how long the string has rung, right before each hammered or pulled note', () => {
+		// Eighths at 120 are a quarter of a second, the quarter note half a second.
+		const midi = rewrittenMidi(30, ':8 5.3{h} 7.3{h} 5.3 5.3 :4 7.3{h} 9.3 |');
+		expect(ages(midi)).toEqual([
+			{ tick: Q / 2, seconds: 0.25, beforeItsNote: true },
+			{ tick: Q, seconds: 0.25, beforeItsNote: true },
+			{ tick: 3 * Q, seconds: 0.5, beforeItsNote: true }
+		]);
+	});
+
+	it('counts from where a tied note was struck, and no further back than half a second', () => {
+		const tied = rewrittenMidi(30, ':16 5.3 -.3{h} 7.3 r :4 r r r |');
+		expect(ages(tied).map((age) => age.seconds)).toEqual([0.25]);
+		const long = rewrittenMidi(30, ':2 5.3{h} 7.3 |');
+		expect(ages(long).map((age) => age.seconds)).toEqual([LEGATO_AGE]);
+	});
+
+	it('gives each note of a double stop its own', () => {
+		const midi = rewrittenMidi(30, ':8 (5.3{h} 5.2{h}) (7.3 7.2) r r :2 r |');
+		// The second is struck a moment after the first, as the strings of any chord are.
+		expect(ages(midi).map(({ seconds, beforeItsNote }) => [seconds, beforeItsNote])).toEqual([
+			[0.25, true],
+			[0.25, true]
+		]);
+	});
+
+	it('says nothing of picked, tapped, trilled or muted notes, nor to a sound without legato notes', () => {
+		const tab = ':8 5.3 7.3{lht} 5.3{h} 7.3{tt} 5.3{h} 7.3{pm} r r | :4 5.3{tr 7 16} r r r |';
+		expect(ages(rewrittenMidi(30, tab))).toEqual([]);
+		const bare = { 30: { banks: { plain: [0] } } };
+		expect(ages(rewrittenMidi(30, ':8 5.3{h} 7.3 r r :2 r |', { sounds: bare }))).toEqual([]);
+	});
+
+	it('plays a hammer-on as loud as it is written, a pull-off softer', () => {
+		// alphaTab plays both a dynamic under forte (79); a picked note is within a decibel or two of 95.
+		const plain = played(
+			rewrittenMidi(30, ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |', {
+				sounds: null
+			})
+		);
+		expect(plain.slice(1).every((note) => note.velocity === 79)).toBe(true);
+		const notes = rewritten(30, ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |');
+		const hammered = notes.filter((note) => note.key === 62).map((note) => note.velocity);
+		const pulled = notes
+			.slice(1)
+			.filter((note) => note.key === 60)
+			.map((note) => note.velocity);
+		expect(Math.min(...hammered)).toBeGreaterThan(110);
+		expect(Math.max(...pulled)).toBeLessThan(100);
+		expect(Math.min(...pulled)).toBeGreaterThan(80);
+	});
+
+	it('leaves a tapped note and a trill’s later notes a dynamic softer, as alphaTab plays them', () => {
+		const notes = rewritten(30, ':8 5.3{h} 7.3{tt} r r :2 r |');
+		expect(notes[1].bank).toBe(104);
+		expect(notes[1].velocity).toBeLessThan(90);
 	});
 });
 
