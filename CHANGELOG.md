@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- **Cleaner high notes through distortion.** The distortion sound's valves work at four times the sample rate, which removes the rough, off-pitch edge under notes high on the neck.
+
 ## [1.0.0] - 2026-12-18
 
 First public release. Tabster keeps a library of the owner's own tab files on their server and plays, edits and exports them in any browser, with the practice tools of an online tab player and no accounts. It ships as a Docker image for amd64 and arm64.

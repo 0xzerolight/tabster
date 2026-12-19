@@ -65,6 +65,45 @@ function levelAt(audio: Float64Array, hertz: number): number {
 const peak = (audio: Float64Array) =>
 	audio.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
 
+/** The distortion as it was fitted when its valves worked at twice the sample rate. */
+const FITTED: AmpSettings = {
+	drive: 30,
+	tight: 109,
+	push: 5.3,
+	stages: 3,
+	gain: 20,
+	bias: 0.39,
+	smooth: 17846,
+	power: -7.7,
+	sag: 0.58,
+	lowCut: 60,
+	highCut: 4500,
+	steep: false,
+	bands: [3.9, 9.7, -0.4, -2.8, -7, -4.8, -6.3, -0.7, 1.3, 4.6, 1.5]
+};
+
+/**
+ * How far what an amp adds that belongs to no note is under the note and its
+ * overtones, in decibels, for one tone of a whole number of hertz: over one
+ * second, in which the tone and each overtone fit a whole number of times.
+ */
+function offPitch(settings: AmpSettings, hertz: number): number {
+	const out = through(settings, tones([hertz], 1.2, 0.3)).subarray(Math.round(0.2 * RATE));
+	let total = 0;
+	for (let i = 0; i < RATE; i++) total += out[i] ** 2;
+	let overtones = 0;
+	for (let tone = hertz; tone < RATE / 2; tone += hertz) {
+		let re = 0;
+		let im = 0;
+		for (let i = 0; i < RATE; i++) {
+			re += out[i] * Math.cos((2 * Math.PI * tone * i) / RATE);
+			im += out[i] * Math.sin((2 * Math.PI * tone * i) / RATE);
+		}
+		overtones += (2 * (re * re + im * im)) / RATE;
+	}
+	return 10 * Math.log10(Math.max(total - overtones, 1e-20) / overtones);
+}
+
 describe('Amp', () => {
 	it('passes a quiet guitar through a clean amp as it is, only louder or softer', () => {
 		const quiet = through(CLEAN, tones([440], 0.5, 0.01));
@@ -128,6 +167,44 @@ describe('Amp', () => {
 		const again = audio.slice();
 		amp.run(again, again.length);
 		expect(again).toEqual(first);
+	});
+
+	it('adds next to nothing that belongs to no note, even over a high one through three stages', () => {
+		// The E two octaves above the first string: its overtones reach furthest past the sample rate.
+		expect(offPitch(FITTED, 1319)).toBeLessThan(-60);
+		expect(offPitch(FITTED, 659)).toBeLessThan(-60);
+	});
+
+	it('keeps the tone a three-stage sound had at twice the sample rate', () => {
+		// What that amp put out of this chord, tone by tone, in decibels.
+		const before: [number, number][] = [
+			[55, -32.3],
+			[110, -13.76],
+			[165, -15.77],
+			[220, -13.34],
+			[275, -21.53],
+			[440, -35.22],
+			[550, -29.63],
+			[660, -36.32],
+			[880, -34.11],
+			[1100, -42.91],
+			[1320, -38.84],
+			[1760, -43.14],
+			[2640, -48.41],
+			[3300, -42.63],
+			[3960, -44.15]
+		];
+		const out = through(FITTED, tones([110, 165, 220], 1, 0.3));
+		for (const [hertz, level] of before) {
+			expect(Math.abs(levelAt(out, hertz) - level), `${hertz} Hz`).toBeLessThan(0.5);
+		}
+	});
+
+	it('plays a two-stage sound as it did: its valves still work at twice the sample rate', () => {
+		const out = through({ ...DRIVEN, stages: 2 }, tones([110, 165, 220], 0.5, 0.3));
+		expect(out[1000]).toBeCloseTo(0.17431396625103995, 12);
+		expect(out[5000]).toBeCloseTo(0.20151946377808916, 12);
+		expect(out[20000]).toBeCloseTo(0.06248789796742252, 12);
 	});
 
 	it('plays every fitted sound: none silent, none past full scale by much', () => {

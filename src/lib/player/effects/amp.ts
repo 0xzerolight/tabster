@@ -8,7 +8,11 @@
 // - a gate, which closes on the hiss a quiet guitar would have amplified;
 // - the lows thinned and a band pushed, which decide what the valves bite on;
 // - the valve stages: each a curve (filters.ts) at twice the sample rate, with
-//   the stage's own dulling of the highs after it;
+//   the stage's own dulling of the highs after it. A sound with `CLEANER_FROM`
+//   stages runs them at four times the rate, and takes off what each curve
+//   adds above hearing: some of that has folded back from above the rate, as
+//   tones of no note, and the next stage would mix those down among the
+//   note's own, loud enough to hear over a high one;
 // - the power stage: one more, gentler curve, which gives way a little under
 //   a loud signal (its supply sags);
 // - the speaker cabinet: nothing below its low cut or above its high cut, and
@@ -73,14 +77,19 @@ const SAG_ATTACK = 0.01;
 const SAG_RELEASE = 0.15;
 /** Below this a stage's output holds no sound, only the offset its bias makes. */
 const BLOCK_HERTZ = 40;
+/** The valve stages from which a sound's valves work at four times the sample rate, not twice. */
+const CLEANER_FROM = 3;
+/** Above this nothing is heard: what such a sound's stages leave of each curve's output. */
+const HEARD = 20000;
 
 const gainOf = (decibels: number) => 10 ** (decibels / 20);
 const perSample = (seconds: number, sampleRate: number) =>
 	1 - Math.exp(-1 / (seconds * sampleRate));
 
-/** One valve stage: its curve, then its output without its offset and its highs. */
+/** One valve stage: its curve, then its output without what is above hearing (see the top), its offset and its highs. */
 interface Stage {
 	curve: Curve;
+	heard: Biquad | null;
 	block: OnePole;
 	smooth: OnePole;
 	gain: number;
@@ -91,7 +100,9 @@ export class Amp {
 	readonly #drive: number;
 	readonly #before: Biquad[] = [];
 	readonly #stages: Stage[] = [];
+	/** Twice the sample rate and back, and for four times it, twice that. */
 	readonly #over = new Oversampler();
+	readonly #further: Oversampler | null;
 	readonly #power = new Curve(0);
 	readonly #powerGain: number;
 	readonly #powerBlock: OnePole;
@@ -102,6 +113,7 @@ export class Amp {
 	#gate = 0;
 	#supply = 0;
 	#doubled = new Float64Array(0);
+	#fourfold = new Float64Array(0);
 
 	constructor(sampleRate: number, settings: AmpSettings) {
 		this.#settings = settings;
@@ -109,17 +121,21 @@ export class Amp {
 		this.#before.push(new Biquad().highPass(sampleRate, settings.tight));
 		if (settings.push !== 0)
 			this.#before.push(new Biquad().peak(sampleRate, PUSH_HERTZ, PUSH_Q, settings.push));
+		this.#further = settings.stages >= CLEANER_FROM ? new Oversampler() : null;
+		// The rate the valves work at: what follows a curve is made for it.
+		const rate = (this.#further ? 4 : 2) * sampleRate;
 		for (let i = 0; i < settings.stages; i++) {
 			this.#stages.push({
 				curve: new Curve(settings.bias),
-				block: new OnePole(2 * sampleRate, BLOCK_HERTZ),
-				smooth: new OnePole(2 * sampleRate, settings.smooth),
+				heard: this.#further ? new Biquad().lowPass(rate, HEARD) : null,
+				block: new OnePole(rate, BLOCK_HERTZ),
+				smooth: new OnePole(rate, settings.smooth),
 				// A valve stage turns its signal over, so the bias clips each half in turn.
 				gain: i === 0 ? 1 : -gainOf(settings.gain)
 			});
 		}
 		this.#powerGain = gainOf(settings.power);
-		this.#powerBlock = new OnePole(2 * sampleRate, BLOCK_HERTZ);
+		this.#powerBlock = new OnePole(rate, BLOCK_HERTZ);
 		this.#speaker.push(new Biquad().highPass(sampleRate, settings.lowCut));
 		settings.bands.forEach((decibels, i) => {
 			if (decibels !== 0)
@@ -128,8 +144,8 @@ export class Amp {
 		this.#speaker.push(new Biquad().lowPass(sampleRate, settings.highCut));
 		if (settings.steep) this.#speaker.push(new Biquad().lowPass(sampleRate, settings.highCut));
 		this.#gateRelease = perSample(GATE_RELEASE, sampleRate);
-		this.#sagAttack = perSample(SAG_ATTACK, 2 * sampleRate);
-		this.#sagRelease = perSample(SAG_RELEASE, 2 * sampleRate);
+		this.#sagAttack = perSample(SAG_ATTACK, rate);
+		this.#sagRelease = perSample(SAG_RELEASE, rate);
 	}
 
 	/** Plays `frames` samples of a guitar's signal through the amp, in place. */
@@ -150,24 +166,32 @@ export class Amp {
 		if (this.#doubled.length < 2 * frames) this.#doubled = new Float64Array(2 * frames);
 		const doubled = this.#doubled;
 		this.#over.up(block, doubled, frames);
+		const further = this.#further;
+		if (further && this.#fourfold.length < 4 * frames)
+			this.#fourfold = new Float64Array(4 * frames);
+		const valves = further ? this.#fourfold : doubled;
+		const count = further ? 4 * frames : 2 * frames;
+		if (further) further.up(doubled, valves, 2 * frames);
 		for (const stage of this.#stages) {
-			stage.curve.run(doubled, 2 * frames, stage.gain);
-			stage.block.high(doubled, 2 * frames);
-			stage.smooth.low(doubled, 2 * frames);
+			stage.curve.run(valves, count, stage.gain);
+			stage.heard?.run(valves, count);
+			stage.block.high(valves, count);
+			stage.smooth.low(valves, count);
 		}
 		if (sag > 0) {
 			let supply = this.#supply;
 			const attack = this.#sagAttack;
 			const recover = this.#sagRelease;
-			for (let i = 0; i < 2 * frames; i++) {
-				const level = Math.abs(doubled[i]);
+			for (let i = 0; i < count; i++) {
+				const level = Math.abs(valves[i]);
 				supply += (level > supply ? attack : recover) * (level - supply);
-				doubled[i] /= 1 + sag * supply;
+				valves[i] /= 1 + sag * supply;
 			}
 			this.#supply = supply < 1e-18 ? 0 : supply;
 		}
-		this.#power.run(doubled, 2 * frames, this.#powerGain);
-		this.#powerBlock.high(doubled, 2 * frames);
+		this.#power.run(valves, count, this.#powerGain);
+		this.#powerBlock.high(valves, count);
+		if (further) further.down(valves, doubled, 2 * frames);
 		this.#over.down(doubled, block, frames);
 
 		for (const filter of this.#speaker) filter.run(block, frames);
@@ -178,11 +202,13 @@ export class Amp {
 		this.#gate = 0;
 		this.#supply = 0;
 		this.#over.clear();
+		this.#further?.clear();
 		this.#power.clear();
 		this.#powerBlock.clear();
 		for (const filter of [...this.#before, ...this.#speaker]) filter.clear();
 		for (const stage of this.#stages) {
 			stage.curve.clear();
+			stage.heard?.clear();
 			stage.block.clear();
 			stage.smooth.clear();
 		}
