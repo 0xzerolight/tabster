@@ -5,16 +5,24 @@
 //
 // Each line is one fact with its target; "MISS" marks one that is not met. No
 // ear is involved: these are the faults a listener hears as "synthetic" (late
-// or identical notes, stops that fade, picked hammer-ons, clipping), in
-// numbers. Run by hand after a change to the sounds or the synthesizer.
+// or identical notes, stops that fade, picked hammer-ons, pitch that moves in
+// steps, clipping), in numbers. Where a guitarist's playing was measured
+// (`run.js reference` keeps it), its lower quarter, middle and upper quarter
+// stand beside Tabster's. Run by hand after a change to the sounds or the
+// synthesizer.
 
+import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { BasicSoundBank } from 'spessasynth_core';
+import { BEND_CENTRE, SEMITONE } from '../../src/lib/player/bends.ts';
+import { Amp, type AmpSettings } from '../../src/lib/player/effects/amp.ts';
 import { SOUNDFONT, SOUNDS } from '../../src/lib/player/sound-set.ts';
+import { pitchesAt, Q, rewrittenMidi } from '../../src/lib/player/testing.ts';
 import { voicingOf } from '../../src/lib/player/effects/voicings.ts';
 import { attackStart, GROOVE, loadBank, phrase } from './build.ts';
 import { pieces, renderAudio, type Audio } from './listen.ts';
+import { measured, spread } from './reference.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const SAMPLE_RATE = 44100;
@@ -117,6 +125,87 @@ function apart(audio: Float32Array): number {
 	return decibels(closest / signal);
 }
 
+/** The loudest 20 ms starting within a stretch, as a power. */
+function loudest(audio: Float32Array, from: number, to: number): number {
+	let most = 0;
+	for (let at = from; at <= to; at += 0.005) most = Math.max(most, power(audio, at, at + 0.02));
+	return most;
+}
+
+/**
+ * How far what an amp adds that belongs to no note is under the note and its
+ * overtones, in decibels, for one tone of a whole number of hertz: over one
+ * second, in which the tone and each overtone fit a whole number of times.
+ */
+function offPitch(settings: AmpSettings, hertz: number): number {
+	const audio = new Float64Array(Math.round(1.2 * SAMPLE_RATE));
+	for (let i = 0; i < audio.length; i++) {
+		audio[i] = 0.3 * Math.sin((2 * Math.PI * hertz * i) / SAMPLE_RATE);
+	}
+	new Amp(SAMPLE_RATE, settings).run(audio, audio.length);
+	const out = audio.subarray(Math.round(0.2 * SAMPLE_RATE));
+	let total = 0;
+	for (let i = 0; i < SAMPLE_RATE; i++) total += out[i] ** 2;
+	let overtones = 0;
+	for (let tone = hertz; tone < SAMPLE_RATE / 2; tone += hertz) {
+		let re = 0;
+		let im = 0;
+		for (let i = 0; i < SAMPLE_RATE; i++) {
+			re += out[i] * Math.cos((2 * Math.PI * tone * i) / SAMPLE_RATE);
+			im += out[i] * Math.sin((2 * Math.PI * tone * i) / SAMPLE_RATE);
+		}
+		overtones += (2 * (re * re + im * im)) / SAMPLE_RATE;
+	}
+	return decibels(Math.max(total - overtones, 1e-20) / overtones);
+}
+
+/** Seconds from a tab's start until its one note's pitch first passes a pitch, going either way. */
+function reaches(notes: string, pitch: number): number {
+	const midi = rewrittenMidi(30, notes);
+	const first = pitchesAt(midi, 0)[0];
+	for (let tick = 0; tick < 8 * Q; tick++) {
+		const now = pitchesAt(midi, tick)[0];
+		if (now === undefined) break;
+		if (first < pitch ? now >= pitch : now <= pitch) return tick / (2 * Q);
+	}
+	return NaN;
+}
+
+/** The largest step, in cents, between two of a tab's pitch bends that follow each other at different ticks. */
+function largestStep(notes: string): number {
+	const { NoteBendEvent, PitchBendEvent } = alphaTab.midi;
+	const midi = rewrittenMidi(30, notes);
+	let largest = 0;
+	for (const wheel of [false, true]) {
+		const bends = midi.events
+			.filter((event) => event instanceof (wheel ? PitchBendEvent : NoteBendEvent))
+			.map((event) => {
+				const value = (event as alphaTab.midi.NoteBendEvent).value;
+				return {
+					tick: event.tick,
+					cents: wheel ? ((value - 8192) / 512) * 100 : ((value - BEND_CENTRE) / SEMITONE) * 100
+				};
+			});
+		for (let i = 1; i < bends.length; i++) {
+			if (bends[i].tick === bends[i - 1].tick) continue;
+			largest = Math.max(largest, Math.abs(bends[i].cents - bends[i - 1].cents));
+		}
+	}
+	return largest;
+}
+
+/** A guitarist's measured numbers for one kind of playing, as `reference` keeps them: lower quarter / middle / upper quarter. */
+async function real(
+	technique: Parameters<typeof measured>[0],
+	of: (note: NonNullable<Awaited<ReturnType<typeof measured>>>[number]) => number | undefined,
+	digits: number,
+	kind?: string
+): Promise<string> {
+	const notes = await measured(technique, false);
+	if (!notes) return 'not measured yet';
+	return spread(notes.filter((note) => !kind || note.kind === kind).map(of), digits);
+}
+
 /** When each sample of a program's own sound, of every take, starts its attack (build.ts `attackStart`), in milliseconds. */
 function attacks(bank: BasicSoundBank, program: number): number[] {
 	const banks = SOUNDS[program]?.banks.plain ?? [0];
@@ -209,6 +298,84 @@ export async function main(): Promise<void> {
 		fact(`${name}: a hammer-on's attack`, `${softer.toFixed(1)} dB`, softer <= -3, 'under -3 dB');
 	}
 	console.log();
+
+	// A hammer-on and a pull-off beside the level their string had sunk to just
+	// before, a sixteenth, an eighth and a quarter note after the pick, as
+	// reference.ts measures a guitarist's. Not through an amp that clips.
+	for (const [technique, frets] of [
+		['hammer-on', [5, 7]],
+		['pull-off', [7, 5]]
+	] as const) {
+		const theirs = await real(technique, (note) => note.level, 1);
+		for (const [program, name] of PROGRAMS.filter(
+			([program]) => program < 32 && !voicingOf(program, false).amp?.stages
+		)) {
+			const levels = [16, 8, 4].map((length) => {
+				const after = 2 / length;
+				const audio = play(guitar(program, `:${length} ${frets[0]}.3{h} :2 ${frets[1]}.3 r |`));
+				return decibels(
+					loudest(audio, after, after + 0.06) / power(audio, after - 0.04, after - 0.005)
+				);
+			});
+			fact(
+				`${name}: a ${technique} beside its string`,
+				`${levels.map((level) => level.toFixed(1)).join(' / ')} dB`,
+				levels.every((level) => level >= -6 && level <= 3),
+				`-6 to 3 (a guitarist's ${theirs})`
+			);
+		}
+	}
+	console.log();
+
+	// How pitch moves: in steps too small to hear, and when a hand would move it.
+	for (const [what, notes] of [
+		['a bend', ':4 7.3{be (0 0 15 4)} r r r |'],
+		['a bend and release', ':2 7.3{be (0 0 10 4 20 4 30 0)} r |'],
+		['a whammy dip', ':2 7.3{tbe (0 0 15 -4 30 0)} r |']
+	]) {
+		const step = largestStep(notes);
+		fact(`${what}: largest step`, `${step.toFixed(1)} cents`, step <= 3.05, 'at most 3');
+	}
+	{
+		// From a tenth to nine tenths of the way, as reference.ts times a guitarist's.
+		const slide = ':2 5.3{sl} 7.3 |';
+		const glide = reaches(slide, 61.8) - reaches(slide, 60.2);
+		const theirs = await real('slide', (note) => note.done! - note.start!, 3, 'slide-wholetone');
+		fact(
+			'a whole-tone slide on a half note',
+			`${glide.toFixed(3)} s, from ${reaches(slide, 60.2).toFixed(2)} s`,
+			glide <= 0.08,
+			`at most 0.08 (a guitarist's ${theirs})`
+		);
+		const shake = reaches(':1 7.3{v} |', 62.25);
+		const onset = await real('vibrato', (note) => note.onset, 2, 'vibrato-fast');
+		fact(
+			'a vibrato is half as deep after',
+			`${shake.toFixed(2)} s`,
+			shake >= 0.3 && shake <= 0.45,
+			`0.3 to 0.45 (a guitarist's ${onset})`
+		);
+	}
+	console.log();
+
+	// What the distortion's valves add that belongs to no note (aliasing), under a loud high note.
+	const distortion = voicingOf(30, false).amp;
+	if (distortion) {
+		for (const [note, hertz] of [
+			['E5', 659],
+			['B5', 988],
+			['E6', 1319]
+		] as const) {
+			const under = offPitch(distortion, hertz);
+			fact(
+				`distortion: off pitch at ${note}`,
+				`${under.toFixed(1)} dB`,
+				under <= -50,
+				'under -50 dB'
+			);
+		}
+		console.log();
+	}
 
 	// A note played piano against the same note forte: how much less of it is top end.
 	for (const [program, name] of PROGRAMS.filter(([program]) => voicingOf(program, false).duller)) {

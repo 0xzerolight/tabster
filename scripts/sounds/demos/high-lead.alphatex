@@ -1,0 +1,16 @@
+// Distorted lead above the twelfth fret: bends and a release, slides in and
+// out, legato and shift slides on long notes, runs of hammer-ons and
+// pull-offs and long trills. Written for Tabster's sound bench.
+\title "High lead"
+\tempo 120
+
+\track "Lead Guitar" { instrument distortionguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:4 15.2{be (0 0 15 4)} :8 12.1 15.1 :4 17.1{be (0 0 15 4)} 15.1{v} |
+:16 12.1{h} 15.1{h} 17.1{h} 15.1{h} 12.1 15.2{h} 12.2 14.3 :8 14.3{h} 16.3 :4 17.2{be (0 0 10 4 20 4 30 0)} |
+:2 12.2{sl} :4 15.2 17.2{sib} |
+:2 15.1{ss} :4 19.1{v} 17.1{sod} |
+:16 19.1{h} 17.1{h} 15.1{h} 17.1{h} 19.1{h} 17.1{h} 15.1{h} 17.1 :2 15.2{tr 17 16} |
+:1 14.3{tr 16 32} |
+:2 22.1{be (0 0 15 4)} -.1{vw} |

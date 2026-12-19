@@ -35,7 +35,7 @@ const PEAK = -1;
 type Technique = (typeof TECHNIQUES)[number];
 
 /** A file in the zip: where its bytes are. */
-interface Entry {
+export interface Entry {
 	name: string;
 	method: number;
 	crc: number;
@@ -57,7 +57,7 @@ async function range(from: number, to?: number): Promise<Buffer> {
 }
 
 /** The zip's directory (kept once read): a zip lists its files at its end. */
-async function directory(): Promise<Entry[]> {
+export async function directory(): Promise<Entry[]> {
 	const kept = path.join(OUT, 'directory.json');
 	if (existsSync(kept)) return JSON.parse(readFileSync(kept, 'utf8')) as Entry[];
 	const tail = await range(65536);
@@ -101,14 +101,22 @@ async function directory(): Promise<Entry[]> {
 	return entries;
 }
 
-/** The files of a technique's folder, read from the zip in as few requests as their place in it allows. */
-async function files(
+/**
+ * The recordings under a folder of the set (those `only` picks, by name
+ * without `.wav`), read from the zip in as few requests as their place in it
+ * allows.
+ */
+export async function files(
 	entries: Entry[],
-	technique: Technique
+	folder: string,
+	only: (name: string) => boolean = () => true
 ): Promise<{ name: string; bytes: Buffer }[]> {
 	const wanted = entries
 		.filter(
-			(entry) => entry.name.startsWith(`${FOLDER}/${technique}/`) && entry.name.endsWith('.wav')
+			(entry) =>
+				entry.name.startsWith(`${folder}/`) &&
+				entry.name.endsWith('.wav') &&
+				only(path.basename(entry.name, '.wav'))
 		)
 		.sort((a, b) => a.offset - b.offset);
 	const out: { name: string; bytes: Buffer }[] = [];
@@ -130,14 +138,14 @@ async function files(
 			if (crc32(bytes) !== entry.crc) throw new Error(`${entry.name}: damaged on the way`);
 			out.push({ name: path.basename(entry.name, '.wav'), bytes });
 		}
-		console.log(`  ${technique}: ${last + 1} of ${wanted.length} files`);
+		console.log(`  ${folder}: ${last + 1} of ${wanted.length} files`);
 		first = last + 1;
 	}
 	return out;
 }
 
 /** Half the sample rate: a low-pass under the new rate's top (a windowed sinc), then every second frame. */
-function halved(audio: Float32Array): Float32Array {
+export function halved(audio: Float32Array): Float32Array {
 	const taps = 127;
 	const middle = (taps - 1) / 2;
 	// Passes up to 0.23 of the rate (22 kHz of 96) and is down 80 dB by 0.27 (26 kHz).
@@ -171,7 +179,7 @@ function halved(audio: Float32Array): Float32Array {
 }
 
 /** A 32-bit float mono WAV file. */
-function wav(audio: Float32Array, sampleRate: number): Buffer {
+export function wav(audio: Float32Array, sampleRate: number): Buffer {
 	const bytes = Buffer.alloc(44 + audio.length * 4);
 	bytes.write('RIFF', 0, 'latin1');
 	bytes.writeUInt32LE(36 + audio.length * 4, 4);
@@ -213,7 +221,7 @@ interface Measured {
 }
 
 /** The pitch of a note in hertz, by how well it matches itself moved by one period, and how well that is. */
-function pitch(audio: Float32Array, sampleRate: number): { hertz: number; clear: number } {
+export function pitch(audio: Float32Array, sampleRate: number): { hertz: number; clear: number } {
 	const low = Math.floor(sampleRate / 1400);
 	const high = Math.ceil(sampleRate / 70);
 	const match = new Float64Array(high + 2);
@@ -299,7 +307,7 @@ export async function main(): Promise<void> {
 		}
 		mkdirSync(folder, { recursive: true });
 		const notes: Measured[] = [];
-		for (const { name, bytes } of await files(entries, technique)) {
+		for (const { name, bytes } of await files(entries, `${FOLDER}/${technique}`)) {
 			const { audio, sampleRate } = parseWav(bytes, name);
 			const half = halved(audio);
 			notes.push(measure(name, technique, half, sampleRate / 2));

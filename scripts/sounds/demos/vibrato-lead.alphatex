@@ -1,0 +1,15 @@
+// Overdriven lead: held notes with slight and wide vibrato, a vibrato tied
+// over a bar line, one that starts on the tied note, short notes with vibrato
+// and bends that end in one. Written for Tabster's sound bench.
+\title "Vibrato lead"
+\tempo 90
+
+\track "Lead Guitar" { instrument overdrivenguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:2 7.3{v} 9.3{vw} |
+:1 8.2{v} | :2 -.2 :2 r |
+:2 7.3 -.3{v} |
+:4 5.2{v} 8.2{v} :8 5.1{v} 8.1{v} :4 7.2{vw} |
+:4 7.3{be (0 0 15 4)} :2 -.3{v} :4 r |
+:4 10.2{be (0 0 15 4)} -.2{v} :2 12.2{vw} |
