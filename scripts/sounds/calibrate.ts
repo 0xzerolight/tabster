@@ -18,33 +18,38 @@
 // not come near (6 dB off, where the others are within 4) and which no
 // overdrive sounds like.
 //
+// Only the jazz sound keeps the speaker its recordings imply. FreePats' amp
+// sounds are amp software themselves, and by ear a measured cabinet won over
+// their speakers for the clean, overdriven and distorted sounds, which play
+// through it whatever their valves were fitted with: a Celestion Vintage 30
+// by a Shure SM57, the speaker and microphone of most recorded rock guitars,
+// as Jester's Brutal Pack (CC0) measured them.
+//
 // A sound is searched once for each number of valve stages it may have, which
 // takes minutes each. `search` runs one of those alone and keeps what it finds
 // under .sounds-cache/calibrate/, where a later run without it looks first: so
 // the searches can run side by side. Empty that folder after changing the amp.
 //
-// `rig` tries the speaker of a real amp instead. FreePats' amp sounds are amp
-// software themselves; the EG-IPT dataset (see egipt.ts) recorded each note
-// of a guitar twice at once, straight from the guitar and by microphones at
-// the speaker of a valve amp on its clean channel. The clean sound is fitted
-// to those, and the speaker found is given to the overdriven and distorted
-// sounds as well, whose valves stay as fitted. Above 5 kHz, where a clean
-// guitar holds too little for the recordings to say, the speaker falls as the
-// measured cabinet below does. Nothing is written into the
-// app: each speaker (one per microphone, and a mix of two) becomes a
-// candidate under <out-dir> for the sound bench to play beside the app's
-// (`listen <out> name=<out-dir>/<candidate>.sf3:realism`). One more is a
-// cabinet alone, with the speakers most used for distorted guitars
-// (Celestion Vintage 30): the measured responses of Jester's Brutal Pack
-// (CC0), without an amp's own tone before it.
+// `rig` tries the speakers of a real amp instead, which lost to the cabinet
+// by ear. The EG-IPT dataset (see egipt.ts) recorded each note of a guitar
+// twice at once, straight from the guitar and by microphones at the speaker
+// of a valve amp on its clean channel. The clean sound is fitted to those,
+// and the speaker found is given to the overdriven and distorted sounds as
+// well, whose valves stay as fitted. Above 5 kHz, where a clean guitar holds
+// too little for the recordings to say, the speaker falls as the measured
+// cabinet does. Nothing is written into the app: each speaker (one per
+// microphone, and a mix of two) becomes a candidate under <out-dir> for the
+// sound bench to play beside the app's
+// (`listen <out> name=<out-dir>/<candidate>.sf3:realism`), and the cabinet
+// alone one more.
 //
 // What is compared is not the waveform but what an ear goes by: how much
 // sound each band of the spectrum holds, at the attack and as the note rings
 // on. The takes are each scaled to full level in both sets, so how loud a
 // take comes out says nothing and is left free; how its bands and its ringing
-// compare is what counts. The speaker's response follows from the rest: it is
-// the difference, band by band, between what the valves put out and the
-// recordings.
+// compare is what counts. The speaker a set of recordings implies follows
+// from the rest: it is the difference, band by band, between what the valves
+// put out and the recordings.
 
 import {
 	existsSync,
@@ -605,6 +610,57 @@ const overdriven = (distortion: AmpSettings): AmpSettings => ({
 	tight: 80
 });
 
+// --- A measured cabinet --------------------------------------------------------
+
+/** The sounds that play through the measured cabinet; the overdriven one does too, being made of the distortion's. */
+const THROUGH_CABINET: Sound[] = ['clean', 'distortion'];
+
+/** The pack's measurements of one Vintage 30 by one SM57, as its handbook lists them. */
+const CABINET = ['1_Cookie_Monster', '12_World_Collider', '14_Cathode_Ray_Fleshburn'];
+
+/** How much of each band a measured cabinet lets through, in decibels: the mean power of its impulse response's spectrum there. */
+function responseOf(impulse: Float32Array, rate: number): number[] {
+	let size = 1;
+	while (size < impulse.length) size *= 2;
+	const re = new Float64Array(size);
+	const im = new Float64Array(size);
+	re.set(impulse);
+	transform(re, im);
+	return CENTRES.map((centre) => {
+		const from = Math.max(1, Math.round((centre * 2 ** (-1 / 6) * size) / rate));
+		const to = Math.max(from + 1, Math.round((centre * 2 ** (1 / 6) * size) / rate));
+		let power = 0;
+		for (let bin = from; bin < to; bin++) power += re[bin] ** 2 + im[bin] ** 2;
+		return 10 * Math.log10(power / (to - from) + 1e-20);
+	});
+}
+
+/** The cabinet's response: its measurements' powers averaged, band by band. */
+async function cabinet(): Promise<number[]> {
+	const responses: number[][] = [];
+	for (const name of CABINET) {
+		const file = await sourceFile(
+			'jester-brutal',
+			`Jesters_Brutal_Pack_1.0/Impulses/48kHz/${name}.wav`
+		);
+		const { audio, sampleRate } = parseWav(readFileSync(file), file);
+		responses.push(responseOf(audio, sampleRate));
+	}
+	return together(...responses);
+}
+
+/** Speaker responses heard together, as microphones mixed are: their powers averaged, band by band, each about its own middle. */
+function together(...responses: number[][]): number[] {
+	const centred = responses.map((values) => {
+		const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+		return values.map((value) => value - mean);
+	});
+	return CENTRES.map((_, band) => {
+		const power = centred.reduce((sum, values) => sum + 10 ** (values[band] / 10), 0);
+		return 10 * Math.log10(power / centred.length);
+	});
+}
+
 // --- A real rig ---------------------------------------------------------------
 
 const RIG = path.join(CACHE, 'egipt', 'rig');
@@ -690,52 +746,6 @@ function heardThrough(speaker: Speaker): number[] {
 	});
 	const mean = levels.reduce((sum, level) => sum + level, 0) / levels.length;
 	return levels.map((level) => level - mean);
-}
-
-/** The pack's measurements of one Vintage 30 by one SM57, as its handbook lists them. */
-const CABINET = ['1_Cookie_Monster', '12_World_Collider', '14_Cathode_Ray_Fleshburn'];
-
-/** How much of each band a measured cabinet lets through, in decibels: the mean power of its impulse response's spectrum there. */
-function responseOf(impulse: Float32Array, rate: number): number[] {
-	let size = 1;
-	while (size < impulse.length) size *= 2;
-	const re = new Float64Array(size);
-	const im = new Float64Array(size);
-	re.set(impulse);
-	transform(re, im);
-	return CENTRES.map((centre) => {
-		const from = Math.max(1, Math.round((centre * 2 ** (-1 / 6) * size) / rate));
-		const to = Math.max(from + 1, Math.round((centre * 2 ** (1 / 6) * size) / rate));
-		let power = 0;
-		for (let bin = from; bin < to; bin++) power += re[bin] ** 2 + im[bin] ** 2;
-		return 10 * Math.log10(power / (to - from) + 1e-20);
-	});
-}
-
-/** The cabinet's response: its measurements' powers averaged, band by band. */
-async function cabinet(): Promise<number[]> {
-	const responses: number[][] = [];
-	for (const name of CABINET) {
-		const file = await sourceFile(
-			'jester-brutal',
-			`Jesters_Brutal_Pack_1.0/Impulses/48kHz/${name}.wav`
-		);
-		const { audio, sampleRate } = parseWav(readFileSync(file), file);
-		responses.push(responseOf(audio, sampleRate));
-	}
-	return together(...responses);
-}
-
-/** Speaker responses heard together, as microphones mixed are: their powers averaged, band by band, each about its own middle. */
-function together(...responses: number[][]): number[] {
-	const centred = responses.map((values) => {
-		const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-		return values.map((value) => value - mean);
-	});
-	return CENTRES.map((_, band) => {
-		const power = centred.reduce((sum, values) => sum + 10 ** (values[band] / 10), 0);
-		return 10 * Math.log10(power / centred.length);
-	});
 }
 
 /**
@@ -864,15 +874,21 @@ export async function main(args: string[]): Promise<void> {
 			throw new Error(`no sound "${sound}": ${Object.keys(TARGETS).join(', ')}`);
 		amps[sound] = await fitted(sound, direct);
 	}
+	const { error, ...speaker } = speakerFor(await cabinet());
+	console.log(`cabinet: speaker ${error.toFixed(2)} dB off its bands`);
+	console.log(`  ${JSON.stringify(speaker)}`);
+	for (const sound of THROUGH_CABINET) amps[sound] = { ...amps[sound], ...speaker };
 	amps.overdrive = overdriven(amps.distortion);
 	const source = `// Written by scripts/sounds/calibrate.ts: do not edit.
 
 import type { AmpSettings } from './amp';
 
 /**
- * The amp sounds: each fitted to FreePats' recordings of its electric guitar
- * through an amp, but the overdriven one, which is the distortion's with the
- * gain turned down.
+ * The amp sounds. Their valves are fitted to FreePats' recordings of its
+ * electric guitar through an amp, but the overdriven one's, which are the
+ * distortion's with the gain turned down. The jazz sound's speaker is the one
+ * those recordings imply; the others play through a measured cabinet, a
+ * Celestion Vintage 30 by a Shure SM57 (Jester's Brutal Pack, CC0).
  */
 export const AMPS = ${JSON.stringify({ jazz: amps.jazz, clean: amps.clean, overdrive: amps.overdrive, distortion: amps.distortion })} satisfies Record<string, AmpSettings>;
 `;

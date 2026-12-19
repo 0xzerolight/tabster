@@ -8,10 +8,10 @@ export const SOUNDFONT = '/sounds/tabster-37d4b0ba.sf3';
 /** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */
 export const TRIMS: Record<number, number> = {
 	'26': 5.4,
-	'27': 2.8,
-	'28': 8.6,
-	'29': -4.1,
-	'30': -4.3
+	'27': 4.2,
+	'28': 9.3,
+	'29': -4.8,
+	'30': -5.1
 };
 
 /** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */

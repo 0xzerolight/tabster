@@ -3,9 +3,11 @@
 import type { AmpSettings } from './amp';
 
 /**
- * The amp sounds: each fitted to FreePats' recordings of its electric guitar
- * through an amp, but the overdriven one, which is the distortion's with the
- * gain turned down.
+ * The amp sounds. Their valves are fitted to FreePats' recordings of its
+ * electric guitar through an amp, but the overdriven one's, which are the
+ * distortion's with the gain turned down. The jazz sound's speaker is the one
+ * those recordings imply; the others play through a measured cabinet, a
+ * Celestion Vintage 30 by a Shure SM57 (Jester's Brutal Pack, CC0).
  */
 export const AMPS = {
 	jazz: {
@@ -33,10 +35,10 @@ export const AMPS = {
 		smooth: 8000,
 		power: -12.1,
 		sag: 0,
-		lowCut: 40,
-		highCut: 13000,
-		steep: false,
-		bands: [-1.4, 10.8, 1.8, -1, -2.7, -3.9, -7.9, 1, 0.3, 4, -0.5]
+		lowCut: 160,
+		highCut: 5000,
+		steep: true,
+		bands: [1.5, 7.4, 1, 0.3, -2.2, -2.1, -1.7, -0.2, -0.9, 6.3, -7.2]
 	},
 	overdrive: {
 		drive: 20,
@@ -48,10 +50,10 @@ export const AMPS = {
 		smooth: 17846,
 		power: -7.7,
 		sag: 0.58,
-		lowCut: 60,
-		highCut: 4500,
-		steep: false,
-		bands: [3.9, 9.7, -0.4, -2.8, -7, -4.8, -6.3, -0.7, 1.3, 4.6, 1.5]
+		lowCut: 160,
+		highCut: 5000,
+		steep: true,
+		bands: [1.5, 7.4, 1, 0.3, -2.2, -2.1, -1.7, -0.2, -0.9, 6.3, -7.2]
 	},
 	distortion: {
 		drive: 30,
@@ -63,9 +65,9 @@ export const AMPS = {
 		smooth: 17846,
 		power: -7.7,
 		sag: 0.58,
-		lowCut: 60,
-		highCut: 4500,
-		steep: false,
-		bands: [3.9, 9.7, -0.4, -2.8, -7, -4.8, -6.3, -0.7, 1.3, 4.6, 1.5]
+		lowCut: 160,
+		highCut: 5000,
+		steep: true,
+		bands: [1.5, 7.4, 1, 0.3, -2.2, -2.1, -1.7, -0.2, -0.9, 6.3, -7.2]
 	}
 } satisfies Record<string, AmpSettings>;
