@@ -25,7 +25,7 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112],
 			harmonic: [100]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'25': {
 		tails: [6, 6, 6],
@@ -36,7 +36,7 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112],
 			harmonic: [100]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'26': {
 		tails: [6, 6, 3, 3],
@@ -47,7 +47,7 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112, 113],
 			harmonic: [100]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'27': {
 		tails: [6, 6, 3, 3],
@@ -58,7 +58,7 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112, 113],
 			harmonic: [100]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'28': {
 		tails: [6, 6, 3, 3],
@@ -69,7 +69,7 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112, 113],
 			harmonic: [100]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'29': {
 		tails: [6, 6, 3, 3],
@@ -79,7 +79,7 @@ export const SOUNDS: SoundTable = {
 			palmMute: [80, 81, 82, 83],
 			legato: [110, 111, 112, 113]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'30': {
 		tails: [6, 6, 3, 3],
@@ -89,7 +89,7 @@ export const SOUNDS: SoundTable = {
 			palmMute: [80, 81, 82, 83],
 			legato: [110, 111, 112, 113]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'31': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110] } },
 	'32': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
@@ -102,7 +102,7 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112, 113],
 			harmonic: [100]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'34': {
 		tails: [4, 4, 3, 3],
@@ -113,7 +113,7 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112, 113],
 			harmonic: [100]
 		},
-		loudFrom: 72
+		layers: [72]
 	},
 	'35': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
 	'36': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },

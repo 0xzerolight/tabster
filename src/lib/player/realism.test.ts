@@ -452,6 +452,20 @@ describe('rewriteMidi: strength', () => {
 		expect(new Set(loud.map((note) => note.velocity)).size).toBeGreaterThan(1);
 	});
 
+	it('keeps a note in its layer when the samples have more than two', () => {
+		const four = { 27: { ...TAKES[27], layers: [40, 72, 104] } };
+		const at = (dynamic: string) =>
+			rewritten(
+				27,
+				`:8 ${E_MAJOR}{dy ${dynamic}} ${E_MAJOR} ${E_MAJOR} ${E_MAJOR} r r r r |`,
+				four
+			).map((note) => note.velocity);
+		expect(at('pp').every((velocity) => velocity < 40)).toBe(true);
+		expect(at('mp').every((velocity) => velocity >= 40 && velocity < 72)).toBe(true);
+		expect(at('f').every((velocity) => velocity >= 72 && velocity < 104)).toBe(true);
+		expect(at('fff').every((velocity) => velocity >= 104)).toBe(true);
+	});
+
 	it('leaves a drum kit’s and a piano’s notes to their own rules', () => {
 		const piano = played(
 			midiOf('\\tempo 120\n\\track "Piano" { instrument 0 }\n\\staff { score }\n:4 C4 C4 C4 C4 |')

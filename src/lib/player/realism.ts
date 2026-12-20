@@ -56,11 +56,11 @@ export interface ProgramSounds {
 	 */
 	readonly banks: Readonly<Partial<Record<'plain' | Technique, readonly number[]>>>;
 	/**
-	 * The velocity from which it plays its louder layer of samples, when it
-	 * has two: a note struck harder or softer than written stays in the layer
-	 * of its written dynamic.
+	 * The lowest velocity of each layer of samples above its softest, when it
+	 * has several: a note struck harder or softer than written stays in the
+	 * layer of its written dynamic.
 	 */
-	readonly loudFrom?: number;
+	readonly layers?: readonly number[];
 }
 
 /** The sounds of each program that has any (sound-set.ts `SOUNDS`). */
@@ -246,13 +246,13 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			const gain =
 				stroke.gain + performer.strength(note.string, tick, beat.playbackStart === 0, !!chord?.up);
 			if (age === null) {
-				event.noteVelocity = struck(event.noteVelocity, gain, mine?.loudFrom);
+				event.noteVelocity = struck(event.noteVelocity, gain, mine?.layers);
 			} else {
 				// alphaTab plays it a dynamic softer; here its place in its sample makes it softer.
 				const written = Math.min(127, event.noteVelocity + DYNAMIC);
 				const pulled = note.realValue < note.hammerPullOrigin!.realValue;
 				const slur = HAMMER_ON + (pulled ? PULL_OFF : 0);
-				event.noteVelocity = struck(written, gain + slur, mine?.loudFrom);
+				event.noteVelocity = struck(written, gain + slur, mine?.layers);
 			}
 			// Its own bends are written from its beat on: it stays with them.
 			if (stroke.delay === 0 || bendsOf(note) || beat.hasWhammyBar) return;
@@ -441,13 +441,13 @@ function rungFor(note: Note, origin: Note): number {
 
 /**
  * A velocity some decibels louder (alphaTab's synthesizer plays a velocity as
- * a gain), kept on its side of `loudFrom`: harder or softer, but the same
- * layer of samples.
+ * a gain), kept within the layer of samples it is in (`layers`, the lowest
+ * velocity of each above the softest): harder or softer, but the same layer.
  */
-function struck(velocity: number, decibels: number, loudFrom?: number): number {
+function struck(velocity: number, decibels: number, layers: readonly number[] = []): number {
 	const moved = Math.round(velocity * 10 ** (decibels / 20));
-	const [min, max] =
-		loudFrom === undefined ? [1, 127] : velocity >= loudFrom ? [loudFrom, 127] : [1, loudFrom - 1];
+	const min = layers.findLast((from) => from <= velocity) ?? 1;
+	const max = (layers.find((from) => from > velocity) ?? 128) - 1;
 	return Math.max(min, Math.min(max, moved));
 }
 

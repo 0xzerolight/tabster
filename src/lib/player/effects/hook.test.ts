@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
 import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
-import { effectsOf, installEffects, silentOutput } from './hook';
+import { effectsOf, installEffects, recordedAt, silentOutput } from './hook';
 import { CEILING } from './limiter';
 import { voicingOf } from './voicings';
 
@@ -453,5 +453,12 @@ describe('a softer note of an acoustic guitar', () => {
 
 	it('is as bright as the sample at forte and above', () => {
 		expect(brightness(24, 'fff')).toBeCloseTo(brightness(24, 'f'), 6);
+	});
+	it('counts each layer of samples as recorded at the loudest dynamic within it, forte at most', () => {
+		// Two layers split at 72: mezzo-piano and forte.
+		expect([71, 127].map(recordedAt)).toEqual([63, 95]);
+		// Four, split at 40, 72 and 104.
+		expect([39, 71, 103, 127].map(recordedAt)).toEqual([31, 63, 95, 95]);
+		expect(recordedAt(10)).toBe(15);
 	});
 });

@@ -415,9 +415,22 @@ function older(synth: Synth, presetIndex: number, seconds: number): void {
 	}
 }
 
-/** The velocities alphaTab plays forte and mezzo-piano at: what the louder and the softer layer of samples were recorded as. */
+/** The velocity alphaTab plays forte at, the loudest a layer of samples counts as recorded at, */
 const FORTE_VELOCITY = 95;
-const MEZZO_PIANO_VELOCITY = 63;
+/** and the velocities of its dynamics: the softest, and the step from one to the next. */
+const SOFTEST_VELOCITY = 15;
+const DYNAMIC_STEP = 16;
+
+/**
+ * The velocity a layer of samples that answers velocities up to `hiVel` was
+ * recorded at: the loudest dynamic alphaTab plays within it, forte at most.
+ * Of two layers split between mezzo-piano and mezzo-forte, the louder is
+ * forte and the softer mezzo-piano.
+ */
+export function recordedAt(hiVel: number): number {
+	const steps = Math.floor((hiVel - SOFTEST_VELOCITY) / DYNAMIC_STEP);
+	return Math.min(FORTE_VELOCITY, SOFTEST_VELOCITY + Math.max(0, steps) * DYNAMIC_STEP);
+}
 /** A frequency in the cents a SoundFont counts filter cutoffs in, and back. */
 const cents = (hertz: number) => 1200 * Math.log2(hertz / 8.176);
 const hertz = (cents: number) => 8.176 * 2 ** (cents / 1200);
@@ -447,7 +460,7 @@ function soften(synth: Synth, presetIndex: number, velocity: number): void {
 		if (voice.playingPreset !== presetIndex || voice.playIndex !== synth._voicePlayIndex - 1)
 			continue;
 		if (!region || region.modEnvToFilterFc !== 0 || region.modLfoToFilterFc !== 0) continue;
-		const recorded = region.hiVel >= FORTE_VELOCITY ? FORTE_VELOCITY : MEZZO_PIANO_VELOCITY;
+		const recorded = recordedAt(region.hiVel);
 		if (played >= recorded) continue;
 		const cutoff =
 			Math.min(region.initialFilterFc, cents(duller.top)) - duller.cents * (recorded - played);

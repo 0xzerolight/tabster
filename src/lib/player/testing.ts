@@ -29,7 +29,7 @@ export const TAKES: SoundTable = {
 			harmonic: [100],
 			legato: [110, 111, 112, 113]
 		},
-		loudFrom: 72
+		layers: [72]
 	}
 };
 

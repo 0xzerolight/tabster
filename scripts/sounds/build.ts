@@ -103,6 +103,13 @@ export interface MelodicPart {
 	takes?: number[];
 	/** Velocity layers kept, spread from the softest to the loudest. */
 	layers: number;
+	/**
+	 * The lowest velocity of each layer above the softest; needed for more than
+	 * two layers, the recipe's `loudFrom` for two. Each should fall between two
+	 * of alphaTab's dynamics (15, 31, 47 … 127), so that a note's layer follows
+	 * its written dynamic.
+	 */
+	starts?: number[];
 	/** Seconds a note takes to die away once it ends. */
 	release: number;
 	/**
@@ -223,8 +230,8 @@ export interface ProgramSounds {
 	tails?: number[];
 	/** The bank of each take, of the plain sound and of each technique sound. */
 	banks: Partial<Record<keyof typeof BANKS, number[]>>;
-	/** The velocity from which it plays its louder layer, when it has two. */
-	loudFrom?: number;
+	/** The lowest velocity of each layer of samples above its softest, when it has several. */
+	layers?: number[];
 }
 
 export interface Recipe {
@@ -527,10 +534,11 @@ function spread<V extends { center: number }>(voices: V[], count: number): V[] {
  * softest to the loudest, and shares the velocities out between them. Samples
  * that answer the same stretch of velocities turn about are takes of one
  * layer (the same note recorded again): the layer plays its `take`-th, by
- * name. A boundary stays where the source put it; between two layers it is
- * `loudFrom`, when given.
+ * name. The layers start at `starts` (each one's lowest velocity, above the
+ * softest) when as many are kept as that says; else a boundary stays where
+ * the source put it.
  */
-function keepLayers(voices: Voice[], count: number, take: number, loudFrom?: number): Layer[] {
+function keepLayers(voices: Voice[], count: number, take: number, starts: number[]): Layer[] {
 	const groups: Voice[][] = [];
 	for (const voice of voices) {
 		const group = groups[groups.length - 1];
@@ -549,15 +557,28 @@ function keepLayers(voices: Voice[], count: number, take: number, loudFrom?: num
 		};
 	});
 	const kept = spread(layers, count);
-	const boundary = (a: (typeof kept)[number], b: (typeof kept)[number]) => {
-		if (kept.length === 2 && loudFrom !== undefined) return loudFrom - 1;
+	/** The highest velocity of the `i`-th layer kept, which has one above it. */
+	const boundary = (i: number) => {
+		if (kept.length === starts.length + 1) return starts[i] - 1;
+		const [a, b] = [kept[i], kept[i + 1]];
 		return a.max < b.min ? a.max : Math.floor((a.center + b.center) / 2);
 	};
 	return kept.map((layer, i) => ({
 		zone: layer.zone,
-		min: i > 0 ? boundary(kept[i - 1], layer) + 1 : 0,
-		max: i + 1 < kept.length ? boundary(layer, kept[i + 1]) : 127
+		min: i > 0 ? boundary(i - 1) + 1 : 0,
+		max: i + 1 < kept.length ? boundary(i) : 127
 	}));
+}
+
+/** The lowest velocity of each of a part's layers above its softest (`MelodicPart.starts`). */
+function startsOf(part: MelodicPart, loudFrom: number): number[] {
+	if (part.starts) {
+		if (part.starts.length !== part.layers - 1)
+			throw new Error(`${part.name} has ${part.layers} layers and ${part.starts.length} starts`);
+		return part.starts;
+	}
+	if (part.layers > 2) throw new Error(`${part.name} has ${part.layers} layers and no starts`);
+	return part.layers === 2 ? [loudFrom] : [];
 }
 
 /**
@@ -808,6 +829,7 @@ function melodicPart(
 	muting?: Muting
 ) {
 	const source = sourceZones(from);
+	const starts = startsOf(part, loudFrom);
 	const tails = [part.tail, ...(part.takes ?? [])];
 	if (tails.length > MAX_TAKES) throw new Error(`${part.name} has more than ${MAX_TAKES} takes`);
 	if (part.borrowed && tails.length > 3)
@@ -830,7 +852,7 @@ function melodicPart(
 			maker,
 			take === 0 ? part.name : `${part.name.slice(0, 17)} t${take + 1}`,
 			source,
-			(zones) => keepLayers(voicesOf(zones), part.layers, part.borrowed ? 0 : take, loudFrom),
+			(zones) => keepLayers(voicesOf(zones), part.layers, part.borrowed ? 0 : take, starts),
 			() => tail,
 			(zone) => {
 				if (!lent) return [{ min: zone.keyRange.min, max: zone.keyRange.max }];
@@ -854,8 +876,8 @@ function melodicPart(
 			if (zone.keyRange.max === highest)
 				zone.keyRange = { min: zone.keyRange.min, max: Math.max(highest, part.keys[1]) };
 			zone.setGenerator(G.releaseVolEnv, null);
-			// Both layers are stored at full level: an amp must get the soft one lower.
-			if (part.direct && zone.velRange.max < loudFrom)
+			// Every layer is stored at full level: an amp must get those under the loudest lower.
+			if (part.direct && starts.length > 0 && zone.velRange.max < starts[starts.length - 1])
 				zone.setGenerator(G.initialAttenuation, Math.round(-SOFT_LAYER * 10 * 0.4), false);
 			if (part.gain)
 				zone.setGenerator(
@@ -1191,11 +1213,12 @@ export async function build(recipe: Recipe): Promise<{
 	const sounds: Record<number, ProgramSounds> = {};
 	for (const part of own) {
 		const tails = [part.tail, ...(part.takes ?? [])];
+		const starts = startsOf(part, recipe.loudFrom);
 		for (const program of part.programs) {
 			sounds[program] = {
 				...(part.takes ? { tails } : {}),
 				banks: { plain: tails.map((_, take) => bankOf('plain', take)) },
-				...(part.layers === 2 ? { loudFrom: recipe.loudFrom } : {})
+				...(starts.length > 0 ? { layers: starts } : {})
 			};
 		}
 	}
