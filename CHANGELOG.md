@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **The sustain pedal plays.** Notes of a track with pedal marks ring on while the pedal is down, to where it is lifted or their key is struck again.
+- **Effects for the instruments beyond guitars.** Organs play through a rotating speaker, electric pianos, pads and synthesizer strings through a chorus, and strings, choirs, pads and the church organ ring in a hall. A WAV or MP3 lasts until the hall has died away.
 
 ### Changed
 

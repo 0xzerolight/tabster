@@ -83,8 +83,11 @@ export interface RenderOptions {
 	amps?: Readonly<Record<number, AmpSettings>>;
 }
 
-/** Seconds rendered after the song's end: the room dying away. */
+/** Seconds rendered after the song's end: the room dying away, */
 const TAIL = 1;
+/** and as many more at most, for as long as the hall is still heard: louder than this, as a gain. */
+const HALL_TAIL = 3;
+const HEARD = 10 ** (-70 / 20);
 /** Frames alphaTab's synthesizer makes at a time. */
 const BLOCK = 64;
 
@@ -138,6 +141,8 @@ export function songExporter(
 
 	let end = 0;
 	let tail = dry ? 0 : Math.ceil((TAIL * mix.sampleRate) / BLOCK);
+	let more = dry ? 0 : Math.ceil((HALL_TAIL * mix.sampleRate) / BLOCK);
+	let heard = true;
 	return {
 		synthesizer,
 		render(milliseconds) {
@@ -146,15 +151,17 @@ export function songExporter(
 				end = chunk.endTime;
 				return chunk;
 			}
-			if (tail === 0) return undefined;
+			if (tail === 0 && (more === 0 || !heard)) return undefined;
 			// The song is over and alphaTab has stopped its voices: what the effects still hold.
 			const asked = Math.ceil(((milliseconds / 1000) * mix.sampleRate) / BLOCK);
-			const blocks = Math.max(1, Math.min(tail, asked));
-			tail -= blocks;
+			const blocks = Math.max(1, Math.min(tail > 0 ? tail : more, asked));
+			if (tail > 0) tail -= blocks;
+			else more -= blocks;
 			const samples = new Float32Array(blocks * BLOCK * 2);
 			for (let at = 0; at < samples.length; at += BLOCK * 2) {
 				synthesizer.synthesize(samples, at, BLOCK);
 			}
+			heard = samples.some((sample) => Math.abs(sample) > HEARD);
 			return { samples, currentTime: end, endTime: end };
 		}
 	};

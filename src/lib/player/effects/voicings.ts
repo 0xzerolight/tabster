@@ -1,6 +1,9 @@
 // What each instrument's sound goes through on its way to the mix.
 
+import { familyOf, type Family } from '../families';
 import type { AmpSettings } from './amp';
+import type { ChorusSettings } from './chorus';
+import { ROTARY, type RotarySettings } from './rotary';
 import { AMPS } from './voicing-data';
 
 /**
@@ -14,6 +17,8 @@ export const BUS_CONTROLLER = 102;
 export interface Voicing {
 	/** How much of the sound is sent to the room, as a gain. */
 	send: number;
+	/** How much of it is sent to the hall, as a gain: none for most. */
+	hall?: number;
 	/** The amp the track plays through: its samples are a guitar's own signal. */
 	amp?: AmpSettings;
 	/**
@@ -23,6 +28,10 @@ export interface Voicing {
 	 * dynamic its sample was recorded at.
 	 */
 	duller?: { top: number; cents: number };
+	/** The chorus the track's sound goes through. */
+	chorus?: ChorusSettings;
+	/** The rotating speaker an organ plays through. */
+	rotary?: RotarySettings;
 }
 
 /**
@@ -60,11 +69,45 @@ const AMPED: Record<number, Voicing> = {
 	30: { send: gain(-19), amp: AMPS.distortion }
 };
 
+/** A slow, shallow chorus: an electric piano's, and what widens a pad. */
+const CHORUS: ChorusSettings = { hertz: 0.6, delay: 0.012, depth: 0.0025, mix: 0.7 };
+
+/**
+ * Each family's place: struck and blown instruments in the room, a little of
+ * the hall on those an orchestra holds, and bowed strings, voices, pads and
+ * the church organ in the hall, where they are heard. (The first bank's
+ * sounds need no `duller`: it holds soft and loud samples of its own.)
+ */
+const FAMILIES: Record<Family, Voicing> = {
+	piano: { send: gain(-18), hall: gain(-24) },
+	electricPiano: { send: gain(-18), chorus: CHORUS },
+	mallets: { send: gain(-16), hall: gain(-22) },
+	organ: { send: gain(-18), rotary: ROTARY.slow },
+	pipeOrgan: { send: gain(-30), hall: gain(-11) },
+	freeReed: { send: gain(-17) },
+	guitar: OTHER,
+	bass: BASS,
+	bowed: { send: gain(-22), hall: gain(-14) },
+	plucked: { send: gain(-20), hall: gain(-16) },
+	ensemble: { send: gain(-26), hall: gain(-12) },
+	voice: { send: gain(-26), hall: gain(-12) },
+	brass: { send: gain(-19), hall: gain(-17) },
+	wind: { send: gain(-18), hall: gain(-18) },
+	lead: { send: gain(-18) },
+	pad: { send: gain(-26), hall: gain(-13), chorus: CHORUS },
+	other: OTHER
+};
+
+/** A rock organ's speaker turns fast; synthesizer strings are heard through a chorus. */
+const ROCK_ORGAN: Voicing = { ...FAMILIES.organ, rotary: ROTARY.fast };
+const SYNTH_STRINGS: Voicing = { ...FAMILIES.ensemble, chorus: CHORUS };
+
 /** The voicing of a General MIDI program, or of a drum kit. */
 export function voicingOf(program: number, percussion: boolean): Voicing {
 	if (percussion) return DRUMS;
 	if (program in AMPED) return AMPED[program];
 	if (program === 24 || program === 25) return ACOUSTIC;
-	if (program >= 32 && program <= 39) return BASS;
-	return OTHER;
+	if (program === 18) return ROCK_ORGAN;
+	if (program === 50 || program === 51) return SYNTH_STRINGS;
+	return FAMILIES[familyOf(program)];
 }

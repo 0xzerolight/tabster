@@ -90,7 +90,7 @@ Before playback, the MIDI alphaTab generates is rewritten (`api.midiLoad`) so th
 - `realism.ts` picks a sample bank for each note: plain, palm mute, dead note, harmonic, or legato (hammer-ons, pull-offs, taps), plus the take, from `banks.ts`. It also lets the acoustic and clean guitars ring until the next note on the same string, and notes under a sustain pedal until the pedal is lifted.
 - `performance.ts` varies takes, strums a guitar's chords slightly late, strikes a keyboard's a few milliseconds apart and sets each note's strength; `drum-feel.ts` accents and varies the drums. All of it is seeded by track, string and position.
 
-alphaTab's synthesizer runs in its own worker. `player/effects/hook.ts` patches it there (installed by a plugin in `vite.config.ts`): each track gets its own bus, electric guitars go through an amp model (`amp.ts`, `voicings.ts`), then a shared room (`reverb.ts`) and a limiter (`limiter.ts`). WAV and MP3 exports run the same chain.
+alphaTab's synthesizer runs in its own worker. `player/effects/hook.ts` patches it there (installed by a plugin in `vite.config.ts`): each track gets its own bus, with what `voicings.ts` gives its instrument: electric guitars go through an amp model (`amp.ts`), organs through a rotating speaker (`rotary.ts`), electric pianos and pads through a chorus (`chorus.ts`). The buses then share a room and a hall (`reverb.ts`) and a limiter (`limiter.ts`). WAV and MP3 exports run the same chain.
 
 ## Editor
 

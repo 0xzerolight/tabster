@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Reverb } from './reverb';
+import { HALL, Reverb } from './reverb';
 
 /** Noise that is the same every run. */
 function noise(frames: number): Float32Array {
@@ -48,6 +48,27 @@ describe('Reverb', () => {
 		const late = decibels(power(out, 13 * window, 14 * window));
 		expect(early - late).toBeGreaterThan(50);
 		expect(early - late).toBeLessThan(75);
+	});
+
+	it.each([44100, 48000])('gives noise back about as loud from the hall, at %i Hz', (rate) => {
+		const send = noise(8 * rate);
+		const out = answer(new Reverb(rate, HALL), send, 64);
+		const gain = decibels(power(out, 4 * rate, 8 * rate) / power(send, 4 * rate, 8 * rate));
+		expect(Math.abs(gain)).toBeLessThan(1);
+	});
+
+	it('answers later from the hall, and rings there for about two seconds', () => {
+		const rate = 44100;
+		const send = new Float32Array(2 * 3 * rate);
+		send[0] = send[1] = 1;
+		const out = answer(new Reverb(rate, HALL), send, 64);
+		expect(power(out, 0, Math.round(0.029 * rate))).toBe(0);
+		const window = Math.round(0.1 * rate);
+		// From 0.2 s to 1.2 s: half of the 60 dB.
+		const early = decibels(power(out, 2 * window, 3 * window));
+		const late = decibels(power(out, 12 * window, 13 * window));
+		expect(early - late).toBeGreaterThan(24);
+		expect(early - late).toBeLessThan(38);
 	});
 
 	it('sounds different on each side', () => {

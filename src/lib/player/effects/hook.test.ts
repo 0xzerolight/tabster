@@ -1,6 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { SOUND_FILES } from '../sound-files';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
 import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
@@ -460,5 +461,59 @@ describe('a softer note of an acoustic guitar', () => {
 		// Four, split at 40, 72 and 104.
 		expect([39, 71, 103, 127].map(recordedAt)).toEqual([31, 63, 95, 95]);
 		expect(recordedAt(10)).toBe(15);
+	});
+});
+
+describe('the instruments beyond guitars', () => {
+	const everySound = SOUND_FILES.map(
+		(file) => new Uint8Array(readFileSync(new URL(`../../../../static${file}`, import.meta.url)))
+	);
+	const keys = (program: number, notes: string) =>
+		`\\tempo 120\n\\track "Keys" { instrument ${program} }\n\\staff { score }\n${notes}`;
+	const exporter = (tab: string, dry = false) => {
+		const { score, settings } = song(tab);
+		return songExporter(score, settings, everySound, mix, SOUNDS, { dry });
+	};
+	/** How far apart the two sides of a chord of a program are at most, beside its peak. */
+	const apart = (program: number) => {
+		const audio = rendered(exporter(keys(program, ':1 (C4 E4 G4) |'), true));
+		expect(peak(audio)).toBeGreaterThan(0.01);
+		return farthest(side(audio, 0), side(audio, 1)) / peak(audio);
+	};
+
+	it('turn an organ’s speaker and sweep the chorus of an electric piano and a pad', () => {
+		for (const program of [16, 18, 4, 50, 89]) expect(apart(program)).toBeGreaterThan(0.05);
+		// A guitar in the middle of the mix is the same on both sides.
+		expect(apart(25)).toBeLessThan(0.001);
+	});
+
+	it('send strings to a hall, which rings on longer than the room', () => {
+		const tail = (tab: string) =>
+			(rendered(exporter(tab)).length - rendered(exporter(tab, true)).length) / 2 / SAMPLE_RATE;
+		expect(tail(ACOUSTIC_DUO)).toBeCloseTo(1, 1);
+		expect(tail(keys(48, ':1 (C4 E4 G4) |'))).toBeGreaterThan(1.8);
+	});
+
+	it('sound the same after every seek: a sweep and a turning speaker start anew', () => {
+		for (const program of [18, 4]) {
+			const playing = exporter(keys(program, ':1 (C4 E4 G4) | (C4 E4 G4) |'), true);
+			playing.render(700);
+			const synthesizer = playing.synthesizer as {
+				synthesizeSilent(frames: number): void;
+				synthesize(buffer: Float32Array, offset: number, frames: number): unknown;
+				channelNoteOn(channel: number, key: number, velocity: number): void;
+			};
+			const passage = () => {
+				// A seek, then a note from there.
+				synthesizer.synthesizeSilent(64);
+				synthesizer.channelNoteOn(0, 60, 0.75);
+				const audio = new Float32Array(2 * 64 * 300);
+				for (let at = 0; at < audio.length; at += 128) synthesizer.synthesize(audio, at, 64);
+				return audio;
+			};
+			const first = passage();
+			expect(peak(first)).toBeGreaterThan(0.01);
+			expect(passage()).toEqual(first);
+		}
 	});
 });

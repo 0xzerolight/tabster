@@ -1,8 +1,9 @@
 // Tabster's effects, inside alphaTab's synthesizer. alphaTab adds every voice
 // straight into one buffer and has no effects; this gathers each track's
 // voices on a bus of its own first, so a track can go through its own chain
-// (voicings.ts), sends the buses to one room (reverb.ts) and limits the sum
-// (limiter.ts). The metronome and the count-in stay as alphaTab plays them.
+// (voicings.ts: a chorus, an organ's rotating speaker), sends the buses to
+// one room and one hall (reverb.ts) and limits the sum (limiter.ts). The
+// metronome and the count-in stay as alphaTab plays them.
 // It also starts the SoundFont's legato sounds past the pick, and a hammered
 // or pulled note as far into its sample as its string has rung (banks.ts).
 //
@@ -27,8 +28,10 @@ import type * as AlphaTab from '@coderline/alphatab';
 import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
 import { TRIMS } from '../sound-set';
 import { Amp, type AmpSettings } from './amp';
+import { Chorus } from './chorus';
 import { Limiter } from './limiter';
-import { Reverb } from './reverb';
+import { HALL, Reverb } from './reverb';
+import { Rotary } from './rotary';
 import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
 
 /** The part of alphaTab this needs: its main module or its core one. */
@@ -125,12 +128,15 @@ class Bus {
 	buffer = new Float32Array(0);
 	/** Whether a voice played into it in this block. */
 	used = false;
-	/** With an amp: the frames it still sounds for without a voice, and whether its track is muted. */
+	/** With an amp, a chorus or a rotating speaker: the frames it still sounds for without a voice. */
 	ringing = 0;
+	/** With an amp: whether its track is muted. */
 	muted = false;
 	readonly channel: number;
 	readonly voicing: Voicing;
 	readonly amp: Amp | null;
+	/** What the bus goes through as it is, in stereo, before it joins the mix. */
+	readonly insert: Chorus | Rotary | null;
 	/** With an amp: the gain that levels its program beside the others. */
 	readonly trim: number;
 
@@ -138,6 +144,11 @@ class Bus {
 		this.channel = channel;
 		this.voicing = voicing;
 		this.amp = voicing.amp ? new Amp(sampleRate, voicing.amp) : null;
+		this.insert = voicing.rotary
+			? new Rotary(sampleRate, voicing.rotary)
+			: voicing.chorus
+				? new Chorus(sampleRate, voicing.chorus)
+				: null;
 		this.trim = trim;
 	}
 }
@@ -163,6 +174,7 @@ export class Effects {
 
 	readonly #sampleRate: number;
 	readonly #reverb: Reverb;
+	readonly #hall: Reverb;
 	readonly #limiter: Limiter;
 	readonly #buses = new Map<number, Bus>();
 	/** The channel each channel's track gathers on (BUS_CONTROLLER). */
@@ -173,11 +185,13 @@ export class Effects {
 	#presets: Preset[] | null = null;
 	#sounds: number[] = [];
 	#send = new Float32Array(0);
+	#hallSend = new Float32Array(0);
 	#mono = new Float64Array(0);
 
 	constructor(sampleRate: number) {
 		this.#sampleRate = sampleRate;
 		this.#reverb = new Reverb(sampleRate);
+		this.#hall = new Reverb(sampleRate, HALL);
 		this.#limiter = new Limiter(sampleRate);
 	}
 
@@ -197,15 +211,21 @@ export class Effects {
 		return seconds;
 	}
 
-	/** Forgets every sound still ringing: playback goes on elsewhere. */
+	/**
+	 * Forgets every sound still ringing, and starts every sweep and turning
+	 * speaker anew: playback goes on elsewhere, and sounds the same from there
+	 * every time.
+	 */
 	clear(): void {
 		this.#reverb.clear();
+		this.#hall.clear();
 		this.#limiter.clear();
 		for (const bus of this.#buses.values()) {
 			bus.buffer.fill(0);
 			bus.used = false;
 			bus.ringing = 0;
 			bus.amp?.clear();
+			bus.insert?.clear();
 		}
 	}
 
@@ -242,26 +262,43 @@ export class Effects {
 
 	/** Adds the buses, the room's answer to them and the limiter to a block alphaTab has filled. */
 	mix(synth: Synth, out: Float32Array, offset: number, frames: number): void {
-		if (this.#send.length < 2 * frames) this.#send = new Float32Array(2 * frames);
+		if (this.#send.length < 2 * frames) {
+			this.#send = new Float32Array(2 * frames);
+			this.#hallSend = new Float32Array(2 * frames);
+		}
 		const send = this.#send;
+		const hallSend = this.#hallSend;
 		for (const bus of this.#buses.values()) {
 			if (bus.amp) {
 				this.#amplify(synth, bus, bus.amp, out, offset, frames);
 				continue;
 			}
-			if (!bus.used) continue;
+			if (bus.insert) {
+				// It still holds some of the sound when the last voice has ended.
+				if (bus.used) bus.ringing = bus.insert.tail;
+				else if (bus.ringing <= 0) continue;
+				else bus.ringing -= frames;
+				if (bus.buffer.length < 2 * frames) bus.buffer = new Float32Array(2 * frames);
+				bus.insert.run(bus.buffer, frames);
+			} else if (!bus.used) continue;
 			bus.used = false;
 			const buffer = bus.buffer;
 			const level = bus.voicing.send;
+			const hall = bus.voicing.hall ?? 0;
 			for (let i = 0; i < 2 * frames; i++) {
 				const value = buffer[i];
 				out[offset + i] += value;
 				send[i] += value * level;
+				hallSend[i] += value * hall;
 				buffer[i] = 0;
 			}
 		}
-		if (this.room) this.#reverb.process(send, out, offset, frames);
+		if (this.room) {
+			this.#reverb.process(send, out, offset, frames);
+			this.#hall.process(hallSend, out, offset, frames);
+		}
 		send.fill(0, 0, 2 * frames);
+		hallSend.fill(0, 0, 2 * frames);
 		if (this.limiter) this.#limiter.process(out, offset, frames);
 	}
 
