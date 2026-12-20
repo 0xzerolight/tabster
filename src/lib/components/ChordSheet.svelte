@@ -2,10 +2,12 @@
 	import { chordSheet } from '#lib/player/chord-sheet.js';
 	import { transposeChord } from '#lib/player/chords.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
+	import { CHORDS_CAPO_LIMITS } from '#lib/player/state.js';
 
 	// The chords view (the Chords button): the song's chords in order over its
-	// lyrics, re-named for a capo, printable (Print prints this sheet while it
-	// is open). It covers the notation, which stays drawn and keeps playing.
+	// lyrics, re-named for a capo (remembered per tab), printable (Print prints
+	// this sheet while it is open). It covers the notation, which stays drawn
+	// and keeps playing; the bar that plays is marked and kept in view.
 
 	interface Props {
 		player: TabPlayer;
@@ -16,8 +18,9 @@
 	let { player, title, artist }: Props = $props();
 
 	/** The capo's fret: chords are named as the shapes played with it on. */
-	let capo = $state(0);
-	const CAPOS = Array.from({ length: 12 }, (_, fret) => fret);
+	let capo = $derived(player.state.chordsCapo ?? 0);
+	const CAPOS = Array.from({ length: CHORDS_CAPO_LIMITS.max + 1 }, (_, fret) => fret);
+	let view: HTMLElement;
 
 	let sheet = $derived.by(() => {
 		// Read again after every render (an edit): the score is not reactive.
@@ -27,9 +30,27 @@
 	});
 
 	const named = (name: string) => transposeChord(name, -capo);
+
+	// The playing bar's line comes to the middle when playback leaves what is
+	// shown, unless the reader has scrolled away since Play (as in the notation).
+	$effect(() => {
+		const bar = player.status.bar;
+		if (player.status.playback !== 'playing' || !player.followsScroll) return;
+		const item = view.querySelector(`li[data-bar="${bar + 1}"]`);
+		if (!item) return;
+		const shown = view.getBoundingClientRect();
+		const at = item.getBoundingClientRect();
+		if (at.top < shown.top || at.bottom > shown.bottom) item.scrollIntoView({ block: 'center' });
+	});
 </script>
 
-<section class="chord-view" aria-label="Chords view">
+<section
+	class="chord-view"
+	aria-label="Chords view"
+	bind:this={view}
+	onwheel={() => player.lookAway()}
+	ontouchmove={() => player.lookAway()}
+>
 	<header>
 		<div class="title">
 			<h2>{title}</h2>
@@ -37,7 +58,11 @@
 		</div>
 		<label class="capo">
 			<span class="visually-hidden">Capo</span>
-			<select aria-label="Capo" bind:value={capo}>
+			<select
+				aria-label="Capo"
+				value={capo}
+				onchange={(event) => player.setChordsCapo(Number(event.currentTarget.value))}
+			>
 				{#each CAPOS as fret (fret)}
 					<option value={fret}>{fret === 0 ? 'No capo' : `Capo ${fret}`}</option>
 				{/each}

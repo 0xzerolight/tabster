@@ -86,6 +86,12 @@
 		extras?: Snippet<[() => void]>;
 		/** A bar under the header, e.g. playlist navigation. */
 		notice?: Snippet;
+		/** The bar to open at, counted from 1 (a link's `?bar=`). */
+		startBar?: number;
+		/** Asked once, as the player is made: whether it starts playing by itself when ready. */
+		autoplay?: () => boolean;
+		/** The song played to its end. */
+		onended?: () => void;
 	}
 
 	let {
@@ -99,7 +105,10 @@
 		owner,
 		star,
 		extras,
-		notice
+		notice,
+		startBar,
+		autoplay,
+		onended
 	}: Props = $props();
 
 	// The player exists once mounted (alphaTab needs the DOM). $state.raw holds
@@ -176,6 +185,8 @@
 	// `?edit` (where a new blank tab lands) opens the editor once the tab is ready;
 	// set in onMount, before the editor exists.
 	let editOnLoad = false;
+	/** The player starts by itself once its sounds are ready (the next song of a playlist). */
+	let playOnLoad = false;
 
 	onMount(() => {
 		let dispose = () => {};
@@ -232,9 +243,15 @@
 			audio: untrack(() => audio),
 			audioHref,
 			youtube: (videoId, events) => new YouTubeMedia(videoId, video, events),
-			saveSync: owner ? saveSync : null
+			saveSync: owner ? saveSync : null,
+			startBar: startBar === undefined ? undefined : startBar - 1,
+			// Not from the editor, where the song that ended is the one being written.
+			onended: () => {
+				if (!session?.open) onended?.();
+			}
 		});
 		player = instance;
+		playOnLoad = autoplay?.() ?? false;
 		editOnLoad = owner !== null && page.url.searchParams.has('edit');
 		const editor = owner
 			? new EditorSession({
@@ -285,6 +302,15 @@
 		if (!editOnLoad || !current || player?.status.phase !== 'ready') return;
 		editOnLoad = false;
 		untrack(() => void current.enter());
+	});
+
+	$effect(() => {
+		const current = player;
+		if (!playOnLoad || current?.status.phase !== 'ready' || current.status.audio !== 'ready') {
+			return;
+		}
+		playOnLoad = false;
+		untrack(() => current.playPause());
 	});
 
 	// Attached, renamed or removed audio (the page's data again). After a saved
@@ -1346,6 +1372,11 @@
 		margin: 0;
 		overflow: auto;
 		font-size: var(--size-s);
+	}
+
+	/* The list takes the dialog's focus, so the arrow keys scroll it; it is not a control. */
+	.keys:focus-visible {
+		outline: none;
 	}
 
 	.keys dt {

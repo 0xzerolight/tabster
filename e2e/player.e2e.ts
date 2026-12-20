@@ -966,8 +966,14 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await expect(view.getByRole('heading', { name: 'Verse' })).toHaveCount(2);
 	await expect(view).toContainText('Oh when the saints');
 
-	// With a capo on 2, the shapes played.
+	// With a capo on 2, the shapes played; the capo is remembered for this tab.
 	await view.getByRole('combobox', { name: 'Capo' }).selectOption('2');
+	await expect(chords).toHaveText(['F', 'Bb', 'C7', 'F', 'Am', 'Dm', 'C7', 'F']);
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(view.getByRole('combobox', { name: 'Capo' })).toHaveValue('2');
 	await expect(chords).toHaveText(['F', 'Bb', 'C7', 'F', 'Am', 'Dm', 'C7', 'F']);
 
 	// Print prints the sheet, alone on the page.
@@ -999,6 +1005,45 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await (await chordsMenu(page, 'Chords view')).click();
 	await expect(chords).toHaveText(['G', 'C', 'D7', 'G']);
 	await expect(view).not.toContainText('Detected from the notes');
+});
+
+test('the chords view keeps the playing bar in view, until it is scrolled by hand', async ({
+	page,
+	request
+}) => {
+	// A phone on its side: the sheet's lines do not all fit.
+	await page.setViewportSize({ width: 700, height: 330 });
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'Player controls' })
+		.getByRole('button', { name: 'Chords view' })
+		.click();
+	const view = page.getByRole('region', { name: 'Chords view' });
+	const scrollTop = () => view.evaluate((element) => element.scrollTop);
+	const box = (await view.boundingBox())!;
+	const last = (await view.locator('li').last().boundingBox())!;
+	expect(await scrollTop()).toBe(0);
+	expect(last.y).toBeGreaterThan(box.y + box.height);
+
+	// The song goes on past the first screen of chords, and the sheet with it.
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(scrollTop, { timeout: 20_000 }).toBeGreaterThan(50);
+	const playing = (await view.locator('li.playing').boundingBox())!;
+	expect(playing.y).toBeGreaterThanOrEqual(box.y - 1);
+	expect(playing.y + playing.height).toBeLessThanOrEqual(box.y + box.height + 1);
+
+	// Scrolled back up by hand, it stays there while the song goes on.
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.wheel(0, -2000);
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+	await expect.poll(scrollTop).toBe(0);
+	const bar = await number(page, 'bar');
+	await expect.poll(() => number(page, 'bar'), { timeout: 10_000 }).toBeGreaterThan(bar);
+	expect(await scrollTop()).toBe(0);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });
 
 test("Songsterr's keyboard shortcuts", async ({ page, request }) => {

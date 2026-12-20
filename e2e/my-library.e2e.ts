@@ -190,6 +190,47 @@ test('history lists opened tabs, newest first, once each, and clears', async ({
 	await expect(page.getByRole('list', { name: 'History' })).toBeHidden();
 });
 
+test('a link opens a tab at a bar; in a playlist the next song starts when one ends', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	const grace = await upload(request, 'amazing-grace', token);
+	const created = await request.post('/api/playlists', { data: { name: `Run ${token}` } });
+	expect(created.status()).toBe(201);
+	const { id: playlist } = (await created.json()) as { id: number };
+	for (const tab of [ode, grace]) {
+		const added = await request.post(`/api/playlists/${playlist}/tabs`, {
+			data: { tabId: tab.id }
+		});
+		expect(added.status()).toBe(201);
+	}
+
+	// Bar 8 of 8, the last: the song is over two seconds after Play.
+	await page.goto(`/tab/${ode.id}?playlist=${playlist}&bar=8`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '7');
+	await expect(page.getByLabel('Position')).toContainText('Bar 8 / 8');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+
+	// The next tab of the playlist opens and plays by itself.
+	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}\\?playlist=${playlist}$`), {
+		timeout: 15_000
+	});
+	await expect(page.getByRole('heading', { name: grace.title, level: 1 })).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
+	await expect(page.getByRole('navigation', { name: 'Playlist' })).toContainText('2 of 2');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// A bar the tab does not have, or no number at all, opens at the start.
+	await page.goto(`/tab/${ode.id}?bar=99`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+});
+
 test('a playlist: add two tabs, reorder, open one and move to the next', async ({
 	page,
 	request

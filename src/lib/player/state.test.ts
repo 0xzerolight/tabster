@@ -96,6 +96,12 @@ describe('validatePatch', () => {
 			expect(validatePatch(TAB_STATE_RULES, { loop: wrong })).toHaveProperty('error');
 		}
 		expect(validatePatch(TAB_STATE_RULES, { looping: 1 })).toHaveProperty('error');
+		expect(validatePatch(TAB_STATE_RULES, { chordsCapo: 11 })).toEqual({
+			patch: { chordsCapo: 11 }
+		});
+		for (const wrong of [12, -1, 2.5, '2']) {
+			expect(validatePatch(TAB_STATE_RULES, { chordsCapo: wrong })).toHaveProperty('error');
+		}
 		// Absent until changed: every track at full volume, the whole song, once.
 		expect(DEFAULT_TAB_STATE).not.toHaveProperty('mixer');
 		expect(DEFAULT_TAB_STATE).not.toHaveProperty('loop');
@@ -150,12 +156,12 @@ describe('validatePatch', () => {
 	it('refuses unknown fields, empty patches and non-objects', () => {
 		expect(validatePatch(TAB_STATE_RULES, { tempo: 90 })).toEqual({
 			error:
-				'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, sounds, mixer, loop, looping.'
+				'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, sounds, mixer, loop, looping, chordsCapo.'
 		});
 		expect(validatePatch(TAB_STATE_RULES, { toString: 1 })).toHaveProperty('error');
 		expect(validatePatch(TAB_STATE_RULES, {})).toEqual({
 			error:
-				'Nothing to change: send any of track, speed, pitch, notation, source, sounds, mixer, loop, looping.'
+				'Nothing to change: send any of track, speed, pitch, notation, source, sounds, mixer, loop, looping, chordsCapo.'
 		});
 		for (const body of [null, [], 'speed', 3]) {
 			expect(validatePatch(TAB_STATE_RULES, body)).toEqual({

@@ -38,6 +38,8 @@ export const VOLUME_LIMITS = { min: 0, max: 100 } as const;
 export const MAX_TRACK_INDEX = 999;
 /** Nor this many bars. */
 export const MAX_BAR_INDEX = 99_999;
+/** The frets the chords view's capo can sit on; 0 is no capo. */
+export const CHORDS_CAPO_LIMITS = { min: 0, max: 11 } as const;
 
 /** One track's mixer channel; volume in percent. */
 export interface TrackMix {
@@ -70,6 +72,8 @@ export interface TabState {
 	loop?: BarRange | null;
 	/** Whether playback repeats (those bars, or the song); absent means it does not. */
 	looping?: boolean;
+	/** The capo of the chords view, which names the chords as shapes above it; absent means none. */
+	chordsCapo?: number;
 }
 
 /** Global player preferences: `GET/PATCH /api/preferences/player`. */
@@ -191,7 +195,8 @@ export const TAB_STATE_RULES: Rules<TabState> = {
 	sounds: listOf(oneOf(SOUND_CHOICES), MAX_TRACK_INDEX + 1),
 	mixer: listOf(trackMix, MAX_TRACK_INDEX + 1),
 	loop: bars,
-	looping: flag
+	looping: flag,
+	chordsCapo: whole(CHORDS_CAPO_LIMITS.min, CHORDS_CAPO_LIMITS.max)
 };
 
 export const PREFERENCE_RULES: Rules<PlayerPreferences> = {

@@ -20,7 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The tempo beside the speed (Speed).** The speed panel shows the beats per minute the tab plays at, through tempo changes.
 - **Keys for zoom and full screen, and a list of the player's keys (More -> Player keys, or `?`).** `+` and `-` step the zoom; `F` puts the player over the whole screen, as does View -> Full screen.
 - **The screen stays on while a tab plays,** on HTTPS or localhost, where browsers offer it.
+- **A playlist plays through.** When a song opened from a playlist ends, the next one opens and starts.
+- **Links to a bar.** `/tab/<id>?bar=12` opens the tab at bar 12.
 - **An artist's tabs, and sorting by last opened and by difficulty (Library).** An artist's name in the table narrows the library to that artist; the Difficulty column and a new Opened column sort the table.
+- **The chords view follows the song and remembers its capo (View -> Chords view).** The playing bar stays in view until the sheet is scrolled by hand; the capo is kept per tab.
 
 ### Changed
 

@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import DifficultySelect from '#lib/components/DifficultySelect.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import MarkToggle from '#lib/components/MarkToggle.svelte';
@@ -29,6 +30,26 @@
 	/** Another tab of the playlist this one was opened from. */
 	const inPlaylist = (id: number, playlistId: number) =>
 		resolve(`/tab/[id]?playlist=${playlistId}`, { id: String(id) });
+
+	// A playlist plays through: when a song ends, the next one opens and starts.
+	let continuing = false;
+	function playNext() {
+		const list = data.playlist;
+		if (!list?.next) return;
+		continuing = true;
+		void goto(inPlaylist(list.next.id, list.playlist.id));
+	}
+	function takeContinuing() {
+		const on = continuing;
+		continuing = false;
+		return on;
+	}
+
+	/** `?bar=12` opens the tab at bar 12. */
+	function barParam(): number | undefined {
+		const bar = Number(page.url.searchParams.get('bar'));
+		return Number.isSafeInteger(bar) && bar >= 1 ? bar : undefined;
+	}
 </script>
 
 <!-- One player per tab: a link from one tab to another mounts a new one. -->
@@ -46,6 +67,9 @@
 				audioId: String(audio.id)
 			})}
 		owner={{ draft: data.draft }}
+		startBar={barParam()}
+		autoplay={takeContinuing}
+		onended={playNext}
 	>
 		{#snippet star()}
 			<MarkToggle

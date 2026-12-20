@@ -54,7 +54,7 @@
 		<span>
 			Speed
 			<output>
-				{player.state.speed}%{#if bpm !== null}<span class="bpm"> = {bpm} BPM</span>{/if}
+				{player.state.speed}%{#if bpm !== null}<span class="bpm">= {bpm} BPM</span>{/if}
 			</output>
 		</span>
 		<input
@@ -99,6 +99,7 @@
 	}
 
 	.bpm {
+		margin-left: 0.375rem;
 		color: var(--text-2);
 		font-weight: 400;
 	}

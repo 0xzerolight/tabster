@@ -56,6 +56,7 @@ import { TouchGestures, type Point } from './touch';
 import {
 	audioKey,
 	clampWhole,
+	CHORDS_CAPO_LIMITS,
 	DEFAULT_PREFERENCES,
 	DEFAULT_TAB_STATE,
 	PITCH_LIMITS,
@@ -182,6 +183,10 @@ export interface PlayerOptions {
 	youtube: (videoId: string, events: MediaEvents) => Media;
 	/** Saves an attached source's sync points; null where nothing is saved. */
 	saveSync: ((audioId: number, sync: SyncPoint[]) => void) | null;
+	/** The bar to open at (0-based), in place of the first remembered bar to loop. */
+	startBar?: number;
+	/** The song played to its end: not a loop, not a selection of bars. */
+	onended?: () => void;
 }
 
 const isPercussion = (track: alphaTab.model.Track) =>
@@ -401,10 +406,13 @@ export class TabPlayer {
 		on(api.midiLoaded, () => {
 			this.played = this.#readPlayed();
 			this.#applyMix();
-			// A tab opened with bars to play starts at the first of them.
+			// A tab opened at a bar, or with bars to play, starts there.
 			if (this.#opened) {
 				this.#opened = false;
-				const tick = this.selection ? this.#rangeTicks(this.selection).startTick : 0;
+				const asked = this.#options.startBar;
+				const bar =
+					asked !== undefined && asked < this.status.barCount ? asked : this.selection?.start;
+				const tick = bar ? this.#rangeTicks({ start: bar, end: bar }).startTick : 0;
 				if (tick > 0 && this.status.audio === 'ready') this.#seekTick(tick);
 				else if (tick > 0) this.#resumeTick = tick;
 			}
@@ -418,6 +426,10 @@ export class TabPlayer {
 			if (playing && this.status.playback !== 'playing') this.#followScroll(true);
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
 			this.#follow();
+		});
+		onEvent(api.playerFinished, () => {
+			// alphaTab says so at the end of every pass of a loop and of selected bars too.
+			if (!this.looping && !this.selection) this.#options.onended?.();
 		});
 		on(api.playerPositionChanged, (event) => {
 			this.status.time = Math.round(event.currentTime);
@@ -454,10 +466,7 @@ export class TabPlayer {
 			() => element.removeEventListener('dblclick', doubleClick)
 		);
 		this.#listenToTouch(element, doubleClick);
-		// The reader scrolling by hand while the tab plays wants to look elsewhere.
-		const away = () => {
-			if (this.status.playback === 'playing') this.#followScroll(false);
-		};
+		const away = () => this.lookAway();
 		viewport.addEventListener('wheel', away, { passive: true });
 		viewport.addEventListener('touchmove', away, { passive: true });
 		this.#unsubscribe.push(
@@ -717,6 +726,22 @@ export class TabPlayer {
 		this.state.speed = this.#snapSpeed(clampWhole(percent, SPEED_LIMITS));
 		this.api.playbackSpeed = this.state.speed / 100;
 		this.#options.saveState({ speed: this.state.speed });
+	}
+
+	/** The chords view's capo: its chords are named as the shapes played above that fret. */
+	setChordsCapo(fret: number): void {
+		const capo = clampWhole(fret, CHORDS_CAPO_LIMITS);
+		this.state.chordsCapo = capo;
+		this.#options.saveState({ chordsCapo: capo });
+	}
+
+	/**
+	 * The reader scrolled by hand (the notation, or the chords view over it):
+	 * while the tab plays they want to look elsewhere, so nothing scrolls back
+	 * to the cursor until Play or a jump.
+	 */
+	lookAway(): void {
+		if (this.status.playback === 'playing') this.#followScroll(false);
 	}
 
 	setPitch(semitones: number): void {
