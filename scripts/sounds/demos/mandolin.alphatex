@@ -1,0 +1,13 @@
+// Mandolin (written on the steel guitar's sound, four strings in fifths): a
+// scale, a tremolo on the long notes and a closing chord. Written for
+// Tabster's sound bench.
+\title "Mandolin"
+\tempo 96
+
+\track "Mandolin" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E5 A4 D4 G3)
+:8 0.3 2.3 4.3 5.3 0.2 2.2 4.2 5.2 |
+:4 0.1 :8 2.1 0.1 :2 5.2 {tp 16} |
+:8 4.2 2.2 0.2 5.3 4.3 2.3 0.3 2.3 |
+:1 (0.3 0.2 2.1) {tp 16} |

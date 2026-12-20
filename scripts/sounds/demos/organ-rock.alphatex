@@ -1,0 +1,12 @@
+// Rock organ: long chords, a run and a held chord, the kind that sits behind
+// a band. Written for Tabster's sound bench.
+\title "Rock organ"
+\tempo 104
+
+\track "Organ" { instrument rockorgan }
+\staff { score }
+\tuning none
+:1 (A3 E4 A4 C5) |
+:1 (G3 D4 G4 B4) |
+:1 (F3 C4 F4 A4) |
+:8 E4 G4 A4 C5 :2 (E3 B3 E4 G#4) |

@@ -1,0 +1,24 @@
+// Synthesizers: a sawtooth lead on the theme of In the Hall of the Mountain
+// King (Edvard Grieg, 1875, public domain) over a warm pad and a synth bass.
+// Written by hand for Tabster's sound bench.
+\title "Synthesizers"
+\tempo 116
+
+\track "Lead" { instrument lead2sawtooth }
+\staff { score }
+\tuning none
+:8 B3 C#4 D4 E4 F#4 D4 :4 F#4 |
+:8 F4 C#4 :4 F4 :8 E4 C4 :4 E4 |
+:8 B3 C#4 D4 E4 F#4 D4 F#4 B4 |
+:8 A4 F#4 D4 F#4 :2 A4 |
+
+\track "Pad" { instrument pad2warm }
+\staff { score }
+\tuning none
+:1 (B3 D4 F#4) | :1 (B3 D4 F#4) | :1 (B3 D4 F#4) | :1 (A3 D4 F#4) |
+
+\track "Synth Bass" { instrument synthbass1 }
+\staff { score }
+\tuning none
+:8 B1 B1 B2 B1 B1 B1 B2 B1 | :8 B1 B1 B2 B1 B1 B1 B2 B1 |
+:8 B1 B1 B2 B1 B1 B1 B2 B1 | :8 D2 D2 D3 D2 :2 D2 |

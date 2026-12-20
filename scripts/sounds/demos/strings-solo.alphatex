@@ -1,0 +1,17 @@
+// Violin over a cello: a slow melody with vibrato on its long notes. Written
+// for Tabster's sound bench.
+\title "Violin and cello"
+\tempo 76
+
+\track "Violin" { instrument violin }
+\staff { score }
+\tuning none
+:4 A4 :8 B4 C5 :2 E5 {v} |
+:4 D5 :8 C5 B4 :2 A4 {v} |
+:4 C5 :8 D5 E5 :4 G5 E5 |
+:1 A5 {v} |
+
+\track "Cello" { instrument cello }
+\staff { score }
+\tuning none
+:2 A2 E3 | :2 D3 A2 | :2 F2 C3 | :1 A2 {v} |

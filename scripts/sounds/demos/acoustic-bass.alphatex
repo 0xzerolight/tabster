@@ -1,0 +1,12 @@
+// Acoustic (upright) bass: a walking line. Written for Tabster's sound bench.
+\title "Acoustic bass"
+\tempo 120
+
+\track "Upright Bass" { instrument acousticbass }
+\staff { tabs }
+\tuning (G2 D2 A1 E1)
+:4 1.4 0.3 3.3 0.2 |
+:4 1.3 0.2 3.2 0.1 |
+:4 3.2 1.2 0.2 3.3 |
+:4 3.3 2.2 0.1 2.2 |
+:1 1.4 |

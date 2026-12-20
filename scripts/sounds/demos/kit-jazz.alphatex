@@ -1,0 +1,13 @@
+// Drums for the jazz kit: swing on the ride, the hi-hat closing on two and
+// four, the snare answering. Written for Tabster's sound bench.
+\title "Jazz kit"
+\tempo 132
+
+\track "Drums" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+:4 (RideMiddle KickHit) :8 (RideMiddle PedalHiHatHit) {tu 3} r {tu 3} RideMiddle {tu 3} :4 RideMiddle :8 (RideMiddle PedalHiHatHit) {tu 3} r {tu 3} RideMiddle {tu 3} |
+:4 RideMiddle :8 (RideMiddle PedalHiHatHit) {tu 3} r {tu 3} (RideMiddle SnareHit) {tu 3} :4 (RideMiddle KickHit) :8 (RideMiddle PedalHiHatHit) {tu 3} r {tu 3} RideMiddle {tu 3} |
+:4 (RideMiddle KickHit) :8 (RideMiddle PedalHiHatHit) {tu 3} SnareHit {tu 3} RideMiddle {tu 3} :4 RideMiddle :8 (RideMiddle PedalHiHatHit) {tu 3} r {tu 3} (RideMiddle SnareHit) {tu 3} |
+:4 (RideBell KickHit) :8 (RideMiddle PedalHiHatHit) {tu 3} r {tu 3} RideMiddle {tu 3} :8 SnareHit {tu 3} HighTomHit {tu 3} LowTomHit {tu 3} :4 (KickHit CrashMediumHit) |

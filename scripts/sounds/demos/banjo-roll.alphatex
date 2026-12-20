@@ -1,0 +1,12 @@
+// Five-string banjo in open G: a forward roll over G, C and D7. Written for
+// Tabster's sound bench.
+\title "Banjo roll"
+\tempo 110
+
+\track "Banjo" { instrument banjo }
+\staff { tabs }
+\tuning (D4 B3 G3 D3 G4)
+:8 0.3 0.2 0.1 0.5 0.3 0.2 0.1 0.5 |
+:8 0.3 1.2 2.1 0.5 0.3 1.2 2.1 0.5 |
+:8 2.3 1.2 0.1 0.5 2.3 1.2 0.1 0.5 |
+:8 0.3 0.2 0.1 0.5 :2 (0.4 0.3 0.2 0.1) |

@@ -1,0 +1,12 @@
+// Tenor saxophone: a blues line, vibrato on the notes it holds. Written for
+// Tabster's sound bench.
+\title "Saxophone"
+\tempo 88
+
+\track "Tenor Sax" { instrument tenorsax }
+\staff { score }
+\tuning none
+:8 r G3 Bb3 C4 :4 D4 {v} :8 C4 Bb3 |
+:4 G3 :8 Bb3 G3 :2 F3 {v} |
+:8 r G3 Bb3 C4 :4 D4 :8 F4 D4 |
+:1 G3 {v} |

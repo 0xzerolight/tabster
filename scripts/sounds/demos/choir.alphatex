@@ -1,0 +1,12 @@
+// Choir: slow chords in four parts and a closing cadence. Written for
+// Tabster's sound bench.
+\title "Choir"
+\tempo 66
+
+\track "Choir" { instrument choiraahs }
+\staff { score }
+\tuning none
+:2 (C3 G3 E4 C5) (F3 A3 F4 C5) |
+:2 (G3 B3 D4 B4) (C3 G3 E4 C5) |
+:1 (F3 A3 C4 F4 A4) |
+:1 (C3 G3 C4 E4 G4) |

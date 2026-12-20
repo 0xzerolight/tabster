@@ -1,0 +1,12 @@
+// Drawbar organ: held chords with a line moving above them. Written for
+// Tabster's sound bench.
+\title "Drawbar organ"
+\tempo 88
+
+\track "Organ" { instrument drawbarorgan }
+\staff { score }
+\tuning none
+:2 (C3 C4 E4 G4) (F3 C4 F4 A4) |
+:2 (G3 B3 D4 G4) (C3 C4 E4 G4) |
+:8 C5 D5 E5 G5 :4 A5 G5 |
+:1 (C3 G3 C4 E4 G4 C5) |

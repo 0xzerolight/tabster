@@ -1,0 +1,18 @@
+// Flute and clarinet: the start of Simple Gifts (Joseph Brackett, 1848,
+// public domain) with a slow line under it. Written by hand for Tabster's
+// sound bench.
+\title "Flute and clarinet"
+\tempo 100
+
+\track "Flute" { instrument flute }
+\staff { score }
+\tuning none
+:2 r :4 r :8 C5 C5 |
+:4 F5 :8 F5 G5 A5 F5 A5 Bb5 |
+:4 C6 :8 C6 Bb5 :4 A5 :8 G5 F5 |
+:4 G5 E5 :2 F5 {v} |
+
+\track "Clarinet" { instrument clarinet }
+\staff { score }
+\tuning none
+:1 r | :1 A3 | :2 A3 Bb3 | :2 Bb3 A3 |

@@ -1,0 +1,12 @@
+// Twelve-string guitar (written on the steel guitar's sound): picked chords
+// that ring, then strums. Written for Tabster's sound bench.
+\title "Twelve-string"
+\tempo 100
+
+\track "12-String Guitar" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 0.4 2.3 3.2 2.1 3.2 2.3 0.4 2.3 |
+:8 0.4 2.3 3.2 3.1 3.2 2.3 0.4 2.3 |
+:8 3.6 0.4 0.3 0.2 3.1 0.2 0.3 0.4 |
+:4 (0.4 2.3 3.2 2.1) :8 (0.4 2.3 3.2 2.1) (2.3 3.2 2.1) :2 (0.4 2.3 3.2 2.1) |

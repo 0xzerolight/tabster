@@ -1,0 +1,13 @@
+// Drums for the second rock kit: a heavy groove on the open hi-hat, a tom
+// fill, china and crash. Written for Tabster's sound bench.
+\title "Rock kit"
+\tempo 96
+
+\track "Drums" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+:8 (KickHit HiHatOpen) HiHatOpen (SnareHit HiHatOpen) HiHatOpen (KickHit HiHatOpen) (KickHit HiHatOpen) (SnareHit HiHatOpen) HiHatOpen |
+:8 (KickHit ChinaHit) ChinaHit (SnareHit ChinaHit) ChinaHit (KickHit ChinaHit) (KickHit ChinaHit) (SnareHit ChinaHit) (KickHit ChinaHit) |
+:8 (KickHit HiHatOpen) HiHatOpen (SnareHit HiHatOpen) HiHatOpen (KickHit HiHatOpen) (KickHit HiHatOpen) (SnareHit HiHatOpen) HiHatOpen |
+:16 SnareHit SnareHit HighTomHit HighTomHit MidTomHit MidTomHit LowTomHit LowTomHit :8 VeryLowTomHit VeryLowTomHit :4 (KickHit CrashMediumHit) |

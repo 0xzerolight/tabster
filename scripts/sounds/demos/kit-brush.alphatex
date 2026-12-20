@@ -1,0 +1,13 @@
+// Drums for the brush kit: a slow swing, the snare played all the way
+// through. Written for Tabster's sound bench.
+\title "Brush kit"
+\tempo 84
+
+\track "Drums" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+:8 (SnareHit KickHit) {tu 3} r {tu 3} SnareHit {tu 3} (SnareHit PedalHiHatHit) {tu 3} r {tu 3} SnareHit {tu 3} SnareHit {tu 3} r {tu 3} SnareHit {tu 3} (SnareHit PedalHiHatHit) {tu 3} r {tu 3} SnareHit {tu 3} |
+:8 (SnareHit KickHit) {tu 3} r {tu 3} SnareHit {tu 3} (SnareHit PedalHiHatHit) {tu 3} r {tu 3} SnareHit {tu 3} (SnareHit KickHit) {tu 3} r {tu 3} SnareHit {tu 3} (SnareHit PedalHiHatHit) {tu 3} SnareHit {tu 3} SnareHit {tu 3} |
+:8 (SnareHit KickHit) {tu 3} r {tu 3} SnareHit {tu 3} (SnareHit PedalHiHatHit) {tu 3} r {tu 3} SnareHit {tu 3} SnareHit {tu 3} r {tu 3} SnareHit {tu 3} (SnareHit PedalHiHatHit) {tu 3} r {tu 3} SnareHit {tu 3} |
+:4 (SnareHit KickHit) (SnareHit PedalHiHatHit) :2 (RideMiddle KickHit) |

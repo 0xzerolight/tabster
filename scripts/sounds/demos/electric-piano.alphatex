@@ -1,0 +1,12 @@
+// Electric piano (General MIDI's first, a tine piano): a slow comp, a bass
+// note and off-beat chords. Written for Tabster's sound bench.
+\title "Electric piano"
+\tempo 84
+
+\track "Electric Piano" { instrument electricpiano1 }
+\staff { score }
+\tuning none
+:4 (A2 E4 A4 C5) :8 (E4 A4 C5) (E4 A4 C5) :4 (C3 E4 G4 C5) :8 (E4 G4 C5) (E4 G4 C5) |
+:4 (D3 F#4 A4 D5) :8 (F#4 A4 D5) (F#4 A4 D5) :4 (F3 F4 A4 C5) :8 (F4 A4 C5) (F4 A4 C5) |
+:4 (A2 E4 A4 C5) :8 (E4 A4 C5) (E4 A4 C5) :4 (E3 E4 G#4 B4) :8 (E4 G#4 B4) (E4 G#4 B4) |
+:1 (A2 E3 A3 C4 E4 A4) |

@@ -1,0 +1,14 @@
+// String ensemble: slow chords on the bass of Pachelbel's Canon (about 1680,
+// public domain), then quick repeated notes. Written by hand for Tabster's
+// sound bench.
+\title "Strings"
+\tempo 72
+
+\track "Strings" { instrument stringensemble1 }
+\staff { score }
+\tuning none
+:2 (D3 A3 D4 F#4) (A2 E3 A3 C#4) |
+:2 (B2 F#3 B3 D4) (F#2 C#3 F#3 A3) |
+:2 (G2 D3 G3 B3) (D3 A3 D4 F#4) |
+:8 D4 D4 F#4 F#4 A4 A4 F#4 F#4 |
+:1 (G2 D3 G3 B3 D4) |

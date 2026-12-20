@@ -1,0 +1,11 @@
+// Church organ: the first line of the Old Hundredth (Genevan Psalter, 1551,
+// public domain) in plain chords. Written by hand for Tabster's sound bench.
+\title "Church organ"
+\tempo 72
+
+\track "Organ" { instrument churchorgan }
+\staff { score }
+\tuning none
+:4 (G2 G3 B3 D4 G4) (G2 G3 B3 D4 G4) (D3 A3 D4 F#4) (E3 G3 B3 E4) |
+:4 (B2 F#3 B3 D4) (C3 G3 C4 E4 G4) (D3 A3 D4 F#4 A4) (G2 G3 D4 G4 B4) |
+:1 (G2 D3 G3 B3 D4 G4) |

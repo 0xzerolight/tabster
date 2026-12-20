@@ -1,0 +1,16 @@
+// The standard kit's hand percussion: side stick, clap, tambourine, cowbell,
+// shaker, congas, bongos, claves and triangle. Written for Tabster's sound
+// bench.
+\title "Percussion"
+\tempo 100
+
+\track "Percussion" { instrument percussion }
+\staff { score }
+\clef neutral
+\articulation defaults
+\articulation (BongoHigh 60)
+\articulation (BongoLow 61)
+:8 (KickHit ShakerHit) ShakerHit (SnareSideStick ShakerHit) ShakerHit (KickHit ShakerHit) ShakerHit (SnareSideStick ShakerHit) ShakerHit |
+:8 (CongaLowHit ClavesHit) CongaHighHit CongaHighHit (CongaLowHit ClavesHit) CongaHighMute CongaHighHit (CongaLowHit ClavesHit) CongaHighHit |
+:8 (BongoHigh TambourineHit) BongoHigh (BongoLow TambourineHit) BongoHigh (BongoHigh TambourineHit) BongoLow (BongoLow TambourineHit) BongoLow |
+:8 (CowbellMediumHit KickHit) CowbellMediumHit (HandClapHit CowbellMediumHit) CowbellMediumHit (TriangleHit KickHit) TriangleHit :4 (HandClapHit TriangleHit) |

@@ -1,0 +1,14 @@
+// Piano: the same four chords played very soft, medium and very loud, then a
+// repeated note: how the strengths differ and whether a repeated key sounds
+// like a machine. Written for Tabster's sound bench.
+\title "Piano dynamics"
+\tempo 96
+
+\track "Piano" { instrument acousticgrandpiano }
+\staff { score }
+\tuning none
+:4 (C3 E4 G4 C5) {dy pp} (F3 F4 A4 C5) (C3 E4 G4 C5) (G2 D4 G4 B4) |
+:4 (C3 E4 G4 C5) {dy mf} (F3 F4 A4 C5) (C3 E4 G4 C5) (G2 D4 G4 B4) |
+:4 (C3 E4 G4 C5) {dy ff} (F3 F4 A4 C5) (C3 E4 G4 C5) (G2 D4 G4 B4) |
+:8 G4 {dy mf} G4 G4 G4 G4 G4 G4 G4 |
+:1 (C3 G3 E4 G4 C5) |

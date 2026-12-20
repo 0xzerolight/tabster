@@ -1,0 +1,14 @@
+// A sung line as tabs carry it, on General MIDI's voice: the start of Auld
+// Lang Syne (traditional, public domain), vibrato on the long notes. Written
+// by hand for Tabster's sound bench.
+\title "Vocal melody"
+\tempo 92
+
+\track "Vocals" { instrument voiceoohs }
+\staff { score }
+\tuning none
+:2 r :4 r C4 |
+:4 F4 {d} :8 F4 :4 F4 A4 |
+:4 G4 {d} :8 F4 :4 G4 A4 |
+:4 F4 {d} :8 F4 :4 A4 C5 |
+:2 D5 {d v} :4 r |
