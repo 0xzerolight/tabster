@@ -1,0 +1,36 @@
+// Which files of Tabster's sounds a song needs. The SoundFont is built as one
+// file every song loads (guitars, basses, the drum kit and what no pack
+// holds) and packs, each holding some programs with all their sounds
+// (scripts/sounds/build.ts): a pack is fetched only for a song that plays one
+// of its programs, so the others cost neither the download nor the memory.
+//
+// No alphaTab here: the service worker imports this too.
+
+import { PACKS, SOUNDFONT } from './sound-set';
+
+/** A file beside the SoundFont every song loads (sound-set.ts `PACKS`). */
+export interface SoundPack {
+	/** Its URL. */
+	readonly file: string;
+	/** The General MIDI programs it holds. */
+	readonly programs: readonly number[];
+}
+
+/** Every file of Tabster's sounds: the one every song loads, then the packs. */
+export const SOUND_FILES: readonly string[] = [SOUNDFONT, ...PACKS.map((pack) => pack.file)];
+
+/**
+ * The files a song needs, the one every song loads first: a pack for each of
+ * the programs its MIDI changes to (realism.ts `programsOf`).
+ */
+export function soundFilesFor(
+	programs: ReadonlySet<number>,
+	packs: readonly SoundPack[] = PACKS
+): string[] {
+	return [
+		SOUNDFONT,
+		...packs
+			.filter((pack) => pack.programs.some((program) => programs.has(program)))
+			.map((pack) => pack.file)
+	];
+}

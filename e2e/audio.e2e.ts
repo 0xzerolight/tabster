@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 // YouTube is never reached: its IFrame API script is answered by a fake
 // whose player advances its own clock.
 
-const fixture = readFileSync(new URL('./fixtures/ode-to-joy.alphatex', import.meta.url), 'utf8');
+const fixture = (name: string) =>
+	readFileSync(new URL(`./fixtures/${name}.alphatex`, import.meta.url), 'utf8');
 
 let counter = 0;
 const unique = () => `a2e${Date.now().toString(36)}${(counter++).toString(36)}`;
@@ -19,11 +20,11 @@ interface Uploaded {
 }
 
 /** Ode to Joy: 8 bars of 4/4 at 120 bpm, so bar n starts at 2(n-1) seconds. */
-async function upload(request: APIRequestContext): Promise<Uploaded> {
-	const text = fixture.replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
+async function upload(request: APIRequestContext, name = 'ode-to-joy'): Promise<Uploaded> {
+	const text = fixture(name).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
-			file: { name: 'ode-to-joy.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
 		}
 	});
 	expect(response.status()).toBe(201);
@@ -241,6 +242,55 @@ test('remembers the source, and the editor plays the synth', async ({ page, requ
 	expect(await (await request.get(`/api/tabs/${tab.id}/audio`)).json()).toEqual([]);
 });
 
+test('a tab with a pack of sounds plays on the synth after real audio, and in the editor', async ({
+	page,
+	request
+}) => {
+	// Frère Jacques has a piano, whose sounds are a pack beside the SoundFont.
+	const tab = await upload(request, 'frere-jacques');
+	const audio = await attachFile(request, tab.id, 'Backing track');
+	await remember(request, tab.id, { source: `audio:${audio.id}` });
+	const sounds: string[] = [];
+	page.on('request', (asked) => {
+		const path = new URL(asked.url()).pathname;
+		if (path.endsWith('.sf3')) sounds.push(path);
+	});
+	const plays = async () => {
+		await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+		const from = await number(page, 'time');
+		await page.getByRole('button', { name: 'Play', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await expect.poll(() => number(page, 'time')).toBeGreaterThan(from + 300);
+		await page.getByRole('button', { name: 'Pause', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	};
+
+	// The recording plays: no synthesizer, so none of its sounds are fetched.
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	expect(sounds).toEqual([]);
+
+	// A synthesizer made later gets the SoundFont and the pack.
+	await choose(page, 'Synth');
+	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
+	await plays();
+	expect(new Set(sounds).size).toBe(2);
+
+	// Back on the recording, the editor makes another synthesizer.
+	await choose(page, 'Backing track');
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await page.getByRole('button', { name: /Track:/ }).click();
+	await page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('button', { name: /Guitar/ })
+		.click();
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
+	await plays();
+});
+
 test('syncs the audio: bar 1, points marked while listening, nudged and deleted', async ({
 	page,
 	request
@@ -434,7 +484,7 @@ test('plays the audio a Guitar Pro file carries on its own, with its sync points
 }) => {
 	// A Guitar Pro file with a recording and bar 1 at 0.5 s, as Guitar Pro 8 saves one.
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
-		fixture.replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`)
+		fixture('ode-to-joy').replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`)
 	);
 	score.backingTrack = new alphaTab.model.BackingTrack();
 	score.backingTrack.rawAudioFile = new Uint8Array(wav(30));

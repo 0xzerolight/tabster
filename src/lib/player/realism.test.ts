@@ -176,9 +176,10 @@ describe('rewriteMidi: ringing strings', () => {
 		expect(muted[1].end).toBe(Q + Q / 2);
 	});
 
-	it('leaves a track on another bank alone', () => {
-		const notes = rewritten(30, ':4 0.6{pm} x.6 0.6 0.6 |', SOUNDS, 1);
-		expect(banksOf(notes)).toEqual([1, 1, 1, 1]);
+	it('plays a track whose file names another bank with the SoundFont’s own sounds', () => {
+		// Tabster's SoundFont has no bank 8 (General MIDI's variations): it would be silent.
+		const notes = rewritten(30, ':4 0.6{pm} x.6 0.6 0.6 |', SOUNDS, 8);
+		expect(banksOf(notes)).toEqual([101, 102, 0, 0]);
 	});
 
 	it('leaves a tab untouched when nothing applies', () => {

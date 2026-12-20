@@ -1,9 +1,15 @@
 // Written by scripts/sounds/build.ts: do not edit.
 
 import type { SoundTable } from './realism';
+import type { SoundPack } from './sound-files';
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
-export const SOUNDFONT = '/sounds/tabster-37d4b0ba.sf3';
+export const SOUNDFONT = '/sounds/tabster-b23530ba.sf3';
+
+/** The files of its other sounds, each loaded only for a song that plays one of its programs (sound-files.ts). */
+export const PACKS: readonly SoundPack[] = [
+	{ file: '/sounds/keys-ac0ce50c.sf3', programs: [0, 1, 2, 3, 4, 5, 6, 7] }
+];
 
 /** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */
 export const TRIMS: Record<number, number> = {

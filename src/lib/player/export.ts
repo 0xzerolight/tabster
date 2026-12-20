@@ -157,7 +157,8 @@ async function* synthAudio(player: TabPlayer): AsyncGenerator<SynthChunk> {
 			type: 'start',
 			score: alphaTab.model.JsonConverter.scoreToJsObject(score),
 			settings: alphaTab.model.JsonConverter.settingsToJsObject(player.api.settings),
-			mix: synthMix(player)
+			mix: synthMix(player),
+			soundFiles: player.soundFiles
 		});
 		for (;;) {
 			const answer = await job.ask({ type: 'render', milliseconds: 500 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SOUNDFONT } from '#lib/player/sound-set.js';
+import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 import {
 	cacheKey,
 	networkFirst,
@@ -27,9 +27,14 @@ describe('strategyFor', () => {
 		expect(strategy('/manifest.webmanifest')).toBe('static');
 	});
 
-	it('keeps the SoundFont in a store of its own, and no other file beside it', () => {
+	it('keeps the SoundFont and its packs in a store of their own, and no other file beside them', () => {
 		expect(SOUNDFONT).toMatch(/^\/sounds\/tabster-[0-9a-f]{8}\.sf3$/);
 		expect(strategy(SOUNDFONT)).toBe('sounds');
+		expect(PACKS.length).toBeGreaterThan(0);
+		for (const pack of PACKS) {
+			expect(pack.file).toMatch(/^\/sounds\/[a-z]+-[0-9a-f]{8}\.sf3$/);
+			expect(strategy(pack.file)).toBe('sounds');
+		}
 		expect(strategy(SOUNDFONT.replace(/[0-9a-f]{8}/, 'another0'))).toBe('pass');
 		expect(strategy('/sounds/CREDITS.txt')).toBe('pass');
 	});

@@ -1,12 +1,13 @@
 import { expect, test, type APIRequestContext, type Download, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { SOUNDFONT } from '../src/lib/player/sound-set.ts';
+import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 // The player page against the production build. Each test uploads its own
 // copy of a fixture (its title tagged with a token) and starts from the
 // default player preferences, which are global.
 
-type Fixture = 'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace' | 'saints';
+type Fixture =
+	'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace' | 'saints' | 'frere-jacques';
 
 const fixture = (name: Fixture) =>
 	readFileSync(new URL(`./fixtures/${name}.alphatex`, import.meta.url), 'utf8');
@@ -232,6 +233,78 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 	await page.reload();
 	await expect(player(page)).toHaveAttribute('data-status', 'error');
 	await expect(page.getByRole('alert')).toContainText('The tab file could not be loaded');
+});
+
+/** The pack that holds the piano of the Frère Jacques fixture. */
+const KEYS = PACKS.find((pack) => pack.programs.includes(0))!.file;
+
+/** The files of Tabster's sounds the page asks for from now on, by path. */
+function soundRequests(page: Page): string[] {
+	const paths: string[] = [];
+	page.on('request', (request) => {
+		const path = new URL(request.url()).pathname;
+		if (path.startsWith('/sounds/')) paths.push(path);
+	});
+	return paths;
+}
+
+test('fetches a pack of sounds only for a tab that plays its instruments, on a plain-http host too', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	const guitars = await upload(request, 'ode-to-joy');
+	const piano = await upload(request, 'frere-jacques');
+	const asked = soundRequests(page);
+	await open(page, guitars.id);
+	expect(asked).toEqual([SOUNDFONT]);
+
+	for (const origin of ['', `http://tabster.test:${new URL(baseURL!).port}`]) {
+		asked.length = 0;
+		await open(page, piano.id, origin);
+		expect([...asked].sort()).toEqual([KEYS, SOUNDFONT].sort());
+		await page.getByRole('button', { name: 'Play', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+		await page.getByRole('button', { name: 'Pause', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	}
+});
+
+test('waits for every file of a tab’s sounds, whichever arrives first', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'frere-jacques');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(`**${SOUNDFONT}`, async (route) => {
+		await held;
+		await route.continue();
+	});
+	const pack = page.waitForResponse((response) => new URL(response.url()).pathname === KEYS);
+	await page.goto(`/tab/${tab.id}`);
+	await (await pack).finished();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	// The pack is here, the file every song loads is not: nothing to play yet.
+	await expect(page.getByText(/Loading sounds…/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+	release();
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+});
+
+test('a WAV download holds the sounds of a pack', async ({ page, request }) => {
+	const tab = await upload(request, 'frere-jacques');
+	await open(page, tab.id);
+	await openDownloads(page);
+	const { bytes } = await downloaded(page, 'WAV audio (.wav)');
+	expect(bytes.subarray(0, 4).toString('latin1')).toBe('RIFF');
+	// The first second, where the piano plays alone: 16-bit stereo at 44.1 kHz.
+	const samples = new Int16Array(bytes.buffer, bytes.byteOffset + 44, 2 * 44_100);
+	expect(samples.some((sample) => Math.abs(sample) > 100)).toBe(true);
 });
 
 test('changes the playback speed', async ({ page, request }) => {

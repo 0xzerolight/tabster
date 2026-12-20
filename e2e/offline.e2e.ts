@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { SOUNDFONT } from '../src/lib/player/sound-set.ts';
+import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 // Offline use against the production build, with the service worker the
 // other browser tests block. A tab opened once opens and plays without a
@@ -9,16 +9,20 @@ import { SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 test.use({ serviceWorkers: 'allow' });
 
-const fixture = readFileSync(new URL('./fixtures/ode-to-joy.alphatex', import.meta.url), 'utf8');
+const fixture = (name: string) =>
+	readFileSync(new URL(`./fixtures/${name}.alphatex`, import.meta.url), 'utf8');
 
 let counter = 0;
 const unique = () => `o2e${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-async function upload(request: APIRequestContext): Promise<{ id: number; title: string }> {
-	const text = fixture.replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
+async function upload(
+	request: APIRequestContext,
+	name = 'ode-to-joy'
+): Promise<{ id: number; title: string }> {
+	const text = fixture(name).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
-			file: { name: 'ode-to-joy.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
 		}
 	});
 	expect(response.status()).toBe(201);
@@ -266,6 +270,29 @@ test('an attached audio file that played once plays offline, answered by ranges'
 		return { status: answer.status, length: (await answer.arrayBuffer()).byteLength };
 	}, href);
 	expect(seeked).toEqual({ status: 206, length: 1000 });
+});
+
+test('a pack of sounds a tab needed is kept, and the tab plays offline', async ({
+	page,
+	context,
+	request
+}) => {
+	// Frère Jacques has a piano, whose sounds are a pack beside the SoundFont.
+	const tab = await upload(request, 'frere-jacques');
+	const pack = PACKS.find((each) => each.programs.includes(0))!.file;
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	// Fetched before the worker took the page over, and handed to it.
+	await expect
+		.poll(() => stored(page, [`/tab/${tab.id}`, SOUNDFONT, pack]), { timeout: 20_000 })
+		.toBe(true);
+
+	await context.setOffline(true);
+	await page.reload();
+	await ready(page);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
 });
 
 test('over plain http at another address there is no offline use and no install, and a note says so', async ({

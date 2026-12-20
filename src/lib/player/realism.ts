@@ -22,7 +22,10 @@
 //   a rest, or the end of the bar, as a real guitar's do; a note held on by
 //   ties or legato slides rings from the last of them;
 // - each channel says which track it belongs to, for the synthesizer's effects
-//   (effects/hook.ts): alphaTab plays a track's bent notes on a second channel.
+//   (effects/hook.ts): alphaTab plays a track's bent notes on a second channel;
+// - a track plays its program whatever sound bank its file names: the
+//   SoundFont's banks are its own takes and technique sounds, and alphaTab's
+//   synthesizer plays nothing for a bank a SoundFont lacks.
 //
 // Each note-on is traced back to its note through the tick lookup: the bar
 // it falls in (repeats played out), the beats of the track that owns its
@@ -91,6 +94,22 @@ export function techniqueOf(note: Note): Technique | null {
 	return null;
 }
 
+/** The channel General MIDI keeps for drums. */
+const DRUM_CHANNEL = 9;
+
+/**
+ * The programs a MIDI file changes to on its melodic channels: those alphaTab's
+ * synthesizer decodes the samples of, in every bank.
+ */
+export function programsOf(midi: alphaTab.midi.MidiFile): Set<number> {
+	const programs = new Set<number>();
+	for (const event of midi.events) {
+		if (event instanceof alphaTab.midi.ProgramChangeEvent && event.channel !== DRUM_CHANNEL)
+			programs.add(event.program);
+	}
+	return programs;
+}
+
 /** Rewrites a MIDI file alphaTab generated for `score` (with `lookup`, its generator's tick lookup). */
 export function rewriteMidi(
 	midi: alphaTab.midi.MidiFile,
@@ -138,6 +157,13 @@ export function rewriteMidi(
 		performers
 	};
 	midi.tracks.forEach((track, index) => {
+		for (const event of track.events) {
+			if (event instanceof alphaTab.midi.ControlChangeEvent && owners.has(event.channel)) {
+				const { BankSelectCoarse, BankSelectFine } = alphaTab.midi.ControllerType;
+				if (event.controller === BankSelectCoarse || event.controller === BankSelectFine)
+					event.value = 0;
+			}
+		}
 		feelDrums(track.events, drums, lookup.masterBars, midi.tickShift);
 		const events = rewriteEvents(track.events, context);
 		track.events.length = 0;
@@ -187,7 +213,6 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	events = rewriteBends(events, traced, tickShift, tempoAt);
 
 	const programs = new Map<number, number>();
-	const banks = new Map<number, number>();
 	/** Bank and program to switch to around a note-on, by its index. */
 	const switches = new Map<number, { bank: number; program: number; age: number | null }>();
 	/** Note-offs moved later, which go before anything else at their new tick. */
@@ -198,8 +223,6 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	events.forEach((event, index) => {
 		if (event instanceof alphaTab.midi.ProgramChangeEvent) {
 			programs.set(event.channel, event.program);
-		} else if (event instanceof alphaTab.midi.ControlChangeEvent) {
-			banks.set(event.channel, bankAfter(banks.get(event.channel) ?? 0, event));
 		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
 			const played = traced.get(event);
 			if (!played) return;
@@ -212,8 +235,7 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			const trill = `${bar.start}:${note.id}`;
 			const picked = !note.isTrill || !trilling.has(trill);
 			trilling.add(trill);
-			// A track on a bank of its own is left alone.
-			const mine = (banks.get(event.channel) ?? 0) & 2047 ? undefined : sounds[program];
+			const mine = sounds[program] as ProgramSounds | undefined;
 			/** For a hammered or pulled note with a sound of its own: the seconds its string has rung. */
 			let age: number | null = null;
 			if (mine) {
@@ -290,22 +312,6 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	return out
 		.sort((a, b) => a.event.tick - b.event.tick || a.order - b.order)
 		.map((item) => item.event);
-}
-
-/**
- * A channel's bank select state after a control change, as alphaTab's
- * synthesizer keeps it: bit 15 marks a coarse select, and it plays bank
- * `state & 2047`.
- */
-function bankAfter(state: number, event: alphaTab.midi.ControlChangeEvent): number {
-	switch (event.controller) {
-		case alphaTab.midi.ControllerType.BankSelectCoarse:
-			return 0x8000 | event.value;
-		case alphaTab.midi.ControllerType.BankSelectFine:
-			return ((state & 0x8000) !== 0 ? (state & 127) << 7 : 0) | event.value;
-		default:
-			return state;
-	}
 }
 
 /** A bank select and program change on a note-on's channel, at its tick. */

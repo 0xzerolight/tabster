@@ -47,7 +47,9 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import { rewriteMidi } from './realism';
+import { programsOf, rewriteMidi } from './realism';
+import { soundFilesFor } from './sound-files';
+import { fetchBytes, SoundLoader } from './sound-loader';
 import { SOUNDFONT, SOUNDS } from './sound-set';
 import { TouchGestures, type Point } from './touch';
 import {
@@ -275,6 +277,10 @@ export class TabPlayer {
 	#mediaReady = false;
 	#mediaUrl: string | null = null;
 	#playerReady = false;
+	/** Hands the synthesizer the files of the sounds the song needs. */
+	#sounds: SoundLoader;
+	/** Those files, the one every song loads first. */
+	#soundFiles: string[] = [SOUNDFONT];
 	#ticker: ReturnType<typeof setInterval> | null = null;
 	/** Set while alphaTab must not move the playing media (sync points changing mid-play). */
 	#holdMedia = false;
@@ -327,7 +333,7 @@ export class TabPlayer {
 					initial === 'synth'
 						? alphaTab.PlayerMode.EnabledSynthesizer
 						: alphaTab.PlayerMode.EnabledExternalMedia,
-				soundFont: SOUNDFONT,
+				// No SoundFont of alphaTab's own loading: `#sounds` hands over the song's.
 				scrollElement: viewport,
 				scrollMode: alphaTab.ScrollMode.Continuous,
 				// Clicks and drags are handled here: clicks seek, drags select whole bars.
@@ -350,15 +356,24 @@ export class TabPlayer {
 		const onEvent = (emitter: alphaTab.IEventEmitter, handler: () => void) =>
 			this.#unsubscribe.push(emitter.on(handler));
 
-		on(api.soundFontLoad, (event) => {
-			if (event.total > 0) this.status.soundFont = Math.min(1, event.loaded / event.total);
+		this.#sounds = new SoundLoader({
+			fetch: fetchBytes,
+			load: (bytes, append) => api.loadSoundFont(bytes, append),
+			progress: (fraction) => (this.status.soundFont = fraction),
+			failed: (error) => {
+				this.status.audio = 'error';
+				this.status.error = error.message;
+			}
 		});
+		onEvent(api.soundFontLoaded, () => this.#sounds.loaded());
+		// After each file the synthesizer loads, and after each song.
 		onEvent(api.playerReady, () => {
 			this.#playerReady = true;
 			if (this.source !== 'synth') {
 				this.#connect();
 				return;
 			}
+			if (!this.#sounds.complete) return;
 			this.status.audio = 'ready';
 			this.status.soundFont = 1;
 			this.#applyPlayback();
@@ -367,6 +382,8 @@ export class TabPlayer {
 		// Technique sounds and ringing strings (realism.ts), before the synthesizer gets the MIDI.
 		on(api.midiLoad, (midi) => {
 			if (api.score && api.tickCache) rewriteMidi(midi, api.score, api.tickCache, SOUNDS);
+			this.#soundFiles = soundFilesFor(programsOf(midi));
+			if (this.source === 'synth') this.#loadSounds();
 		});
 		on(api.midiLoaded, () => {
 			this.played = this.#readPlayed();
@@ -421,11 +438,18 @@ export class TabPlayer {
 
 		this.source = initial;
 		if (initial !== 'synth') this.#openMedia(initial);
+		// Ahead of the song: every song needs the first file.
+		else this.#loadSounds();
 	}
 
 	/** The loaded score; null until `load`. */
 	get score(): Score | null {
 		return this.api.score;
+	}
+
+	/** The files of the sounds the loaded score needs (sound-files.ts), the one every song loads first. */
+	get soundFiles(): string[] {
+		return this.#soundFiles;
 	}
 
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
@@ -1101,15 +1125,25 @@ export class TabPlayer {
 		if (settings.playerMode === mode) return false;
 		this.#playerReady = false;
 		this.status.audio = 'loading';
-		if (mode === alphaTab.PlayerMode.EnabledSynthesizer) this.status.soundFont = 0;
-		else {
+		if (mode !== alphaTab.PlayerMode.EnabledSynthesizer) {
 			// The new player takes these over; the synthesizer's clicks have no place there.
 			this.api.metronomeVolume = 0;
 			this.api.countInVolume = 0;
 		}
 		settings.playerMode = mode;
 		this.api.updateSettings();
+		// A new synthesizer has no sounds.
+		this.#sounds.reset();
+		if (mode === alphaTab.PlayerMode.EnabledSynthesizer) this.#loadSounds();
 		return true;
+	}
+
+	/** Has the synthesizer load the files the song needs that it lacks; no playing until it has. */
+	#loadSounds(): void {
+		this.#sounds.need(this.#soundFiles);
+		if (this.#sounds.complete) return;
+		this.status.audio = 'loading';
+		this.status.soundFont = 0;
 	}
 
 	#openMedia(key: SourceKey): void {

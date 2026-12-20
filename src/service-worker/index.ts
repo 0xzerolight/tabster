@@ -4,8 +4,9 @@
 //
 // Caches: `build-<version>` holds this version's build files, font and icons
 // (stored at install); `pages-<version>` the HTML and page data, which belong
-// to the build that rendered them; `sounds` the SoundFont, stored at install
-// and kept while its name stays; `data` the API's answers and tab files, and
+// to the build that rendered them; `sounds` the files of Tabster's sounds
+// (the SoundFont every song loads stored at install, a pack when a song first
+// needs it), each kept while its name stays; `data` the API's answers and tab files, and
 // `media` full copies of attached audio files that played, both kept across
 // versions. Writes are never queued: offline, they fail.
 // Deleting a tab, an attached audio or a share drops the copies it made stale.
@@ -27,6 +28,7 @@ import {
 	type Removal
 } from '#lib/offline/strategy.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
+import { SOUND_FILES } from '#lib/player/sound-files.js';
 import { SOUNDFONT } from '#lib/player/sound-set.js';
 
 const BUILD = `build-${version}`;
@@ -57,7 +59,7 @@ self.addEventListener('activate', (event) => {
 			}
 			const sounds = await caches.open(SOUNDS);
 			for (const request of await sounds.keys()) {
-				if (new URL(request.url).pathname !== SOUNDFONT) await sounds.delete(request);
+				if (!SOUND_FILES.includes(new URL(request.url).pathname)) await sounds.delete(request);
 			}
 			// The page that installed the worker is served by it from now on.
 			await self.clients.claim();
@@ -197,11 +199,16 @@ async function storedShareToken(tab: number): Promise<string | null> {
 	return stored ? ((await stored.json()) as { token: string }).token : null;
 }
 
-/** Stores pages and data fetched past the worker; a page's data too, for moving to it within the app. */
+/**
+ * Stores pages, data and packs of sounds fetched past the worker; a page's
+ * data too, for moving to it within the app.
+ */
 async function keep(urls: string[]): Promise<void> {
 	for (const href of urls) {
 		const url = new URL(href, self.location.origin);
-		if (strategyFor(url, 'GET', self.location.origin) !== 'network') continue;
+		const strategy = strategyFor(url, 'GET', self.location.origin);
+		if (strategy === 'sounds') await cacheFirst(SOUNDS, new Request(url)).catch(() => {});
+		if (strategy !== 'network') continue;
 		const data = pageDataUrl(url);
 		for (const each of data ? [url, data] : [url]) {
 			try {

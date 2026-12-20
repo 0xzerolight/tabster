@@ -1,15 +1,17 @@
 // Builds Tabster's SoundFont from the banks in sources.json, following a
 // recipe (tabster.json is the app's): a General MIDI base bank whose guitars,
 // basses and drum kit are replaced by multisampled ones, trimmed to fit a
-// browser's memory and written as one SF3.
+// browser's memory and written as SF3: one file every song loads, and a pack
+// for each group of programs only some songs play (the recipe's `packs`).
 //
 //   node scripts/sounds/run.js build                       the app's sounds
 //   node scripts/sounds/run.js build <recipe.json> <out.sf3>   a candidate
 //
-// The app's sounds go to static/sounds/ (the SoundFont, named after its
-// content, with the credits and licences its banks ask for) and
-// src/lib/player/sound-set.ts (its URL). The same recipe and tools give the
-// same bytes, so a rebuild only changes the file when the sounds change.
+// The app's sounds go to static/sounds/ (the SoundFont and its packs, each
+// named after its content, with the credits and licences their banks ask for)
+// and src/lib/player/sound-set.ts (their URLs). The same recipe and tools give
+// the same bytes, so a rebuild only changes a file when its sounds change. A
+// candidate's packs are written beside it, as <out>-<pack>.sf3.
 //
 // Run by hand, never by the build: it downloads to .sounds-cache/ and needs
 // 7z, tar and ffmpeg (with libvorbis) on the PATH.
@@ -249,6 +251,17 @@ export interface Recipe {
 	 */
 	loudFrom: number;
 	variants?: Variants;
+	/**
+	 * Files beside the SoundFont every song loads, by name: the programs each
+	 * holds, with every sound of theirs, which the player loads only for a song
+	 * that plays one (src/lib/player/sound-files.ts). A program is in one file.
+	 */
+	packs?: Record<string, { programs: number[] }>;
+}
+
+/** What a pack holds (sound-files.ts `SoundPack`, whose `file` is its URL). */
+export interface Pack {
+	programs: number[];
 }
 
 const G = {
@@ -1167,6 +1180,13 @@ export async function build(recipe: Recipe): Promise<{
 				`program ${program} is ${direct.has(program) ? '' : 'not '}direct in the recipe, which the player's voicings.ts does not match`
 			);
 	}
+	const packed = Object.entries(recipe.packs ?? {}).flatMap(([name, pack]) => {
+		if (!/^[a-z]+$/.test(name) || name === CORE)
+			throw new Error(`"${name}" cannot name a pack: lower-case letters, and not "${CORE}"`);
+		return pack.programs;
+	});
+	const twice = packed.find((program, i) => packed.indexOf(program) !== i);
+	if (twice !== undefined) throw new Error(`program ${twice} is in two packs`);
 	// Not shared: the build turns it into its own.
 	const bank = await readSource(recipe.base);
 	const replaced = new Set(own.flatMap((part) => part.programs));
@@ -1253,10 +1273,48 @@ export async function build(recipe: Recipe): Promise<{
 		}
 	}
 	if (recipe.variants) addVariants(bank, recipe.variants, sounds);
-	bank.soundBankInfo.name = 'Tabster';
-	// A fixed date, for the same bytes every time.
-	bank.soundBankInfo.creationDate = new Date(0);
 	return { bank, sounds, trims };
+}
+
+/** The name of the file every song loads, where a pack has its own. */
+const CORE = 'tabster';
+
+/** One of the files a built SoundFont is written as: a pack, or (null) the one every song loads. */
+interface SoundFile {
+	pack: string | null;
+	bytes: Uint8Array;
+}
+
+/**
+ * The files a built bank is written as: one for each of the recipe's packs,
+ * with every preset of its programs and only what those play, and the bank
+ * without them. Fails past what the format's 16-bit indices hold.
+ */
+function filesOf(bank: BasicSoundBank, recipe: Recipe): SoundFile[] {
+	const write = (file: BasicSoundBank) => {
+		file.removeUnusedElements();
+		file.flush();
+		file.soundBankInfo.name = 'Tabster';
+		// A fixed date, for the same bytes every time.
+		file.soundBankInfo.creationDate = new Date(0);
+		return new Uint8Array(file.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
+	};
+	const packs = Object.entries(recipe.packs ?? {}).map(([pack, { programs }]) => {
+		const file = BasicSoundBank.copyFrom(bank);
+		for (const preset of [...file.presets]) {
+			if (preset.isGMGSDrum || !programs.includes(preset.program)) file.deletePreset(preset);
+		}
+		const missing = programs.find(
+			(program) => !file.presets.some((preset) => preset.program === program)
+		);
+		if (missing !== undefined) throw new Error(`the pack "${pack}" has no program ${missing}`);
+		return { pack, bytes: write(file) };
+	});
+	const packed = new Set(Object.values(recipe.packs ?? {}).flatMap((pack) => pack.programs));
+	for (const preset of [...bank.presets]) {
+		if (!preset.isGMGSDrum && packed.has(preset.program)) bank.deletePreset(preset);
+	}
+	return [{ pack: null, bytes: write(bank) }, ...packs];
 }
 
 // --- Technique sounds --------------------------------------------------------
@@ -1571,7 +1629,7 @@ function usedSources(recipe: Recipe): string[] {
 }
 
 /** The credits each bank's licence asks for: who made it, under which licence, what was changed. */
-function credits(recipe: Recipe, name: string): string {
+function credits(recipe: Recipe, names: string[]): string {
 	const plays = new Map<string, string[]>([[recipe.base, ['every other instrument and drum']]]);
 	for (const part of recipe.melodic) {
 		plays.set(part.source, [...(plays.get(part.source) ?? []), part.name]);
@@ -1598,10 +1656,16 @@ function credits(recipe: Recipe, name: string): string {
 		];
 		return lines.join('\n');
 	});
+	const [core, ...packs] = names;
+	const files =
+		packs.length === 0
+			? `${core} is Tabster's SoundFont.`
+			: `Tabster's sounds are the SoundFont files here: ${core}, which every song loads, and ${packs.join(', ')}, each loaded for the songs that play its instruments.`;
+	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, mixed to mono and moved so that every note starts at the same point, and their filter and envelope settings are changed.`;
 	return `Tabster's sounds
 ================
 
-${wrap(`${name} is Tabster's SoundFont. scripts/sounds/build.ts builds it from the sound banks below, following scripts/sounds/tabster.json: their samples are cut shorter, mixed to mono and re-encoded as Ogg Vorbis, and their levels and filter settings are changed.`, 78).join('\n')}
+${wrap(`${files} ${changes}`, 78).join('\n')}
 
 ${entries.join('\n\n')}
 `;
@@ -1624,28 +1688,45 @@ function wrap(text: string, width: number): string[] {
 	return lines;
 }
 
-/** Puts a built SoundFont where the app serves it, with its credits and licences, and points the app at it. */
+/** Puts a built SoundFont's files where the app serves them, with their credits and licences, and points the app at them. */
 async function install(
 	recipe: Recipe,
-	bytes: Uint8Array,
+	files: SoundFile[],
 	sounds: Record<number, ProgramSounds>,
 	trims: Record<number, number>
 ): Promise<void> {
-	const name = `tabster-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.sf3`;
+	const named = files.map(({ pack, bytes }) => ({
+		pack,
+		bytes,
+		name: `${pack ?? CORE}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.sf3`
+	}));
 	rmSync(SOUNDS, { recursive: true, force: true });
 	mkdirSync(SOUNDS, { recursive: true });
-	writeFileSync(path.join(SOUNDS, name), bytes);
-	writeFileSync(path.join(SOUNDS, 'CREDITS.txt'), credits(recipe, name));
+	for (const { name, bytes } of named) writeFileSync(path.join(SOUNDS, name), bytes);
+	writeFileSync(
+		path.join(SOUNDS, 'CREDITS.txt'),
+		credits(
+			recipe,
+			named.map((file) => file.name)
+		)
+	);
 	for (const id of usedSources(recipe)) {
 		const licence = SOURCES[id].licenceFile;
 		if (licence) copyFileSync(await sourceFile(id, licence), path.join(SOUNDS, licenceName(id)));
 	}
+	const packs = named.flatMap(({ pack, name }) =>
+		pack === null ? [] : [{ file: `/sounds/${name}`, ...recipe.packs![pack] }]
+	);
 	const source = `// Written by scripts/sounds/build.ts: do not edit.
 
 import type { SoundTable } from './realism';
+import type { SoundPack } from './sound-files';
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
-export const SOUNDFONT = '/sounds/${name}';
+export const SOUNDFONT = '/sounds/${named[0].name}';
+
+/** The files of its other sounds, each loaded only for a song that plays one of its programs (sound-files.ts). */
+export const PACKS: readonly SoundPack[] = ${JSON.stringify(packs)};
 
 /** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */
 export const TRIMS: Record<number, number> = ${JSON.stringify(trims)};
@@ -1657,7 +1738,8 @@ export const SOUNDS: SoundTable = ${JSON.stringify(sounds)};
 		SOUND_SET,
 		await format(source, { ...(await resolveConfig(SOUND_SET)), filepath: SOUND_SET })
 	);
-	console.log(`static/sounds/${name}: ${(bytes.length / 1e6).toFixed(1)} MB`);
+	for (const { name, bytes } of named)
+		console.log(`static/sounds/${name}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }
 
 /** How many presets, instruments, zones and generators a SoundFont file holds, of the 65535 its indices allow each. */
@@ -1696,11 +1778,13 @@ export async function main(args: string[]): Promise<void> {
 		readFileSync(recipeFile ?? path.join(import.meta.dirname, 'tabster.json'), 'utf8')
 	) as Recipe;
 	const { bank, sounds, trims } = await build(recipe);
-	// Fails past what the format's 16-bit indices hold.
-	const bytes = new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
-	console.log(records(bytes));
-	if (!out) return install(recipe, bytes, sounds, trims);
-	writeFileSync(out, bytes);
+	const files = filesOf(bank, recipe);
+	for (const { pack, bytes } of files) console.log(`${pack ?? CORE}: ${records(bytes)}`);
+	if (!out) return install(recipe, files, sounds, trims);
+	for (const { pack, bytes } of files) {
+		const file = pack === null ? out : out.replace(/\.sf3$/, `-${pack}.sf3`);
+		writeFileSync(file, bytes);
+		console.log(`${file}: ${(bytes.length / 1e6).toFixed(1)} MB`);
+	}
 	writeFileSync(out.replace(/\.sf3$/, '.json'), JSON.stringify({ sounds, trims }));
-	console.log(`${out}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }

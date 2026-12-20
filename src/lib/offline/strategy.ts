@@ -6,8 +6,9 @@
 //   stored when the worker installs.
 // - alphaTab's font, the icons and the manifest: cache first, stored at
 //   install, renewed with each version of the app.
-// - Tabster's SoundFont: cache first, stored at install unless already
-//   there, and kept across versions until its name (its content) changes.
+// - Tabster's sounds: cache first and kept across versions until a file's
+//   name (its content) changes. The SoundFont every song loads is stored at
+//   install unless already there, a pack the first time a song needs it.
 // - Pages and data (the HTML, SvelteKit's `__data.json`, GETs under `/api/`,
 //   a tab's file): the network first, so a reachable server is never shown
 //   stale; the copy from the last visit only when the network fails.
@@ -18,7 +19,7 @@
 //   app's version check) passes through untouched; a delete of a tab, an
 //   attached audio or a share drops the stored copies it made stale.
 
-import { SOUNDFONT } from '#lib/player/sound-set.js';
+import { SOUND_FILES } from '#lib/player/sound-files.js';
 
 export type Strategy = 'immutable' | 'static' | 'sounds' | 'network' | 'media' | 'pass';
 
@@ -41,8 +42,8 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	const path = url.pathname;
 	if (path.startsWith('/_app/immutable/')) return 'immutable';
 	if (STATIC_FILES.some((pattern) => pattern.test(path))) return 'static';
-	if (path === SOUNDFONT) return 'sounds';
-	// Not worth storing: another version's SoundFont, the credits.
+	if (SOUND_FILES.includes(path)) return 'sounds';
+	// Not worth storing: another version's sounds, the credits.
 	if (path.startsWith('/sounds/')) return 'pass';
 	if (MEDIA.some((pattern) => pattern.test(path))) return 'media';
 	if (LIVE.some((pattern) => pattern.test(path))) return 'pass';

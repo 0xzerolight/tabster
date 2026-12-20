@@ -12,9 +12,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Vibrato like a guitarist's.** It starts a moment into the note, carries on through tied notes without starting again, and differs a little from note to note; the same on every play.
 - **Hammer-ons and pull-offs follow their string.** They come in at the level the string has faded to since the note before, a pull-off a little softer, instead of at one level whatever came before.
 - **Cleaner high notes through distortion.** The distortion sound's valves work at four times the sample rate, which removes the rough, off-pitch edge under notes high on the neck.
+- **Sounds in a smaller first download, with packs for the other instruments.** Guitars, basses and drums load for every tab (29 MB, was 37 MB); the sounds of other instruments come in packs of their own, fetched and kept for offline use the first time a tab plays one. A tab with several electric guitars needs a third less memory.
 - **Electric guitars through a measured guitar cabinet.** The clean, overdriven and distorted sounds play through the response of a real speaker and microphone (a Celestion Vintage 30 by a Shure SM57, as Jester's Brutal Pack measured them, CC0): fuller mids, tighter lows and far less hiss on top of distortion.
 
 The timings and levels of these are measured on the guitar recordings of the EG-IPT dataset (CC BY 4.0).
+
+### Fixed
+
+- **A track whose file names a sound bank was silent.** Some Guitar Pro files pick a variation of an instrument (a 12-string guitar, a mandolin) by its bank, which Tabster's sounds do not have: the track now plays its instrument.
 
 ## [1.0.0] - 2026-12-18
 

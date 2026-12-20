@@ -30,9 +30,12 @@ export interface SynthChunk {
 	endTime: number;
 }
 
-/** What the page sends the worker: `start` once, then `render` for each chunk. */
+/**
+ * What the page sends the worker: `start` once (with the files of the sounds
+ * the song needs, see sound-files.ts), then `render` for each chunk.
+ */
 export type SynthRequest =
-	| { type: 'start'; score: unknown; settings: unknown; mix: SynthMix }
+	| { type: 'start'; score: unknown; settings: unknown; mix: SynthMix; soundFiles: string[] }
 	| { type: 'render'; milliseconds: number };
 
 /** What the worker answers: `started`, then each chunk (null once the song is done), or a failure. */

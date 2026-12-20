@@ -1,5 +1,5 @@
-// Measures what Tabster's sounds must do, on the SoundFont the app serves and
-// through the synthesizer the browser plays:
+// Measures what Tabster's sounds must do, on the files the app serves (the
+// SoundFont and every pack) and through the synthesizer the browser plays:
 //
 //   node scripts/sounds/run.js check
 //
@@ -17,6 +17,7 @@ import path from 'node:path';
 import { BasicSoundBank } from 'spessasynth_core';
 import { BEND_CENTRE, SEMITONE } from '../../src/lib/player/bends.ts';
 import { Amp, type AmpSettings } from '../../src/lib/player/effects/amp.ts';
+import { SOUND_FILES } from '../../src/lib/player/sound-files.ts';
 import { SOUNDFONT, SOUNDS } from '../../src/lib/player/sound-set.ts';
 import { pitchesAt, Q, rewrittenMidi } from '../../src/lib/player/testing.ts';
 import { voicingOf } from '../../src/lib/player/effects/voicings.ts';
@@ -228,13 +229,16 @@ function attacks(bank: BasicSoundBank, program: number): number[] {
 
 export async function main(): Promise<void> {
 	await BasicSoundBank.ready;
-	const file = path.join(ROOT, 'static', SOUNDFONT);
-	const soundFont = new Uint8Array(readFileSync(file));
-	const bank = loadBank(file);
+	const soundFonts = SOUND_FILES.map((file) => {
+		const bytes = new Uint8Array(readFileSync(path.join(ROOT, 'static', file)));
+		console.log(`${file}: ${(bytes.length / 1e6).toFixed(1)} MB`);
+		return bytes;
+	});
+	console.log();
+	// The guitars and basses are in the file every song loads.
+	const bank = loadBank(path.join(ROOT, 'static', SOUNDFONT));
 	// The instrument alone: no room, whose tail would cover a stop.
-	const play = (alphaTex: string) =>
-		mono(renderAudio(alphaTex, [soundFont], SOUNDS, { dry: true }));
-	console.log(`${SOUNDFONT}: ${(soundFont.length / 1e6).toFixed(1)} MB\n`);
+	const play = (alphaTex: string) => mono(renderAudio(alphaTex, soundFonts, SOUNDS, { dry: true }));
 
 	for (const [program, name] of PROGRAMS) {
 		const starts = attacks(bank, program);
@@ -389,7 +393,7 @@ export async function main(): Promise<void> {
 	console.log();
 
 	for (const [program, name] of PROGRAMS) {
-		const level = renderAudio(phrase(program), [soundFont], null, { dry: true }).loudness;
+		const level = renderAudio(phrase(program), soundFonts, null, { dry: true }).loudness;
 		fact(
 			`${name}: loudness`,
 			`${level.toFixed(1)} LUFS`,
@@ -397,7 +401,7 @@ export async function main(): Promise<void> {
 			`${RECIPE.loudness} ±1`
 		);
 	}
-	const kit = renderAudio(GROOVE, [soundFont], null, { dry: true }).loudness;
+	const kit = renderAudio(GROOVE, soundFonts, null, { dry: true }).loudness;
 	fact(
 		'kit: loudness',
 		`${kit.toFixed(1)} LUFS`,
@@ -407,7 +411,7 @@ export async function main(): Promise<void> {
 	console.log();
 
 	for (const piece of pieces()) {
-		const audio = renderAudio(readFileSync(piece.file, 'utf8'), [soundFont], SOUNDS);
+		const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, SOUNDS);
 		fact(
 			`${piece.name}: peak`,
 			`${audio.peak.toFixed(2)}, ${(audio.decoded / 1e6).toFixed(0)} MB, ${audio.speed.toFixed(0)}x`,
@@ -426,7 +430,7 @@ export async function main(): Promise<void> {
 			.replace('"Probe"', `"Guitar ${i + 1}"`)
 			.replace(/^\\tempo.*\n/, i === 0 ? '$&' : '')
 	).join('\n');
-	const speed = renderAudio(four, [soundFont], SOUNDS).speed;
+	const speed = renderAudio(four, soundFonts, SOUNDS).speed;
 	fact('four distorted guitars', `${speed.toFixed(0)}x real time`, speed >= 20, 'at least 20x');
 
 	console.log(`\n${misses} missed`);

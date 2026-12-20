@@ -1,0 +1,18 @@
+// Frère Jacques: a traditional French round (public domain), arranged by hand
+// for this test suite. The piano plays alone for two bars, then a guitar joins:
+// the piano's sounds are in a pack of their own (src/lib/player/sound-files.ts).
+\title "Frère Jacques"
+\artist "Traditional"
+\tempo 120
+
+\track "Piano" { instrument acousticgrandpiano }
+\staff { score }
+\tuning none
+:4 C4 D4 E4 C4 | C4 D4 E4 C4 | E4 F4 :2 G4 | :4 E4 F4 :2 G4 |
+:8 G4 A4 G4 F4 :4 E4 C4 | :8 G4 A4 G4 F4 :4 E4 C4 | :4 C4 G3 :2 C4 | :4 C4 G3 :2 C4 |
+
+\track "Guitar" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:1 r | r | :2 (0.1 1.2 0.3 2.4 3.5) (0.1 1.2 0.3 2.4 3.5) | (0.1 1.2 0.3 2.4 3.5) (0.1 1.2 0.3 2.4 3.5) |
+:2 (0.1 1.2 0.3 2.4 3.5) (0.1 1.2 0.3 2.4 3.5) | (0.1 1.2 0.3 2.4 3.5) (0.1 1.2 0.3 2.4 3.5) | (0.1 1.2 0.3 2.4 3.5) (3.1 0.2 0.3 0.4 2.5 3.6) | :1 (0.1 1.2 0.3 2.4 3.5) |

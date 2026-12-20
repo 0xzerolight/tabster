@@ -79,7 +79,9 @@ The player screen is `components/TabPlayerView.svelte`, mounted once per tab. `p
 
 ## Sound
 
-Tabster's SoundFont (`static/sounds/`) is built from free sound banks by `scripts/sounds/build.ts`, following `scripts/sounds/tabster.json`. The same inputs always give the same bytes. The build also writes `player/sound-set.ts`, which lists each program's takes and technique sounds and must match the SoundFont.
+Tabster's SoundFont (`static/sounds/`) is built from free sound banks by `scripts/sounds/build.ts`, following `scripts/sounds/tabster.json`. The same inputs always give the same bytes. It is written as one file every song loads (guitars, basses, drums and what no pack holds) and packs, each holding some programs. The build also writes `player/sound-set.ts`, which names the files, lists each program's takes and technique sounds, and must match them.
+
+alphaTab is given no SoundFont of its own to load. `player/sound-files.ts` works out the files a song needs from the programs its MIDI changes to, and `player/sound-loader.ts` hands them to the synthesizer in order (the first file replacing what it had, each pack added), for every synthesizer alphaTab makes; the player is ready once all of them are loaded. Exports fetch the same files.
 
 Before playback, the MIDI alphaTab generates is rewritten (`api.midiLoad`) so that it sounds played rather than sequenced, the same way every time:
 
@@ -101,7 +103,7 @@ The editor edits the loaded score in place; `player.refresh()` then redraws from
 
 ## Offline and phones
 
-- **Service worker** (`src/service-worker/index.ts`): caches the app, the pages and data the owner opened, the media, and the SoundFont across versions. Its rules are pure functions in `offline/strategy.ts`; a deletion through the app drops the matching offline copies. Service workers and the microphone need HTTPS or `localhost`; `offline/connection.svelte.ts` says so when they are missing.
+- **Service worker** (`src/service-worker/index.ts`): caches the app, the pages and data the owner opened, the media, and the sounds across versions (the first file at install, a pack once a tab needed it). Its rules are pure functions in `offline/strategy.ts`; a deletion through the app drops the matching offline copies. Service workers and the microphone need HTTPS or `localhost`; `offline/connection.svelte.ts` says so when they are missing.
 - **Phone layout:** below 640 pixels wide or 500 high, the player and editor switch to a compact layout with a sheet for the other controls.
 
 ## Tuner

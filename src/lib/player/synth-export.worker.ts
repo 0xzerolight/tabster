@@ -1,11 +1,12 @@
 // Renders the WAV and MP3 downloads off the page's thread (see synth-export.ts):
 // the page posts `start` with the score, its settings and the mix, then
 // `render` for each chunk, one request at a time. The worker fetches the
-// SoundFont itself (the service worker keeps it) and decodes the song's
-// samples once more, apart from the player's.
+// files of the song's sounds itself (the service worker keeps them) and
+// decodes the song's samples once more, apart from the player's.
 
 import * as alphaTab from '@coderline/alphatab/core';
-import { SOUNDFONT, SOUNDS } from './sound-set';
+import { fetchBytes } from './sound-loader';
+import { SOUNDS } from './sound-set';
 import {
 	songExporter,
 	type SongExporter,
@@ -26,12 +27,12 @@ let exporter: SongExporter | null = null;
 async function handle(request: SynthRequest): Promise<void> {
 	switch (request.type) {
 		case 'start': {
-			const response = await fetch(SOUNDFONT);
-			if (!response.ok) throw new Error(`The sounds could not be loaded (${response.status}).`);
-			const soundFont = new Uint8Array(await response.arrayBuffer());
+			const soundFonts = await Promise.all(
+				request.soundFiles.map((file) => fetchBytes(file, () => {}))
+			);
 			const settings = alphaTab.model.JsonConverter.jsObjectToSettings(request.settings);
 			const score = alphaTab.model.JsonConverter.jsObjectToScore(request.score, settings);
-			exporter = songExporter(score, settings, [soundFont], request.mix, SOUNDS);
+			exporter = songExporter(score, settings, soundFonts, request.mix, SOUNDS);
 			post({ type: 'started' });
 			return;
 		}
