@@ -23,8 +23,40 @@ export type PlayerAction =
 	| 'print'
 	| 'legend'
 	| 'notation'
+	| 'zoomIn'
+	| 'zoomOut'
+	| 'fullscreen'
 	| 'editor'
+	| 'keys'
 	| 'close';
+
+/** What each action does, in the order the list of keys shows them. */
+export const PLAYER_ACTIONS: Record<PlayerAction, string> = {
+	playPause: 'Play or pause',
+	toLoopStart: 'Back to the start, or to the first selected bar',
+	cursorBack: 'One beat back',
+	cursorForward: 'One beat forward',
+	lineUp: 'One line up',
+	lineDown: 'One line down',
+	loop: 'Loop on or off',
+	loopEndBack: 'Select one bar fewer',
+	loopEndForward: 'Select one bar more',
+	tracks: 'Tracks',
+	speed: 'Playback speed',
+	mute: 'Mute the shown track',
+	solo: 'Solo the shown track',
+	countIn: 'Count-in on or off',
+	metronome: 'Metronome on or off',
+	notation: 'Tab or sheet',
+	zoomIn: 'Zoom in',
+	zoomOut: 'Zoom out',
+	fullscreen: 'Full screen on or off',
+	legend: 'Drum legend',
+	print: 'Print',
+	editor: 'Open or close the tab editor',
+	keys: 'This list',
+	close: 'Close a panel, or clear the selection'
+};
 
 export interface KeyBinding {
 	/** `KeyboardEvent.key`, lowercase for letters: "m", " ", "ArrowLeft". */
@@ -57,9 +89,16 @@ export const PLAYER_KEYS: readonly KeyBinding[] = [
 	{ key: 'c', action: 'countIn', label: 'C' },
 	{ key: 'n', action: 'metronome', label: 'N' },
 	{ key: 'n', shift: true, action: 'notation', label: 'Shift+N' },
+	// Plus is a shifted key on some keyboards and its own on others and on the number pad.
+	{ key: '+', action: 'zoomIn', label: '+' },
+	{ key: '+', shift: true, action: 'zoomIn', label: '+' },
+	{ key: '=', action: 'zoomIn', label: '=' },
+	{ key: '-', action: 'zoomOut', label: '-' },
+	{ key: 'f', action: 'fullscreen', label: 'F' },
 	{ key: 'p', action: 'print', label: 'P' },
 	{ key: 'l', alt: true, action: 'legend', label: 'Alt+L' },
 	{ key: 'e', action: 'editor', label: 'E' },
+	{ key: '?', shift: true, action: 'keys', label: '?' },
 	{ key: 'Escape', inFields: true, action: 'close', label: 'Esc' }
 ];
 
@@ -127,4 +166,11 @@ export function bindingFor(
 /** The tooltip label of an action's key: "Space", "Shift+N". */
 export function keyLabel(action: PlayerAction, bindings: readonly KeyBinding[] = PLAYER_KEYS) {
 	return bindings.find((binding) => binding.action === action)?.label ?? '';
+}
+
+/** Every key of an action, each once: ["+", "="]. */
+export function keyLabels(action: PlayerAction, bindings: readonly KeyBinding[] = PLAYER_KEYS) {
+	return [
+		...new Set(bindings.filter((binding) => binding.action === action).map(({ label }) => label))
+	];
 }

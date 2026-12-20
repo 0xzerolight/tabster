@@ -150,32 +150,39 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	expect(bytes.length).toBeGreaterThan(100_000);
 	await page.keyboard.press('Escape');
 
-	// A change made offline is not saved.
-	await page.getByRole('button', { name: 'Speed 100%' }).click();
-	await page.getByRole('button', { name: '50%', exact: true }).click();
-	await expect(player(page)).toHaveAttribute('data-save', 'error');
-	await page.keyboard.press('Escape');
-
 	// A page never opened on this device says it needs the server.
 	await page.goto('/tuner');
 	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
 	await expect(page.getByText('/tuner has not been opened on this device before')).toBeVisible();
-
-	// Online again: the server's copy, and changes are saved.
-	await context.setOffline(false);
 	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+
+	// A change made offline is not saved, and the player says so.
+	const speed = async () =>
+		((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { speed: number }).speed;
+	const unsaved = page.getByRole('alert').filter({ hasText: 'could not be saved' });
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-save', 'error');
+	await expect(unsaved).toBeVisible();
+	await page.keyboard.press('Escape');
+	expect(await speed()).toBe(100);
+
+	// Online again, the change goes out by itself.
+	await context.setOffline(false);
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await expect(unsaved).toHaveCount(0);
+	expect(await speed()).toBe(50);
+
+	// And the page is the server's copy again, where changes are saved.
+	await page.reload();
 	await ready(page);
 	await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
 	await expect(offlineNotice(page)).toHaveCount(0);
-	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: 'Speed 50%' }).click();
 	await page.getByRole('button', { name: '75%', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
-	await expect
-		.poll(
-			async () =>
-				((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { speed: number }).speed
-		)
-		.toBe(75);
+	await expect.poll(speed).toBe(75);
 });
 
 test('going offline on an open page says so, and back online it goes', async ({

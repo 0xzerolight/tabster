@@ -1,11 +1,13 @@
 // What the player remembers, saved on the server (single-user, so every
-// browser sees the same): per tab, the shown track, speed, pitch, notation
-// and audio source; globally, the player preferences. Shared by the server
+// browser sees the same): per tab, the shown track, speed, pitch, notation,
+// audio source, each track's sound and mixer channel and the loop; globally,
+// the player preferences. Shared by the server
 // (validation, storage) and the browser (defaults, limits). To remember
 // something new, add a field to the interface, its default and its rule
 // below: storage is a JSON document, so no migration is needed.
 
 import { TRACK_SOUNDS, type TrackSound } from './banks';
+import type { BarRange } from './loop';
 
 export type Notation = 'tab' | 'score' | 'both';
 export type Layout = 'page' | 'horizontal';
@@ -34,6 +36,15 @@ export const ZOOM_LIMITS = { min: 50, max: 200 } as const;
 export const VOLUME_LIMITS = { min: 0, max: 100 } as const;
 /** No real tab has this many tracks; it only bounds what the server stores. */
 export const MAX_TRACK_INDEX = 999;
+/** Nor this many bars. */
+export const MAX_BAR_INDEX = 99_999;
+
+/** One track's mixer channel; volume in percent. */
+export interface TrackMix {
+	volume: number;
+	mute: boolean;
+	solo: boolean;
+}
 
 /** Per-tab player state: `GET/PATCH /api/tabs/[id]/state`. */
 export interface TabState {
@@ -53,6 +64,12 @@ export interface TabState {
 	source?: SourceKey;
 	/** Each track's sound, by its index: absent until one is chosen, and `auto` for a track past its end. */
 	sounds?: SoundChoice[];
+	/** Each track's mixer channel, by its index: absent until one is changed. */
+	mixer?: TrackMix[];
+	/** The bars playback is limited to; null or absent for the whole song. */
+	loop?: BarRange | null;
+	/** Whether playback repeats (those bars, or the song); absent means it does not. */
+	looping?: boolean;
 }
 
 /** Global player preferences: `GET/PATCH /api/preferences/player`. */
@@ -66,6 +83,8 @@ export interface PlayerPreferences {
 	masterVolume: number;
 	/** The volume of real audio (attached or in the file) in percent. */
 	audioVolume: number;
+	/** The volume of the metronome's and the count-in's clicks in percent. */
+	clickVolume: number;
 	/** Detected chord names shown above the tab (suggestions; never saved into the file). */
 	detectChords: boolean;
 	/** During playback, show another track of the same family while the shown one rests. */
@@ -86,6 +105,7 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
 	zoom: 100,
 	masterVolume: 100,
 	audioVolume: 100,
+	clickVolume: 100,
 	detectChords: false,
 	autoSwitch: false
 };
@@ -114,6 +134,34 @@ export const listOf = (rule: Rule, most: number): Rule => ({
 
 const flag: Rule = { check: (value) => typeof value === 'boolean', describe: 'true or false' };
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const volume = whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max);
+
+const trackMix: Rule = {
+	check: (value) =>
+		isObject(value) &&
+		Object.keys(value).length === 3 &&
+		volume.check(value.volume) &&
+		flag.check(value.mute) &&
+		flag.check(value.solo),
+	describe: `{ volume, mute, solo }, the volume ${volume.describe}`
+};
+
+const bar = whole(0, MAX_BAR_INDEX);
+
+const bars: Rule = {
+	check: (value) =>
+		value === null ||
+		(isObject(value) &&
+			Object.keys(value).length === 2 &&
+			bar.check(value.start) &&
+			bar.check(value.end) &&
+			(value.start as number) <= (value.end as number)),
+	describe: `null or { start, end }, each ${bar.describe}, the start first`
+};
+
 const SOURCE_KEY = /^(synth|builtin|audio:[1-9]\d{0,15})$/;
 
 const sourceKey: Rule = {
@@ -140,7 +188,10 @@ export const TAB_STATE_RULES: Rules<TabState> = {
 	pitch: whole(PITCH_LIMITS.min, PITCH_LIMITS.max),
 	notation: oneOf(NOTATIONS),
 	source: sourceKey,
-	sounds: listOf(oneOf(SOUND_CHOICES), MAX_TRACK_INDEX + 1)
+	sounds: listOf(oneOf(SOUND_CHOICES), MAX_TRACK_INDEX + 1),
+	mixer: listOf(trackMix, MAX_TRACK_INDEX + 1),
+	loop: bars,
+	looping: flag
 };
 
 export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
@@ -148,14 +199,12 @@ export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
 	countIn: flag,
 	layout: oneOf(LAYOUTS),
 	zoom: whole(ZOOM_LIMITS.min, ZOOM_LIMITS.max),
-	masterVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
-	audioVolume: whole(VOLUME_LIMITS.min, VOLUME_LIMITS.max),
+	masterVolume: volume,
+	audioVolume: volume,
+	clickVolume: volume,
 	detectChords: flag,
 	autoSwitch: flag
 };
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Checks a PATCH body: an object with at least one known field, each valid.

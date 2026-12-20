@@ -153,6 +153,7 @@ test.beforeEach(async ({ request }) => {
 			layout: 'page',
 			zoom: 100,
 			masterVolume: 100,
+			clickVolume: 100,
 			detectChords: false,
 			autoSwitch: false
 		}
@@ -208,6 +209,75 @@ test('scrolls the notation to keep the playing line in view', async ({ page, req
 	const [bar, view] = await Promise.all([barBox(page), viewport.boundingBox()]);
 	expect(bar.y).toBeGreaterThanOrEqual(view!.y - 1);
 	expect(bar.y + bar.height).toBeLessThanOrEqual(view!.y + view!.height + 1);
+});
+
+test('scrolling by hand stops the notation following the cursor, until Play', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 640 });
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await zoomInSheet(page, '150');
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	// Scrolling while nothing plays changes nothing.
+	const box = (await viewport.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.wheel(0, 300);
+	await expect.poll(scrollTop).toBeGreaterThan(100);
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+
+	// While it plays, the notation stays where the reader put it.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.mouse.wheel(0, 300);
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+	await expect.poll(scrollTop).toBeGreaterThan(300);
+	const put = await scrollTop();
+	await expect(player(page)).toHaveAttribute('data-bar', '2', { timeout: 10_000 });
+	expect(await scrollTop()).toBe(put);
+
+	// Play again follows the cursor, back up to its line.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await expect.poll(scrollTop, { timeout: 10_000 }).toBeLessThan(put - 100);
+	await page.keyboard.press('Space');
+});
+
+test('keeps the screen awake while the tab plays', async ({ page, request }) => {
+	// The browser's wake lock, replaced by one that writes down what it is asked.
+	await page.addInitScript(() => {
+		const asked: string[] = [];
+		(window as unknown as { asked: string[] }).asked = asked;
+		Object.defineProperty(navigator, 'wakeLock', {
+			configurable: true,
+			value: {
+				request: (type: string) => {
+					asked.push(`request ${type}`);
+					return Promise.resolve({
+						release: () => {
+							asked.push('release');
+							return Promise.resolve();
+						}
+					});
+				}
+			}
+		});
+	});
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const asked = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+	expect(await asked()).toEqual([]);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(asked).toEqual(['request screen']);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await expect.poll(asked).toEqual(['request screen', 'release']);
 });
 
 test('shows a loading state for the sounds and an error for a file that cannot load', async ({
@@ -405,10 +475,14 @@ test('changes the playback speed', async ({ page, request }) => {
 	// The synthesizer plays the song in twice the time.
 	await expect(player(page)).toHaveAttribute('data-end-time', '32000');
 	await expect(dialog.getByRole('slider', { name: 'Speed' })).toHaveValue('50');
+	// The tab is written at 120: half of it is what plays.
+	await expect(player(page)).toHaveAttribute('data-tempo', '120');
+	await expect(dialog.getByText('= 60 BPM')).toBeVisible();
 
 	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
 	await expect(player(page)).toHaveAttribute('data-speed', '200');
 	await expect(player(page)).toHaveAttribute('data-end-time', '8000');
+	await expect(dialog.getByText('= 240 BPM')).toBeVisible();
 });
 
 test('a click moves the cursor, a double-click plays from there, a drag loops bars', async ({
@@ -764,6 +838,54 @@ test('changes layout and zoom', async ({ page, request }) => {
 		layout: 'horizontal',
 		zoom: 150
 	});
+});
+
+test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	// Plus is Shift with the equals key here, and a key of its own on the number pad.
+	await redraw(page, () => page.keyboard.press('Shift+Equal'));
+	await expect(player(page)).toHaveAttribute('data-zoom', '110');
+	await redraw(page, () => page.keyboard.press('NumpadAdd'));
+	await expect(player(page)).toHaveAttribute('data-zoom', '125');
+	await redraw(page, () => page.keyboard.press('Equal'));
+	await expect(player(page)).toHaveAttribute('data-zoom', '150');
+	await redraw(page, () => page.keyboard.press('Minus'));
+	await expect(player(page)).toHaveAttribute('data-zoom', '125');
+	await expect((await viewMenu(page)).getByLabel('Zoom')).toHaveValue('125');
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get('/api/preferences/player')).json()).toMatchObject({ zoom: 125 });
+
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'off');
+	await page.keyboard.press('f');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'on');
+	// A menu and a dialog still open over the whole screen.
+	const view = await viewMenu(page);
+	await expect(view.getByRole('button', { name: 'Full screen' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Shift+Slash');
+	const keys = page.getByRole('dialog', { name: 'Player keys' });
+	await expect(keys).toBeVisible();
+	await expect(keys.getByText('Zoom in')).toBeVisible();
+	await expect(keys.getByText('Open or close the tab editor')).toBeVisible();
+	await keys.getByRole('button', { name: 'Close' }).click();
+	await expect(keys).toHaveCount(0);
+	await page.keyboard.press('f');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'off');
+
+	// The list is a row of the More menu too.
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'More' })
+		.getByRole('button', { name: 'Player keys' })
+		.click();
+	await expect(keys).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(keys).toHaveCount(0);
 });
 
 test('shows the lyrics and chord names in the file', async ({ page, request }) => {
@@ -1244,6 +1366,12 @@ test('remembers the track, speed and preferences after a reload', async ({ page,
 	await page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click();
 	await page.getByRole('button', { name: 'Metronome', exact: true }).click();
 	await page.getByRole('button', { name: 'Count-in', exact: true }).click();
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	const clicks = page.getByRole('dialog', { name: 'Mixer' }).getByRole('slider', {
+		name: 'Click volume'
+	});
+	await clicks.fill('30');
+	await page.keyboard.press('Escape');
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
 
 	await page.reload();
@@ -1262,6 +1390,95 @@ test('remembers the track, speed and preferences after a reload', async ({ page,
 	);
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await expect(player(page)).toHaveAttribute('data-end-time', String(Math.round(16_000 / 0.75)));
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await expect(clicks).toHaveValue('30');
+});
+
+test('remembers the mixer and the bars to loop after a reload', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	await mixer.getByRole('button', { name: 'Mute Bass' }).click();
+	await mixer.getByRole('slider', { name: 'Volume: Lead Guitar' }).fill('40');
+	await page.keyboard.press('Escape');
+	// Into the third bar (four quarter notes a bar), then that bar and the next.
+	for (let beat = 0; beat < 8; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toMatchObject({
+		mixer: [
+			{ volume: 40, mute: false, solo: false },
+			{ volume: 100, mute: true, solo: false },
+			{ volume: 100, mute: false, solo: false }
+		],
+		loop: { start: 2, end: 3 },
+		looping: true
+	});
+
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	// The cursor waits at the first of the bars, and they are drawn selected.
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await expect(page.locator('.selection > div').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await expect(mixer.getByRole('button', { name: 'Mute Bass' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await expect(mixer.getByRole('slider', { name: 'Volume: Lead Guitar' })).toHaveValue('40');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(4300);
+	await page.keyboard.press('Space');
+
+	// Turning the loop off and dropping the bars is remembered too.
+	await page.keyboard.press('l');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toMatchObject({
+		looping: false
+	});
+});
+
+test('says when a change could not be saved, and saves it on Try again', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	let down = true;
+	await page.route(`**/api/tabs/${tab.id}/state`, (route) =>
+		down && route.request().method() === 'PATCH'
+			? route.fulfill({ status: 503, body: '' })
+			: route.continue()
+	);
+	const notice = page.getByRole('alert').filter({ hasText: 'could not be saved' });
+	await expect(notice).toHaveCount(0);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await expect(notice).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-save', 'error');
+	// A later change waits with it.
+	await page.keyboard.press('l');
+	await expect(notice).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-save', 'error');
+
+	down = false;
+	await notice.getByRole('button', { name: 'Try again' }).click();
+	await expect(notice).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toMatchObject({
+		speed: 50,
+		looping: true
+	});
 });
 
 test('plays over plain http on a host that is not localhost', async ({

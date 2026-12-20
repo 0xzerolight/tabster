@@ -67,6 +67,7 @@ import {
 	type Notation,
 	type PlayerPreferences,
 	type SoundChoice,
+	type TrackMix,
 	type SourceKey,
 	type TabState
 } from './state';
@@ -89,9 +90,6 @@ export const FONT_DIRECTORY = '/font/';
 /** The room around the notation, sideways and above and below: it runs nearly edge to edge. */
 const NOTATION_PADDING = [20, 16];
 
-/** Count-in and metronome clicks are on/off toggles; this is their volume when on. */
-const CLICK_VOLUME = 1;
-
 export interface PlayerStatus {
 	/** The notation: loading (file or first render), ready, or failed. */
 	phase: 'loading' | 'ready' | 'error';
@@ -108,6 +106,8 @@ export interface PlayerStatus {
 	/** The bar under the cursor, from 0. */
 	bar: number;
 	barCount: number;
+	/** The tempo the file writes at the cursor, in beats a minute; 0 until a score is loaded. */
+	tempo: number;
 	/** Increases after every finished render, so a redraw can be awaited. */
 	renderCount: number;
 	/** Real audio's position in milliseconds and its playback rate (0 and 1 with the synth). */
@@ -151,13 +151,6 @@ export interface TrackInfo {
 	usual: TrackSound | null;
 	/** and the one it plays, if any. */
 	sound: TrackSound | null;
-}
-
-/** One track's mixer channel; volume in percent. */
-export interface TrackMix {
-	volume: number;
-	mute: boolean;
-	solo: boolean;
 }
 
 export interface Rect {
@@ -236,6 +229,7 @@ export class TabPlayer {
 		endTime: 0,
 		bar: 0,
 		barCount: 0,
+		tempo: 0,
 		renderCount: 0,
 		mediaTime: 0,
 		mediaRate: 1
@@ -244,6 +238,8 @@ export class TabPlayer {
 	state = $state<TabState>({ ...DEFAULT_TAB_STATE });
 	/** The track drawn: the chosen one, or while auto-switch stands in for it, another. */
 	shown = $state(0);
+	/** Whether the notation scrolls with the cursor during playback (`#followScroll`). */
+	followsScroll = $state(true);
 	/** Remembered for every tab. */
 	preferences = $state<PlayerPreferences>({ ...DEFAULT_PREFERENCES });
 	tracks = $state.raw<TrackInfo[]>([]);
@@ -306,6 +302,8 @@ export class TabPlayer {
 	#plan: number[] | null = null;
 	/** While set (the editor is open), the chosen track stays drawn. */
 	#holdTrack = false;
+	/** Set by `load` until the song's MIDI is there: the cursor has yet to go to the remembered bars. */
+	#opened = false;
 	/** Measures the words under the staff (see `#drawOverlay`). */
 	#ruler: CanvasRenderingContext2D | null = null;
 	/** The room left under a tab staff for its rhythm row (`#leaveRoom`), at 100% zoom. */
@@ -317,6 +315,10 @@ export class TabPlayer {
 		this.#options = options;
 		this.state = { ...options.state };
 		this.preferences = { ...options.preferences };
+		// What the tab was left with: its mixer, its bars to play and whether they repeat.
+		this.mixer = (this.state.mixer ?? []).map((mix) => ({ ...mix }));
+		this.selection = this.state.loop ? { ...this.state.loop } : null;
+		this.looping = this.state.looping ?? false;
 		this.#audio = options.audio;
 		this.sources = this.#sourceOptions();
 		this.#paper = options.paper;
@@ -399,23 +401,29 @@ export class TabPlayer {
 		on(api.midiLoaded, () => {
 			this.played = this.#readPlayed();
 			this.#applyMix();
+			// A tab opened with bars to play starts at the first of them.
+			if (this.#opened) {
+				this.#opened = false;
+				const tick = this.selection ? this.#rangeTicks(this.selection).startTick : 0;
+				if (tick > 0 && this.status.audio === 'ready') this.#seekTick(tick);
+				else if (tick > 0) this.#resumeTick = tick;
+			}
 			// The new MIDI took the sync points the score had; now the bar order is
 			// known, the attached source's can be checked against it.
 			if (this.#attached()) queueMicrotask(() => this.#refreshSync());
 		});
 		on(api.playerStateChanged, (event) => {
-			this.status.playback =
-				event.state === alphaTab.synth.PlayerState.Playing
-					? 'playing'
-					: event.stopped
-						? 'stopped'
-						: 'paused';
+			const playing = event.state === alphaTab.synth.PlayerState.Playing;
+			// Play follows the cursor again, wherever the reader had scrolled to.
+			if (playing && this.status.playback !== 'playing') this.#followScroll(true);
+			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
 			this.#follow();
 		});
 		on(api.playerPositionChanged, (event) => {
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
 			this.status.bar = this.#barAt(event.currentTick);
+			this.status.tempo = this.#tempoAt(event.currentTick);
 			this.#follow();
 		});
 		onEvent(api.postRenderFinished, () => {
@@ -446,6 +454,16 @@ export class TabPlayer {
 			() => element.removeEventListener('dblclick', doubleClick)
 		);
 		this.#listenToTouch(element, doubleClick);
+		// The reader scrolling by hand while the tab plays wants to look elsewhere.
+		const away = () => {
+			if (this.status.playback === 'playing') this.#followScroll(false);
+		};
+		viewport.addEventListener('wheel', away, { passive: true });
+		viewport.addEventListener('touchmove', away, { passive: true });
+		this.#unsubscribe.push(
+			() => viewport.removeEventListener('wheel', away),
+			() => viewport.removeEventListener('touchmove', away)
+		);
 
 		this.source = initial;
 		if (initial !== 'synth') this.#openMedia(initial);
@@ -498,6 +516,9 @@ export class TabPlayer {
 		this.#switch();
 		if (this.#attached()) score.applyFlatSyncPoints(this.#attachedSync());
 		this.#readScore(score);
+		// Bars remembered for a longer file than this one are none.
+		if (this.selection && this.selection.end >= this.status.barCount) this.selection = null;
+		this.#opened = true;
 		applyNotation(score, this.state.notation);
 		if (!this.#holdTrack) narrowEmptyBars(score);
 		this.shown = this.state.track;
@@ -662,6 +683,7 @@ export class TabPlayer {
 		if (!mix || !track) return;
 		mix.volume = clampWhole(percent, VOLUME_LIMITS);
 		this.api.changeTrackVolume([track], mix.volume / 100);
+		this.#saveMixer();
 	}
 
 	setMute(index: number, mute: boolean): void {
@@ -670,6 +692,7 @@ export class TabPlayer {
 		if (!mix || !track) return;
 		mix.mute = mute;
 		this.api.changeTrackMute([track], mute);
+		this.#saveMixer();
 	}
 
 	setSolo(index: number, solo: boolean): void {
@@ -678,6 +701,13 @@ export class TabPlayer {
 		if (!mix || !track) return;
 		mix.solo = solo;
 		this.api.changeTrackSolo([track], solo);
+		this.#saveMixer();
+	}
+
+	#saveMixer(): void {
+		const mixer = this.mixer.map((mix) => ({ ...mix }));
+		this.state.mixer = mixer;
+		this.#options.saveState({ mixer });
 	}
 
 	// Speed, pitch, clicks, volume
@@ -698,14 +728,28 @@ export class TabPlayer {
 	/** Metronome and count-in are the synthesizer's: with real audio they wait for it. */
 	setMetronome(on: boolean): void {
 		this.preferences.metronome = on;
-		if (this.onSynth) this.api.metronomeVolume = on ? CLICK_VOLUME : 0;
+		this.#applyClicks();
 		this.#options.savePreferences({ metronome: on });
 	}
 
 	setCountIn(on: boolean): void {
 		this.preferences.countIn = on;
-		if (this.onSynth) this.api.countInVolume = on ? CLICK_VOLUME : 0;
+		this.#applyClicks();
 		this.#options.savePreferences({ countIn: on });
+	}
+
+	/** How loud the metronome and the count-in click. */
+	setClickVolume(percent: number): void {
+		this.preferences.clickVolume = clampWhole(percent, VOLUME_LIMITS);
+		this.#applyClicks();
+		this.#options.savePreferences({ clickVolume: this.preferences.clickVolume });
+	}
+
+	/** The clicks that are on, at their volume; none over real audio. */
+	#applyClicks(): void {
+		const volume = this.onSynth ? this.preferences.clickVolume / 100 : 0;
+		this.api.metronomeVolume = this.preferences.metronome ? volume : 0;
+		this.api.countInVolume = this.preferences.countIn ? volume : 0;
 	}
 
 	/** The synthesizer's volume (the mixer's master). */
@@ -898,11 +942,22 @@ export class TabPlayer {
 			this.#seekTick(this.#rangeTicks(range).startTick);
 		}
 		this.#drawSelection();
+		if (changed) this.#saveLoop();
 	}
 
 	setLooping(on: boolean): void {
 		this.looping = on;
 		this.api.isLooping = on;
+		this.#saveLoop();
+	}
+
+	#saveLoop(): void {
+		const loop = this.selection ? { ...this.selection } : null;
+		if (sameRange(loop, this.state.loop ?? null) && this.looping === (this.state.looping ?? false))
+			return;
+		this.state.loop = loop;
+		this.state.looping = this.looping;
+		this.#options.saveState({ loop, looping: this.looping });
 	}
 
 	/** Shift+Right/Left: the selection's right edge, one bar at a time. */
@@ -917,6 +972,7 @@ export class TabPlayer {
 			this.#seekTick(this.#rangeTicks(range).startTick);
 		}
 		this.#drawSelection();
+		this.#saveLoop();
 	}
 
 	// Internals
@@ -1030,8 +1086,29 @@ export class TabPlayer {
 		return this.api.tickCache?.findBeat(this.#trackLookup, tick)?.masterBar.masterBar.index ?? 0;
 	}
 
+	/** The tempo written at a tick: the bar's own, or its latest change by then. */
+	#tempoAt(tick: number): number {
+		const bar = this.api.tickCache?.findBeat(this.#trackLookup, tick)?.masterBar;
+		const change = bar?.tempoChanges.findLast((each) => each.tick <= tick) ?? bar?.tempoChanges[0];
+		return change?.tempo ?? this.score?.tempo ?? 0;
+	}
+
 	#seekTick(tick: number): void {
+		this.#followScroll(true);
 		this.api.tickPosition = tick;
+	}
+
+	/**
+	 * Whether the notation scrolls with the cursor during playback. Off from
+	 * the moment the reader scrolls by hand until Play or a jump of the cursor.
+	 */
+	#followScroll(on: boolean): void {
+		if (on === this.followsScroll) return;
+		this.followsScroll = on;
+		this.api.settings.player.scrollMode = on
+			? alphaTab.ScrollMode.Continuous
+			: alphaTab.ScrollMode.Off;
+		this.api.updateSettings();
 	}
 
 	#rangeTicks(range: BarRange) {
@@ -1091,14 +1168,21 @@ export class TabPlayer {
 				sound
 			};
 		});
+		const moved =
+			edited &&
+			(score.tracks.length !== this.#mixed.length ||
+				score.tracks.some((track, index) => track !== this.#mixed[index]));
 		this.mixer = score.tracks.map(
 			(track, index) =>
 				(edited ? mixes.get(track) : this.mixer[index]) ?? { volume: 100, mute: false, solo: false }
 		);
 		this.#mixed = [...score.tracks];
+		// Tracks came or went: what is remembered by a track's place is written again.
+		if (moved && this.state.mixer) this.#saveMixer();
 		this.#detected = null;
 		this.#plan = null;
 		this.status.barCount = score.masterBars.length;
+		if (this.status.tempo === 0) this.status.tempo = score.tempo;
 		if (this.state.track >= score.tracks.length) this.state.track = 0;
 		this.#trackLookup = trackLookup(this.state.track);
 	}
@@ -1109,8 +1193,7 @@ export class TabPlayer {
 		this.api.playbackSpeed = this.state.speed / 100;
 		this.api.masterVolume =
 			(synth ? this.preferences.masterVolume : this.preferences.audioVolume) / 100;
-		this.api.metronomeVolume = synth && this.preferences.metronome ? CLICK_VOLUME : 0;
-		this.api.countInVolume = synth && this.preferences.countIn ? CLICK_VOLUME : 0;
+		this.#applyClicks();
 		this.api.isLooping = this.looping;
 		this.#applyMix();
 	}

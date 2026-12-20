@@ -52,6 +52,11 @@ describe('validatePatch', () => {
 			patch: { audioVolume: 40 }
 		});
 		expect(validatePatch(PREFERENCE_RULES, { audioVolume: 101 })).toHaveProperty('error');
+		expect(validatePatch(PREFERENCE_RULES, { clickVolume: 30 })).toEqual({
+			patch: { clickVolume: 30 }
+		});
+		expect(validatePatch(PREFERENCE_RULES, { clickVolume: -1 })).toHaveProperty('error');
+		expect(DEFAULT_PREFERENCES.clickVolume).toBe(100);
 	});
 
 	it('takes what each track is told to sound like, in the tracks’ order', () => {
@@ -64,6 +69,37 @@ describe('validatePatch', () => {
 		// Absent until a choice is made: every track plays what its name and tuning say.
 		expect(DEFAULT_TAB_STATE.sounds).toBeUndefined();
 		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { sounds }).sounds).toEqual(sounds);
+	});
+
+	it('takes each track’s mixer channel and the bars to loop', () => {
+		const mixer = [
+			{ volume: 40, mute: true, solo: false },
+			{ volume: 100, mute: false, solo: true }
+		];
+		expect(validatePatch(TAB_STATE_RULES, { mixer })).toEqual({ patch: { mixer } });
+		for (const wrong of [
+			[{ volume: 101, mute: false, solo: false }],
+			[{ volume: 50, mute: false }],
+			[{ volume: 50, mute: false, solo: false, pan: 0 }],
+			[{ volume: 50, mute: 'no', solo: false }],
+			{ volume: 50, mute: false, solo: false }
+		]) {
+			expect(validatePatch(TAB_STATE_RULES, { mixer: wrong })).toHaveProperty('error');
+		}
+
+		const loop = { start: 2, end: 5 };
+		expect(validatePatch(TAB_STATE_RULES, { loop, looping: true })).toEqual({
+			patch: { loop, looping: true }
+		});
+		expect(validatePatch(TAB_STATE_RULES, { loop: null })).toEqual({ patch: { loop: null } });
+		for (const wrong of [{ start: 5, end: 2 }, { start: 0 }, { start: -1, end: 2 }, [0, 2], 3]) {
+			expect(validatePatch(TAB_STATE_RULES, { loop: wrong })).toHaveProperty('error');
+		}
+		expect(validatePatch(TAB_STATE_RULES, { looping: 1 })).toHaveProperty('error');
+		// Absent until changed: every track at full volume, the whole song, once.
+		expect(DEFAULT_TAB_STATE).not.toHaveProperty('mixer');
+		expect(DEFAULT_TAB_STATE).not.toHaveProperty('loop');
+		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { mixer, loop }).loop).toEqual(loop);
 	});
 
 	it('no longer takes a paper: the theme is the app’s (#lib/appearance.ts)', () => {
@@ -113,11 +149,13 @@ describe('validatePatch', () => {
 
 	it('refuses unknown fields, empty patches and non-objects', () => {
 		expect(validatePatch(TAB_STATE_RULES, { tempo: 90 })).toEqual({
-			error: 'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, sounds.'
+			error:
+				'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, sounds, mixer, loop, looping.'
 		});
 		expect(validatePatch(TAB_STATE_RULES, { toString: 1 })).toHaveProperty('error');
 		expect(validatePatch(TAB_STATE_RULES, {})).toEqual({
-			error: 'Nothing to change: send any of track, speed, pitch, notation, source, sounds.'
+			error:
+				'Nothing to change: send any of track, speed, pitch, notation, source, sounds, mixer, loop, looping.'
 		});
 		for (const body of [null, [], 'speed', 3]) {
 			expect(validatePatch(TAB_STATE_RULES, body)).toEqual({

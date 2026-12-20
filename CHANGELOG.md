@@ -15,11 +15,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Twelve-string guitar, mandolin and ukulele (Tracks).** A steel-string or clean electric guitar track can play with its strings in pairs, as a twelve-string guitar or a mandolin does, and a nylon guitar track as a ukulele. Tabster picks the sound from the track's name or tuning; the Tracks menu changes it for each track. The choice is remembered per tab and plays in WAV and MP3 downloads and on a share link.
 - **Guitar harmonics as an instrument.** A track written for General MIDI's guitar harmonics plays the electric guitar's harmonics through the distortion amp.
 - **Bass tunings drop C and B standard** for a four-string bass, in the new-tab and track dialogs.
+- **The mixer and the loop are remembered per tab.** Each track's volume, mute and solo, the selected bars and whether they loop come back when the tab is opened again, with the cursor on the first selected bar.
+- **Click volume (Mixer).** One slider for the metronome and the count-in, remembered for every tab.
+- **The tempo beside the speed (Speed).** The speed panel shows the beats per minute the tab plays at, through tempo changes.
+- **Keys for zoom and full screen, and a list of the player's keys (More -> Player keys, or `?`).** `+` and `-` step the zoom; `F` puts the player over the whole screen, as does View -> Full screen.
+- **The screen stays on while a tab plays,** on HTTPS or localhost, where browsers offer it.
 
 ### Changed
 
 - **Keyboards are played by hands.** The keys of a piano chord land a few milliseconds apart (never early), and every note of an instrument that answers to touch is a little harder or softer than the last, the first of a bar the hardest; an organ's stay even. The same on every play.
 - **Vibrato fits the instrument.** A voice, bowed strings, brass and winds shake around the note and less far than a guitar string, which still only bends up.
+- **Scrolling by hand pauses the follow-scroll.** While a tab plays, the notation stays where it was scrolled to until Play is pressed again or the cursor is moved.
 
 - **Smoother bends, slides and whammy bar dives.** Pitch moves in steps too small to hear instead of sixths of a semitone, a bend arrives on its note with a rounded corner, and a slide on a long note holds the note, then glides as fast as a hand does.
 - **Vibrato like a guitarist's.** It starts a moment into the note, carries on through tied notes without starting again, and differs a little from note to note; the same on every play.
@@ -32,6 +38,7 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 
 ### Fixed
 
+- **A failed save of the player's settings was silent, and the change was lost.** The player says so with a Try again button, and sends the change again with the next one and when the connection is back.
 - **A track whose file names a sound bank was silent.** Some Guitar Pro files pick a variation of an instrument (a 12-string guitar, a mandolin) by its bank, which Tabster's sounds do not have: the track now plays its instrument.
 
 ## [1.0.0] - 2026-12-18

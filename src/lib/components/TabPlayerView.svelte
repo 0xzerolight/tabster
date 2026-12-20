@@ -25,7 +25,13 @@
 	import { editorBindingFor } from '#lib/editor/keys.js';
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
-	import { bindingFor, keyLabel, type PlayerAction } from '#lib/player/keys.js';
+	import {
+		bindingFor,
+		keyLabel,
+		keyLabels,
+		PLAYER_ACTIONS,
+		type PlayerAction
+	} from '#lib/player/keys.js';
 	import { fontReady, readFontFamily, readPaperColours } from '#lib/player/paper.js';
 	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
@@ -101,6 +107,8 @@
 	let player = $state.raw<TabPlayer | null>(null);
 	/** The tab editor (E), on the same player; it exists once the player does. */
 	let session = $state.raw<EditorSession | null>(null);
+	/** The whole player, which F puts over the whole screen. */
+	let root: HTMLDivElement;
 	let element: HTMLDivElement;
 	let viewport: HTMLDivElement;
 	/** Where a YouTube video shows while it is the source. */
@@ -130,6 +138,13 @@
 	let managing = $state(false);
 	/** The chords view over the notation (closed while the tab editor is open). */
 	let chordsView = $state(false);
+	/** The list of the player's keys (?). */
+	let keysShown = $state(false);
+	/** Whether the browser can put the player over the whole screen (an iPhone cannot). */
+	let canFullscreen = $state(false);
+	let fullscreen = $state(false);
+	/** Sends again what the server did not take; set once the savers exist. */
+	let retrySaves = () => {};
 	let saving = $derived(
 		stateSave === 'pending' || preferenceSave === 'pending'
 			? 'pending'
@@ -165,6 +180,7 @@
 	onMount(() => {
 		let dispose = () => {};
 		let gone = false;
+		canFullscreen = document.fullscreenEnabled;
 		const family = readFontFamily(viewport);
 		// alphaTab measures its text as it starts: the font must be there by then.
 		void fontReady(family).then(() => {
@@ -242,14 +258,20 @@
 			);
 
 		// Leaving or closing the page sends what is still waiting.
-		const flush = () => {
-			void states?.flush(true);
-			void preferences?.flush(true);
-			for (const saver of syncSavers.values()) void saver.flush(true);
+		const flush = (leaving = true) => {
+			void states?.flush(leaving);
+			void preferences?.flush(leaving);
+			for (const saver of syncSavers.values()) void saver.flush(leaving);
 		};
-		window.addEventListener('pagehide', flush);
+		const leave = () => flush();
+		// A save that failed goes out again when asked, and when the connection is back.
+		const retry = () => flush(false);
+		retrySaves = retry;
+		window.addEventListener('pagehide', leave);
+		window.addEventListener('online', retry);
 		return () => {
-			window.removeEventListener('pagehide', flush);
+			window.removeEventListener('pagehide', leave);
+			window.removeEventListener('online', retry);
 			flush();
 			editor?.destroy();
 			session = null;
@@ -284,6 +306,33 @@
 		if (current) untrack(() => current.paint(readPaperColours(viewport)));
 	});
 
+	// The screen stays on while the tab plays (the browser offers this on HTTPS
+	// or localhost only). It drops the lock when the page is hidden, so the lock
+	// is asked for again when the page is back.
+	$effect(() => {
+		if (player?.status.playback !== 'playing' || !('wakeLock' in navigator)) return;
+		let lock: WakeLockSentinel | null = null;
+		let over = false;
+		const hold = () => {
+			if (document.visibilityState !== 'visible') return;
+			navigator.wakeLock.request('screen').then(
+				(sentinel) => {
+					if (over) void sentinel.release();
+					else lock = sentinel;
+				},
+				// Refused (a battery saver): the screen dims as it would.
+				() => {}
+			);
+		};
+		hold();
+		document.addEventListener('visibilitychange', hold);
+		return () => {
+			over = true;
+			document.removeEventListener('visibilitychange', hold);
+			void lock?.release();
+		};
+	});
+
 	// The tab editor works on the notation, which the chords view covers.
 	$effect(() => {
 		if (session?.open) chordsView = false;
@@ -316,6 +365,27 @@
 		if (chordsView) window.print();
 		else current.print();
 	}
+
+	/** Plus and minus: the next zoom step up or down. */
+	function zoom(current: TabPlayer, direction: -1 | 1) {
+		const now = current.preferences.zoom;
+		const next =
+			direction > 0 ? ZOOMS.find((step) => step > now) : ZOOMS.findLast((step) => step < now);
+		if (next !== undefined) current.setZoom(next);
+	}
+
+	/** F: the player over the whole screen, and back. */
+	function toggleFullscreen() {
+		if (document.fullscreenElement) void document.exitFullscreen();
+		else if (canFullscreen) void root.requestFullscreen();
+	}
+
+	/** The player's keys for the list: one row per action; E is the owner's. */
+	let keyRows = $derived(
+		(Object.keys(PLAYER_ACTIONS) as PlayerAction[])
+			.filter((action) => owner || action !== 'editor')
+			.map((action) => ({ action, keys: keyLabels(action), label: PLAYER_ACTIONS[action] }))
+	);
 
 	function run(action: PlayerAction, current: TabPlayer) {
 		const track = current.state.track;
@@ -357,6 +427,14 @@
 				return current.setMetronome(!current.preferences.metronome);
 			case 'notation':
 				return current.toggleNotation();
+			case 'zoomIn':
+				return zoom(current, 1);
+			case 'zoomOut':
+				return zoom(current, -1);
+			case 'fullscreen':
+				return toggleFullscreen();
+			case 'keys':
+				return void (keysShown = true);
 			case 'print':
 				return print(current);
 			// The drum legend is there while a drum track is shown.
@@ -418,12 +496,14 @@
 </script>
 
 <svelte:window {onkeydown} />
+<svelte:document onfullscreenchange={() => (fullscreen = document.fullscreenElement === root)} />
 
 <svelte:head>
 	<title>{tab.title} · Tabster</title>
 </svelte:head>
 
 <div
+	bind:this={root}
 	class={['player', compact.current && 'compact']}
 	data-status={player?.status.phase ?? 'loading'}
 	data-audio={player?.status.audio ?? 'loading'}
@@ -435,10 +515,13 @@
 	data-shown-track={player?.shown ?? startState.track}
 	data-track-sounds={player?.tracks.map((track) => track.sound ?? 'own').join(' ') ?? ''}
 	data-speed={player?.state.speed ?? startState.speed}
+	data-tempo={player?.status.tempo ?? 0}
+	data-follow={(player?.followsScroll ?? true) ? 'on' : 'off'}
 	data-pitch={player?.state.pitch ?? startState.pitch}
 	data-notation={player?.state.notation ?? startState.notation}
 	data-layout={player?.preferences.layout ?? startPreferences.layout}
 	data-zoom={player?.preferences.zoom ?? startPreferences.zoom}
+	data-fullscreen={fullscreen ? 'on' : 'off'}
 	data-loop={player?.looping ? 'on' : 'off'}
 	data-selection={player?.selection
 		? `${player.selection.start + 1}-${player.selection.end + 1}`
@@ -538,6 +621,13 @@
 	</header>
 
 	{@render notice?.()}
+
+	{#if saving === 'error'}
+		<p class="band problem" role="alert">
+			The player’s settings could not be saved.
+			<button type="button" onclick={() => retrySaves()}>Try again</button>
+		</p>
+	{/if}
 
 	{#if player?.sourceNotice}
 		<p class="band problem" role="alert">
@@ -908,11 +998,31 @@
 			value={current.preferences.zoom}
 			onchange={(event) => current.setZoom(Number(event.currentTarget.value))}
 		>
-			{#each ZOOMS as zoom (zoom)}
-				<option value={zoom}>{zoom}%</option>
+			{#each ZOOMS as step (step)}
+				<option value={step}>{step}%</option>
 			{/each}
 		</select>
 	</label>
+	{#if canFullscreen}
+		<ul class="menu">
+			<li>
+				<button
+					type="button"
+					aria-pressed={fullscreen}
+					onclick={() => {
+						closeMore();
+						toggleFullscreen();
+					}}
+				>
+					<Icon name="fullscreen" />
+					Full screen
+					{#if !compact.current}
+						<kbd class="end" aria-hidden="true">{keyLabel('fullscreen')}</kbd>
+					{/if}
+				</button>
+			</li>
+		</ul>
+	{/if}
 	<hr class="menu-rule" />
 	<AppearanceControls />
 {/snippet}
@@ -999,6 +1109,21 @@
 						<Icon name="tuner" />
 						Tuner
 					</a>
+				</li>
+			{/if}
+			{#if !compact.current}
+				<li>
+					<button
+						type="button"
+						onclick={() => {
+							close();
+							keysShown = true;
+						}}
+					>
+						<Icon name="keyboard" />
+						Player keys
+						<kbd class="end" aria-hidden="true">{keyLabel('keys')}</kbd>
+					</button>
 				</li>
 			{/if}
 		</ul>
@@ -1165,6 +1290,26 @@
 	</Dialog>
 {/if}
 
+{#if keysShown}
+	<Dialog title="Player keys" onclose={() => (keysShown = false)}>
+		<dl class="keys">
+			{#each keyRows as row (row.action)}
+				<dt>
+					{#each row.keys as key (key)}<kbd>{key}</kbd>{/each}
+				</dt>
+				<dd>{row.label}</dd>
+			{/each}
+			<dt>Drag</dt>
+			<dd>Select bars to loop</dd>
+			<dt>Double click</dt>
+			<dd>Play from that beat</dd>
+		</dl>
+		<div class="buttons">
+			<button type="button" onclick={() => (keysShown = false)}>Close</button>
+		</div>
+	</Dialog>
+{/if}
+
 {#if managing && owner}
 	<AudioDialog
 		tabId={tab.id}
@@ -1180,6 +1325,31 @@
 		flex-direction: column;
 		height: 100%;
 		min-height: 20rem;
+	}
+
+	/* Over the whole screen there is no page behind it. */
+	.player:fullscreen {
+		background: var(--bg);
+	}
+
+	.keys {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: 0.375rem 1rem;
+		max-height: 60dvh;
+		margin: 0;
+		overflow: auto;
+		font-size: var(--size-s);
+	}
+
+	.keys dt {
+		display: flex;
+		gap: 0.25rem;
+		color: var(--text-2);
+	}
+
+	.keys dd {
+		margin: 0;
 	}
 
 	/* ---- The top bar: the tab, its track, how it is shown ---- */

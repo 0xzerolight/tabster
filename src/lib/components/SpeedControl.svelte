@@ -24,6 +24,12 @@
 			PRESETS
 	);
 	let snapped = $derived(player.speeds !== null);
+	// What the speed makes of the tempo written at the cursor; real audio has its own.
+	let bpm = $derived(
+		player.onSynth && player.status.tempo > 0
+			? Math.round((player.status.tempo * player.state.speed) / 100)
+			: null
+	);
 
 	function focus(node: HTMLElement) {
 		node.focus();
@@ -45,7 +51,12 @@
 		<span class="dock-value" aria-hidden="true">{player.state.speed}%</span>
 	{/snippet}
 	<div class="slider">
-		<span>Speed <output>{player.state.speed}%</output></span>
+		<span>
+			Speed
+			<output>
+				{player.state.speed}%{#if bpm !== null}<span class="bpm"> = {bpm} BPM</span>{/if}
+			</output>
+		</span>
 		<input
 			type="range"
 			aria-label="Speed"
@@ -81,10 +92,15 @@
 		padding: 0.25rem 0.25rem 0;
 	}
 
-	.slider span {
+	.slider > span {
 		display: flex;
 		justify-content: space-between;
 		color: var(--text-2);
+	}
+
+	.bpm {
+		color: var(--text-2);
+		font-weight: 400;
 	}
 
 	.slider output {

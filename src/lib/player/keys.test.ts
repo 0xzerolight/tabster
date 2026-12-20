@@ -3,8 +3,11 @@ import {
 	bindingFor,
 	isTypingTarget,
 	keyLabel,
+	keyLabels,
 	normaliseKey,
+	PLAYER_ACTIONS,
 	PLAYER_KEYS,
+	type PlayerAction,
 	type KeyPress
 } from './keys';
 
@@ -42,6 +45,18 @@ describe('bindingFor', () => {
 		expect(action('¬', { altKey: true, code: 'KeyL' })).toBe('legend');
 		expect(action('e')).toBe('editor');
 		expect(action('Escape')).toBe('close');
+	});
+
+	it('zooms, fills the screen and lists the keys', () => {
+		expect(action('+', { shiftKey: true })).toBe('zoomIn');
+		expect(action('+')).toBe('zoomIn');
+		expect(action('=')).toBe('zoomIn');
+		expect(action('-')).toBe('zoomOut');
+		expect(action('f')).toBe('fullscreen');
+		expect(action('?', { shiftKey: true })).toBe('keys');
+		// Ctrl with plus or minus stays the browser's own zoom.
+		expect(action('+', { ctrlKey: true })).toBeUndefined();
+		expect(action('-', { ctrlKey: true })).toBeUndefined();
 	});
 
 	it('ignores letter case from Caps Lock but not a different Shift', () => {
@@ -111,5 +126,13 @@ describe('the key map', () => {
 	it('labels the keys for tooltips', () => {
 		expect(keyLabel('notation')).toBe('Shift+N');
 		expect(keyLabel('playPause')).toBe('Space');
+	});
+
+	it('lists every key of an action once, and has a key for every action', () => {
+		expect(keyLabels('zoomIn')).toEqual(['+', '=']);
+		expect(keyLabels('mute')).toEqual(['M']);
+		for (const name of Object.keys(PLAYER_ACTIONS) as PlayerAction[]) {
+			expect(keyLabels(name), name).not.toEqual([]);
+		}
 	});
 });

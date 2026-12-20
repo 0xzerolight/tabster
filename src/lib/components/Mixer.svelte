@@ -4,7 +4,7 @@
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import { VOLUME_LIMITS } from '#lib/player/state.js';
 
-	// Volume, mute and solo per track, and the master volume.
+	// Volume, mute and solo per track, the master volume and the clicks' volume.
 
 	interface Props {
 		player: TabPlayer;
@@ -90,6 +90,16 @@
 			oninput={(event) => player.setMasterVolume(Number(event.currentTarget.value))}
 		/>
 	</label>
+	<label class="master" title="The metronome and the count-in">
+		<span>Click volume</span>
+		<input
+			type="range"
+			min={VOLUME_LIMITS.min}
+			max={VOLUME_LIMITS.max}
+			value={player.preferences.clickVolume}
+			oninput={(event) => player.setClickVolume(Number(event.currentTarget.value))}
+		/>
+	</label>
 </Popover>
 
 <style>
@@ -137,5 +147,10 @@
 		padding: 0.5rem 0.25rem 0.125rem;
 		border-top: 1px solid var(--border);
 		color: var(--text-2);
+	}
+
+	.master + .master {
+		padding-top: 0;
+		border-top: 0;
 	}
 </style>
