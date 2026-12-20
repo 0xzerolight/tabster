@@ -116,6 +116,33 @@ describe('readOverlay', () => {
 		expect(xs[2]).toBeGreaterThan(100);
 	});
 
+	it('numbers each tuplet as alphaTab groups it, and dots a dotted rest', () => {
+		// A triplet of quarters and a half note; a dotted quarter rest, an eighth, two eighth triplets.
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Guitar" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			:4 3.3{tu 3} 3.3{tu 3} 3.3{tu 3} :2 3.3 |
+			:4 r{d} :8 3.3 :8 3.3{tu 3} r{tu 3} 3.3{tu 3} 3.3{tu 3} 3.3{tu 3} 3.3{tu 3} |
+		`);
+		applyNotation(score, 'tab');
+		const staff = score.tracks[0].staves[0];
+		const room = roomUnder(true, false);
+		const row = readOverlay(lineOf(staff, 2, room), {
+			scale: 1,
+			room,
+			lyrics: null,
+			wordWidth
+		}).rhythm!;
+		// Bar 1's beats are at 40, 80, 120, 160; bar 2's eight at 240, 280, … 520.
+		expect(row.tuplets.map(({ x, text }) => [x, text])).toEqual([
+			[80, '3'],
+			[360, '3'],
+			[480, '3']
+		]);
+		expect(row.rests.map((rest) => rest.x)).toEqual([240, 360]);
+		expect(row.dots.match(/M/g)).toHaveLength(1);
+		expect(row.dots.startsWith('M245.3 ')).toBe(true);
+	});
+
 	it('has no words without a staff to take them from', () => {
 		const score = load();
 		applyNotation(score, 'tab');

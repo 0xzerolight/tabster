@@ -1,7 +1,13 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
-import { applyNotation, nextNotation, viewFlags, withFileNotation } from './notation';
+import {
+	applyDynamics,
+	applyNotation,
+	nextNotation,
+	viewFlags,
+	withFileNotation
+} from './notation';
 
 const staffOf = (program: number, isPercussion: boolean, tuning: number[]) => ({
 	index: 0,
@@ -133,6 +139,43 @@ describe('the view’s stylesheet', () => {
 		// And the view is back afterwards.
 		expect(score.stylesheet.tuningDisplayMode).toBe(TuningDisplayMode.Staff);
 		expect(score.stylesheet.hideDynamics).toBe(true);
+	});
+});
+
+describe('applyDynamics', () => {
+	const hidden = (name: 'ode-to-joy', notation: 'tab' | 'score' | 'both', track: number) => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
+		applyNotation(score, notation);
+		applyDynamics(score, score.tracks[track]);
+		return score.stylesheet.hideDynamics;
+	};
+
+	it('hides dynamics over tablature alone and shows them with the sheet', () => {
+		expect(hidden('ode-to-joy', 'tab', 0)).toBe(true);
+		expect(hidden('ode-to-joy', 'score', 0)).toBe(false);
+		expect(hidden('ode-to-joy', 'both', 0)).toBe(false);
+	});
+
+	it('shows them for a track without strings, which is always sheet music', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
+		const drums = score.tracks.findIndex((track) => track.staves[0].isPercussion);
+		expect(drums).toBeGreaterThan(0);
+		expect(hidden('ode-to-joy', 'tab', drums)).toBe(false);
+	});
+
+	it('keeps them hidden when the file says so, and exports what the file said', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
+		score.stylesheet.hideDynamics = true;
+		applyNotation(score, 'score');
+		applyDynamics(score, score.tracks[0]);
+		expect(score.stylesheet.hideDynamics).toBe(true);
+
+		const shown = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
+		applyNotation(shown, 'tab');
+		applyDynamics(shown, shown.tracks[0]);
+		expect(shown.stylesheet.hideDynamics).toBe(true);
+		expect(withFileNotation(shown, () => shown.stylesheet.hideDynamics)).toBe(false);
+		expect(shown.stylesheet.hideDynamics).toBe(true);
 	});
 });
 

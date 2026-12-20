@@ -37,7 +37,7 @@ import { lineStep } from './lines';
 import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
 import { LYRICS, lyricStaff } from './lyrics';
-import { applyNotation, nextNotation } from './notation';
+import { applyDynamics, applyNotation, nextNotation } from './notation';
 import { NO_OVERLAY, readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay';
 import {
 	applyLettering,
@@ -1038,14 +1038,16 @@ export class TabPlayer {
 	}
 
 	/**
-	 * Leaves room for what the page draws under the shown track: the rhythm
-	 * row under each tab staff, the words under each line of the notation.
+	 * Sets what depends on the shown track: its dynamics, and the room for
+	 * what the page draws under it (the rhythm row under each tab staff, the
+	 * words under each line of the notation).
 	 * The words' room is the line's and not its last staff's: with one track
 	 * shown, alphaTab 1.9 gives the last staff's padding to the line's first
 	 * staff, which put the words over the tab staff of the Both view. Call
 	 * before a render.
 	 */
 	#leaveRoom(score: Score): void {
+		applyDynamics(score, score.tracks[this.shown]);
 		const display = this.api.settings.display;
 		const rhythm = score.tracks[this.shown]?.staves.some(showsRhythmRow) ?? false;
 		const row = roomUnder(rhythm, false);

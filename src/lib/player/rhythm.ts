@@ -1,6 +1,6 @@
 // The rhythm row under a tab staff, as on Songsterr: a short stem under every
-// note, beams along the bottom joining the notes of one beat, a dot, a tuplet
-// number, and a small rest where the track rests. alphaTab can only draw tab
+// note, beams along the bottom joining the notes of one beat, a dot, a number
+// under each tuplet, and a small rest where the track rests. alphaTab can only draw tab
 // rhythm as stems that start at the fret numbers and run through the staff,
 // so its own is switched off and this row is drawn over the notation, from
 // where alphaTab put the beats. Geometry only: the page draws the result.
@@ -17,6 +17,8 @@ export interface RhythmBeat {
 	rest: boolean;
 	/** The tuplet's number (3 for a triplet); 0 without one. */
 	tuplet: number;
+	/** Which of the bar's tuplets it is part of, as alphaTab groups them, from 0; -1 outside one. */
+	tupletGroup: number;
 }
 
 /** One bar of one line of the notation. */
@@ -89,7 +91,6 @@ const round = (value: number) => Math.round(value * 100) / 100;
 interface Flagged {
 	x: number;
 	beams: number;
-	tuplet: number;
 }
 
 /**
@@ -104,6 +105,12 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 	const dots: string[] = [];
 	const rests: RhythmText[] = [];
 	const tuplets: RhythmText[] = [];
+	const dot = (x: number, y: number) => {
+		const r = 1.2 * scale;
+		dots.push(
+			`M${round(x - r)} ${round(y)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
+		);
+	};
 
 	for (const bar of bars) {
 		if (!restBars && bar.beats.every((beat) => beat.rest)) continue;
@@ -117,7 +124,13 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 			if (beat.rest) {
 				run = null;
 				const glyph = RESTS[beat.duration];
-				if (glyph) rests.push({ x: beat.x, y: round(top + stem * 0.62), text: glyph });
+				if (!glyph) continue;
+				const y = round(top + stem * 0.62);
+				rests.push({ x: beat.x, y, text: glyph });
+				// A dotted rest's dots sit beside it, in the space above its line.
+				for (let index = 0; index < beat.dots; index++) {
+					dot(beat.x + (6.5 + index * 3.5) * scale, y - 2 * scale);
+				}
 				continue;
 			}
 			// A whole note has no stem, a half note a short one.
@@ -125,13 +138,8 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 				const length = beat.duration === 2 ? stem * 0.55 : stem;
 				stems.push(`M${round(beat.x)} ${round(top)}v${round(length)}`);
 			}
-			for (let dot = 0; dot < beat.dots; dot++) {
-				const r = 1.2 * scale;
-				const cx = beat.x + (4 + dot * 3.5) * scale;
-				const cy = bottom - 4 * scale;
-				dots.push(
-					`M${round(cx - r)} ${round(cy)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
-				);
+			for (let index = 0; index < beat.dots; index++) {
+				dot(beat.x + (4 + index * 3.5) * scale, bottom - 4 * scale);
 			}
 			const count = beamCount(beat.duration);
 			if (count === 0) {
@@ -144,7 +152,7 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 				runs.push(run);
 				slot = beatSlot;
 			}
-			run.push({ x: beat.x, beams: count, tuplet: beat.tuplet });
+			run.push({ x: beat.x, beams: count });
 		}
 
 		for (const notes of runs) {
@@ -169,16 +177,25 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 					first = -1;
 				}
 			}
-			// One number under the notes of a tuplet.
-			const grouped = notes.filter((note) => note.tuplet > 0);
-			if (grouped.length) {
-				tuplets.push({
-					x: round((grouped[0].x + grouped[grouped.length - 1].x) / 2),
-					y: round(bottom + 10 * scale),
-					text: String(grouped[0].tuplet)
-				});
-			}
 		}
+
+		// One number under each tuplet, between its first and last beat: beamed
+		// or not (a triplet of quarters), its rests included.
+		let group: RhythmBeat[] = [];
+		const number = () => {
+			if (group.length === 0) return;
+			tuplets.push({
+				x: round((group[0].x + group[group.length - 1].x) / 2),
+				y: round(bottom + 10 * scale),
+				text: String(group[0].tuplet)
+			});
+			group = [];
+		};
+		for (const beat of bar.beats) {
+			if (group.length > 0 && beat.tupletGroup !== group[0].tupletGroup) number();
+			if (beat.tupletGroup >= 0) group.push(beat);
+		}
+		number();
 	}
 
 	return { stems: stems.join(''), beams: beams.join(''), dots: dots.join(''), rests, tuplets };

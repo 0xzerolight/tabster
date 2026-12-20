@@ -73,6 +73,13 @@ export function readOverlay(
 			for (const bar of masterBar.bars) {
 				if (!showsRhythmRow(bar.bar.staff)) continue;
 				const signature = bar.bar.masterBar;
+				// alphaTab's tuplet groups of the bar, numbered as they come.
+				const tuplets: alphaTab.model.TupletGroup[] = [];
+				const tupletOf = (beat: Beat) => {
+					if (!beat.tupletGroup) return -1;
+					if (!tuplets.includes(beat.tupletGroup)) tuplets.push(beat.tupletGroup);
+					return tuplets.indexOf(beat.tupletGroup);
+				};
 				rhythmBars.push({
 					bottom: bar === lowest ? roomTop : bar.visualBounds.y + bar.visualBounds.h,
 					group: beamGroup(signature.timeSignatureNumerator, signature.timeSignatureDenominator),
@@ -82,7 +89,8 @@ export function readOverlay(
 						duration: beat.duration,
 						dots: beat.dots,
 						rest: isRest(beat),
-						tuplet: beat.hasTuplet ? beat.tupletNumerator : 0
+						tuplet: beat.hasTuplet ? beat.tupletNumerator : 0,
+						tupletGroup: tupletOf(beat)
 					}))
 				});
 			}

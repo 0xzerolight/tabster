@@ -8,6 +8,7 @@ const beat = (x: number, start: number, duration: number, more: Partial<RhythmBe
 	dots: 0,
 	rest: false,
 	tuplet: 0,
+	tupletGroup: -1,
 	...more
 });
 const bar = (beats: RhythmBeat[], group = 960): RhythmBar => ({ bottom: 100, group, beats });
@@ -90,9 +91,44 @@ describe('rhythmRow', () => {
 
 	it('numbers a tuplet once, under the middle of its notes', () => {
 		const triplet = [0, 320, 640].map((start, index) =>
-			beat(10 + index * 20, start, 8, { tuplet: 3 })
+			beat(10 + index * 20, start, 8, { tuplet: 3, tupletGroup: 0 })
 		);
 		expect(rhythmRow([bar(triplet)], 1).tuplets).toEqual([{ x: 30, y: END + 10, text: '3' }]);
+	});
+
+	it('numbers a triplet of quarters or halves, which has no beam', () => {
+		const quarters = [0, 640, 1280].map((start, index) =>
+			beat(10 + index * 30, start, 4, { tuplet: 3, tupletGroup: 0 })
+		);
+		const halves = [0, 1280, 2560].map((start, index) =>
+			beat(10 + index * 50, start, 2, { tuplet: 3, tupletGroup: 0 })
+		);
+		expect(rhythmRow([bar(quarters)], 1).tuplets).toEqual([{ x: 40, y: END + 10, text: '3' }]);
+		expect(rhythmRow([bar(halves)], 1).tuplets).toEqual([{ x: 60, y: END + 10, text: '3' }]);
+	});
+
+	it('numbers a tuplet with a rest in it once, and each of two tuplets', () => {
+		const broken = [
+			beat(10, 0, 8, { tuplet: 3, tupletGroup: 0 }),
+			beat(30, 320, 8, { tuplet: 3, tupletGroup: 0, rest: true }),
+			beat(50, 640, 8, { tuplet: 3, tupletGroup: 0 }),
+			beat(70, 960, 4)
+		];
+		expect(rhythmRow([bar(broken)], 1).tuplets).toEqual([{ x: 30, y: END + 10, text: '3' }]);
+		// Six sixteenths of one beat in two triplets: one beam, two numbers.
+		const two = [0, 1, 2, 3, 4, 5].map((index) =>
+			beat(10 + index * 10, index * 160, 16, { tuplet: 3, tupletGroup: index < 3 ? 0 : 1 })
+		);
+		expect(rhythmRow([bar(two)], 1).tuplets.map((tuplet) => tuplet.x)).toEqual([20, 50]);
+	});
+
+	it('dots a dotted rest, beside the rest', () => {
+		const plain = rhythmRow([bar([beat(10, 0, 4), beat(50, 960, 4, { rest: true })])], 1);
+		expect(plain.dots).toBe('');
+		const dotted = rhythmRow([bar([beat(10, 0, 4), beat(50, 960, 4, { rest: true, dots: 1 })])], 1);
+		const y = TOP + RHYTHM.stem * 0.62 - 2;
+		expect(dotted.dots).toBe(`M55.3 ${y}a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0 -2.4 0`);
+		expect(dotted.rests).toHaveLength(1);
 	});
 
 	it('grows with the zoom', () => {

@@ -3,14 +3,16 @@
 // advise against the global stave profile), so the view is applied by setting
 // those flags. The rest of the view is in the score's stylesheet: the tuning
 // beside the strings, no "TAB" clef, no rests on the tab staff (the rhythm
-// row has them, see rhythm.ts), a number on every bar, no dynamics. The file's
-// own flags and stylesheet are remembered, so an export writes the file as it was.
+// row has them, see rhythm.ts), a number on every bar, and dynamics only with
+// sheet music (`applyDynamics`). The file's own flags and stylesheet are
+// remembered, so an export writes the file as it was.
 
 import * as alphaTab from '@coderline/alphatab';
 import { isFretted, type StaffShape } from '#lib/tunings.js';
 import type { Notation } from './state';
 
 type Staff = alphaTab.model.Staff;
+type Track = alphaTab.model.Track;
 type Score = alphaTab.model.Score;
 
 interface StaffFlags {
@@ -86,6 +88,17 @@ export function applyNotation(score: Score, notation: Notation): void {
 			Object.assign(staff, viewFlags(staff, notation));
 		}
 	}
+}
+
+/**
+ * Dynamics (p, mf, ff) are sheet music's: shown when the track drawn has a
+ * staff in standard notation (Sheet, Both, or an instrument without strings),
+ * unless the file itself hides them; hidden over tablature alone. Call after
+ * `applyNotation`, for the track about to be drawn.
+ */
+export function applyDynamics(score: Score, track: Track | undefined): void {
+	const sheet = track?.staves.some((staff) => staff.showStandardNotation) ?? false;
+	score.stylesheet.hideDynamics = !sheet || (fileLayout.get(score)?.hideDynamics ?? false);
 }
 
 /**
