@@ -16,6 +16,8 @@ describe('listQueryFromParams', () => {
 			page: 3
 		});
 		expect(parse('sort=artist&dir=desc')).toMatchObject({ sort: 'artist', dir: 'desc' });
+		expect(parse('sort=opened')).toMatchObject({ sort: 'opened', dir: 'desc' });
+		expect(parse('sort=difficulty')).toMatchObject({ sort: 'difficulty', dir: 'asc' });
 	});
 
 	it('ignores invalid parameters', () => {
@@ -63,6 +65,14 @@ describe('filters', () => {
 			difficulty: 'unrated',
 			learned: 'yes'
 		});
+	});
+
+	it('read and write an artist, kept as written', () => {
+		const query = parse('artist=Ludwig+van+Beethoven&sort=title');
+		expect(query).toMatchObject({ artist: 'Ludwig van Beethoven', sort: 'title' });
+		expect(searchString(query)).toBe('?artist=Ludwig+van+Beethoven&sort=title');
+		expect(hasFilters(query)).toBe(true);
+		expect(parse(`artist=${'x'.repeat(201)}`).artist).toBe('');
 	});
 
 	it('drop invalid values', () => {

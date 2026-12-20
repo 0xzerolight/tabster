@@ -89,6 +89,51 @@ test('sorts the table by title', async ({ page }) => {
 	await expect(rows(page).first()).toContainText('Scarborough Fair');
 });
 
+test('an artist’s name shows that artist’s tabs; Difficulty and Opened sort the table', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await page.goto('/');
+	await fileInput(page).setInputFiles([
+		tabFile('scarborough-fair', token),
+		tabFile('ode-to-joy', token)
+	]);
+	await expect(uploadEntry(page, 'ode-to-joy.alphatex')).toContainText('Imported');
+	await searchFor(page, token);
+	await expect(rows(page)).toHaveCount(2);
+
+	// Hardest first: the rated tab leads, the unrated one comes last either way.
+	const ode = rows(page).filter({ hasText: 'Ode to Joy' });
+	const href = await ode.getByRole('link', { name: `Ode to Joy ${token}` }).getAttribute('href');
+	const id = href!.split('/').pop()!;
+	expect(
+		(await request.patch(`/api/tabs/${id}`, { data: { difficulty: 'advanced' } })).status()
+	).toBe(200);
+	await page.getByRole('link', { name: 'Difficulty' }).click();
+	await expect(page).toHaveURL(/sort=difficulty/);
+	await expect(rows(page).first()).toContainText('Ode to Joy');
+	await expect(rows(page).first()).toContainText('Advanced');
+
+	// Last opened first.
+	expect((await request.post('/api/history', { data: { tabId: Number(id) } })).ok()).toBe(true);
+	await page.getByRole('link', { name: 'Opened' }).click();
+	await expect(page).toHaveURL(/sort=opened/);
+	await expect(rows(page).first()).toContainText('Ode to Joy');
+	await expect(rows(page).first().locator('time')).toHaveCount(2);
+	await expect(rows(page).last().locator('time')).toHaveCount(1);
+
+	// The artist's name leads to that artist's tabs, without the search.
+	await ode.getByRole('link', { name: 'Ludwig van Beethoven' }).click();
+	await expect(page).toHaveURL(/artist=Ludwig\+van\+Beethoven/);
+	await expect(page).not.toHaveURL(/[?&]q=/);
+	await expect(rows(page).filter({ hasText: token })).toHaveCount(1);
+	await expect(rows(page).filter({ hasNotText: 'Ludwig van Beethoven' })).toHaveCount(0);
+	const filters = page.getByRole('group', { name: 'Filters' });
+	await filters.getByRole('link', { name: 'Artist: Ludwig van Beethoven' }).click();
+	await expect(page).not.toHaveURL(/artist=/);
+});
+
 test('opens a tab from the library', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');

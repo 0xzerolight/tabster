@@ -21,6 +21,8 @@ export interface ListFilters {
 	/** Favourites only. */
 	favourites: boolean;
 	learned: LearnedFilter | '';
+	/** An artist's name as the library has it: that artist's tabs. */
+	artist: string;
 }
 
 export interface ListQuery extends ListFilters {
@@ -33,12 +35,14 @@ export interface ListQuery extends ListFilters {
 	pageSize: number;
 }
 
-const SORTS: LibrarySort[] = ['title', 'artist', 'added'];
+const SORTS: LibrarySort[] = ['title', 'artist', 'added', 'opened', 'difficulty'];
 
 const DEFAULT_DIRECTION: Record<LibrarySort, SortDirection> = {
 	title: 'asc',
 	artist: 'asc',
-	added: 'desc'
+	added: 'desc',
+	opened: 'desc',
+	difficulty: 'asc'
 };
 
 export const NO_FILTERS: ListFilters = {
@@ -46,7 +50,8 @@ export const NO_FILTERS: ListFilters = {
 	tuning: '',
 	difficulty: '',
 	favourites: false,
-	learned: ''
+	learned: '',
+	artist: ''
 };
 
 export const DEFAULT_QUERY: ListQuery = {
@@ -60,8 +65,9 @@ export const DEFAULT_QUERY: ListQuery = {
 
 /** Longest tuning name a filter takes. */
 const TUNING_MAX_LENGTH = 60;
+const ARTIST_MAX_LENGTH = 200;
 
-/** The direction a column sorts in when first chosen: names A-Z, newest first. */
+/** The direction a column sorts in when first chosen: names A-Z, newest first, easiest first. */
 export function defaultDirection(sort: LibrarySort): SortDirection {
 	return DEFAULT_DIRECTION[sort];
 }
@@ -73,7 +79,8 @@ export function hasFilters(filters: ListFilters): boolean {
 		filters.tuning !== '' ||
 		filters.difficulty !== '' ||
 		filters.favourites ||
-		filters.learned !== ''
+		filters.learned !== '' ||
+		filters.artist !== ''
 	);
 }
 
@@ -88,6 +95,7 @@ export function listQueryFromParams(params: URLSearchParams): ListQuery {
 	const tuning = (params.get('tuning') ?? '').trim();
 	const difficulty = params.get('difficulty');
 	const learned = params.get('learned');
+	const artist = (params.get('artist') ?? '').trim();
 	return {
 		q: (params.get('q') ?? '').slice(0, 200),
 		sort,
@@ -98,7 +106,8 @@ export function listQueryFromParams(params: URLSearchParams): ListQuery {
 		tuning: tuning.length <= TUNING_MAX_LENGTH ? tuning : '',
 		difficulty: difficulty === 'unrated' || isDifficulty(difficulty) ? difficulty : '',
 		favourites: params.get('favourites') === 'yes',
-		learned: learned === 'yes' || learned === 'no' ? learned : ''
+		learned: learned === 'yes' || learned === 'no' ? learned : '',
+		artist: artist.length <= ARTIST_MAX_LENGTH ? artist : ''
 	};
 }
 
@@ -117,6 +126,7 @@ export function searchString(
 	if (query.difficulty) params.set('difficulty', query.difficulty);
 	if (query.favourites) params.set('favourites', 'yes');
 	if (query.learned) params.set('learned', query.learned);
+	if (query.artist) params.set('artist', query.artist);
 	if (query.sort !== DEFAULT_QUERY.sort) params.set('sort', query.sort);
 	if (query.dir !== DEFAULT_DIRECTION[query.sort]) params.set('dir', query.dir);
 	if (query.page > 1) params.set('page', String(query.page));

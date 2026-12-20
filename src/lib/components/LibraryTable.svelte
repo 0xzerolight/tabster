@@ -3,7 +3,7 @@
 	import { resolve } from '$app/paths';
 	import Icon from '#lib/components/Icon.svelte';
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
-	import { defaultDirection, searchString, type ListQuery } from '#lib/query.js';
+	import { defaultDirection, NO_FILTERS, searchString, type ListQuery } from '#lib/query.js';
 	import type { LibraryItem, LibrarySort } from '#lib/types.js';
 	import MarkToggle from './MarkToggle.svelte';
 
@@ -40,6 +40,10 @@
 		return resolve(`/${searchString({ ...query, sort, dir, page: 1 })}`);
 	}
 
+	/** An artist's tabs: the library narrowed to that name, in the order it is in now. */
+	const artistHref = (artist: string) =>
+		resolve(`/${searchString({ ...query, ...NO_FILTERS, q: '', artist, page: 1 })}`);
+
 	function ariaSort(sort: LibrarySort) {
 		if (query.sort !== sort) return 'none';
 		return query.dir === 'asc' ? 'ascending' : 'descending';
@@ -52,7 +56,11 @@
 		{ value: 'artist:asc', label: 'Artist A–Z' },
 		{ value: 'artist:desc', label: 'Artist Z–A' },
 		{ value: 'added:desc', label: 'Newest first' },
-		{ value: 'added:asc', label: 'Oldest first' }
+		{ value: 'added:asc', label: 'Oldest first' },
+		{ value: 'opened:desc', label: 'Last opened first' },
+		{ value: 'opened:asc', label: 'Last opened last' },
+		{ value: 'difficulty:asc', label: 'Easiest first' },
+		{ value: 'difficulty:desc', label: 'Hardest first' }
 	];
 
 	function sortBy(value: string) {
@@ -70,6 +78,17 @@
 			{/if}
 		</a>
 	</th>
+{/snippet}
+
+{#snippet artistLink(artist: string, kind: 'artist' | 'inline-artist')}
+	<a
+		class={kind}
+		href={artistHref(artist)}
+		title="Every tab by {artist}"
+		data-sveltekit-reset="false"
+	>
+		{artist}
+	</a>
 {/snippet}
 
 <label class="sort">
@@ -93,8 +112,9 @@
 					{@render header(column.sort, column.label, column.wide)}
 				{/each}
 				<th class="wide">Tuning</th>
-				<th class="wide">Difficulty</th>
+				{@render header('difficulty', 'Difficulty', true)}
 				{@render header('added', 'Added', true)}
+				{@render header('opened', 'Opened', true)}
 				<th><span class="visually-hidden">Actions</span></th>
 			</tr>
 		</thead>
@@ -113,14 +133,23 @@
 					<td class="title">
 						<a href={resolve('/tab/[id]', { id: String(item.id) })}>{item.title}</a>
 						{#if item.artist}
-							<span class="inline-artist">{item.artist}</span>
+							{@render artistLink(item.artist, 'inline-artist')}
 						{/if}
 					</td>
-					<td class="wide">{item.artist}</td>
+					<td class="wide">
+						{#if item.artist}{@render artistLink(item.artist, 'artist')}{/if}
+					</td>
 					<td class="wide">{item.tuning ?? '–'}</td>
 					<td class="wide">{item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : '–'}</td>
 					<td class="wide added">
 						<time datetime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
+					</td>
+					<td class="wide added">
+						{#if item.openedAt}
+							<time datetime={item.openedAt}>{dateFormat.format(new Date(item.openedAt))}</time>
+						{:else}
+							–
+						{/if}
 					</td>
 					<td class="actions">
 						<div>
@@ -195,9 +224,13 @@
 		padding-left: 0.25rem;
 	}
 
-	.title a {
+	.title a:not(.inline-artist) {
 		color: var(--text);
 		font-weight: 600;
+	}
+
+	.artist {
+		color: inherit;
 	}
 
 	.inline-artist {
@@ -206,7 +239,8 @@
 		font-size: var(--size-s);
 	}
 
-	.title a:hover {
+	.title a:hover,
+	.artist:hover {
 		color: var(--accent);
 		text-decoration: none;
 	}
@@ -260,6 +294,7 @@
 
 		.inline-artist {
 			display: block;
+			width: fit-content;
 		}
 	}
 

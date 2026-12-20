@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The tempo beside the speed (Speed).** The speed panel shows the beats per minute the tab plays at, through tempo changes.
 - **Keys for zoom and full screen, and a list of the player's keys (More -> Player keys, or `?`).** `+` and `-` step the zoom; `F` puts the player over the whole screen, as does View -> Full screen.
 - **The screen stays on while a tab plays,** on HTTPS or localhost, where browsers offer it.
+- **An artist's tabs, and sorting by last opened and by difficulty (Library).** An artist's name in the table narrows the library to that artist; the Difficulty column and a new Opened column sort the table.
 
 ### Changed
 

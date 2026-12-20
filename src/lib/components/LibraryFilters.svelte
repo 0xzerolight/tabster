@@ -36,9 +36,11 @@
 	const id = $props.id();
 	let unfolded = $state(false);
 	let count = $derived(
-		[query.instrument, query.tuning, query.difficulty, query.learned].filter(Boolean).length +
-			(query.favourites ? 1 : 0)
+		[query.instrument, query.tuning, query.difficulty, query.learned, query.artist].filter(Boolean)
+			.length + (query.favourites ? 1 : 0)
 	);
+	/** Without the artist a link in the table narrowed the library to. */
+	let allArtistsHref = $derived(resolve(`/${searchString({ ...query, artist: '', page: 1 })}`));
 </script>
 
 <button
@@ -53,6 +55,17 @@
 	<Icon name={unfolded ? 'chevron-up' : 'chevron-down'} size={14} />
 </button>
 <div class="filters" class:unfolded id={`${id}-filters`} role="group" aria-label="Filters">
+	{#if query.artist}
+		<a
+			class="button artist"
+			href={allArtistsHref}
+			title="Show every artist again"
+			data-sveltekit-reset="false"
+		>
+			Artist: {query.artist}
+			<Icon name="x" size={14} />
+		</a>
+	{/if}
 	<select
 		aria-label="Instrument"
 		value={query.instrument}
@@ -145,9 +158,16 @@
 		cursor: pointer;
 	}
 
-	.check.on {
+	.check.on,
+	.artist {
 		border-color: var(--accent);
 		background: var(--accent-soft);
+	}
+
+	.artist {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.fold {

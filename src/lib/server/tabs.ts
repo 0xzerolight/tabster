@@ -303,7 +303,14 @@ const ORDER_BY: Record<LibrarySort, string> = {
 	title: 't.title COLLATE NOCASE {dir}, t.id {dir}',
 	// Tabs without an artist come last in both directions.
 	artist: "t.artist = '', t.artist COLLATE NOCASE {dir}, t.title COLLATE NOCASE {dir}, t.id {dir}",
-	added: 't.created_at {dir}, t.id {dir}'
+	added: 't.created_at {dir}, t.id {dir}',
+	// Tabs the history does not hold (never opened, or long ago) come last in both directions.
+	opened:
+		'(SELECT seq FROM history WHERE tab_id = t.id) IS NULL, (SELECT seq FROM history WHERE tab_id = t.id) {dir}, t.id {dir}',
+	// Tabs without a difficulty come last in both directions.
+	difficulty: `t.difficulty IS NULL,
+		CASE t.difficulty WHEN 'beginner' THEN 0 WHEN 'intermediate' THEN 1 ELSE 2 END {dir},
+		t.title COLLATE NOCASE, t.id`
 };
 
 function summarise(tracks: TrackRow[]): Pick<LibraryItem, 'trackCount' | 'instruments' | 'tuning'> {
@@ -318,13 +325,13 @@ function summarise(tracks: TrackRow[]): Pick<LibraryItem, 'trackCount' | 'instru
 }
 
 /** The columns `toItems` reads, for a query over `tabs t`. */
-const ITEM_COLUMNS =
-	't.id, t.title, t.artist, t.album, t.created_at, t.difficulty, t.favourited_at, t.learned_at';
+const ITEM_COLUMNS = `t.id, t.title, t.artist, t.album, t.created_at, t.difficulty, t.favourited_at,
+	t.learned_at, (SELECT opened_at FROM history WHERE tab_id = t.id) AS opened_at`;
 
 type ItemRow = Pick<
 	TabRow,
 	'id' | 'title' | 'artist' | 'album' | 'created_at' | 'difficulty' | 'favourited_at' | 'learned_at'
->;
+> & { opened_at: string | null };
 
 /** Library rows for tabs read with ITEM_COLUMNS, in the same order, with their tracks summarised. */
 function toItems(library: Library, rows: ItemRow[]): LibraryItem[] {
@@ -341,6 +348,7 @@ function toItems(library: Library, rows: ItemRow[]): LibraryItem[] {
 		artist: row.artist,
 		album: row.album,
 		createdAt: row.created_at,
+		openedAt: row.opened_at,
 		...summarise(tracksByTab.get(row.id) ?? []),
 		...toMarks(row)
 	}));
@@ -399,6 +407,10 @@ function filterClause(
 	if (filters.favourites) conditions.push('t.favourited_at IS NOT NULL');
 	if (filters.learned === 'yes') conditions.push('t.learned_at IS NOT NULL');
 	if (filters.learned === 'no') conditions.push('t.learned_at IS NULL');
+	if (filters.artist) {
+		conditions.push('t.artist = @artist COLLATE NOCASE');
+		params.artist = filters.artist;
+	}
 	return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params };
 }
 

@@ -68,7 +68,7 @@ export interface Tab extends TabMarks {
 	tracks: Track[];
 }
 
-export type LibrarySort = 'title' | 'artist' | 'added';
+export type LibrarySort = 'title' | 'artist' | 'added' | 'opened' | 'difficulty';
 export type SortDirection = 'asc' | 'desc';
 
 /** One row of the library table. */
@@ -83,6 +83,8 @@ export interface LibraryItem extends TabMarks {
 	instruments: string[];
 	/** Tuning of the first stringed track: its name, or its note letters; null if none. */
 	tuning: string | null;
+	/** When its player was last opened, while the history remembers it; ISO 8601, UTC. */
+	openedAt: string | null;
 }
 
 /** A tab in the history (`GET /api/history`). */

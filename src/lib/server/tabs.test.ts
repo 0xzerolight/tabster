@@ -9,6 +9,7 @@ import type { Tab } from '#lib/types.js';
 import { ArchiveError } from './archive';
 import { attachAudioFile } from './audio';
 import { hashBytes } from './blobs';
+import { recordOpened } from './history';
 import type { Library } from './library';
 import { addRevision, restoreRevision } from './revisions';
 import {
@@ -308,6 +309,56 @@ describe('listTabs', () => {
 		expect(titles({ sort: 'added', dir: 'asc' })).toEqual(songs.map(([title]) => title));
 		expect(titles({ sort: 'added', dir: 'desc' })).toEqual(songs.map(([title]) => title).reverse());
 		expect(titles({})).toEqual(songs.map(([title]) => title).reverse());
+	});
+
+	it('sorts by last opened, tabs never opened last in both directions', () => {
+		const id = (title: string) => listTabs(library, { q: title }).items[0].id;
+		recordOpened(library, id('Cherry Waltz'));
+		recordOpened(library, id('Apple Tree'));
+		recordOpened(library, id('Cherry Waltz'));
+		expect(titles({ sort: 'opened', dir: 'desc' }).slice(0, 2)).toEqual([
+			'Cherry Waltz',
+			'Apple Tree'
+		]);
+		expect(titles({ sort: 'opened', dir: 'asc' }).slice(0, 2)).toEqual([
+			'Apple Tree',
+			'Cherry Waltz'
+		]);
+		const [cherry, , banana] = listTabs(library, { sort: 'opened', dir: 'desc' }).items;
+		expect(cherry.openedAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+		expect(banana.openedAt).toBeNull();
+	});
+
+	it('sorts by difficulty, tabs without one last in both directions', () => {
+		const rate = (title: string, difficulty: 'beginner' | 'intermediate' | 'advanced') =>
+			updateTab(library, listTabs(library, { q: title }).items[0].id, { difficulty });
+		rate('Ode to Joy', 'advanced');
+		rate('Apple Tree', 'beginner');
+		rate('Banana Boat', 'intermediate');
+		rate('Cherry Waltz', 'beginner');
+		expect(titles({ sort: 'difficulty', dir: 'asc' })).toEqual([
+			'Apple Tree',
+			'Cherry Waltz',
+			'Banana Boat',
+			'Ode to Joy',
+			'Für Elise'
+		]);
+		expect(titles({ sort: 'difficulty', dir: 'desc' })).toEqual([
+			'Ode to Joy',
+			'Banana Boat',
+			'Apple Tree',
+			'Cherry Waltz',
+			'Für Elise'
+		]);
+	});
+
+	it('narrows to one artist by the whole name, whatever its case', () => {
+		expect(titles({ artist: 'ludwig van beethoven', sort: 'title', dir: 'asc' })).toEqual([
+			'Für Elise',
+			'Ode to Joy'
+		]);
+		expect(titles({ artist: 'Ludwig' })).toEqual([]);
+		expect(titles({ artist: 'Ludwig van Beethoven', q: 'ode' })).toEqual(['Ode to Joy']);
 	});
 
 	it('pages, clamping the page to the last one', () => {
