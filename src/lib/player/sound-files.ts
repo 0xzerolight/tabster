@@ -1,8 +1,9 @@
 // Which files of Tabster's sounds a song needs. The SoundFont is built as one
-// file every song loads (guitars, basses, the drum kit and what no pack
-// holds) and packs, each holding some programs with all their sounds
-// (scripts/sounds/build.ts): a pack is fetched only for a song that plays one
-// of its programs, so the others cost neither the download nor the memory.
+// file every song loads (guitars, basses, the standard drum kit and what no
+// pack holds) and packs, each holding some programs with all their sounds or
+// another drum kit (scripts/sounds/build.ts): a pack is fetched only for a
+// song that plays one of its programs or its kit, so the others cost neither
+// the download nor the memory.
 //
 // No alphaTab here: the service worker imports this too.
 
@@ -14,6 +15,8 @@ export interface SoundPack {
 	readonly file: string;
 	/** The General MIDI programs it holds. */
 	readonly programs: readonly number[];
+	/** The drum kits it holds, by their programs (banks.ts `KITS`). */
+	readonly kits?: readonly number[];
 }
 
 /** Every file of Tabster's sounds: the one every song loads, then the packs. */
@@ -21,16 +24,22 @@ export const SOUND_FILES: readonly string[] = [SOUNDFONT, ...PACKS.map((pack) =>
 
 /**
  * The files a song needs, the one every song loads first: a pack for each of
- * the programs its MIDI changes to (realism.ts `programsOf`).
+ * the programs its MIDI changes to (realism.ts `programsOf`) and for each of
+ * the kits its drum channel does (`kitsOf`).
  */
 export function soundFilesFor(
 	programs: ReadonlySet<number>,
+	kits: ReadonlySet<number>,
 	packs: readonly SoundPack[] = PACKS
 ): string[] {
 	return [
 		SOUNDFONT,
 		...packs
-			.filter((pack) => pack.programs.some((program) => programs.has(program)))
+			.filter(
+				(pack) =>
+					pack.programs.some((program) => programs.has(program)) ||
+					pack.kits?.some((kit) => kits.has(kit))
+			)
 			.map((pack) => pack.file)
 	];
 }

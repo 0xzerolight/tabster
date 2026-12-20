@@ -3,7 +3,7 @@
 \title "Brush kit"
 \tempo 84
 
-\track "Drums" { instrument percussion }
+\track "Drums (brushes)" { instrument percussion }
 \staff { score }
 \clef neutral
 \articulation defaults

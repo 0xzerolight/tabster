@@ -27,13 +27,29 @@ export type Extra = keyof typeof EXTRAS;
 export const EXTRA_TAKES: Readonly<Record<Extra, number>> = { unison: 3, octave: 3, ukulele: 2 };
 
 /**
- * A sound a track is told to play in place of its program's own, which no
- * file says: its strings in pairs as a twelve-string guitar's are (the two
+ * The drum kits of Tabster's sounds, each with General MIDI's program for
+ * it: the standard kit every file plays unless it says another, and those a
+ * drum track may be told to play in its place, each in a file of its own
+ * (sound-files.ts). The build's recipe has exactly these.
+ */
+export const KITS = { standard: 0, jazz: 32, brush: 40 } as const;
+export type Kit = keyof typeof KITS;
+export const KIT_SOUNDS = Object.keys(KITS) as Kit[];
+
+/**
+ * A sound a string track is told to play in place of its program's own, which
+ * no file says: its strings in pairs as a twelve-string guitar's are (the two
  * highest in unison, the others an octave apart), all of them in unison (a
  * mandolin), or a ukulele.
  */
-export type TrackSound = 'twelve' | 'unison' | 'ukulele';
-export const TRACK_SOUNDS: readonly TrackSound[] = ['twelve', 'unison', 'ukulele'];
+export type StringSound = 'twelve' | 'unison' | 'ukulele';
+export const STRING_SOUNDS: readonly StringSound[] = ['twelve', 'unison', 'ukulele'];
+
+/** A sound a track is told to play in place of its own: a string track one of `STRING_SOUNDS`, a drum track a kit. */
+export type TrackSound = StringSound | Kit;
+export const TRACK_SOUNDS: readonly TrackSound[] = [...STRING_SOUNDS, ...KIT_SOUNDS];
+
+export const isKit = (sound: TrackSound): sound is Kit => sound in KITS;
 
 /**
  * Seconds of each sample a legato sound leaves out at its start: the pick.

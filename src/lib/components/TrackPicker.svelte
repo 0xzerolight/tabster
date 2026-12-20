@@ -10,7 +10,7 @@
 	// Songsterr), with auto-switch: the button names the track drawn, which
 	// during playback may stand in for the chosen one. A track that may sound
 	// as an instrument no file can name (a twelve-string guitar, a mandolin, a
-	// ukulele) has that choice beside it.
+	// ukulele) has that choice beside it, and a drum track its kit.
 
 	interface Props {
 		player: TabPlayer;
@@ -26,7 +26,10 @@
 	const SOUND_NAMES: Record<TrackSound, string> = {
 		twelve: '12-string guitar',
 		unison: 'Mandolin',
-		ukulele: 'Ukulele'
+		ukulele: 'Ukulele',
+		standard: 'Standard kit',
+		jazz: 'Jazz kit',
+		brush: 'Brush kit'
 	};
 
 	/** What `Automatic` plays on a track: what its name or tuning says it is. */
@@ -79,7 +82,7 @@
 				{/if}
 				{#if track.sounds.length > 0}
 					<label class="sound">
-						<span aria-hidden="true">Sound</span>
+						<span aria-hidden="true">{track.isPercussion ? 'Kit' : 'Sound'}</span>
 						<select
 							aria-label={`Sound of ${track.name}`}
 							value={track.choice}

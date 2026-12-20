@@ -1270,6 +1270,358 @@
 			[73, 74]
 		]
 	},
+	"kits": [
+		{
+			"kit": "jazz",
+			"name": "Jazz",
+			"drums": {
+				"source": "virtuosity",
+				"files": [
+					{
+						"folder": "Samples/kickmic/kick",
+						"pattern": "^kickmic_kick_snon_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 36
+					},
+					{
+						"folder": "Samples/oh/snare",
+						"pattern": "^oh_snare_crossstick_(?<layer>vl\\d+)\\.flac$",
+						"key": 37
+					},
+					{
+						"folder": "Samples/oh/snare",
+						"pattern": "^oh_snare_center_(?<layer>vl\\d+)\\.flac$",
+						"key": 38
+					},
+					{
+						"folder": "Samples/oh/snare",
+						"pattern": "^oh_snare_rimshot_(?<layer>vl\\d+)\\.flac$",
+						"key": 40
+					},
+					{
+						"folder": "Samples/oh/ltom",
+						"pattern": "^oh_ltom_center_(?<layer>vl\\d+)\\.flac$",
+						"key": 43
+					},
+					{
+						"folder": "Samples/oh/htom",
+						"pattern": "^oh_htom_center_(?<layer>vl\\d+)\\.flac$",
+						"key": 48
+					},
+					{
+						"folder": "Samples/oh/hh",
+						"pattern": "^oh_hh_closed_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 42
+					},
+					{
+						"folder": "Samples/oh/hh",
+						"pattern": "^oh_hh_pedal_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 44
+					},
+					{
+						"folder": "Samples/oh/hh",
+						"pattern": "^oh_hh_open_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 46
+					},
+					{
+						"folder": "Samples/oh/crash",
+						"pattern": "^oh_crash_crash_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 57
+					},
+					{
+						"folder": "Samples/oh/flatride",
+						"pattern": "^oh_flatride_crash_(?<layer>vl\\d+)\\.flac$",
+						"key": 49
+					},
+					{
+						"folder": "Samples/oh/crash",
+						"pattern": "^oh_crash_sizzle_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 52
+					},
+					{
+						"folder": "Samples/oh/ride",
+						"pattern": "^oh_ride_ride_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 51
+					},
+					{
+						"folder": "Samples/oh/ride",
+						"pattern": "^oh_ride_bell_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 53
+					},
+					{
+						"folder": "Samples/oh/flatride",
+						"pattern": "^oh_flatride_ride_(?<layer>vl\\d+)_rr1\\.flac$",
+						"key": 59
+					}
+				],
+				"tail": 2.5,
+				"layers": 6,
+				"keys": {
+					"35": {
+						"from": 36
+					},
+					"36": {
+						"from": 36
+					},
+					"37": {
+						"from": 37
+					},
+					"38": {
+						"from": 38
+					},
+					"40": {
+						"from": 40
+					},
+					"41": {
+						"from": 43,
+						"tune": -2,
+						"pan": 40
+					},
+					"43": {
+						"from": 43,
+						"pan": 30
+					},
+					"45": {
+						"from": 43,
+						"tune": 2,
+						"pan": 15
+					},
+					"47": {
+						"from": 48,
+						"tune": -2,
+						"pan": 5
+					},
+					"48": {
+						"from": 48,
+						"pan": -10
+					},
+					"50": {
+						"from": 48,
+						"tune": 2,
+						"pan": -20
+					},
+					"42": {
+						"from": 42,
+						"tail": 1,
+						"pan": -25
+					},
+					"44": {
+						"from": 44,
+						"tail": 0.6,
+						"pan": -25
+					},
+					"46": {
+						"from": 46,
+						"tail": 3,
+						"pan": -25
+					},
+					"57": {
+						"from": 57,
+						"tail": 4,
+						"pan": 35
+					},
+					"49": {
+						"from": 49,
+						"tail": 4,
+						"pan": -35
+					},
+					"52": {
+						"from": 52,
+						"tail": 4,
+						"pan": 45
+					},
+					"51": {
+						"from": 51,
+						"tail": 7,
+						"pan": 30
+					},
+					"53": {
+						"from": 53,
+						"tail": 6,
+						"pan": 30
+					},
+					"59": {
+						"from": 59,
+						"tail": 7,
+						"pan": 30
+					}
+				},
+				"chokes": [[42, 44, 46]]
+			}
+		},
+		{
+			"kit": "brush",
+			"name": "Brush",
+			"drums": {
+				"source": "swirly",
+				"files": [
+					{
+						"folder": "Samples/kick_buzz",
+						"pattern": "^buzz_kick_with_snare_buzz_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 36
+					},
+					{
+						"folder": "Samples/snare_main",
+						"pattern": "^snare_hit_(?<layer>vl\\d+)_rr1_top\\.wav$",
+						"key": 38
+					},
+					{
+						"folder": "Samples/snare_edge",
+						"pattern": "^snare_edge_(?<layer>vl\\d+)_rr1_top\\.wav$",
+						"key": 40
+					},
+					{
+						"folder": "Samples/tom_floor",
+						"pattern": "^tom_floor_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 41
+					},
+					{
+						"folder": "Samples/tom_mlow",
+						"pattern": "^tom_mlow_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 45
+					},
+					{
+						"folder": "Samples/tom_xmed",
+						"pattern": "^tom_xmed_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 47
+					},
+					{
+						"folder": "Samples/tom_mhi",
+						"pattern": "^tom_mhi_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 48
+					},
+					{
+						"folder": "Samples/tom_vhi",
+						"pattern": "^tom_vhi_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 50
+					},
+					{
+						"folder": "Samples/hat_closed",
+						"pattern": "^hh_closed_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 42
+					},
+					{
+						"folder": "Samples/hat_foot",
+						"pattern": "^hh_foot_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 44
+					},
+					{
+						"folder": "Samples/hat_open",
+						"pattern": "^hh_open_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 46
+					},
+					{
+						"folder": "Samples/crash",
+						"pattern": "^crash_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 57
+					},
+					{
+						"folder": "Samples/splash",
+						"pattern": "^splash_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 55
+					},
+					{
+						"folder": "Samples/china",
+						"pattern": "^china_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 52
+					},
+					{
+						"folder": "Samples/ride",
+						"pattern": "^ride_(?<layer>vl\\d+)_rr1\\.wav$",
+						"key": 51
+					}
+				],
+				"tail": 2.5,
+				"layers": 6,
+				"keys": {
+					"35": {
+						"from": 36
+					},
+					"36": {
+						"from": 36
+					},
+					"38": {
+						"from": 38
+					},
+					"40": {
+						"from": 40
+					},
+					"41": {
+						"from": 41,
+						"tune": -2,
+						"pan": 40
+					},
+					"43": {
+						"from": 41,
+						"pan": 30
+					},
+					"45": {
+						"from": 45,
+						"pan": 15
+					},
+					"47": {
+						"from": 47,
+						"pan": 5
+					},
+					"48": {
+						"from": 48,
+						"pan": -10
+					},
+					"50": {
+						"from": 50,
+						"pan": -20
+					},
+					"42": {
+						"from": 42,
+						"tail": 1,
+						"pan": -25
+					},
+					"44": {
+						"from": 44,
+						"tail": 0.6,
+						"pan": -25
+					},
+					"46": {
+						"from": 46,
+						"tail": 3,
+						"pan": -25
+					},
+					"57": {
+						"from": 57,
+						"tail": 4,
+						"pan": 35
+					},
+					"49": {
+						"from": 57,
+						"tune": 2,
+						"tail": 4,
+						"pan": -35
+					},
+					"55": {
+						"from": 55,
+						"tail": 3,
+						"pan": -15
+					},
+					"52": {
+						"from": 52,
+						"tail": 4,
+						"pan": 45
+					},
+					"51": {
+						"from": 51,
+						"tail": 7,
+						"pan": 30
+					},
+					"59": {
+						"from": 51,
+						"tune": -2,
+						"tail": 7,
+						"pan": 30
+					}
+				},
+				"chokes": [[42, 44, 46]]
+			}
+		}
+	],
 	"quality": 5,
 	"loudness": -20,
 	"loudFrom": 72,
@@ -1314,6 +1666,14 @@
 		},
 		"synths": {
 			"programs": [38, 39, 50, 51, 80, 82, 86, 87, 88, 91, 92, 95]
+		},
+		"jazz": {
+			"programs": [],
+			"kits": [32]
+		},
+		"brush": {
+			"programs": [],
+			"kits": [40]
 		}
 	}
 }

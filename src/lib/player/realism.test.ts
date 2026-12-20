@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AGE_CONTROLLER, LEGATO_AGE } from './banks';
 import { BUS_CONTROLLER } from './effects/voicings';
 import { soundsOf, usualSound } from './realism';
-import { midiOf, played, Q, rewrittenMidi, SOUNDS, TAKES, VOICED } from './testing';
+import { drumTab, midiOf, played, Q, rewrittenMidi, SOUNDS, TAKES, VOICED } from './testing';
 
 /** Each note of a one-track tab as the synthesizer plays it, after the rewrite. */
 const rewritten = (program: number, notes: string, sounds = SOUNDS, bank = 0, tempo = 120) =>
@@ -235,6 +235,61 @@ describe('usualSound', () => {
 		// A ukulele written as a steel guitar, which has none: as written.
 		expect(usualSound(track('Ukulele', 25, 'A4 E4 C4 G4'), VOICED)).toBeNull();
 		expect(usualSound(track('12-string', 30), VOICED)).toBeNull();
+	});
+
+	it('tells a brush kit and a jazz kit by a drum track’s name', () => {
+		const drums = (name: string) =>
+			alphaTab.importer.ScoreLoader.loadAlphaTex(
+				drumTab(':4 KickHit SnareHit KickHit SnareHit |').replace('"Drums"', `"${name}"`),
+				new alphaTab.Settings()
+			).tracks[0];
+		expect(usualSound(drums('Drums'), VOICED)).toBeNull();
+		expect(usualSound(drums('Drums (brushes)'), VOICED)).toBe('brush');
+		expect(usualSound(drums('Jazz Kit'), VOICED)).toBe('jazz');
+		// A guitar is no kit, whatever its name.
+		expect(usualSound(track('Jazz guitar', 26), VOICED)).toBeNull();
+	});
+});
+
+describe('rewriteMidi: drum kits', () => {
+	const TWO = `${drumTab(':4 KickHit SnareHit KickHit SnareHit |')}
+\\track "Percussion" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation defaults
+:4 HiHatClosed HiHatClosed HiHatClosed HiHatClosed |`;
+	const kits = (midi: alphaTab.midi.MidiFile) =>
+		played(midi).map((note) => `${note.key}:${note.program}`);
+	/** The program alphaTab gives an alphaTex drum track: no kit's, so the standard kit plays. */
+	const WRITTEN = 25;
+
+	it('plays a drum track as its file says until it is told a kit', () => {
+		const tex = drumTab(':4 KickHit SnareHit KickHit SnareHit |');
+		const hits = (kit: number) => [35, 38, 35, 38].map((key) => `${key}:${kit}`);
+		expect(kits(midiOf(tex))).toEqual(hits(WRITTEN));
+		expect(kits(midiOf(tex, SOUNDS, { 0: 'brush' }))).toEqual(hits(40));
+		expect(kits(midiOf(tex, SOUNDS, { 0: 'standard' }))).toEqual(hits(0));
+	});
+
+	it('switches for each hit of the track told, and back: another drum track on the channel keeps its kit', () => {
+		const midi = midiOf(TWO, SOUNDS, { 0: 'jazz' });
+		expect(kits(midi).sort()).toEqual(
+			['35:32', '35:32', '38:32', '38:32', ...Array<string>(4).fill(`42:${WRITTEN}`)].sort()
+		);
+		// The channel is left on the file's kit after the last hit.
+		const last = midi.events.findLast((event) => event instanceof alphaTab.midi.ProgramChangeEvent);
+		expect((last as alphaTab.midi.ProgramChangeEvent).program).toBe(WRITTEN);
+	});
+
+	it('leaves a track of strings told a kit, and a drum track told strings, as written', () => {
+		const guitar = played(
+			rewrittenMidi(25, ':4 0.6 2.5 2.4 2.3 |', { sounds: VOICED, told: 'brush' })
+		);
+		expect(guitar.every((note) => note.bank < 120 && note.program === 25)).toBe(true);
+		const tex = drumTab(':4 KickHit SnareHit KickHit SnareHit |');
+		expect(kits(midiOf(tex, VOICED, { 0: 'twelve' }))).toEqual(
+			[35, 38, 35, 38].map((key) => `${key}:${WRITTEN}`)
+		);
 	});
 });
 

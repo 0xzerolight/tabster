@@ -42,9 +42,13 @@ import {
 	AGE_CONTROLLER,
 	HAMMER_ON,
 	LEGATO_AGE,
+	isKit,
+	KITS,
 	PULL_OFF,
-	TRACK_SOUNDS,
+	STRING_SOUNDS,
 	type Extra,
+	type Kit,
+	type StringSound,
 	type TrackSound
 } from './banks';
 import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
@@ -102,35 +106,42 @@ export type SoundTable = Readonly<Record<number, ProgramSounds>>;
 /** The sound of each track that is told one, by the track's index. */
 export type TrackSounds = Readonly<Record<number, TrackSound | null | undefined>>;
 
-/** The sounds a track of this program may be told to play: those the SoundFont has for it. */
-export function soundsOf(program: number, sounds: SoundTable): TrackSound[] {
+/** The sounds a string track of this program may be told to play: those the SoundFont has for it. */
+export function soundsOf(program: number, sounds: SoundTable): StringSound[] {
 	const extras = (sounds[program] as ProgramSounds | undefined)?.extras ?? {};
-	return TRACK_SOUNDS.filter((sound) =>
+	return STRING_SOUNDS.filter((sound) =>
 		sound === 'twelve' ? extras.unison && extras.octave : extras[sound]
 	);
 }
 
 /** The open strings of the instruments a track's tuning tells from a guitar, from the highest: a ukulele (its fourth string high or low) and a mandolin. */
-const TUNINGS: readonly (readonly [TrackSound, readonly number[]])[] = [
+const TUNINGS: readonly (readonly [StringSound, readonly number[]])[] = [
 	['ukulele', [69, 64, 60, 67]],
 	['ukulele', [69, 64, 60, 55]],
 	['unison', [76, 69, 62, 55]]
 ];
 
 /** What a track's name tells of its instrument. */
-const NAMES: readonly (readonly [TrackSound, RegExp])[] = [
+const NAMES: readonly (readonly [StringSound, RegExp])[] = [
 	['twelve', /\b(12|twelve)[\s-]*str/i],
 	['unison', /mandolin/i],
 	['ukulele', /ukulele|\buke\b/i]
 ];
 
+/** What a drum track's name tells of its kit. */
+const KIT_NAMES: readonly (readonly [Kit, RegExp])[] = [
+	['brush', /\bbrush/i],
+	['jazz', /\bjazz/i]
+];
+
 /**
  * The sound a track plays until its owner says otherwise: its program's own,
  * unless its name or its strings' tuning say it is a twelve-string guitar, a
- * mandolin or a ukulele and the SoundFont has that sound for its program.
+ * mandolin or a ukulele and the SoundFont has that sound for its program. A
+ * drum track plays the kit its file says, unless its name says brushes or jazz.
  */
 export function usualSound(track: Track, sounds: SoundTable): TrackSound | null {
-	if (track.isPercussion) return null;
+	if (track.isPercussion) return KIT_NAMES.find(([, name]) => name.test(track.name))?.[0] ?? null;
 	const tuning = track.staves[0]?.tuning ?? [];
 	const found =
 		NAMES.find(([, name]) => name.test(track.name))?.[0] ??
@@ -189,9 +200,22 @@ export function programsOf(midi: alphaTab.midi.MidiFile): Set<number> {
 }
 
 /**
+ * The kits a MIDI file changes to on the drum channel, by their programs:
+ * those its tracks say and those they are told to play (`rewriteMidi`).
+ */
+export function kitsOf(midi: alphaTab.midi.MidiFile): Set<number> {
+	const kits = new Set<number>();
+	for (const event of midi.events) {
+		if (event instanceof alphaTab.midi.ProgramChangeEvent && event.channel === DRUM_CHANNEL)
+			kits.add(event.program);
+	}
+	return kits;
+}
+
+/**
  * Rewrites a MIDI file alphaTab generated for `score` (with `lookup`, its
  * generator's tick lookup). `trackSounds` says which tracks play another
- * sound than their program's.
+ * sound than their program's, or another kit than their file's.
  */
 export function rewriteMidi(
 	midi: alphaTab.midi.MidiFile,
@@ -202,10 +226,14 @@ export function rewriteMidi(
 ): void {
 	const owners = new Map<number, Track>();
 	const drums = new Set<number>();
+	/** The program of the kit each drum track is told to play, by the track's index. */
+	const kits = new Map<number, number>();
 	for (const track of score.tracks) {
 		const { primaryChannel, secondaryChannel } = track.playbackInfo;
 		if (track.isPercussion) {
 			drums.add(primaryChannel).add(secondaryChannel);
+			const told = trackSounds[track.index];
+			if (told && isKit(told)) kits.set(track.index, KITS[told]);
 			continue;
 		}
 		owners.set(primaryChannel, track);
@@ -244,7 +272,8 @@ export function rewriteMidi(
 		seconds,
 		performers,
 		pedals,
-		trackSounds
+		trackSounds,
+		kits
 	};
 	midi.tracks.forEach((track, index) => {
 		for (const event of track.events) {
@@ -292,6 +321,8 @@ interface Context {
 	/** The spans each track's sustain pedal is down for, of the tracks that have one. */
 	pedals: Map<Track, Span[]>;
 	trackSounds: TrackSounds;
+	/** The program of the kit each drum track is told to play, by the track's index. */
+	kits: Map<number, number>;
 }
 
 /** From one tick of the score to another, as the bars play. */
@@ -334,7 +365,7 @@ function pedalSpans(track: Track, bars: readonly BarLookup[]): Span[] {
 
 function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEvent[] {
 	const { tickShift, owners, lookup, sounds, tempoAt, seconds, performers, pedals } = context;
-	const { trackSounds } = context;
+	const { trackSounds, kits } = context;
 	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
 	for (const event of events) {
 		if (!(event instanceof alphaTab.midi.NoteOnEvent) || event.noteVelocity === 0) continue;
@@ -347,6 +378,8 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	const programs = new Map<number, number>();
 	/** Bank and program to switch to around a note-on, by its index. */
 	const switches = new Map<number, { bank: number; program: number; age: number | null }>();
+	/** The kit to switch to around a drum's note-on, and the one to go back to, by its index. */
+	const hits = new Map<number, { kit: number; back: number }>();
 	/** Note-offs moved later, which go before anything else at their new tick. */
 	const moved = new Set<MidiEvent>();
 	/** The trills that have started, by note and pass of its bar: their later notes are not picked. */
@@ -356,6 +389,11 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 		if (event instanceof alphaTab.midi.ProgramChangeEvent) {
 			programs.set(event.channel, event.program);
 		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
+			// Drum tracks share a channel: a track told a kit switches to it for each of
+			// its hits, as a melodic note does to its bank, and leaves the channel as it was.
+			const kit = event.channel === DRUM_CHANNEL ? kits.get(event.track) : undefined;
+			const back = programs.get(event.channel) ?? 0;
+			if (kit !== undefined && kit !== back) hits.set(index, { kit, back });
 			const pedal = pedals.get(owners.get(event.channel)!);
 			if (pedal) sustain(events, index, pedal, tickShift, moved);
 			const played = traced.get(event);
@@ -377,7 +415,10 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			if (mine) {
 				const sound = techniqueOf(note) ?? (picked ? 'plain' : 'legato');
 				const told = trackSounds[note.beat.voice.bar.staff.track.index];
-				const other = sound === 'plain' && told ? mine.extras?.[extraOf(told, note)] : undefined;
+				const other =
+					sound === 'plain' && told && !isKit(told)
+						? mine.extras?.[extraOf(told, note)]
+						: undefined;
 				const takes = other ? other.banks : mine.banks[sound];
 				const tails = other ? other.tails : mine.tails;
 				if (other) layers = other.layers;
@@ -437,6 +478,14 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 		out.push({ event, order: moved.has(event) ? -1 : out.length });
 	};
 	events.forEach((event, index) => {
+		const hit = hits.get(index);
+		if (hit) {
+			const { track, tick, channel } = event as alphaTab.midi.NoteOnEvent;
+			add(new alphaTab.midi.ProgramChangeEvent(track, tick, channel, hit.kit));
+			add(event);
+			add(new alphaTab.midi.ProgramChangeEvent(track, tick, channel, hit.back));
+			return;
+		}
 		const change = switches.get(index);
 		if (!change) {
 			add(event);
@@ -464,7 +513,7 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 }
 
 /** The sound of banks.ts `EXTRAS` a note plays on a track told to play another sound than its program's. */
-function extraOf(told: TrackSound, note: Note): Extra {
+function extraOf(told: StringSound, note: Note): Extra {
 	if (told !== 'twelve') return told;
 	// alphaTab counts strings from the lowest: all but the two highest are an octave apart.
 	const strings = note.beat.voice.bar.staff.tuning.length;

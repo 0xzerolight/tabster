@@ -451,5 +451,58 @@
 		"url": "https://github.com/freepats/ukulele1/releases/download/2026-08-11/Ukulele-SF2-20260811.7z",
 		"sha256": "38eeee4b5a040c9c172a68dad2e37a657d8ae2d878f6a1f19ee2ab5f6dbd8461",
 		"file": "Ukulele SF2-20260811/Ukulele 20260811.sf2"
+	},
+	"swirly": {
+		"name": "Karoryfer Samples Swirly Drums 1.104",
+		"author": "Karoryfer Samples (Drogomir Smolken)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/sfzinstruments/karoryfer.swirly-drums",
+		"url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/tree/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5",
+		"local": "swirly",
+		"tree": {
+			"repo": "sfzinstruments/karoryfer.swirly-drums",
+			"commit": "c40dafe0011cb2e54c0c220ff0fa308a11fc60f5",
+			"folders": [
+				"Samples/kick_buzz",
+				"Samples/snare_main",
+				"Samples/snare_edge",
+				"Samples/tom_floor",
+				"Samples/tom_mlow",
+				"Samples/tom_xmed",
+				"Samples/tom_mhi",
+				"Samples/tom_vhi",
+				"Samples/hat_closed",
+				"Samples/hat_foot",
+				"Samples/hat_open",
+				"Samples/crash",
+				"Samples/splash",
+				"Samples/china",
+				"Samples/ride"
+			]
+		}
+	},
+	"virtuosity": {
+		"name": "Virtuosity Drums (beta 0.924)",
+		"author": "Versilian Studios (Sam Gossner) and Karoryfer Samples (Drogomir Smolken); played by Austin McMahon",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/sfzinstruments/virtuosity_drums",
+		"url": "https://github.com/sfzinstruments/virtuosity_drums/tree/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+		"local": "virtuosity",
+		"tree": {
+			"repo": "sfzinstruments/virtuosity_drums",
+			"commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+			"folders": [
+				"Samples/kickmic/kick",
+				"Samples/oh/snare",
+				"Samples/oh/hh",
+				"Samples/oh/htom",
+				"Samples/oh/ltom",
+				"Samples/oh/ride",
+				"Samples/oh/crash",
+				"Samples/oh/flatride"
+			]
+		}
 	}
 }

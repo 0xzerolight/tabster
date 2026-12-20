@@ -3,7 +3,7 @@
 \title "Jazz kit"
 \tempo 132
 
-\track "Drums" { instrument percussion }
+\track "Drums (jazz kit)" { instrument percussion }
 \staff { score }
 \clef neutral
 \articulation defaults

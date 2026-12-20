@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Download, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { KITS } from '../src/lib/player/banks.ts';
 import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 // The player page against the production build. Each test uploads its own
@@ -461,6 +462,78 @@ test('a nylon guitar tuned as a ukulele plays as one, until it is told otherwise
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own');
 	await sound.selectOption({ label: 'Ukulele' });
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'ukulele');
+});
+
+test('a drum track plays the kit it is told to, from a file fetched for it; its name may say the kit', async ({
+	page,
+	request
+}) => {
+	const drums = (track: string) => `\\title "Kit ${unique()}"
+\\tempo 120
+\\track "${track}" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation defaults
+:8 (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed (KickHit HiHatClosed) HiHatClosed (SnareHit HiHatClosed) HiHatClosed |
+:4 (KickHit CrashMediumHit) RideMiddle HighTomHit LowTomHit |`;
+	const uploaded = async (track: string) => {
+		const response = await request.post('/api/tabs', {
+			multipart: {
+				file: { name: 'kit.alphatex', mimeType: 'text/plain', buffer: Buffer.from(drums(track)) }
+			}
+		});
+		expect(response.status()).toBe(201);
+		return ((await response.json()) as { id: number }).id;
+	};
+	const brush = PACKS.find((pack) => pack.kits?.includes(KITS.brush))!.file;
+	const jazz = PACKS.find((pack) => pack.kits?.includes(KITS.jazz))!.file;
+
+	const id = await uploaded('Drums');
+	const asked = soundRequests(page);
+	await open(page, id);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own');
+	expect(asked).toEqual([SOUNDFONT]);
+	await openDownloads(page);
+	const standard = (await downloaded(page, 'WAV audio (.wav)')).bytes;
+	await page.keyboard.press('Escape');
+
+	await page.getByRole('button', { name: 'Track: Drums' }).click();
+	const kit = page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('combobox', { name: 'Sound of Drums' });
+	await expect(kit.getByRole('option')).toHaveText([
+		'Automatic (as written)',
+		'As written',
+		'Standard kit',
+		'Jazz kit',
+		'Brush kit'
+	]);
+	const fetched = page.waitForResponse((response) => new URL(response.url()).pathname === brush);
+	await kit.selectOption({ label: 'Brush kit' });
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'brush');
+	expect((await fetched).ok()).toBe(true);
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+	// Remembered, and in the audio a download holds.
+	asked.length = 0;
+	await open(page, id);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'brush');
+	expect([...asked].sort()).toEqual([brush, SOUNDFONT].sort());
+	await openDownloads(page);
+	const brushed = (await downloaded(page, 'WAV audio (.wav)')).bytes;
+	expect(brushed.subarray(0, 4).toString('latin1')).toBe('RIFF');
+	expect(brushed.equals(standard)).toBe(false);
+
+	// A drum track named after a kit plays it without being told.
+	asked.length = 0;
+	await open(page, await uploaded('Drums (jazz kit)'));
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'jazz');
+	expect([...asked].sort()).toEqual([jazz, SOUNDFONT].sort());
 });
 
 test('changes the playback speed', async ({ page, request }) => {

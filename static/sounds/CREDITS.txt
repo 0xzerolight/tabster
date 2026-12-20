@@ -3,20 +3,22 @@ Tabster's sounds
 
 Tabster's sounds are the SoundFont files here: tabster-d5d432bb.sf3, which
 every song loads, and keys-bc03f5fb.sf3, orchestra-1109be4c.sf3,
-synths-33e18054.sf3, each loaded for the songs that play its instruments.
-scripts/sounds/build.ts builds them from the sound banks below, following
-scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and
-every instrument's level is changed. The first bank's samples are otherwise as
-published; what its modulators do to a forte note is written into its filter
-and envelope settings. The other banks' samples are cut shorter, brought down
-to one channel (one side of a stereo recording, or both mixed) and moved so
-that every note starts at the same point, and their filter and envelope
-settings are changed. Where the recipe says so they are also tuned to the
-nearest note, brought to one level, faded out, or given a loop made by
-crossfading a held stretch of the recording. Sounds the banks do not have are
-made from their samples: muted notes and harmonics by filtering, and a
-guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two
-takes together, one a little sharp or an octave up.
+synths-33e18054.sf3, jazz-44d01a9f.sf3, brush-329ca322.sf3, each loaded for
+the songs that play its instruments. scripts/sounds/build.ts builds them from
+the sound banks below, following scripts/sounds/tabster.json. Every sample is
+re-encoded as Ogg Vorbis, and every instrument's level is changed. The first
+bank's samples are otherwise as published; what its modulators do to a forte
+note is written into its filter and envelope settings. The other banks'
+samples are cut shorter, brought down to one channel (one side of a stereo
+recording, or both mixed) and moved so that every note starts at the same
+point, and their filter and envelope settings are changed. Where the recipe
+says so they are also tuned to the nearest note, brought to one level, faded
+out, or given a loop made by crossfading a held stretch of the recording, and
+the sharpest peaks of the hits of the kits beside the standard one are rounded
+off. Sounds the banks do not have are made from their samples: muted notes and
+harmonics by filtering, and a guitar's strings in pairs (a twelve-string
+guitar, a mandolin) by playing two takes together, one a little sharp or an
+octave up.
 
 GeneralUser GS 2.0.3
   By S. Christian Collins
@@ -215,3 +217,15 @@ MuldjordKit, FreePats version (2020-10-18)
   Licence: CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/
   From https://freepats.zenvoid.org/Percussion/acoustic-drum-kit.html
   Plays: the standard kit's keys 35, 36, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 55, 57, 59
+
+Virtuosity Drums (beta 0.924)
+  By Versilian Studios (Sam Gossner) and Karoryfer Samples (Drogomir Smolken); played by Austin McMahon
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://github.com/sfzinstruments/virtuosity_drums
+  Plays: the jazz kit's keys 35, 36, 37, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 57, 59
+
+Karoryfer Samples Swirly Drums 1.104
+  By Karoryfer Samples (Drogomir Smolken)
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://github.com/sfzinstruments/karoryfer.swirly-drums
+  Plays: the brush kit's keys 35, 36, 38, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 55, 57, 59

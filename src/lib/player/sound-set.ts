@@ -19,7 +19,9 @@ export const PACKS: readonly SoundPack[] = [
 	{
 		file: '/sounds/synths-33e18054.sf3',
 		programs: [38, 39, 50, 51, 80, 82, 86, 87, 88, 91, 92, 95]
-	}
+	},
+	{ file: '/sounds/jazz-44d01a9f.sf3', programs: [], kits: [32] },
+	{ file: '/sounds/brush-329ca322.sf3', programs: [], kits: [40] }
 ];
 
 /** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */

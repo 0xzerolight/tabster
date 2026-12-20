@@ -26,7 +26,16 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { format, resolveConfig } from 'prettier';
-import { BANKS, EXTRAS, EXTRA_TAKES, MAX_TAKES, type Extra } from '../../src/lib/player/banks.ts';
+import {
+	BANKS,
+	EXTRAS,
+	EXTRA_TAKES,
+	KITS,
+	KIT_SOUNDS,
+	MAX_TAKES,
+	type Extra,
+	type Kit
+} from '../../src/lib/player/banks.ts';
 import { SOFT_LAYER, voicingOf } from '../../src/lib/player/effects/voicings.ts';
 import type { RenderOptions } from '../../src/lib/player/synth-export.ts';
 import { renderAudio } from './listen.ts';
@@ -217,7 +226,7 @@ export interface DrumKey {
 	pan?: number;
 }
 
-/** A multisampled kit standing in for the base bank's standard kit (128:0), key by key. */
+/** A multisampled kit standing in for the base bank's standard kit (128:0), or for the standard kit in another, key by key. */
 export interface DrumPart {
 	source: string;
 	/** The folders it plays of a source that is recordings: each one's `key` is what a key here is `from`. */
@@ -228,6 +237,17 @@ export interface DrumPart {
 	keys: Record<string, DrumKey>;
 	/** Keys that cut each other off, like a hi-hat's closed, pedal and open sounds. */
 	chokes: number[][];
+}
+
+/**
+ * A kit beside the standard one (banks.ts `KITS`, which has its program): its
+ * own drums and cymbals, each made as loud as the standard kit's (`level`),
+ * and the standard kit's keys for everything else.
+ */
+export interface KitPart {
+	kit: Exclude<Kit, 'standard'>;
+	name: string;
+	drums: DrumPart;
 }
 
 /**
@@ -317,6 +337,8 @@ export interface Recipe {
 	 * with the drums by the groove, which plays none of them.
 	 */
 	percussion?: DrumPart;
+	/** The other kits a drum track may be told to play: each in a pack, and all of banks.ts `KITS`. */
+	kits?: KitPart[];
 	/** Vorbis quality (ffmpeg's -q:a, 0 to 10). */
 	quality: number;
 	/** The loudness, in LUFS, every program and the standard kit are levelled to (see `level`). */
@@ -330,15 +352,17 @@ export interface Recipe {
 	variants?: Variants;
 	/**
 	 * Files beside the SoundFont every song loads, by name: the programs each
-	 * holds, with every sound of theirs, which the player loads only for a song
-	 * that plays one (src/lib/player/sound-files.ts). A program is in one file.
+	 * holds, with every sound of theirs, and the kits (by their programs), which
+	 * the player loads only for a song that plays one
+	 * (src/lib/player/sound-files.ts). A program or a kit is in one file.
 	 */
-	packs?: Record<string, { programs: number[] }>;
+	packs?: Record<string, Pack>;
 }
 
 /** What a pack holds (sound-files.ts `SoundPack`, whose `file` is its URL). */
 export interface Pack {
 	programs: number[];
+	kits?: number[];
 }
 
 const G = {
@@ -760,17 +784,15 @@ class SampleMaker {
 	}
 
 	make(source: BasicSample, tail: number, how: Making = {}): BasicSample {
-		const { channel, fade = 0.25, gain, held } = how;
+		const { channel, fade = 0.25, gain, held, ceiling } = how;
 		const loops = how.loops || held !== undefined;
-		const key = `${this.#id(source)}:${tail}:${channel ?? ''}:${fade}:${loops}:${gain ?? ''}:${held ?? ''}`;
+		const key = `${this.#id(source)}:${tail}:${channel ?? ''}:${fade}:${loops}:${gain ?? ''}:${held ?? ''}:${ceiling ?? ''}`;
 		const made = this.#made.get(key);
 		if (made) return made;
 		const rate = source.sampleRate;
 		const recording = heard(source, channel);
-		const cut = aligned(
-			gain === undefined ? recording : recording.map((value) => value * gain),
-			rate
-		);
+		const louder = gain === undefined ? recording : recording.map((value) => value * gain);
+		const cut = aligned(ceiling === undefined ? louder : rounded(louder, ceiling), rate);
 		const { start } = cut;
 		let { audio } = cut;
 		const limit = Math.round(tail * rate);
@@ -834,6 +856,8 @@ interface Making {
 	 * holds (`compress`).
 	 */
 	gain?: number;
+	/** What the recording, made louder by `gain`, may reach: what stands above is rounded off (`rounded`). */
+	ceiling?: number;
 }
 
 /** A recording with its attack `LEAD_IN` in, faded in if cut; and the frames cut off its start (or, negative, put before it). */
@@ -991,6 +1015,22 @@ function levelOf(
 	return Math.sqrt(sum / (lasting.end - lasting.start));
 }
 
+/**
+ * A recording with what stands above a ceiling rounded off: it bends from half
+ * the ceiling on and never passes it. For a raw recording's stick transients,
+ * which stand far above the sound that follows and would set its level alone.
+ */
+function rounded(audio: Float32Array, ceiling: number): Float32Array {
+	const knee = ceiling / 2;
+	return audio.map((value) => {
+		const size = Math.abs(value);
+		if (size <= knee) return value;
+		return (
+			Math.sign(value) * (knee + (ceiling - knee) * Math.tanh((size - knee) / (ceiling - knee)))
+		);
+	});
+}
+
 function peakOf(audio: Float32Array): number {
 	let peak = 0;
 	for (const value of audio) peak = Math.max(peak, Math.abs(value));
@@ -1112,7 +1152,10 @@ function trimmedInstrument(
 	layersOf: (zones: BasicInstrumentZone[]) => Layer[],
 	tail: (key: number) => number,
 	place: (zone: BasicInstrumentZone) => Place[],
-	how: Pick<MelodicPart, 'channel' | 'fade' | 'loops' | 'even' | 'level' | 'held'> = {}
+	how: Pick<MelodicPart, 'channel' | 'fade' | 'loops' | 'even' | 'level' | 'held'> & {
+		/** How many times its level (`levelOf`) a levelled sample's peak may be: the rest is rounded off. */
+		crest?: number;
+	} = {}
 ): BasicInstrument {
 	const instrument = new BasicInstrument();
 	instrument.name = name.slice(0, 20);
@@ -1123,41 +1166,42 @@ function trimmedInstrument(
 		byKeys.set(key, [...(byKeys.get(key) ?? []), zone]);
 	}
 	const level = how.even || how.level;
+	const crest = how.crest ?? Infinity;
 	const measured = [...byKeys.values()].map((zones) => {
 		const layers = layersOf(zones);
 		if (!level) return { layers, levels: [], peaks: [] };
 		const heardOf = layers.map(({ zone }) => heard(voiceOf(zone), how.channel));
-		return {
-			layers,
-			levels: heardOf.map((audio, i) => {
-				const { zone } = layers[i];
-				const source = voiceOf(zone);
-				const loop =
-					how.held === undefined
-						? undefined
-						: { from: how.held, tail: tail(zone.keyRange.min), key: source.originalKey };
-				return levelOf(audio, source.sampleRate, loop);
-			}),
-			peaks: heardOf.map(peakOf)
-		};
+		const levels = heardOf.map((audio, i) => {
+			const { zone } = layers[i];
+			const source = voiceOf(zone);
+			const loop =
+				how.held === undefined
+					? undefined
+					: { from: how.held, tail: tail(zone.keyRange.min), key: source.originalKey };
+			return levelOf(audio, source.sampleRate, loop);
+		});
+		// What stands higher over a sample's level than `crest` is rounded off.
+		const peaks = heardOf.map((audio, i) => Math.min(peakOf(audio), levels[i] * crest));
+		return { layers, levels, peaks };
 	});
 	const loudest = Math.max(...measured.flatMap(({ levels }) => levels));
 	const kept = measured.map(({ layers, levels, peaks }) => {
 		const gains = levels.map((level) => (how.level ? loudest : Math.max(...levels)) / level);
-		return { layers, gains, peak: Math.max(...peaks.map((peak, i) => peak * gains[i])) };
+		return { layers, levels, gains, peak: Math.max(...peaks.map((peak, i) => peak * gains[i])) };
 	});
 	// Every key turned down alike, if the loudest would not fit: the keys stay as
 	// loud as each other. Making a loop may double what it joins.
 	const room = how.held === undefined ? HEADROOM : HEADROOM / 2;
 	const fit = Math.min(1, room / Math.max(...kept.map(({ peak }) => peak)));
-	for (const { layers, gains } of kept) {
+	for (const { layers, levels, gains } of kept) {
 		for (const [i, layer] of layers.entries()) {
 			const making: Making = {
 				channel: how.channel,
 				fade: how.fade,
 				loops: how.loops,
 				held: how.held,
-				gain: level ? gains[i] * fit : undefined
+				gain: level ? gains[i] * fit : undefined,
+				ceiling: level && how.crest !== undefined ? levels[i] * crest * gains[i] * fit : undefined
 			};
 			for (const target of place(layer.zone)) {
 				const sample = maker.make(voiceOf(layer.zone), tail(target.min), making);
@@ -1307,11 +1351,105 @@ function melodicPart(
 }
 
 /**
+ * A kit's own keys, from its parts: each key is an instrument of its own, so
+ * that what the key sets (its pitch, its place between the speakers, what it
+ * chokes) is said once and not by each of its strengths. Returns the kit's
+ * zone for each key. `first` is the number of its first part among all kits',
+ * which keeps its choke groups apart from another kit's zones in its preset.
+ * With `like` (another kit), each key's strengths are brought to one level, so
+ * that only how hard a hit is sets how loud, and none stands higher over its
+ * level than that kit's same key does (`crestOf`): raw recordings of sticks on
+ * cymbals do, by 10 dB and more, and could then not be made as loud.
+ */
+function kitKeys(
+	bank: BasicSoundBank,
+	maker: SampleMaker,
+	preset: BasicPreset,
+	label: string,
+	parts: { part: DrumPart; from: BasicSoundBank }[],
+	first = 0,
+	like?: BasicPreset
+): Map<number, BasicZone> {
+	const own = new Map<number, BasicZone>();
+	parts.forEach(({ part, from }, index) => {
+		const source = sourceZones(from);
+		const group = first + index;
+		for (const [name, drum] of Object.entries(part.keys)) {
+			const key = Number(name);
+			if (own.has(key)) throw new Error(`two parts play the kit's key ${key}`);
+			const instrument = trimmedInstrument(
+				bank,
+				maker,
+				`${label} ${key}`,
+				{
+					zones: source.zones.filter((zone) => zone.keyRange.min === drum.from),
+					global: source.global
+				},
+				(zones) => keepStrengths(zones, part.layers),
+				() => drum.tail ?? part.tail,
+				() => [{ min: key, max: key, root: key - (drum.tune ?? 0) }],
+				like ? { even: true, crest: crestOf(like, key) } : {}
+			);
+			if (instrument.zones.length === 0) throw new Error(`${part.source} has no key ${drum.from}`);
+			const choke = part.chokes.findIndex((keys) => keys.includes(key));
+			for (const zone of instrument.zones) {
+				// The preset's zone says which key plays it.
+				zone.keyRange = { min: -1, max: 127 };
+				zone.setGenerator(G.pan, (drum.pan ?? 0) * 5);
+				if (choke >= 0) zone.setGenerator(G.exclusiveClass, 100 + 10 * group + choke);
+			}
+			hoist(instrument);
+			const zone = preset.createZone(instrument);
+			zone.keyRange = { min: key, max: key };
+			own.set(key, zone);
+		}
+	});
+	return own;
+}
+
+/**
+ * How many times its level (`struckLevel`) the peak of a kit's key is, at the
+ * most among its strengths; undefined for a key it does not play.
+ */
+function crestOf(preset: BasicPreset, key: number): number | undefined {
+	const covers = (range: { min: number; max: number }) => range.min <= key && key <= range.max;
+	const crests = preset.zones
+		.filter((zone) => covers(zone.keyRange))
+		.flatMap((zone) => zone.instrument.zones.filter((inner) => covers(inner.keyRange)))
+		.map((zone) => {
+			const audio = zone.sample.getAudioData();
+			return peakOf(audio) / struckLevel(audio, zone.sample.sampleRate);
+		})
+		.filter((crest) => Number.isFinite(crest));
+	return crests.length > 0 ? Math.max(...crests) : undefined;
+}
+
+/** A kit's preset zones for the keys it does not play itself: another kit's, as that plays them. */
+function borrowKeys(preset: BasicPreset, from: BasicPreset, own: Set<number>): void {
+	for (const zone of from.zones) {
+		for (const range of rangesWithout(zone.keyRange, own)) {
+			const copy = preset.createZone(zone.instrument);
+			copyGenerators(zone, copy);
+			copy.keyRange = range;
+			copy.velRange = { ...zone.velRange };
+		}
+	}
+}
+
+function kitPreset(bank: BasicSoundBank, name: string, program: number, like: BasicPreset) {
+	const preset = new BasicPreset(bank);
+	preset.name = name;
+	preset.program = program;
+	preset.bankMSB = 0;
+	preset.bankLSB = 0;
+	preset.isGMGSDrum = true;
+	copyGenerators(like.globalZone, preset.globalZone);
+	return preset;
+}
+
+/**
  * The base bank's standard kit merged with the parts' keys, which replace the
- * kit's own. Each key is an instrument of its own, so that what the key sets
- * (its pitch, its place between the speakers, what it chokes) is said once and
- * not by each of its strengths. Returns the new kit's zone for each key of the
- * parts.
+ * kit's own. Returns the new kit's zone for each key of the parts.
  */
 function drumParts(
 	bank: BasicSoundBank,
@@ -1320,61 +1458,49 @@ function drumParts(
 ): Map<number, BasicZone> {
 	const standard = bank.presets.find((preset) => preset.isGMGSDrum && preset.program === 0);
 	if (!standard) throw new Error('the base bank has no standard kit (128:0)');
-
-	const preset = new BasicPreset(bank);
-	preset.name = 'Standard';
-	preset.program = 0;
-	preset.bankMSB = 0;
-	preset.bankLSB = 0;
-	preset.isGMGSDrum = true;
-	copyGenerators(standard.globalZone, preset.globalZone);
-	const own = new Map<number, BasicZone>();
-	const drums = parts.flatMap(({ part, from }, group) => {
-		const source = sourceZones(from);
-		return Object.entries(part.keys).map(([name, drum]) => ({ part, source, group, name, drum }));
-	});
-	for (const { part, source, group, name, drum } of drums) {
-		const key = Number(name);
-		if (own.has(key)) throw new Error(`two parts play the kit's key ${key}`);
-		const instrument = trimmedInstrument(
-			bank,
-			maker,
-			`Tabster Kit ${key}`,
-			{
-				zones: source.zones.filter((zone) => zone.keyRange.min === drum.from),
-				global: source.global
-			},
-			(zones) => keepStrengths(zones, part.layers),
-			() => drum.tail ?? part.tail,
-			() => [{ min: key, max: key, root: key - (drum.tune ?? 0) }]
-		);
-		if (instrument.zones.length === 0) throw new Error(`${part.source} has no key ${drum.from}`);
-		const choke = part.chokes.findIndex((keys) => keys.includes(key));
-		for (const zone of instrument.zones) {
-			// The preset's zone says which key plays it.
-			zone.keyRange = { min: -1, max: 127 };
-			zone.setGenerator(G.pan, (drum.pan ?? 0) * 5);
-			if (choke >= 0) zone.setGenerator(G.exclusiveClass, 100 + 10 * group + choke);
-		}
-		hoist(instrument);
-		const zone = preset.createZone(instrument);
-		zone.keyRange = { min: key, max: key };
-		own.set(key, zone);
-	}
-
-	const replaced = new Set(own.keys());
+	const preset = kitPreset(bank, 'Standard', 0, standard);
+	const own = kitKeys(bank, maker, preset, 'Tabster Kit', parts);
 	// The base kit's zones play every other key.
-	for (const zone of standard.zones) {
-		for (const range of rangesWithout(zone.keyRange, replaced)) {
-			const copy = preset.createZone(zone.instrument);
-			copyGenerators(zone, copy);
-			copy.keyRange = range;
-			copy.velRange = { ...zone.velRange };
-		}
-	}
+	borrowKeys(preset, standard, new Set(own.keys()));
 	bank.addPresets(preset);
 	bank.deletePreset(standard);
 	return own;
+}
+
+/** A kit of the recipe's `kits`, as the build holds it: its preset and its own keys' zones. */
+interface BuiltKit {
+	part: KitPart;
+	preset: BasicPreset;
+	own: Map<number, BasicZone>;
+}
+
+/**
+ * Another kit than the standard one, with its own keys alone: the standard
+ * kit's are borrowed for the rest once that has its levels (`level`).
+ * `number` counts the kits, from 0.
+ */
+function otherKit(
+	bank: BasicSoundBank,
+	maker: SampleMaker,
+	part: KitPart,
+	from: BasicSoundBank,
+	number: number
+): BuiltKit {
+	const standard = bank.presets.find((preset) => preset.isGMGSDrum && preset.program === 0);
+	if (!standard) throw new Error('the bank has no standard kit (128:0)');
+	const preset = kitPreset(bank, part.name, KITS[part.kit], standard);
+	// The standard kit's parts are groups 0 and 1.
+	const own = kitKeys(
+		bank,
+		maker,
+		preset,
+		`${part.name} Kit`,
+		[{ part: part.drums, from }],
+		2 + number,
+		standard
+	);
+	bank.addPresets(preset);
+	return { part, preset, own };
 }
 
 /** A key range split around the keys left out. */
@@ -1532,6 +1658,19 @@ const hits = (key: number) => `\\tempo 100
 \\articulation (Probe ${key})
 :4 Probe Probe Probe Probe |`;
 
+/** One hit of a kit's key at each strength, from the softest to the hardest. */
+export const strengths = (key: number) => `\\tempo 100
+\\track "Probe" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation (Probe ${key})
+:4 Probe {dy ppp} Probe {dy pp} Probe {dy p} Probe {dy mp} | Probe {dy mf} Probe {dy f} Probe {dy ff} Probe {dy fff} |`;
+
+/** How high alphaTab plays an alphaTex probe with a SoundFont, in decibels against full scale. */
+function reach(soundFont: Uint8Array, alphaTex: string): number {
+	return 20 * Math.log10(renderAudio(alphaTex, [soundFont], null, { dry: true, trims: {} }).peak);
+}
+
 /** How loud alphaTab plays an alphaTex probe with a SoundFont, in LUFS: through the amps of voicings.ts, or `amps` in place of some. */
 export function measure(
 	soundFont: Uint8Array,
@@ -1569,10 +1708,16 @@ function attenuate(preset: BasicPreset, zones: BasicZone[], decibels: number): v
  * The kit's own keys keep the base kit's level against the replaced ones
  * (`baseKit`, the groove on the base kit before it was replaced), and each key
  * of its hand percussion is as loud against them as the base kit's was
- * (`percussion`: its zone, and how loud the base kit played it). The sound
- * effects (programs 120 to 127) stay as the base bank has them: a phrase of
- * notes says nothing about how loud a helicopter is. Runs before the technique
- * sounds are added: only bank 0 and the banks of takes are there.
+ * (`percussion`: its zone, and how loud the base kit played it). Each other
+ * kit then borrows the standard kit's keys it does not play, at their new
+ * levels, and each key of its own is made as loud as the standard kit's: its
+ * drums and cymbals then sit against each other as that kit's do. A key that
+ * would then stand higher than the standard kit's at its hardest is turned
+ * down to that: a drier cymbal is as loud only with a higher peak, which the
+ * limiter would hold down, and the other tracks with it.
+ * The sound effects (programs 120 to 127) stay as the base bank has them: a
+ * phrase of notes says nothing about how loud a helicopter is. Runs before the
+ * technique sounds are added: only bank 0 and the banks of takes are there.
  *
  * A program the player puts through an amp is levelled after it: turning its
  * samples down would clean its sound up and hardly quieten it. Returns the
@@ -1583,7 +1728,8 @@ function level(
 	target: number,
 	kitZones: BasicZone[],
 	baseKit?: number,
-	percussion: { key: number; zone: BasicZone; base: number }[] = []
+	percussion: { key: number; zone: BasicZone; base: number }[] = [],
+	kits: BuiltKit[] = []
 ): Record<number, number> {
 	const soundFont = new Uint8Array(
 		bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false })
@@ -1591,6 +1737,7 @@ function level(
 	const trims: Record<number, number> = {};
 	for (const preset of bank.presets) {
 		if (preset.isGMGSDrum) {
+			if (preset.program !== 0) continue;
 			const kit = measure(soundFont, GROOVE, 'The standard kit');
 			const replaced = preset.zones.filter((zone) => kitZones.includes(zone));
 			const others = percussion.map(({ zone }) => zone);
@@ -1621,6 +1768,38 @@ function level(
 				`  ${String(preset.program).padStart(3)} ${preset.name.padEnd(20)} ${program.toFixed(1)} LUFS`
 			);
 		}
+	}
+	const standard = bank.presets.find((preset) => preset.isGMGSDrum && preset.program === 0);
+	const write = () =>
+		new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
+	const levelled = kits.length > 0 ? write() : undefined;
+	/** How loud the standard kit now plays each key, and how high at the most. */
+	const usual = new Map<number, { loudness: number; reach: number }>();
+	for (const { preset, own } of kits) {
+		borrowKeys(preset, standard!, new Set(own.keys()));
+		// Measured in the standard kit's place, which a probe's drum track plays.
+		const program = preset.program;
+		[standard!.program, preset.program] = [program, 0];
+		const swapped = write();
+		[standard!.program, preset.program] = [0, program];
+		const moved: string[] = [];
+		for (const [key, zone] of own) {
+			if (!usual.has(key))
+				usual.set(key, {
+					loudness: measure(levelled!, hits(key), `The standard kit's key ${key}`),
+					reach: reach(levelled!, strengths(key))
+				});
+			const { loudness, reach: highest } = usual.get(key)!;
+			const up = loudness - measure(swapped, hits(key), `The ${preset.name} kit's key ${key}`);
+			const over = Math.max(0, reach(swapped, strengths(key)) + up - highest);
+			attenuate(preset, [zone], over - up);
+			moved.push(
+				`${key} ${(up - over).toFixed(1)}${over > 0 ? ` (${over.toFixed(1)} under)` : ''}`
+			);
+		}
+		console.log(
+			`  ${preset.name} kit, decibels each key is turned up (and how far under the standard kit's loudness that leaves it): ${moved.join(', ')}`
+		);
 	}
 	// A sound a track may play in a program's place is measured in that place.
 	for (const preset of bank.presets) {
@@ -1675,6 +1854,19 @@ export async function build(recipe: Recipe): Promise<{
 	});
 	const twice = packed.find((program, i) => packed.indexOf(program) !== i);
 	if (twice !== undefined) throw new Error(`program ${twice} is in two packs`);
+	// The player's kits and the recipe's must be the same, each in one pack.
+	const others = KIT_SOUNDS.filter((kit) => kit !== 'standard');
+	const made = (recipe.kits ?? []).map((part) => part.kit);
+	if (made.length !== others.length || others.some((kit) => !made.includes(kit)))
+		throw new Error(
+			`the recipe's kits are ${made.join(', ') || 'none'}, the player's (banks.ts) ${others.join(', ')}`
+		);
+	const packedKits = Object.values(recipe.packs ?? {}).flatMap((pack) => pack.kits ?? []);
+	for (const kit of others) {
+		if (packedKits.filter((program) => program === KITS[kit]).length !== 1)
+			throw new Error(`the ${kit} kit (${KITS[kit]}) must be in one pack`);
+	}
+	if (packedKits.length !== others.length) throw new Error('a pack names a kit the recipe has not');
 	// Not shared: the build turns it into its own.
 	const bank = await readSource(recipe.base);
 	const replaced = new Set(own.flatMap((part) => part.programs));
@@ -1743,13 +1935,19 @@ export async function build(recipe: Recipe): Promise<{
 	const kit = bank.presets.find((preset) => preset.isGMGSDrum && preset.program === 0);
 	// alphaTab's metronome and count-in click on key 33 of the standard kit.
 	if (!kit || !plays(kit, 33)) throw new Error('the standard kit has no key 33 for the metronome');
+	const kits: BuiltKit[] = [];
+	for (const part of recipe.kits ?? []) {
+		console.log(`${part.name} kit from ${part.drums.source}`);
+		const from = await openSource(part.drums.source, undefined, part.drums.files);
+		kits.push(otherKit(bank, maker, part, from, kits.length));
+	}
 
 	bank.removeUnusedElements();
 	bank.flush();
 	console.log(`Compressing ${bank.samples.length} samples`);
 	await compress(bank, recipe.quality);
 	console.log(`Levelling to ${recipe.loudness} LUFS`);
-	const trims = level(bank, recipe.loudness, kitZones, baseKit, percussion);
+	const trims = level(bank, recipe.loudness, kitZones, baseKit, percussion, kits);
 	const sounds: Record<number, ProgramSounds> = {};
 	for (const part of own) {
 		const tails = [part.tail, ...(part.takes ?? [])];
@@ -1824,20 +2022,28 @@ function filesOf(bank: BasicSoundBank, recipe: Recipe): SoundFile[] {
 		file.soundBankInfo.creationDate = new Date(0);
 		return new Uint8Array(file.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
 	};
-	const packs = Object.entries(recipe.packs ?? {}).map(([pack, { programs }]) => {
+	const packs = Object.entries(recipe.packs ?? {}).map(([pack, { programs, kits = [] }]) => {
 		const file = BasicSoundBank.copyFrom(bank);
+		const mine = (preset: BasicPreset) =>
+			(preset.isGMGSDrum ? kits : programs).includes(preset.program);
 		for (const preset of [...file.presets]) {
-			if (preset.isGMGSDrum || !programs.includes(preset.program)) file.deletePreset(preset);
+			if (!mine(preset)) file.deletePreset(preset);
 		}
 		const missing = programs.find(
-			(program) => !file.presets.some((preset) => preset.program === program)
+			(program) => !file.presets.some((preset) => !preset.isGMGSDrum && preset.program === program)
 		);
 		if (missing !== undefined) throw new Error(`the pack "${pack}" has no program ${missing}`);
+		const absent = kits.find(
+			(kit) => !file.presets.some((preset) => preset.isGMGSDrum && preset.program === kit)
+		);
+		if (absent !== undefined) throw new Error(`the pack "${pack}" has no kit ${absent}`);
 		return { pack, bytes: write(file) };
 	});
 	const packed = new Set(Object.values(recipe.packs ?? {}).flatMap((pack) => pack.programs));
+	const packedKits = new Set(Object.values(recipe.packs ?? {}).flatMap((pack) => pack.kits ?? []));
 	for (const preset of [...bank.presets]) {
-		if (!preset.isGMGSDrum && packed.has(preset.program)) bank.deletePreset(preset);
+		if (preset.isGMGSDrum ? packedKits.has(preset.program) : packed.has(preset.program))
+			bank.deletePreset(preset);
 	}
 	return [{ pack: null, bytes: write(bank) }, ...packs];
 }
@@ -2247,6 +2453,7 @@ const SOUND_SET = path.join(ROOT, 'src/lib/player/sound-set.ts');
 function usedSources(recipe: Recipe): string[] {
 	const ids = [recipe.base, ...recipe.melodic.map((part) => part.source)];
 	for (const part of [recipe.drums, recipe.percussion]) if (part) ids.push(part.source);
+	for (const kit of recipe.kits ?? []) ids.push(kit.drums.source);
 	return [...new Set(ids)];
 }
 
@@ -2264,6 +2471,15 @@ function credits(recipe: Recipe, names: string[]): string {
 		plays.set(part.source, [
 			...(plays.get(part.source) ?? []),
 			`the standard kit's keys ${keys.join(', ')}`
+		]);
+	}
+	for (const { name, drums } of recipe.kits ?? []) {
+		const keys = Object.keys(drums.keys)
+			.map(Number)
+			.sort((a, b) => a - b);
+		plays.set(drums.source, [
+			...(plays.get(drums.source) ?? []),
+			`the ${name.toLowerCase()} kit's keys ${keys.join(', ')}`
 		]);
 	}
 	const entries = usedSources(recipe).map((id) => {
@@ -2284,7 +2500,7 @@ function credits(recipe: Recipe, names: string[]): string {
 		packs.length === 0
 			? `${core} is Tabster's SoundFont.`
 			: `Tabster's sounds are the SoundFont files here: ${core}, which every song loads, and ${packs.join(', ')}, each loaded for the songs that play its instruments.`;
-	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording. Sounds the banks do not have are made from their samples: muted notes and harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
+	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording, and the sharpest peaks of the hits of the kits beside the standard one are rounded off. Sounds the banks do not have are made from their samples: muted notes and harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
 	return `Tabster's sounds
 ================
 

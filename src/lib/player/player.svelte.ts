@@ -47,8 +47,8 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import type { TrackSound } from './banks';
-import { programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
+import { KIT_SOUNDS, type TrackSound } from './banks';
+import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
 import { SOUNDFONT, SOUNDS } from './sound-set';
@@ -400,7 +400,7 @@ export class TabPlayer {
 		on(api.midiLoad, (midi) => {
 			if (api.score && api.tickCache)
 				rewriteMidi(midi, api.score, api.tickCache, SOUNDS, this.trackSounds);
-			this.#soundFiles = soundFilesFor(programsOf(midi));
+			this.#soundFiles = soundFilesFor(programsOf(midi), kitsOf(midi));
 			if (this.source === 'synth') this.#loadSounds();
 		});
 		on(api.midiLoaded, () => {
@@ -1177,7 +1177,9 @@ export class TabPlayer {
 			this.#options.saveState({ sounds: choices });
 		}
 		this.tracks = score.tracks.map((track, index) => {
-			const sounds = isPercussion(track) ? [] : soundsOf(track.playbackInfo.program, SOUNDS);
+			const sounds: TrackSound[] = isPercussion(track)
+				? KIT_SOUNDS
+				: soundsOf(track.playbackInfo.program, SOUNDS);
 			// A choice made for another track's program (the file changed) is none.
 			const wanted = choices[index];
 			const choice =

@@ -24,7 +24,16 @@ import { SOUNDFONT, SOUNDS, TRIMS } from '../../src/lib/player/sound-set.ts';
 import { pitchesAt, Q, rewrittenMidi } from '../../src/lib/player/testing.ts';
 import { voicingOf } from '../../src/lib/player/effects/voicings.ts';
 import { familyOf, touchOf } from '../../src/lib/player/families.ts';
-import { attackStart, GROOVE, loadBank, phrase, struckLevel, type Recipe } from './build.ts';
+import {
+	attackStart,
+	GROOVE,
+	loadBank,
+	phrase,
+	strengths,
+	struckLevel,
+	type Recipe
+} from './build.ts';
+import type { Kit } from '../../src/lib/player/banks.ts';
 import { pieces, renderAudio, type Audio } from './listen.ts';
 import { measured, spread } from './reference.ts';
 
@@ -466,6 +475,68 @@ export async function main([candidate]: string[] = []): Promise<void> {
 		Math.abs(kit - RECIPE.loudness) <= 1,
 		`${RECIPE.loudness} ±1`
 	);
+	// Each other kit as a drum track told to play it does (realism.ts): about as
+	// loud as the standard kit played the same way, and not the standard kit. It
+	// may be a little quieter: a drier cymbal is held to the standard one's peak
+	// (the build's `level`), which leaves it under that one's loudness.
+	const told = (tab: string, sound: Kit) =>
+		renderAudio(tab, soundFonts, {}, { dry: true, trims, trackSounds: { 0: sound } });
+	/** Four hits of one key of a kit, at a dynamic. */
+	const struck = (key: number, dynamic: string, sound: Kit) =>
+		told(
+			`\\tempo 100
+\\track "Probe" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation (Probe ${key})
+:4 Probe {dy ${dynamic}} Probe Probe Probe |`,
+			sound
+		);
+	const usual = told(GROOVE, 'standard');
+	for (const { kit: sound, name, drums } of RECIPE.kits ?? []) {
+		const audio = told(GROOVE, sound);
+		const level = audio.loudness - usual.loudness;
+		fact(
+			`${name} kit: loudness against the standard kit`,
+			`${level >= 0 ? '+' : ''}${level.toFixed(1)} dB`,
+			level >= -2 && level <= 1,
+			'-2 to +1 dB'
+		);
+		const [mine, other] = [mono(audio), mono(usual)];
+		const own = mine.some((sample, i) => Math.abs(sample - (other[i] ?? 0)) > 0.01);
+		fact(`${name} kit: its own drums`, own ? 'yes' : 'no', own, 'yes');
+		// No key's hardest hit stands higher than the standard kit's same key's:
+		// nothing more for the limiter to hold down.
+		const keys = Object.keys(drums.keys).map(Number);
+		const over = keys.map((key) => ({
+			key,
+			by: decibels((told(strengths(key), sound).peak / told(strengths(key), 'standard').peak) ** 2)
+		}));
+		const highest = over.reduce((a, b) => (b.by > a.by ? b : a));
+		fact(
+			`${name} kit: peaks against the standard kit`,
+			`${highest.by >= 0 ? '+' : ''}${highest.by.toFixed(1)} dB (key ${highest.key})`,
+			highest.by <= 1,
+			'under +1 dB'
+		);
+		// A harder hit is louder, and by no leap: the strengths of a key are level with each other.
+		const steps = [35, 38, 42, 46, 45, 48, 51, 57]
+			.filter((key) => keys.includes(key))
+			.flatMap((key) => {
+				const levels = ['p', 'mp', 'mf', 'f', 'ff'].map(
+					(dynamic) => struck(key, dynamic, sound).loudness
+				);
+				return levels.slice(1).map((level, i) => ({ key, by: level - levels[i] }));
+			});
+		const least = steps.reduce((a, b) => (b.by < a.by ? b : a));
+		const most = steps.reduce((a, b) => (b.by > a.by ? b : a));
+		fact(
+			`${name} kit: from one dynamic to the next`,
+			`${least.by.toFixed(1)} dB (key ${least.key}) to +${most.by.toFixed(1)} dB (key ${most.key})`,
+			least.by >= -1 && most.by <= 7,
+			'-1 to +7 dB'
+		);
+	}
 	console.log();
 
 	// A note held for twelve seconds: one that loops is still there at the end
