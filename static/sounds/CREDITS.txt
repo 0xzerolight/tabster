@@ -1,15 +1,22 @@
 Tabster's sounds
 ================
 
-Tabster's sounds are the SoundFont files here: tabster-b23530ba.sf3, which
-every song loads, and keys-ac0ce50c.sf3, each loaded for the songs that play
-its instruments. scripts/sounds/build.ts builds them from the sound banks
-below, following scripts/sounds/tabster.json. Every sample is re-encoded as
-Ogg Vorbis, and every instrument's level is changed. The first bank's samples
-are otherwise as published; what its modulators do to a forte note is written
-into its filter and envelope settings. The other banks' samples are cut
-shorter, mixed to mono and moved so that every note starts at the same point,
-and their filter and envelope settings are changed.
+Tabster's sounds are the SoundFont files here: tabster-d5d432bb.sf3, which
+every song loads, and keys-bc03f5fb.sf3, orchestra-1109be4c.sf3,
+synths-33e18054.sf3, each loaded for the songs that play its instruments.
+scripts/sounds/build.ts builds them from the sound banks below, following
+scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and
+every instrument's level is changed. The first bank's samples are otherwise as
+published; what its modulators do to a forte note is written into its filter
+and envelope settings. The other banks' samples are cut shorter, brought down
+to one channel (one side of a stereo recording, or both mixed) and moved so
+that every note starts at the same point, and their filter and envelope
+settings are changed. Where the recipe says so they are also tuned to the
+nearest note, brought to one level, faded out, or given a loop made by
+crossfading a held stretch of the recording. Sounds the banks do not have are
+made from their samples: muted notes and harmonics by filtering, and a
+guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two
+takes together, one a little sharp or an octave up.
 
 GeneralUser GS 2.0.3
   By S. Christian Collins
@@ -40,7 +47,13 @@ FreePats Electric Guitar FSBS Direct (2022-09-11)
   By FreePats project
   Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
   From https://github.com/freepats/electric-guitar-FSBS-direct
-  Plays: Electric Guitar; Muted Guitar; Driven Guitar
+  Plays: Electric Guitar; Muted Guitar; Driven Guitar; Guitar Harmonics
+
+Karoryfer Samples Meatbass 1.001
+  By Drogomir Smolken (Karoryfer Samples); recorded by Ludwik Zamenhof
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://github.com/sfzinstruments/karoryfer.meatbass
+  Plays: Acoustic Bass
 
 Karoryfer Samples Black And Blue Basses 1.002
   By Drogomir Smolken (Karoryfer Samples)
@@ -53,6 +66,149 @@ Karoryfer Samples Emilyguitar 1.001
   Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
   From https://github.com/sfzinstruments/karoryfer.emilyguitar
   Plays: Muted Strings
+
+Salamander Grand Piano V3, FreePats version (2020-06-02)
+  By Alexander Holm; SoundFont version by the FreePats project
+  Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/
+  From https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+  Plays: Grand Piano; Honky-tonk Piano
+  Changed for Tabster by its build script: one of the two microphones and four
+  of the sixteen strengths are kept, each cut to a few seconds and brought to
+  one level.
+
+jRhodes3c (1977 Rhodes Mark I Stage 73)
+  By Jeff Learman
+  Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+  From https://github.com/sfzinstruments/jlearman.jRhodes3c
+  Plays: Electric Piano
+  The electric piano's samples are from jRhodes3c. Changed for Tabster by its
+  build script: every strength of a key is brought to one level.
+
+FreePats FM Synthesized Piano #1 (2019-09-16)
+  By Roberto (FreePats project), recorded from the Hexter synthesizer
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/ElectricPiano/synthesized-piano.html
+  Plays: FM Piano
+
+FreePats Drawbar Organ Emulation (2019-07-12)
+  By Roberto (FreePats project), recorded from the setBfree synthesizer
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Organ/electric-organ.html
+  Plays: Drawbar Organ
+
+FreePats Percussive Organ Emulation (2019-07-15)
+  By Strix SoundFont Team, for the FreePats project, recorded from the setBfree synthesizer
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Organ/electric-organ.html
+  Plays: Percussive Organ
+
+FreePats Rock Organ Emulation (2019-07-15)
+  By Strix SoundFont Team, for the FreePats project, recorded from the setBfree synthesizer
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Organ/electric-organ.html
+  Plays: Rock Organ
+
+FreePats Button Accordion HN (2024-03-29)
+  By Jeff Stauffer (recording), michael02022 (sound bank), for the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Organ/accordion.html
+  Plays: Accordion
+
+FreePats Synth Bass #1 (2019-07-23)
+  By Roberto (FreePats project)
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-bass.html
+  Plays: Synth Bass 1
+
+FreePats Synth Bass #2 (2021-04-05)
+  By Roberto (FreePats project), recorded from the Hexter synthesizer
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-bass.html
+  Plays: Synth Bass 2
+
+FreePats Synth Strings #1 (2020-05-28)
+  By FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-strings.html
+  Plays: Synth Strings 1
+
+FreePats Synth Strings #2 (2020-05-28)
+  By FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-strings.html
+  Plays: Synth Strings 2
+
+FreePats Tenor Saxophone (2020-07-17)
+  By Versilian Studios (Versilian Community Sample Library); sound bank by the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Reed/saxophone.html
+  Plays: Tenor Sax
+
+FreePats Synth Lead Square (2020-05-12)
+  By Roberto (FreePats project)
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-lead.html
+  Plays: Square Lead
+
+FreePats Synth Lead Calliope (2020-05-12)
+  By Roberto (FreePats project)
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-lead.html
+  Plays: Calliope Lead
+
+FreePats Synth Fifths (2020-05-19)
+  By 快乐爱的小精灵 (Elf of Happy and Love), edited by the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-lead.html
+  Plays: Fifths Lead
+
+FreePats Synth Bass & Lead (2020-05-22)
+  By 快乐爱的小精灵 (Elf of Happy and Love), edited by the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-lead.html
+  Plays: Bass & Lead
+
+FreePats New Age (2019-07-30)
+  By Roberto (FreePats project)
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-pad.html
+  Plays: New Age Pad
+
+FreePats Synth Pad Choir (2020-05-16)
+  By 快乐爱的小精灵 (Elf of Happy and Love), edited by the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-pad.html
+  Plays: Choir Pad
+
+FreePats Synth Pad Bowed (2019-07-19)
+  By Strix SoundFont Team, adapted by the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-pad.html
+  Plays: Bowed Pad
+
+FreePats Sweep Pad (2019-08-13)
+  By Roberto (FreePats project)
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://freepats.zenvoid.org/Synthesizer/synth-pad.html
+  Plays: Sweep Pad
+
+Versilian Studios Chamber Orchestra 2: Community Edition
+  By Versilian Studios (Sam Gossner) and its players
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://github.com/sgossner/VSCO-2-CE
+  Plays: Church Organ; Violin; Contrabass; Tremolo Strings; Pizzicato Strings; Harp; String Ensemble; Trumpet; Trombone; Tuba; Muted Trumpet; French Horn; Oboe; Bassoon; Clarinet; Piccolo; Flute
+
+Versilian Community Sample Library
+  By Versilian Studios (Sam Gossner) and contributors
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://github.com/sgossner/VCSL
+  Plays: Harpsichord; Glockenspiel; Vibraphone; Marimba; Xylophone; Harmonica; Recorder; Ocarina; the standard kit's keys 39, 54, 56, 58, 60, 61, 62, 63, 64, 67, 68, 69, 70, 73, 74, 75, 76, 77, 80, 81, 82
+
+FreePats Ukulele (2026-08-11)
+  By Mateusz Dąbrowski, for the FreePats project
+  Licence: CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+  From https://github.com/freepats/ukulele1
+  Plays: Ukulele
 
 MuldjordKit, FreePats version (2020-10-18)
   By Lars Muldjord; stereo version by the FreePats project

@@ -88,9 +88,10 @@ Before playback, the MIDI alphaTab generates is rewritten (`api.midiLoad`) so th
 - `families.ts` names the kind of instrument each General MIDI program is; the three below and the effects follow it.
 - `bends.ts` joins slides and ties into single notes and plays vibrato at a guitarist's rate, or around the note for a voice, a bow or a wind instrument.
 - `realism.ts` picks a sample bank for each note: plain, palm mute, dead note, harmonic, or legato (hammer-ons, pull-offs, taps), plus the take, from `banks.ts`. It also lets the acoustic and clean guitars ring until the next note on the same string, and notes under a sustain pedal until the pedal is lifted.
+- A track may play a sound no file can name: its strings in pairs (a twelve-string guitar, a mandolin) or a ukulele, kept in the last banks (`banks.ts` `EXTRAS`). `realism.ts` `usualSound` tells one from the track's name or tuning; the owner's choice per track is the tab state's `sounds`, set in the Tracks menu, and reaches playback, exports and share links.
 - `performance.ts` varies takes, strums a guitar's chords slightly late, strikes a keyboard's a few milliseconds apart and sets each note's strength; `drum-feel.ts` accents and varies the drums. All of it is seeded by track, string and position.
 
-alphaTab's synthesizer runs in its own worker. `player/effects/hook.ts` patches it there (installed by a plugin in `vite.config.ts`): each track gets its own bus, with what `voicings.ts` gives its instrument: electric guitars go through an amp model (`amp.ts`), organs through a rotating speaker (`rotary.ts`), electric pianos and pads through a chorus (`chorus.ts`). The buses then share a room and a hall (`reverb.ts`) and a limiter (`limiter.ts`). WAV and MP3 exports run the same chain.
+alphaTab's synthesizer runs in its own worker. `player/effects/hook.ts` patches it there (installed by a plugin in `vite.config.ts`): each track gets its own bus, with what `voicings.ts` gives its instrument: electric guitars go through an amp model (`amp.ts`), electric pianos and pads through a chorus (`chorus.ts`); `rotary.ts` is a rotating speaker for organs whose samples have none (those installed were recorded through one). The buses then share a room and a hall (`reverb.ts`) and a limiter (`limiter.ts`). WAV and MP3 exports run the same chain.
 
 ## Editor
 

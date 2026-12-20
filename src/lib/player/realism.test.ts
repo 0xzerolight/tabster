@@ -2,7 +2,8 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { AGE_CONTROLLER, LEGATO_AGE } from './banks';
 import { BUS_CONTROLLER } from './effects/voicings';
-import { midiOf, played, Q, rewrittenMidi, SOUNDS, TAKES } from './testing';
+import { soundsOf, usualSound } from './realism';
+import { midiOf, played, Q, rewrittenMidi, SOUNDS, TAKES, VOICED } from './testing';
 
 /** Each note of a one-track tab as the synthesizer plays it, after the rewrite. */
 const rewritten = (program: number, notes: string, sounds = SOUNDS, bank = 0, tempo = 120) =>
@@ -129,6 +130,111 @@ describe('rewriteMidi: takes', () => {
 	it('is the same performance every time', () => {
 		const banks = () => banksOf(rewritten(27, EIGHTHS.repeat(8), TAKES));
 		expect(banks()).toEqual(banks());
+	});
+});
+
+describe('rewriteMidi: a track told its sound', () => {
+	const STRINGS = ':8 0.1 0.2 0.3 0.4 0.5 0.6 r r | ';
+	const told = (program: number, notes: string, sound: 'twelve' | 'unison' | 'ukulele') =>
+		played(rewrittenMidi(program, notes, { sounds: VOICED, told: sound }));
+
+	it('plays a ukulele’s plain notes with the ukulele, never the same take twice running', () => {
+		const notes = told(24, ':8 0.1 0.1 0.1 0.1 0.1 0.1 0.1 0.1 | '.repeat(4), 'ukulele');
+		const banks = banksOf(notes);
+		expect(new Set(banks)).toEqual(new Set([126, 127]));
+		expect(banks.every((bank, i) => bank !== banks[i - 1])).toBe(true);
+		expect(notes.every((note) => note.program === 24)).toBe(true);
+	});
+
+	it('keeps the program’s own muted, dead, hammered and harmonic notes', () => {
+		const notes = told(24, ':8 0.1 0.1{pm} x.1 12.3{nh} 0.2 2.2{h} 3.2 r |', 'ukulele');
+		expect(banksOf(notes).map((bank) => (bank >= 126 ? 'ukulele' : bank))).toEqual([
+			'ukulele',
+			101,
+			102,
+			103,
+			'ukulele',
+			'ukulele',
+			104
+		]);
+	});
+
+	it('pairs a twelve-string’s two highest strings in unison, the others an octave apart', () => {
+		const notes = told(25, STRINGS.repeat(4), 'twelve');
+		// Open strings from the highest: E4 B3 G3 D3 A2 E2.
+		const of = (key: number) => notes.filter((note) => note.key === key).map((note) => note.bank);
+		for (const key of [64, 59]) expect(of(key).every((b) => b >= 120 && b <= 122)).toBe(true);
+		for (const key of [55, 50, 45, 40]) {
+			expect(of(key).every((b) => b >= 123 && b <= 125)).toBe(true);
+			expect(of(key).every((bank, i, all) => bank !== all[i - 1])).toBe(true);
+		}
+	});
+
+	it('pairs every string of a mandolin in unison', () => {
+		const banks = banksOf(told(25, STRINGS.repeat(2), 'unison'));
+		expect(banks).toHaveLength(12);
+		expect(banks.every((bank) => bank >= 120 && bank <= 122)).toBe(true);
+	});
+
+	it('keeps a note in the layer of the sound it plays', () => {
+		// A bar's first note is struck harder than mezzo-forte (79) is written: past a layer that starts at 80.
+		const steel = VOICED[25];
+		const octave = { ...steel.extras!.octave!, layers: [80] };
+		const layered = { 25: { ...steel, extras: { ...steel.extras, octave } } };
+		const firsts = (sounds: typeof VOICED) =>
+			played(
+				rewrittenMidi(25, '\\ro :8 0.6{dy mf} r r r r r r r | \\rc 30 r |', {
+					sounds,
+					told: 'twelve'
+				})
+			).map((note) => note.velocity);
+		expect(Math.max(...firsts(VOICED))).toBeGreaterThan(79);
+		expect(Math.max(...firsts(layered))).toBe(79);
+	});
+
+	it('plays a track told a sound its program lacks, or told nothing, as written', () => {
+		expect(banksOf(told(25, STRINGS, 'ukulele')).every((bank) => bank < 120)).toBe(true);
+		const plain = played(rewrittenMidi(25, STRINGS, { sounds: VOICED }));
+		expect(banksOf(plain).every((bank) => bank < 120)).toBe(true);
+		expect(banksOf(told(30, STRINGS, 'twelve'))).toEqual([0, 0, 0, 0, 0, 0]);
+	});
+});
+
+describe('usualSound', () => {
+	const track = (name: string, program: number, tuning = 'E4 B3 G3 D3 A2 E2') =>
+		alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "${name}" { instrument ${program} }
+\\staff { tabs }
+\\tuning (${tuning})
+:4 0.1 0.1 0.1 0.1 |`,
+			new alphaTab.Settings()
+		).tracks[0];
+
+	it('tells a ukulele and a mandolin by their strings', () => {
+		expect(usualSound(track('Guitar', 24, 'A4 E4 C4 G4'), VOICED)).toBe('ukulele');
+		expect(usualSound(track('Guitar', 24, 'A4 E4 C4 G3'), VOICED)).toBe('ukulele');
+		expect(usualSound(track('Guitar', 25, 'E5 A4 D4 G3'), VOICED)).toBe('unison');
+		expect(usualSound(track('Guitar', 25), VOICED)).toBeNull();
+		expect(usualSound(track('Bass', 33, 'G2 D2 A1 E1'), VOICED)).toBeNull();
+	});
+
+	it('tells a twelve-string guitar, a mandolin and a ukulele by the track’s name', () => {
+		expect(usualSound(track('12-String Guitar', 25), VOICED)).toBe('twelve');
+		expect(usualSound(track('Twelve string', 25), VOICED)).toBe('twelve');
+		expect(usualSound(track('12 str. acoustic', 25), VOICED)).toBe('twelve');
+		expect(usualSound(track('Mandolin', 25), VOICED)).toBe('unison');
+		expect(usualSound(track('Uke', 24), VOICED)).toBe('ukulele');
+		expect(usualSound(track('Track 12', 25), VOICED)).toBeNull();
+	});
+
+	it('offers only the sounds the SoundFont has for the track’s program', () => {
+		expect(soundsOf(24, VOICED)).toEqual(['ukulele']);
+		expect(soundsOf(25, VOICED)).toEqual(['twelve', 'unison']);
+		expect(soundsOf(30, VOICED)).toEqual([]);
+		expect(soundsOf(25, SOUNDS)).toEqual([]);
+		// A ukulele written as a steel guitar, which has none: as written.
+		expect(usualSound(track('Ukulele', 25, 'A4 E4 C4 G4'), VOICED)).toBeNull();
+		expect(usualSound(track('12-string', 30), VOICED)).toBeNull();
 	});
 });
 

@@ -5,6 +5,8 @@
 // something new, add a field to the interface, its default and its rule
 // below: storage is a JSON document, so no migration is needed.
 
+import { TRACK_SOUNDS, type TrackSound } from './banks';
+
 export type Notation = 'tab' | 'score' | 'both';
 export type Layout = 'page' | 'horizontal';
 
@@ -13,6 +15,15 @@ export type Layout = 'page' | 'horizontal';
  * attached audio source by its id.
  */
 export type SourceKey = 'synth' | 'builtin' | `audio:${number}`;
+
+/**
+ * What a track is told to sound like: what its name or its tuning says it is
+ * (`auto`: a twelve-string guitar, a mandolin, a ukulele; realism.ts
+ * `usualSound`), its program alone (`own`), or one of the sounds a file
+ * cannot name (banks.ts).
+ */
+export type SoundChoice = 'auto' | 'own' | TrackSound;
+export const SOUND_CHOICES: readonly SoundChoice[] = ['auto', 'own', ...TRACK_SOUNDS];
 
 export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
 export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
@@ -40,6 +51,8 @@ export interface TabState {
 	 * file carries then plays, the synthesizer for any other file.
 	 */
 	source?: SourceKey;
+	/** Each track's sound, by its index: absent until one is chosen, and `auto` for a track past its end. */
+	sounds?: SoundChoice[];
 }
 
 /** Global player preferences: `GET/PATCH /api/preferences/player`. */
@@ -93,6 +106,12 @@ export const oneOf = (values: readonly string[]): Rule => ({
 	describe: `one of ${values.map((value) => `"${value}"`).join(', ')}`
 });
 
+/** A list of at most `most` values, each as `rule` says. */
+export const listOf = (rule: Rule, most: number): Rule => ({
+	check: (value) => Array.isArray(value) && value.length <= most && value.every(rule.check),
+	describe: `a list of at most ${most}, each ${rule.describe}`
+});
+
 const flag: Rule = { check: (value) => typeof value === 'boolean', describe: 'true or false' };
 
 const SOURCE_KEY = /^(synth|builtin|audio:[1-9]\d{0,15})$/;
@@ -120,7 +139,8 @@ export const TAB_STATE_RULES: Rules<TabState> = {
 	speed: whole(SPEED_LIMITS.min, SPEED_LIMITS.max),
 	pitch: whole(PITCH_LIMITS.min, PITCH_LIMITS.max),
 	notation: oneOf(NOTATIONS),
-	source: sourceKey
+	source: sourceKey,
+	sounds: listOf(oneOf(SOUND_CHOICES), MAX_TRACK_INDEX + 1)
 };
 
 export const PREFERENCE_RULES: Rules<PlayerPreferences> = {

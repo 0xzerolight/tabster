@@ -10,7 +10,7 @@
 import * as alphaTab from '@coderline/alphatab/core';
 import type { AmpSettings } from './effects/amp';
 import { effectsOf, installEffects, silentOutput } from './effects/hook';
-import { rewriteMidi, type SoundTable } from './realism';
+import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
 
 // The same effects as the player's synthesizer has (vite.config.ts).
 installEffects(alphaTab);
@@ -35,7 +35,14 @@ export interface SynthChunk {
  * the song needs, see sound-files.ts), then `render` for each chunk.
  */
 export type SynthRequest =
-	| { type: 'start'; score: unknown; settings: unknown; mix: SynthMix; soundFiles: string[] }
+	| {
+			type: 'start';
+			score: unknown;
+			settings: unknown;
+			mix: SynthMix;
+			soundFiles: string[];
+			trackSounds: TrackSounds;
+	  }
 	| { type: 'render'; milliseconds: number };
 
 /** What the worker answers: `started`, then each chunk (null once the song is done), or a failure. */
@@ -47,12 +54,14 @@ export type SynthResponse =
 /**
  * The MIDI the player plays for a score, with its generator (tick lookup,
  * sync points, transpositions). Without `sounds` (the SoundFont's, see
- * realism.ts) it is alphaTab's as made.
+ * realism.ts) it is alphaTab's as made; `trackSounds` are the tracks told to
+ * play another sound than their program's.
  */
 export function songMidi(
 	score: alphaTab.model.Score,
 	settings: alphaTab.Settings,
-	sounds: SoundTable | null
+	sounds: SoundTable | null,
+	trackSounds?: TrackSounds
 ) {
 	const midi = new alphaTab.midi.MidiFile();
 	const generator = new alphaTab.midi.MidiFileGenerator(
@@ -62,7 +71,7 @@ export function songMidi(
 	);
 	generator.applyTranspositionPitches = false;
 	generator.generate();
-	if (sounds) rewriteMidi(midi, score, generator.tickLookup, sounds);
+	if (sounds) rewriteMidi(midi, score, generator.tickLookup, sounds, trackSounds);
 	return { midi, generator };
 }
 
@@ -81,6 +90,8 @@ export interface RenderOptions {
 	trims?: Readonly<Record<number, number>>;
 	/** Amps to try in place of some programs' own (effects/hook.ts `amps`), on the sound bench. */
 	amps?: Readonly<Record<number, AmpSettings>>;
+	/** The tracks told to play another sound than their program's (realism.ts). */
+	trackSounds?: TrackSounds;
 }
 
 /** Seconds rendered after the song's end: the room dying away, */
@@ -101,9 +112,9 @@ export function songExporter(
 	soundFonts: Uint8Array[],
 	mix: SynthMix,
 	sounds: SoundTable | null,
-	{ dry = false, trims, amps }: RenderOptions = {}
+	{ dry = false, trims, amps, trackSounds }: RenderOptions = {}
 ): SongExporter {
-	const { midi, generator } = songMidi(score, settings, sounds);
+	const { midi, generator } = songMidi(score, settings, sounds, trackSounds);
 	const options = new alphaTab.synth.AudioExportOptions();
 	options.sampleRate = mix.sampleRate;
 	options.masterVolume = mix.masterVolume;

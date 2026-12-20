@@ -3,7 +3,7 @@
 import { familyOf, type Family } from '../families';
 import type { AmpSettings } from './amp';
 import type { ChorusSettings } from './chorus';
-import { ROTARY, type RotarySettings } from './rotary';
+import type { RotarySettings } from './rotary';
 import { AMPS } from './voicing-data';
 
 /**
@@ -54,19 +54,27 @@ const OTHER: Voicing = { send: gain(-16) };
  * strength. Each written dynamic under it (16 steps of velocity) takes about
  * half an octave off the top: mezzo-piano is cut from 6 kHz, piano from 4 kHz.
  */
-const ACOUSTIC: Voicing = { send: gain(-16), duller: { top: 13000, cents: 41 } };
+const SOFTER = { top: 13000, cents: 41 };
+const ACOUSTIC: Voicing = { send: gain(-16), duller: SOFTER };
+/**
+ * The other programs whose source recorded one strength of an instrument
+ * that is duller played softly (scripts/sounds/tabster.json, `layers: 1`):
+ * tremolo strings, the harp, piccolo, flute, recorder and ocarina.
+ */
+const ONE_STRENGTH: readonly number[] = [44, 46, 72, 73, 74, 79];
 /**
  * The electric guitars are one guitar through four amps (the SoundFont holds
  * its signal once, see scripts/sounds/tabster.json); a distorted one fills
  * the room by itself and is sent there less. General MIDI's muted guitar is
- * the clean amp's.
+ * the clean amp's, its guitar harmonics the distorted one's.
  */
 const AMPED: Record<number, Voicing> = {
 	26: { send: gain(-16), amp: AMPS.jazz },
 	27: { send: gain(-16), amp: AMPS.clean },
 	28: { send: gain(-16), amp: AMPS.clean },
 	29: { send: gain(-19), amp: AMPS.overdrive },
-	30: { send: gain(-19), amp: AMPS.distortion }
+	30: { send: gain(-19), amp: AMPS.distortion },
+	31: { send: gain(-19), amp: AMPS.distortion }
 };
 
 /** A slow, shallow chorus: an electric piano's, and what widens a pad. */
@@ -75,14 +83,14 @@ const CHORUS: ChorusSettings = { hertz: 0.6, delay: 0.012, depth: 0.0025, mix: 0
 /**
  * Each family's place: struck and blown instruments in the room, a little of
  * the hall on those an orchestra holds, and bowed strings, voices, pads and
- * the church organ in the hall, where they are heard. (The first bank's
- * sounds need no `duller`: it holds soft and loud samples of its own.)
+ * the church organ in the hall, where they are heard. The organs' samples
+ * were recorded through their rotating speaker: they get none here.
  */
 const FAMILIES: Record<Family, Voicing> = {
 	piano: { send: gain(-18), hall: gain(-24) },
 	electricPiano: { send: gain(-18), chorus: CHORUS },
 	mallets: { send: gain(-16), hall: gain(-22) },
-	organ: { send: gain(-18), rotary: ROTARY.slow },
+	organ: { send: gain(-18) },
 	pipeOrgan: { send: gain(-30), hall: gain(-11) },
 	freeReed: { send: gain(-17) },
 	guitar: OTHER,
@@ -98,16 +106,18 @@ const FAMILIES: Record<Family, Voicing> = {
 	other: OTHER
 };
 
-/** A rock organ's speaker turns fast; synthesizer strings are heard through a chorus. */
-const ROCK_ORGAN: Voicing = { ...FAMILIES.organ, rotary: ROTARY.fast };
+/** Synthesizer strings are heard through a chorus. */
 const SYNTH_STRINGS: Voicing = { ...FAMILIES.ensemble, chorus: CHORUS };
+
+const PROGRAMS: readonly Voicing[] = Array.from({ length: 128 }, (_, program) => {
+	if (program in AMPED) return AMPED[program];
+	if (program === 24 || program === 25) return ACOUSTIC;
+	if (program === 50 || program === 51) return SYNTH_STRINGS;
+	const family = FAMILIES[familyOf(program)];
+	return ONE_STRENGTH.includes(program) ? { ...family, duller: SOFTER } : family;
+});
 
 /** The voicing of a General MIDI program, or of a drum kit. */
 export function voicingOf(program: number, percussion: boolean): Voicing {
-	if (percussion) return DRUMS;
-	if (program in AMPED) return AMPED[program];
-	if (program === 24 || program === 25) return ACOUSTIC;
-	if (program === 18) return ROCK_ORGAN;
-	if (program === 50 || program === 51) return SYNTH_STRINGS;
-	return FAMILIES[familyOf(program)];
+	return percussion ? DRUMS : (PROGRAMS[program] ?? OTHER);
 }

@@ -1,7 +1,8 @@
 // Measures what Tabster's sounds must do, on the files the app serves (the
 // SoundFont and every pack) and through the synthesizer the browser plays:
 //
-//   node scripts/sounds/run.js check
+//   node scripts/sounds/run.js check                          the app's sounds
+//   node scripts/sounds/run.js check <a.sf3>[+<pack.sf3>…]    a candidate's
 //
 // Each line is one fact with its target; "MISS" marks one that is not met. No
 // ear is involved: these are the faults a listener hears as "synthetic" (late
@@ -18,18 +19,20 @@ import { BasicSoundBank } from 'spessasynth_core';
 import { BEND_CENTRE, SEMITONE } from '../../src/lib/player/bends.ts';
 import { Amp, type AmpSettings } from '../../src/lib/player/effects/amp.ts';
 import { SOUND_FILES } from '../../src/lib/player/sound-files.ts';
-import { SOUNDFONT, SOUNDS } from '../../src/lib/player/sound-set.ts';
+import type { SoundTable } from '../../src/lib/player/realism.ts';
+import { SOUNDFONT, SOUNDS, TRIMS } from '../../src/lib/player/sound-set.ts';
 import { pitchesAt, Q, rewrittenMidi } from '../../src/lib/player/testing.ts';
 import { voicingOf } from '../../src/lib/player/effects/voicings.ts';
-import { attackStart, GROOVE, loadBank, phrase } from './build.ts';
+import { familyOf, touchOf } from '../../src/lib/player/families.ts';
+import { attackStart, GROOVE, loadBank, phrase, struckLevel, type Recipe } from './build.ts';
 import { pieces, renderAudio, type Audio } from './listen.ts';
 import { measured, spread } from './reference.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const SAMPLE_RATE = 44100;
-const RECIPE = JSON.parse(readFileSync(path.join(import.meta.dirname, 'tabster.json'), 'utf8')) as {
-	loudness: number;
-};
+const RECIPE = JSON.parse(
+	readFileSync(path.join(import.meta.dirname, 'tabster.json'), 'utf8')
+) as Recipe;
 
 /** The guitars and basses with samples of their own, by program. */
 const PROGRAMS: [number, string][] = [
@@ -42,6 +45,39 @@ const PROGRAMS: [number, string][] = [
 	[33, 'finger bass'],
 	[34, 'pick bass']
 ];
+
+/** The other instruments with samples of their own: each part of the recipe, by its first program. */
+const OTHERS = RECIPE.melodic
+	.filter(
+		(part) => !part.sound && !part.direct && !PROGRAMS.some(([own]) => own === part.programs[0])
+	)
+	.map((part) => ({ part, program: part.programs[0], name: part.name.toLowerCase() }));
+
+/** One note of a program, held for twelve seconds, at a dynamic. */
+const held = (program: number, dynamic = 'f') => {
+	const octave = /C(\d)/.exec(phrase(program))?.[1] ?? '4';
+	return `\\tempo 20
+\\track "Probe" { instrument ${program} }
+\\staff { score }
+:1 G${octave}{dy ${dynamic}} |`;
+};
+
+/**
+ * How far the sharpest 3 ms of a stretch's top end stand out of its middle
+ * ones, and how far they are under the whole stretch's power, in decibels: a
+ * loop that does not join shows as a click, a few milliseconds far brighter
+ * than what is around them, and is heard if it is not far under the note.
+ */
+function sharpest(audio: Float32Array, from: number, to: number): { over: number; under: number } {
+	const powers: number[] = [];
+	for (let at = from; at + 0.003 <= to; at += 0.0015) powers.push(topPower(audio, at, at + 0.003));
+	const sorted = [...powers].sort((a, b) => a - b);
+	const most = sorted[sorted.length - 1];
+	return {
+		over: decibels(most / Math.max(sorted[Math.floor(sorted.length / 2)], 1e-20)),
+		under: decibels(most / power(audio, from, to))
+	};
+}
 
 let misses = 0;
 
@@ -208,8 +244,8 @@ async function real(
 }
 
 /** When each sample of a program's own sound, of every take, starts its attack (build.ts `attackStart`), in milliseconds. */
-function attacks(bank: BasicSoundBank, program: number): number[] {
-	const banks = SOUNDS[program]?.banks.plain ?? [0];
+function attacks(bank: BasicSoundBank, sounds: SoundTable, program: number): number[] {
+	const banks = sounds[program]?.banks.plain ?? [0];
 	const presets = bank.presets.filter(
 		(preset) => !preset.isGMGSDrum && preset.program === program && banks.includes(preset.bankMSB)
 	);
@@ -227,21 +263,34 @@ function attacks(bank: BasicSoundBank, program: number): number[] {
 		.sort((a, b) => a - b);
 }
 
-export async function main(): Promise<void> {
+export async function main([candidate]: string[] = []): Promise<void> {
 	await BasicSoundBank.ready;
-	const soundFonts = SOUND_FILES.map((file) => {
-		const bytes = new Uint8Array(readFileSync(path.join(ROOT, 'static', file)));
-		console.log(`${file}: ${(bytes.length / 1e6).toFixed(1)} MB`);
+	// The file every song loads first: the guitars and basses are in it.
+	const files = candidate
+		? candidate.split('+')
+		: [SOUNDFONT, ...SOUND_FILES.filter((file) => file !== SOUNDFONT)].map((file) =>
+				path.join(ROOT, 'static', file)
+			);
+	// A candidate's table is beside its first file (build.ts).
+	const { sounds, trims } = candidate
+		? (JSON.parse(readFileSync(files[0].replace(/\.sf3$/, '.json'), 'utf8')) as {
+				sounds: SoundTable;
+				trims: Record<number, number>;
+			})
+		: { sounds: SOUNDS, trims: TRIMS };
+	const soundFonts = files.map((file) => {
+		const bytes = new Uint8Array(readFileSync(file));
+		console.log(`${path.basename(file)}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 		return bytes;
 	});
 	console.log();
-	// The guitars and basses are in the file every song loads.
-	const bank = loadBank(path.join(ROOT, 'static', SOUNDFONT));
+	const bank = loadBank(files[0]);
 	// The instrument alone: no room, whose tail would cover a stop.
-	const play = (alphaTex: string) => mono(renderAudio(alphaTex, soundFonts, SOUNDS, { dry: true }));
+	const play = (alphaTex: string) =>
+		mono(renderAudio(alphaTex, soundFonts, sounds, { dry: true, trims }));
 
 	for (const [program, name] of PROGRAMS) {
-		const starts = attacks(bank, program);
+		const starts = attacks(bank, sounds, program);
 		const middle = starts[Math.floor(starts.length / 2)];
 		const near = starts.filter((start) => Math.abs(start - middle) <= 1).length;
 		// A few attacks come in two steps, and the codec decides which one counts.
@@ -393,7 +442,7 @@ export async function main(): Promise<void> {
 	console.log();
 
 	for (const [program, name] of PROGRAMS) {
-		const level = renderAudio(phrase(program), soundFonts, null, { dry: true }).loudness;
+		const level = renderAudio(phrase(program), soundFonts, null, { dry: true, trims }).loudness;
 		fact(
 			`${name}: loudness`,
 			`${level.toFixed(1)} LUFS`,
@@ -401,7 +450,16 @@ export async function main(): Promise<void> {
 			`${RECIPE.loudness} ±1`
 		);
 	}
-	const kit = renderAudio(GROOVE, soundFonts, null, { dry: true }).loudness;
+	for (const { program, name } of OTHERS) {
+		const level = renderAudio(phrase(program), soundFonts, null, { dry: true, trims }).loudness;
+		fact(
+			`${name}: loudness`,
+			`${level.toFixed(1)} LUFS`,
+			Math.abs(level - RECIPE.loudness) <= 1,
+			`${RECIPE.loudness} ±1`
+		);
+	}
+	const kit = renderAudio(GROOVE, soundFonts, null, { dry: true, trims }).loudness;
 	fact(
 		'kit: loudness',
 		`${kit.toFixed(1)} LUFS`,
@@ -410,8 +468,53 @@ export async function main(): Promise<void> {
 	);
 	console.log();
 
+	// A note held for twelve seconds: one that loops is still there at the end
+	// (a struck one dies away), and no loop is heard to join.
+	for (const { program, name } of OTHERS.filter(
+		({ part }) => part.loops || part.held !== undefined
+	)) {
+		const audio = play(held(program));
+		if (touchOf(familyOf(program)) !== 'struck') {
+			const left = decibels(power(audio, 10.5, 11.5) / power(audio, 1, 2));
+			fact(`${name}: held for 11 s`, `${left.toFixed(1)} dB`, left >= -12, 'over -12 dB');
+		}
+		const click = sharpest(audio, 1, 6);
+		fact(
+			`${name}: sharpest 3 ms`,
+			`${click.over.toFixed(1)} dB over, ${click.under.toFixed(1)} dB`,
+			click.over <= 20 || click.under <= -55,
+			'at most 20 over, or under -55 dB'
+		);
+	}
+	console.log();
+
+	// The same note at each dynamic from ppp to fff, as written (the player's
+	// hand varies each note's strength): alphaTab plays a note as loud as its
+	// velocity, so each step is the velocities' where the layers are level.
+	const velocities = [15, 31, 47, 63, 79, 95, 111, 127];
+	for (const { program, name, part } of OTHERS.filter(({ part }) => part.layers > 1)) {
+		// A note that is held is as loud as it holds, whatever it starts like; one
+		// that is struck as its loudest moment (the build levels them so).
+		const levels = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'].map((dynamic) => {
+			const audio = mono(renderAudio(held(program, dynamic), soundFonts, null, { dry: true }));
+			return part.held === undefined
+				? 2 * decibels(struckLevel(audio, SAMPLE_RATE))
+				: decibels(power(audio, part.held, part.held + 8));
+		});
+		const off = levels
+			.slice(1)
+			.map((level, i) => level - levels[i] - 20 * Math.log10(velocities[i + 1] / velocities[i]));
+		fact(
+			`${name}: dynamics off velocity`,
+			off.map((step) => step.toFixed(1)).join(' '),
+			off.every((step) => Math.abs(step) <= 2),
+			'each within 2 dB'
+		);
+	}
+	console.log();
+
 	for (const piece of pieces()) {
-		const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, SOUNDS);
+		const audio = renderAudio(readFileSync(piece.file, 'utf8'), soundFonts, sounds, { trims });
 		fact(
 			`${piece.name}: peak`,
 			`${audio.peak.toFixed(2)}, ${(audio.decoded / 1e6).toFixed(0)} MB, ${audio.speed.toFixed(0)}x`,
@@ -430,7 +533,7 @@ export async function main(): Promise<void> {
 			.replace('"Probe"', `"Guitar ${i + 1}"`)
 			.replace(/^\\tempo.*\n/, i === 0 ? '$&' : '')
 	).join('\n');
-	const speed = renderAudio(four, soundFonts, SOUNDS).speed;
+	const speed = renderAudio(four, soundFonts, sounds, { trims }).speed;
 	fact('four distorted guitars', `${speed.toFixed(0)}x real time`, speed >= 20, 'at least 20x');
 
 	console.log(`\n${misses} missed`);

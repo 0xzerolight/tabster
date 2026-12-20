@@ -152,5 +152,304 @@
 		"homepage": "https://www.jester-dyne-productions.com/brutal-ir-pack/",
 		"url": "https://www.jester-dyne-productions.com/content/files/2023/04/JestersBrutalPack_1.0.zip",
 		"sha256": "299dc053f01ebd1e980459adc48f9c6b8a8c7af91917b4f946512eefdbb311ea"
+	},
+	"salamander": {
+		"name": "Salamander Grand Piano V3, FreePats version (2020-06-02)",
+		"author": "Alexander Holm; SoundFont version by the FreePats project",
+		"licence": "CC BY 3.0",
+		"licenceUrl": "https://creativecommons.org/licenses/by/3.0/",
+		"homepage": "https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html",
+		"url": "https://freepats.zenvoid.org/Piano/SalamanderGrandPiano/SalamanderGrandPiano-SF2-V3+20200602.tar.xz",
+		"sha256": "15edb061d7ba60d58332f72dba8f8ce40988048cc703f935e6320f37d650e213",
+		"file": "SalamanderGrandPiano-SF2-V3+20200602/SalamanderGrandPiano-V3+20200602.sf2",
+		"notice": "Changed for Tabster by its build script: one of the two microphones and four of the sixteen strengths are kept, each cut to a few seconds and brought to one level."
+	},
+	"fm-piano-1": {
+		"name": "FreePats FM Synthesized Piano #1 (2019-09-16)",
+		"author": "Roberto (FreePats project), recorded from the Hexter synthesizer",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/ElectricPiano/synthesized-piano.html",
+		"url": "https://github.com/freepats/fm-piano1/releases/download/2019-09-16/FM-Piano1-SF2-20190916.7z",
+		"sha256": "543774e268e00eaf13968c53d9a42eada7f13564e559d51534ed552507c971ad",
+		"file": "FM-Piano1 SF2-20190916/FM-Piano1 20190916.sf2"
+	},
+	"organ-drawbar": {
+		"name": "FreePats Drawbar Organ Emulation (2019-07-12)",
+		"author": "Roberto (FreePats project), recorded from the setBfree synthesizer",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Organ/electric-organ.html",
+		"url": "https://freepats.zenvoid.org/Organ/DrawbarOrganEmulation/DrawbarOrganEmulation-SF2-20190712.tar.xz",
+		"sha256": "9b41fa8418f6f1a14924381bc6ccbddbb665bbec2b5f46d4ab549e8d88a2e178",
+		"file": "DrawbarOrganEmulation-SF2-20190712/DrawbarOrganEmulation-20190712.sf2"
+	},
+	"organ-percussive": {
+		"name": "FreePats Percussive Organ Emulation (2019-07-15)",
+		"author": "Strix SoundFont Team, for the FreePats project, recorded from the setBfree synthesizer",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Organ/electric-organ.html",
+		"url": "https://freepats.zenvoid.org/Organ/PercussiveOrganEmulation/PercussiveOrganEmulation-SF2-20190715.tar.xz",
+		"sha256": "42c4e000444c0cef2264392e8ef00818784a1ec2fb49936c394bebbe4720062c",
+		"file": "PercussiveOrganEmulation-SF2-20190715/PercussiveOrganEmulation-20190715.sf2"
+	},
+	"organ-rock": {
+		"name": "FreePats Rock Organ Emulation (2019-07-15)",
+		"author": "Strix SoundFont Team, for the FreePats project, recorded from the setBfree synthesizer",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Organ/electric-organ.html",
+		"url": "https://freepats.zenvoid.org/Organ/RockOrganEmulation/RockOrganEmulation-SF2-20190715.tar.xz",
+		"sha256": "5be252317cc511d0d92e94b07e2289540b57e4381ec34b26392e685f9b1d505d",
+		"file": "RockOrganEmulation-SF2-20190715/RockOrganEmulation-20190715.sf2"
+	},
+	"tenor-sax": {
+		"name": "FreePats Tenor Saxophone (2020-07-17)",
+		"author": "Versilian Studios (Versilian Community Sample Library); sound bank by the FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Reed/saxophone.html",
+		"url": "https://freepats.zenvoid.org/Reed/TenorSaxophone/TenorSaxophone-SF2-20200717.tar.bz2",
+		"sha256": "f7640cf2039662b15b4521bb5615e1ddc426731559b4c31079cb5e9f50e16fa0",
+		"file": "TenorSaxophone-SF2-20200717/TenorSaxophone-20200717.sf2"
+	},
+	"synth-bass-1": {
+		"name": "FreePats Synth Bass #1 (2019-07-23)",
+		"author": "Roberto (FreePats project)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-bass.html",
+		"url": "https://github.com/freepats/synth-bass-1/releases/download/2019-07-23/SynthBass1-SF2-20190723.7z",
+		"sha256": "e8cf609b349a86d1002f47512c5e1a69fa44c2c8694b2d439b97617450340c1c",
+		"file": "SynthBass1 SF2-20190723/SynthBass1 20190723.sf2"
+	},
+	"synth-bass-2": {
+		"name": "FreePats Synth Bass #2 (2021-04-05)",
+		"author": "Roberto (FreePats project), recorded from the Hexter synthesizer",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-bass.html",
+		"url": "https://github.com/freepats/synth-bass-2/releases/download/2021-04-05/SynthBass2-SF2-20210405.7z",
+		"sha256": "3b31b23cdefc5a72615251053c2fc618a0e2cb41d470308a97c697b120b59a9b",
+		"file": "SynthBass2 SF2-20210405/SynthBass2 20210405.sf2"
+	},
+	"synth-strings-1": {
+		"name": "FreePats Synth Strings #1 (2020-05-28)",
+		"author": "FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-strings.html",
+		"url": "https://github.com/freepats/synth-strings-1/releases/download/2020-05-28/SynthStrings1-SF2-20200528.7z",
+		"sha256": "1fed457941efbd6e1deca6937d1859db7920946709732265426785e9e11bcf55",
+		"file": "SynthStrings1 SF2-20200528/SynthStrings1 20200528.sf2"
+	},
+	"synth-strings-2": {
+		"name": "FreePats Synth Strings #2 (2020-05-28)",
+		"author": "FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-strings.html",
+		"url": "https://github.com/freepats/synth-strings-2/releases/download/2020-05-28/SynthStrings2-SF2-20200528.7z",
+		"sha256": "177bc949c6bddda59091594d06495b2ac0615d233a50d0af449a0d8893caa72d",
+		"file": "SynthStrings2 SF2-20200528/SynthStrings2 20200528.sf2"
+	},
+	"synth-square": {
+		"name": "FreePats Synth Lead Square (2020-05-12)",
+		"author": "Roberto (FreePats project)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-lead.html",
+		"url": "https://github.com/freepats/synth-square/releases/download/2020-05-12/SynthSquare-SF2-20200512.7z",
+		"sha256": "cce71a511f839c31675b7b606f62e7b7613ffc75a587898bd671f0ed1ab48974",
+		"file": "SynthSquare SF2-20200512/SynthSquare 20200512.sf2"
+	},
+	"synth-calliope": {
+		"name": "FreePats Synth Lead Calliope (2020-05-12)",
+		"author": "Roberto (FreePats project)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-lead.html",
+		"url": "https://github.com/freepats/synth-calliope/releases/download/2020-05-12/SynthCalliope-SF2-20200512.7z",
+		"sha256": "b2b7c66f8770e2b3db9d5115048a4a91747417332193fb57705e24c2afb5c3d9",
+		"file": "SynthCalliope SF2-20200512/SynthCalliope 20200512.sf2"
+	},
+	"synth-fifths": {
+		"name": "FreePats Synth Fifths (2020-05-19)",
+		"author": "快乐爱的小精灵 (Elf of Happy and Love), edited by the FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-lead.html",
+		"url": "https://github.com/freepats/synth-fifths/releases/download/2020-05-19/SynthFifths-SF2-20200519.7z",
+		"sha256": "15cae1eae1f4d2abc438dd552df4846f5dd978b85ef2c14f962465e55e5ea0ac",
+		"file": "SynthFifths SF2-20200519/SynthFifths 20200519.sf2"
+	},
+	"synth-bass-lead": {
+		"name": "FreePats Synth Bass & Lead (2020-05-22)",
+		"author": "快乐爱的小精灵 (Elf of Happy and Love), edited by the FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-lead.html",
+		"url": "https://github.com/freepats/synth-bass-lead/releases/download/2020-05-22/SynthBassLead-SF2-20200522.7z",
+		"sha256": "a1556a8a431c64d2d9309d6e60d815f33e905a364e60da1c8cd9e273212f2711",
+		"file": "SynthBassLead SF2-20200522/SynthBassLead 20200522.sf2"
+	},
+	"new-age": {
+		"name": "FreePats New Age (2019-07-30)",
+		"author": "Roberto (FreePats project)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-pad.html",
+		"url": "https://github.com/freepats/new-age/releases/download/2019-07-30/NewAge-SF2-20190730.7z",
+		"sha256": "016c4b1c3053cdf1067dbe4a0c3a4a8ceb1ae5de31433edde27785f35c3387f4",
+		"file": "NewAge SF2-20190730/NewAge 20190730.sf2"
+	},
+	"synth-pad-choir": {
+		"name": "FreePats Synth Pad Choir (2020-05-16)",
+		"author": "快乐爱的小精灵 (Elf of Happy and Love), edited by the FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-pad.html",
+		"url": "https://github.com/freepats/synth-pad-choir/releases/download/2020-05-16/SynthPadChoir-SF2-20200516.7z",
+		"sha256": "4a6024721615d15bedff030a7e8259d380fdcef51f2a223961c69dfbbbdb39f1",
+		"file": "SynthPadChoir SF2-20200516/SynthPadChoir 20200516.sf2"
+	},
+	"synth-pad-bowed": {
+		"name": "FreePats Synth Pad Bowed (2019-07-19)",
+		"author": "Strix SoundFont Team, adapted by the FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-pad.html",
+		"url": "https://github.com/freepats/synth-pad-bowed/releases/download/2019-07-19/SynthPadBowed-SF2-20190719.7z",
+		"sha256": "70a1db4b7bd33caf1f37187e29ff367d8c78d7043a6e36cf1b5e99f72412bb56",
+		"file": "SynthPadBowed SF2-20190719/SynthPadBowed 20190719.sf2"
+	},
+	"sweep-pad": {
+		"name": "FreePats Sweep Pad (2019-08-13)",
+		"author": "Roberto (FreePats project)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Synthesizer/synth-pad.html",
+		"url": "https://github.com/freepats/sweep-pad/releases/download/2019-08-13/SweepPad-SF2-20190813.7z",
+		"sha256": "2a2eb595b47e780fc633391f756e972e87512d61adcb9564c3c27b9ffca3fb63",
+		"file": "SweepPad SF2-20190813/SweepPad 20190813.sf2"
+	},
+	"jrhodes": {
+		"name": "jRhodes3c (1977 Rhodes Mark I Stage 73)",
+		"author": "Jeff Learman",
+		"licence": "CC BY 4.0",
+		"licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+		"homepage": "https://github.com/sfzinstruments/jlearman.jRhodes3c",
+		"url": "https://github.com/sfzinstruments/jlearman.jRhodes3c/archive/a61459a0cbf9c8f20d269b68693c656ff352de78.zip",
+		"sha256": "73aa5bb965fb893a5098c01ec2f177a5c9bea49e7cb515f58fa47d43daab5dda",
+		"notice": "The electric piano's samples are from jRhodes3c. Changed for Tabster by its build script: every strength of a key is brought to one level."
+	},
+	"accordion": {
+		"name": "FreePats Button Accordion HN (2024-03-29)",
+		"author": "Jeff Stauffer (recording), michael02022 (sound bank), for the FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://freepats.zenvoid.org/Organ/accordion.html",
+		"url": "https://github.com/freepats/button-accordion-HN/releases/download/2024-03-29/ButtonAccordionHN-SFZ+WAV-20240329.7z",
+		"sha256": "818d3dcdbbf5c454ba3f46a3fa2c9fd77555a476a16d8e881121d6a4d0a907c7"
+	},
+	"vsco2": {
+		"name": "Versilian Studios Chamber Orchestra 2: Community Edition",
+		"author": "Versilian Studios (Sam Gossner) and its players",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/sgossner/VSCO-2-CE",
+		"url": "https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e",
+		"local": "vsco2",
+		"tree": {
+			"repo": "sgossner/VSCO-2-CE",
+			"commit": "440300901dfe9275fd84e0b7763af1f8443ae62e",
+			"folders": [
+				"Strings/Violin Section/susVib",
+				"Strings/Viola Section/susvib",
+				"Strings/Cello Section/susvib",
+				"Strings/Solo Violin/Arco Vib",
+				"Strings/Solo Contrabass/SusVib",
+				"Strings/Violin Section/Pizz",
+				"Strings/Viola Section/pizz",
+				"Strings/Cello Section/pizzT",
+				"Strings/Solo Contrabass/Pizz",
+				"Strings/Violin Section/Trem",
+				"Strings/Viola Section/trem",
+				"Strings/Cello Section/trem",
+				"Strings/Harp",
+				"Brass/Trumpet/sus",
+				"Brass/Trumpet/harmonM-sus",
+				"Brass/F Horn/sus",
+				"Brass/Tenor Trombone/sus",
+				"Brass/Tuba/sus",
+				"Woodwinds/Flute/susvib",
+				"Woodwinds/Oboe/Sus",
+				"Woodwinds/Clarinet/susLong",
+				"Woodwinds/Bassoon/sus",
+				"Woodwinds/Piccolo/Sus",
+				"Keys/Organ/Loud"
+			]
+		}
+	},
+	"vcsl": {
+		"name": "Versilian Community Sample Library",
+		"author": "Versilian Studios (Sam Gossner) and contributors",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/sgossner/VCSL",
+		"url": "https://github.com/sgossner/VCSL/tree/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
+		"local": "vcsl",
+		"tree": {
+			"repo": "sgossner/VCSL",
+			"commit": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
+			"folders": [
+				"Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Normal",
+				"Chordophones/Zithers/Harpsichord, French/Sustains",
+				"Idiophones/Struck Idiophones/Glockenspiel",
+				"Idiophones/Struck Idiophones/Marimba",
+				"Idiophones/Struck Idiophones/Vibraphone/Hard Mallets",
+				"Idiophones/Struck Idiophones/Xylophone/Hard Mallets",
+				"Aerophones/Edge-blown Aerophones/Baroque Soprano Recorder/Sustain",
+				"Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus",
+				"Idiophones/Struck Idiophones/Claps",
+				"Idiophones/Struck Idiophones/Claves",
+				"Idiophones/Struck Idiophones/Cowbells",
+				"Idiophones/Struck Idiophones/Cabasa",
+				"Idiophones/Struck Idiophones/Shaker, Large",
+				"Idiophones/Struck Idiophones/Tambourine 1",
+				"Idiophones/Struck Idiophones/Triangles",
+				"Idiophones/Struck Idiophones/Agogo Bells",
+				"Idiophones/Struck Idiophones/Guiro",
+				"Idiophones/Struck Idiophones/Woodblock",
+				"Idiophones/Struck Idiophones/Vibraslap/Legacy",
+				"Membranophones/Struck Membranophones/Bongos",
+				"Membranophones/Struck Membranophones/Conga"
+			]
+		}
+	},
+	"meatbass": {
+		"name": "Karoryfer Samples Meatbass 1.001",
+		"author": "Drogomir Smolken (Karoryfer Samples); recorded by Ludwik Zamenhof",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/sfzinstruments/karoryfer.meatbass",
+		"url": "https://github.com/sfzinstruments/karoryfer.meatbass/tree/ac9e859564bda286ab5ec672d00ff1aa2fef2895",
+		"local": "meatbass",
+		"tree": {
+			"repo": "sfzinstruments/karoryfer.meatbass",
+			"commit": "ac9e859564bda286ab5ec672d00ff1aa2fef2895",
+			"folders": ["Samples/pizz"]
+		}
+	},
+	"ukulele": {
+		"name": "FreePats Ukulele (2026-08-11)",
+		"author": "Mateusz Dąbrowski, for the FreePats project",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/freepats/ukulele1",
+		"url": "https://github.com/freepats/ukulele1/releases/download/2026-08-11/Ukulele-SF2-20260811.7z",
+		"sha256": "38eeee4b5a040c9c172a68dad2e37a657d8ae2d878f6a1f19ee2ab5f6dbd8461",
+		"file": "Ukulele SF2-20260811/Ukulele 20260811.sf2"
 	}
 }

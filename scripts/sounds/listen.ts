@@ -35,7 +35,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { SoundTable } from '../../src/lib/player/realism.ts';
+import { usualSounds, type SoundTable } from '../../src/lib/player/realism.ts';
 import { SOUNDS, TRIMS } from '../../src/lib/player/sound-set.ts';
 import { songExporter, type RenderOptions } from '../../src/lib/player/synth-export.ts';
 import { encodeWav } from '../../src/lib/player/wav.ts';
@@ -127,7 +127,12 @@ export function renderAudio(
 		trackPitch: new Map()
 	};
 	const loadStart = performance.now();
-	const exporter = songExporter(score, settings, soundFonts, mix, sounds, options);
+	// Each track as the player plays it before its owner chooses a sound.
+	const trackSounds = sounds ? usualSounds(score, sounds) : undefined;
+	const exporter = songExporter(score, settings, soundFonts, mix, sounds, {
+		trackSounds,
+		...options
+	});
 	const load = performance.now() - loadStart;
 
 	const renderStart = performance.now();

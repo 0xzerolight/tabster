@@ -15,6 +15,27 @@ export const BANKS = { plain: 70, palmMute: 80, dead: 90, harmonic: 100, legato:
 export const MAX_TAKES = 10;
 
 /**
+ * Where the sounds go that a track may be told to play in place of its
+ * program's own (realism.ts `TrackSound`): its strings in pairs, tuned in
+ * unison or an octave apart (a twelve-string guitar, a mandolin), and the
+ * ukulele, which General MIDI has no program for and tabs write as a nylon
+ * guitar. These are the last banks there are, so each has only the takes
+ * that fit before the next (`EXTRA_TAKES`).
+ */
+export const EXTRAS = { unison: 120, octave: 123, ukulele: 126 } as const;
+export type Extra = keyof typeof EXTRAS;
+export const EXTRA_TAKES: Readonly<Record<Extra, number>> = { unison: 3, octave: 3, ukulele: 2 };
+
+/**
+ * A sound a track is told to play in place of its program's own, which no
+ * file says: its strings in pairs as a twelve-string guitar's are (the two
+ * highest in unison, the others an octave apart), all of them in unison (a
+ * mandolin), or a ukulele.
+ */
+export type TrackSound = 'twelve' | 'unison' | 'ukulele';
+export const TRACK_SOUNDS: readonly TrackSound[] = ['twelve', 'unison', 'ukulele'];
+
+/**
  * Seconds of each sample a legato sound leaves out at its start: the pick.
  * The build cuts every sample so that its attack starts at the same point, so
  * one number does for all. The synthesizer skips them (effects/hook.ts):

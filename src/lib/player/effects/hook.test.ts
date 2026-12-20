@@ -481,10 +481,11 @@ describe('the instruments beyond guitars', () => {
 		return farthest(side(audio, 0), side(audio, 1)) / peak(audio);
 	};
 
-	it('turn an organ’s speaker and sweep the chorus of an electric piano and a pad', () => {
-		for (const program of [16, 18, 4, 50, 89]) expect(apart(program)).toBeGreaterThan(0.05);
-		// A guitar in the middle of the mix is the same on both sides.
-		expect(apart(25)).toBeLessThan(0.001);
+	it('sweep the chorus of an electric piano, synthesizer strings and a pad', () => {
+		for (const program of [4, 50, 89]) expect(apart(program)).toBeGreaterThan(0.05);
+		// A guitar in the middle of the mix is the same on both sides, and so is
+		// an organ: its speaker turns in its samples.
+		for (const program of [25, 16, 18]) expect(apart(program)).toBeLessThan(0.001);
 	});
 
 	it('send strings to a hall, which rings on longer than the room', () => {

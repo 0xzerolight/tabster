@@ -2,11 +2,15 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import { keyLabel } from '#lib/player/keys.js';
-	import type { TabPlayer } from '#lib/player/player.svelte.js';
+	import type { TrackSound } from '#lib/player/banks.js';
+	import type { TabPlayer, TrackInfo } from '#lib/player/player.svelte.js';
+	import type { SoundChoice } from '#lib/player/state.js';
 
 	// The shown track and the list to switch it (one track at a time, as on
 	// Songsterr), with auto-switch: the button names the track drawn, which
-	// during playback may stand in for the chosen one.
+	// during playback may stand in for the chosen one. A track that may sound
+	// as an instrument no file can name (a twelve-string guitar, a mandolin, a
+	// ukulele) has that choice beside it.
 
 	interface Props {
 		player: TabPlayer;
@@ -18,6 +22,17 @@
 	let { player, open, ontoggle, onclose }: Props = $props();
 
 	let current = $derived(player.tracks[player.shown] ?? player.tracks[player.state.track]);
+
+	const SOUND_NAMES: Record<TrackSound, string> = {
+		twelve: '12-string guitar',
+		unison: 'Mandolin',
+		ukulele: 'Ukulele'
+	};
+
+	/** What `Automatic` plays on a track: what its name or tuning says it is. */
+	function usual(track: TrackInfo): string {
+		return track.usual ? SOUND_NAMES[track.usual].toLowerCase() : 'as written';
+	}
 
 	function focus(node: HTMLElement) {
 		node.focus();
@@ -44,7 +59,7 @@
 	<ul class="menu">
 		{#each player.tracks as track (track.index)}
 			{@const selected = track.index === player.state.track}
-			<li>
+			<li class={[track.sounds.length > 0 && 'voiced']}>
 				{#if selected}
 					<button type="button" aria-current="true" use:focus onclick={onclose}>
 						<span class="name">{track.name}</span>
@@ -61,6 +76,23 @@
 						<span class="name">{track.name}</span>
 						<span class="detail">{track.detail}</span>
 					</button>
+				{/if}
+				{#if track.sounds.length > 0}
+					<label class="sound">
+						<span aria-hidden="true">Sound</span>
+						<select
+							aria-label={`Sound of ${track.name}`}
+							value={track.choice}
+							onchange={(event) =>
+								player.setTrackSound(track.index, event.currentTarget.value as SoundChoice)}
+						>
+							<option value="auto">Automatic ({usual(track)})</option>
+							<option value="own">As written</option>
+							{#each track.sounds as sound (sound)}
+								<option value={sound}>{SOUND_NAMES[sound]}</option>
+							{/each}
+						</select>
+					</label>
 				{/if}
 			</li>
 		{/each}
@@ -108,6 +140,30 @@
 
 	.menu .name {
 		font-weight: 500;
+	}
+
+	/* A track with a choice of sound: the choice under its row. */
+	.voiced {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		padding-bottom: 0.25rem;
+	}
+
+	.sound {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0 0.5rem;
+		color: var(--text-3);
+		font-size: var(--size-s);
+	}
+
+	.sound select {
+		flex: 1;
+		min-width: 0;
+		color: var(--text);
+		font-size: var(--size-s);
 	}
 
 	.detail {

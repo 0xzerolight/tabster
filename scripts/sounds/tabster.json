@@ -58,6 +58,36 @@
 			"direct": true
 		},
 		{
+			"source": "fsbs-direct",
+			"programs": [31],
+			"name": "Guitar Harmonics",
+			"keys": [28, 108],
+			"tail": 6,
+			"takes": [6, 3, 3],
+			"layers": 2,
+			"release": 0.15,
+			"direct": true,
+			"technique": "harmonic"
+		},
+		{
+			"source": "meatbass",
+			"programs": [32],
+			"name": "Acoustic Bass",
+			"keys": [21, 72],
+			"tail": 4,
+			"takes": [2.5, 2.5],
+			"layers": 2,
+			"release": 0.12,
+			"level": true,
+			"files": [
+				{
+					"folder": "Samples/pizz",
+					"pattern": "^(?<note>[a-g]b?\\d)_vl(?<layer>[23])_rr(?<take>[1-3])\\.wav$",
+					"tuned": true
+				}
+			]
+		},
+		{
 			"source": "black-and-blue",
 			"programs": [33],
 			"name": "Finger Bass",
@@ -156,6 +186,791 @@
 			"layers": 1,
 			"release": 0.05,
 			"gain": 4
+		},
+		{
+			"source": "salamander",
+			"programs": [0, 1, 2],
+			"name": "Grand Piano",
+			"keys": [21, 108],
+			"tail": 5,
+			"fade": 1.5,
+			"layers": 4,
+			"starts": [56, 88, 104],
+			"release": 0.25,
+			"channel": "left",
+			"even": true
+		},
+		{
+			"source": "salamander",
+			"programs": [3],
+			"name": "Honky-tonk Piano",
+			"keys": [21, 108],
+			"tail": 5,
+			"fade": 1.5,
+			"layers": 4,
+			"starts": [56, 88, 104],
+			"release": 0.25,
+			"channel": "left",
+			"even": true,
+			"detune": 16
+		},
+		{
+			"source": "jrhodes",
+			"programs": [4],
+			"name": "Electric Piano",
+			"sfz": {
+				"maps": [
+					{
+						"file": "jlearman.jRhodes3c-a61459a0cbf9c8f20d269b68693c656ff352de78/jRhodes3c-looped-flac-sfz/_jRhodes-mono-looped.sfz"
+					}
+				]
+			},
+			"keys": [21, 108],
+			"tail": 6,
+			"layers": 5,
+			"starts": [48, 73, 96, 112],
+			"release": 0.3,
+			"loops": true,
+			"even": true
+		},
+		{
+			"source": "fm-piano-1",
+			"programs": [5],
+			"name": "FM Piano",
+			"preset": 0,
+			"keys": [21, 108],
+			"tail": 5,
+			"fade": 1,
+			"layers": 3,
+			"starts": [72, 104],
+			"release": 0.2,
+			"even": true
+		},
+		{
+			"source": "organ-drawbar",
+			"programs": [16],
+			"name": "Drawbar Organ",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.06,
+			"loops": true
+		},
+		{
+			"source": "organ-percussive",
+			"programs": [17],
+			"name": "Percussive Organ",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.06,
+			"loops": true,
+			"channel": "left"
+		},
+		{
+			"source": "organ-rock",
+			"programs": [18],
+			"name": "Rock Organ",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.06,
+			"loops": true,
+			"channel": "left"
+		},
+		{
+			"source": "accordion",
+			"programs": [21, 23],
+			"name": "Accordion",
+			"sfz": {
+				"maps": [
+					{
+						"file": "Button Accordion HN SFZ+WAV-20240329/PRESET Button Accordion HN tuned.sfz"
+					}
+				]
+			},
+			"keys": [36, 100],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.13,
+			"loops": true
+		},
+		{
+			"source": "synth-bass-1",
+			"programs": [38],
+			"name": "Synth Bass 1",
+			"keys": [21, 96],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.1,
+			"loops": true
+		},
+		{
+			"source": "synth-bass-2",
+			"programs": [39],
+			"name": "Synth Bass 2",
+			"keys": [21, 96],
+			"tail": 4,
+			"fade": 0.5,
+			"layers": 1,
+			"release": 0.1
+		},
+		{
+			"source": "synth-strings-1",
+			"programs": [50],
+			"name": "Synth Strings 1",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.6,
+			"loops": true
+		},
+		{
+			"source": "synth-strings-2",
+			"programs": [51],
+			"name": "Synth Strings 2",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.7,
+			"loops": true
+		},
+		{
+			"source": "tenor-sax",
+			"programs": [66],
+			"name": "Tenor Sax",
+			"keys": [36, 96],
+			"tail": 4,
+			"layers": 2,
+			"starts": [88],
+			"release": 0.12,
+			"loops": true,
+			"even": true
+		},
+		{
+			"source": "synth-square",
+			"programs": [80],
+			"name": "Square Lead",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.12,
+			"loops": true
+		},
+		{
+			"source": "synth-calliope",
+			"programs": [82],
+			"name": "Calliope Lead",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.2,
+			"loops": true
+		},
+		{
+			"source": "synth-fifths",
+			"programs": [86],
+			"name": "Fifths Lead",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.15,
+			"loops": true,
+			"channel": "left"
+		},
+		{
+			"source": "synth-bass-lead",
+			"programs": [87],
+			"name": "Bass & Lead",
+			"keys": [21, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.1,
+			"loops": true,
+			"channel": "left"
+		},
+		{
+			"source": "new-age",
+			"programs": [88],
+			"name": "New Age Pad",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 1.2,
+			"loops": true
+		},
+		{
+			"source": "synth-pad-choir",
+			"programs": [91],
+			"name": "Choir Pad",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 1.2,
+			"loops": true,
+			"channel": "left"
+		},
+		{
+			"source": "synth-pad-bowed",
+			"programs": [92],
+			"name": "Bowed Pad",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 1.2,
+			"loops": true,
+			"channel": "left"
+		},
+		{
+			"source": "sweep-pad",
+			"programs": [95],
+			"name": "Sweep Pad",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 1,
+			"loops": true
+		},
+		{
+			"source": "vsco2",
+			"programs": [19],
+			"name": "Church Organ",
+			"keys": [24, 108],
+			"tail": 5,
+			"layers": 1,
+			"release": 0.5,
+			"held": 1.5,
+			"level": true,
+			"files": [
+				{
+					"folder": "Keys/Organ/Loud",
+					"pattern": "^Rode_Man3Open_(?<note>\\d+)\\.wav$",
+					"transpose": 35,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [40],
+			"name": "Violin",
+			"keys": [55, 103],
+			"tail": 4,
+			"layers": 2,
+			"release": 0.15,
+			"held": 1,
+			"level": true,
+			"files": [
+				{
+					"folder": "Strings/Solo Violin/Arco Vib",
+					"pattern": "^LLVln_ArcoVib_(?<note>[A-G]#?\\d)_(?<layer>[pf])\\.wav$",
+					"layers": ["p", "f"],
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [43],
+			"name": "Contrabass",
+			"keys": [24, 72],
+			"tail": 4,
+			"layers": 2,
+			"release": 0.2,
+			"held": 1,
+			"level": true,
+			"files": [
+				{
+					"folder": "Strings/Solo Contrabass/SusVib",
+					"pattern": "^BKCtbss_SusVib_(?<note>[A-G]#?\\d)_(?<layer>v[13])_rr1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [44],
+			"name": "Tremolo Strings",
+			"keys": [24, 108],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.3,
+			"held": 1,
+			"level": true,
+			"files": [
+				{
+					"folder": "Strings/Cello Section/trem",
+					"pattern": "^trem_(?<note>[A-G]#?\\d)_(?<layer>v[12])_1\\.wav$",
+					"transpose": 12,
+					"keys": [0, 52],
+					"tuned": true
+				},
+				{
+					"folder": "Strings/Viola Section/trem",
+					"pattern": "^Violas_trem_(?<note>[A-G]#?\\d)_(?<layer>v[12])_rr1\\.wav$",
+					"transpose": 12,
+					"keys": [53, 62],
+					"tuned": true
+				},
+				{
+					"folder": "Strings/Violin Section/Trem",
+					"pattern": "^VlnEns_Trem_(?<note>[A-G]#?\\d)_(?<layer>v[12])\\.wav$",
+					"transpose": 12,
+					"keys": [63, 127],
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [45],
+			"name": "Pizzicato Strings",
+			"keys": [24, 108],
+			"tail": 2.5,
+			"takes": [2.5],
+			"layers": 2,
+			"release": 0.4,
+			"level": true,
+			"files": [
+				{
+					"folder": "Strings/Solo Contrabass/Pizz",
+					"pattern": "^BKCtbss_Pizz_(?<note>[A-G]#?\\d)_(?<layer>v[13])_rr(?<take>\\d)\\.wav$",
+					"transpose": 12,
+					"keys": [0, 35]
+				},
+				{
+					"folder": "Strings/Cello Section/pizzT",
+					"pattern": "^pizzT_(?<note>[A-G]#?\\d)_(?<layer>v[12])_RR(?<take>\\d)\\.wav$",
+					"transpose": 12,
+					"keys": [36, 52]
+				},
+				{
+					"folder": "Strings/Viola Section/pizz",
+					"pattern": "^ViolaEns_pizz_(?<note>[A-G]#?\\d)_(?<layer>v[12])_rr(?<take>\\d)\\.wav$",
+					"transpose": 12,
+					"keys": [53, 62]
+				},
+				{
+					"folder": "Strings/Violin Section/Pizz",
+					"pattern": "^VlnEns_Pizz_(?<note>[A-G]#?\\d)_(?<layer>v[12])_rr(?<take>\\d)\\.wav$",
+					"transpose": 12,
+					"keys": [63, 127]
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [46],
+			"name": "Harp",
+			"keys": [24, 103],
+			"tail": 5,
+			"fade": 1.5,
+			"layers": 1,
+			"release": 0.6,
+			"level": true,
+			"files": [
+				{
+					"folder": "Strings/Harp",
+					"pattern": "^KSHarp_(?<note>[A-G]#?\\d)_(?:mp|mf|f)\\.wav$",
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [48, 49],
+			"name": "String Ensemble",
+			"keys": [24, 108],
+			"tail": 4.5,
+			"layers": 2,
+			"release": 0.35,
+			"held": 1.2,
+			"level": true,
+			"files": [
+				{
+					"folder": "Strings/Solo Contrabass/SusVib",
+					"pattern": "^BKCtbss_SusVib_(?<note>[A-G]#?\\d)_(?<layer>v[13])_rr1\\.wav$",
+					"transpose": 12,
+					"keys": [0, 35],
+					"tuned": true
+				},
+				{
+					"folder": "Strings/Cello Section/susvib",
+					"pattern": "^susvib_(?<note>[A-G]#?\\d)_(?<layer>v[13])_1\\.wav$",
+					"transpose": 12,
+					"keys": [36, 52],
+					"tuned": true
+				},
+				{
+					"folder": "Strings/Viola Section/susvib",
+					"pattern": "^ViolaEns_susvib_(?<note>[A-G]#?\\d)_(?<layer>v[12])_1\\.wav$",
+					"transpose": 12,
+					"keys": [53, 62],
+					"tuned": true
+				},
+				{
+					"folder": "Strings/Violin Section/susVib",
+					"pattern": "^VlnEns_susVib_(?<note>[A-G]#?\\d)_(?<layer>v[12])\\.wav$",
+					"transpose": 12,
+					"keys": [63, 127],
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [56],
+			"name": "Trumpet",
+			"keys": [52, 96],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Brass/Trumpet/sus",
+					"pattern": "^Sum_SHTrumpet_sus_(?<note>[A-G]#?\\d)_(?<layer>v[13])_rr1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [57],
+			"name": "Trombone",
+			"keys": [34, 84],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Brass/Tenor Trombone/sus",
+					"pattern": "^tenortbn_sus_(?<note>[A-G]#?\\d)_(?<layer>v\\d)_1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [58],
+			"name": "Tuba",
+			"keys": [24, 72],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Brass/Tuba/sus",
+					"pattern": "^Tuba3_sus_(?<note>[A-G]#?\\d)_(?<layer>v\\d)_rr1_Mid\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [59],
+			"name": "Muted Trumpet",
+			"keys": [52, 96],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Brass/Trumpet/harmonM-sus",
+					"pattern": "^Sum_SHTrumpet_harmonM-sus_(?<note>[A-G]#?\\d)_(?<layer>v[13])_rr1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [60],
+			"name": "French Horn",
+			"keys": [29, 84],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.15,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Brass/F Horn/sus",
+					"pattern": "^MOHorn_sus_(?<note>[A-G]#?\\d)_(?<layer>v\\d)_1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [68],
+			"name": "Oboe",
+			"keys": [58, 96],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Woodwinds/Oboe/Sus",
+					"pattern": "^Oboe_Sus_(?<note>[A-G]#?\\d)_(?<layer>v[13])_Main\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [70],
+			"name": "Bassoon",
+			"keys": [34, 79],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Woodwinds/Bassoon/sus",
+					"pattern": "^PSBassoon_(?<note>[A-G]#?\\d)_(?<layer>v[12])_1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [71],
+			"name": "Clarinet",
+			"keys": [50, 96],
+			"tail": 3.5,
+			"layers": 2,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Woodwinds/Clarinet/susLong",
+					"pattern": "^DCClar_susLong_(?<note>[A-G]#?\\d)_(?<layer>v[23])_rr1_sum\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [72],
+			"name": "Piccolo",
+			"keys": [74, 108],
+			"tail": 3.5,
+			"layers": 1,
+			"release": 0.12,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Woodwinds/Piccolo/Sus",
+					"pattern": "^piccolo_(?<note>[A-G]#?\\d)_sustain1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vsco2",
+			"programs": [73],
+			"name": "Flute",
+			"keys": [59, 98],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.12,
+			"held": 1,
+			"level": true,
+			"files": [
+				{
+					"folder": "Woodwinds/Flute/susvib",
+					"pattern": "^LDFlute_susvib_(?<note>[A-G]#?\\d)_v1_1\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [6],
+			"name": "Harpsichord",
+			"keys": [24, 96],
+			"tail": 5,
+			"fade": 1.5,
+			"layers": 1,
+			"release": 0.25,
+			"level": true,
+			"files": [
+				{
+					"folder": "Chordophones/Zithers/Harpsichord, French/Sustains",
+					"pattern": "^Harpsi2_Normal_(?<note>[A-G]#?\\d)_rr1_Main\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [9],
+			"name": "Glockenspiel",
+			"keys": [72, 108],
+			"tail": 4,
+			"fade": 1,
+			"layers": 2,
+			"release": 1,
+			"level": true,
+			"files": [
+				{
+					"folder": "Idiophones/Struck Idiophones/Glockenspiel",
+					"pattern": "^glock_(?<layer>soft|loud)_(?<note>[A-G]#?\\d)_\\d+\\.wav$",
+					"transpose": 12,
+					"layers": ["soft", "loud"]
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [11],
+			"name": "Vibraphone",
+			"keys": [48, 96],
+			"tail": 6,
+			"fade": 2,
+			"layers": 2,
+			"release": 0.6,
+			"level": true,
+			"files": [
+				{
+					"folder": "Idiophones/Struck Idiophones/Vibraphone/Hard Mallets",
+					"pattern": "^Vibes_hard_(?<note>[A-G]#?\\d)_(?<layer>v[23])_rr1_Main\\.wav$",
+					"transpose": 12
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [12],
+			"name": "Marimba",
+			"keys": [36, 96],
+			"tail": 3,
+			"fade": 0.8,
+			"layers": 2,
+			"release": 0.3,
+			"level": true,
+			"files": [
+				{
+					"folder": "Idiophones/Struck Idiophones/Marimba",
+					"pattern": "^Marimba_hit_Outrigger_(?<note>[A-G]#?\\d)_(?<layer>med|loud)_01\\.wav$",
+					"transpose": 12,
+					"layers": ["med", "loud"]
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [13],
+			"name": "Xylophone",
+			"keys": [60, 108],
+			"tail": 2,
+			"fade": 0.5,
+			"layers": 2,
+			"release": 0.3,
+			"level": true,
+			"files": [
+				{
+					"folder": "Idiophones/Struck Idiophones/Xylophone/Hard Mallets",
+					"pattern": "^Xylo_Hard_(?<note>[A-G]#?\\d)_(?<layer>pp|ff)_01_far\\.wav$",
+					"transpose": 12,
+					"layers": ["pp", "ff"]
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [22],
+			"name": "Harmonica",
+			"keys": [48, 100],
+			"tail": 3.5,
+			"layers": 1,
+			"release": 0.1,
+			"held": 0.8,
+			"level": true,
+			"files": [
+				{
+					"folder": "Aerophones/Free Aerophones/Harmonica-Hohner-Super64/Sustains/Normal",
+					"pattern": "^Hohner-Super64_Normal _(?<note>[A-G]#?\\d)\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [74],
+			"name": "Recorder",
+			"keys": [60, 100],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.1,
+			"held": 1,
+			"level": true,
+			"files": [
+				{
+					"folder": "Aerophones/Edge-blown Aerophones/Baroque Soprano Recorder/Sustain",
+					"pattern": "^SopRecorder_Sus_(?<note>[A-G]#?\\d)_rr1_Main\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "vcsl",
+			"programs": [79],
+			"name": "Ocarina",
+			"keys": [60, 96],
+			"tail": 4,
+			"layers": 1,
+			"release": 0.1,
+			"held": 1,
+			"level": true,
+			"files": [
+				{
+					"folder": "Aerophones/Edge-blown Aerophones/Ocarina, Typical/Sustains/Sus",
+					"pattern": "^StdOcarina_Sus_(?<note>[A-G]#?\\d)\\.wav$",
+					"transpose": 12,
+					"tuned": true
+				}
+			]
+		},
+		{
+			"source": "ukulele",
+			"programs": [24],
+			"name": "Ukulele",
+			"keys": [48, 96],
+			"tail": 3.5,
+			"takes": [3.5],
+			"layers": 1,
+			"release": 0.35,
+			"borrowed": true,
+			"within": [58, 127],
+			"extra": "ukulele"
 		}
 	],
 	"drums": {
@@ -255,11 +1070,212 @@
 		},
 		"chokes": [[42, 44, 46]]
 	},
+	"percussion": {
+		"source": "vcsl",
+		"files": [
+			{
+				"folder": "Idiophones/Struck Idiophones/Claps",
+				"pattern": "^Clap_rr1\\.wav$",
+				"key": 39
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Tambourine 1",
+				"pattern": "^Tamb1_Hit_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 54
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Cowbells",
+				"pattern": "^Cowbell1_Hit_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 56
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Vibraslap/Legacy",
+				"pattern": "^vibraslap_rr1\\.wav$",
+				"key": 58
+			},
+			{
+				"folder": "Membranophones/Struck Membranophones/Bongos",
+				"pattern": "^BongoH_Hit1_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 60
+			},
+			{
+				"folder": "Membranophones/Struck Membranophones/Bongos",
+				"pattern": "^BongoL_Hit1_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 61
+			},
+			{
+				"folder": "Membranophones/Struck Membranophones/Conga",
+				"pattern": "^Quinto_HitFM1_(?<layer>v\\d)_rr1_Sum\\.wav$",
+				"key": 62
+			},
+			{
+				"folder": "Membranophones/Struck Membranophones/Conga",
+				"pattern": "^Quinto_HitN_(?<layer>v\\d)_rr1_Sum\\.wav$",
+				"key": 63
+			},
+			{
+				"folder": "Membranophones/Struck Membranophones/Conga",
+				"pattern": "^Tumba_HitN_(?<layer>v\\d)_rr1_Sum\\.wav$",
+				"key": 64
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Agogo Bells",
+				"pattern": "^Agogo_High_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 67
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Agogo Bells",
+				"pattern": "^Agogo_Low_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 68
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Cabasa",
+				"pattern": "^Cabasa1_Hit_rr1_Mid\\.wav$",
+				"key": 69
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Shaker, Large",
+				"pattern": "^LShaker_Hit_rr1_Mid\\.wav$",
+				"key": 70
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Guiro",
+				"pattern": "^Guiro_Hit_rr1_Mid\\.wav$",
+				"key": 73
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Guiro",
+				"pattern": "^Guiro_Med_rr1_Mid\\.wav$",
+				"key": 74
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Claves",
+				"pattern": "^Claves1_Hit_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 75
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Woodblock",
+				"pattern": "^wood_click_(?<layer>pp_rr1|mp|f_rr1|ff)\\.wav$",
+				"key": 76,
+				"layers": ["pp_rr1", "mp", "f_rr1", "ff"]
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Triangles",
+				"pattern": "^Triangle1_HitM_v1_rr2_Mid\\.wav$",
+				"key": 80
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Triangles",
+				"pattern": "^Triangle1_Hit_(?<layer>v\\d)_rr1_Mid\\.wav$",
+				"key": 81
+			},
+			{
+				"folder": "Idiophones/Struck Idiophones/Shaker, Large",
+				"pattern": "^LShaker_Shake1D_rr2_Mid\\.wav$",
+				"key": 82
+			}
+		],
+		"tail": 1.5,
+		"layers": 3,
+		"keys": {
+			"39": {
+				"from": 39
+			},
+			"54": {
+				"from": 54,
+				"pan": 25
+			},
+			"56": {
+				"from": 56,
+				"pan": -20
+			},
+			"58": {
+				"from": 58,
+				"tail": 3,
+				"pan": 30
+			},
+			"60": {
+				"from": 60,
+				"pan": -30
+			},
+			"61": {
+				"from": 61,
+				"pan": -20
+			},
+			"62": {
+				"from": 62,
+				"pan": 25
+			},
+			"63": {
+				"from": 63,
+				"pan": 30
+			},
+			"64": {
+				"from": 64,
+				"pan": 20
+			},
+			"67": {
+				"from": 67,
+				"pan": -35
+			},
+			"68": {
+				"from": 68,
+				"pan": -35
+			},
+			"69": {
+				"from": 69,
+				"pan": 35
+			},
+			"70": {
+				"from": 70,
+				"pan": -25
+			},
+			"73": {
+				"from": 73,
+				"pan": 40
+			},
+			"74": {
+				"from": 74,
+				"pan": 40
+			},
+			"75": {
+				"from": 75,
+				"pan": -40
+			},
+			"76": {
+				"from": 76,
+				"pan": 35
+			},
+			"77": {
+				"from": 76,
+				"tune": -4,
+				"pan": 35
+			},
+			"80": {
+				"from": 80,
+				"pan": -45
+			},
+			"81": {
+				"from": 81,
+				"tail": 4,
+				"pan": -45
+			},
+			"82": {
+				"from": 82,
+				"pan": 25
+			}
+		},
+		"chokes": [
+			[80, 81],
+			[73, 74]
+		]
+	},
 	"quality": 5,
 	"loudness": -20,
 	"loudFrom": 72,
 	"variants": {
 		"programs": [24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39],
+		"paired": [25, 27],
 		"palmMute": {
 			"open": 6000,
 			"close": 0.06,
@@ -291,7 +1307,13 @@
 	},
 	"packs": {
 		"keys": {
-			"programs": [0, 1, 2, 3, 4, 5, 6, 7]
+			"programs": [0, 1, 2, 3, 4, 5, 6, 9, 11, 12, 13, 16, 17, 18, 19, 21, 22, 23]
+		},
+		"orchestra": {
+			"programs": [40, 43, 44, 45, 46, 48, 49, 56, 57, 58, 59, 60, 66, 68, 70, 71, 72, 73, 74, 79]
+		},
+		"synths": {
+			"programs": [38, 39, 50, 51, 80, 82, 86, 87, 88, 91, 92, 95]
 		}
 	}
 }

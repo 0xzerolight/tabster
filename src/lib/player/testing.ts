@@ -3,8 +3,9 @@
 // rewrites it, and what the synthesizer then plays.
 
 import * as alphaTab from '@coderline/alphatab';
+import type { TrackSound } from './banks';
 import { BEND_CENTRE, SEMITONE } from './bends';
-import { rewriteMidi, type SoundTable } from './realism';
+import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
 
 const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103], legato: [104] };
 
@@ -33,14 +34,38 @@ export const TAKES: SoundTable = {
 	}
 };
 
+/**
+ * The sounds a track may be told to play, as Tabster's has them: a ukulele in
+ * the nylon guitar's place, the steel guitar's strings in pairs.
+ */
+export const VOICED: SoundTable = {
+	24: {
+		banks: { plain: [0], ...TECHNIQUES },
+		extras: { ukulele: { tails: [3, 3], banks: [126, 127] } }
+	},
+	25: {
+		tails: [6, 6, 6],
+		banks: { plain: [0, 71, 72], ...TECHNIQUES },
+		extras: {
+			unison: { tails: [6, 6, 6], banks: [120, 121, 122] },
+			octave: { tails: [6, 6, 6], banks: [123, 124, 125] }
+		}
+	}
+};
+
 /** A quarter note, in MIDI ticks. */
 export const Q = 960;
 
 /**
  * The player's MIDI for an alphaTex tab: rewritten for a SoundFont with these
- * `sounds`, or as alphaTab makes it (null).
+ * `sounds`, or as alphaTab makes it (null); `trackSounds` are the sounds its
+ * tracks are told to play.
  */
-export function midiOf(tex: string, sounds: SoundTable | null = SOUNDS): alphaTab.midi.MidiFile {
+export function midiOf(
+	tex: string,
+	sounds: SoundTable | null = SOUNDS,
+	trackSounds: TrackSounds = {}
+): alphaTab.midi.MidiFile {
 	const settings = new alphaTab.Settings();
 	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
 	const midi = new alphaTab.midi.MidiFile();
@@ -51,7 +76,7 @@ export function midiOf(tex: string, sounds: SoundTable | null = SOUNDS): alphaTa
 	);
 	generator.applyTranspositionPitches = false;
 	generator.generate();
-	if (sounds) rewriteMidi(midi, score, generator.tickLookup, sounds);
+	if (sounds) rewriteMidi(midi, score, generator.tickLookup, sounds, trackSounds);
 	return midi;
 }
 
@@ -62,8 +87,9 @@ export function rewrittenMidi(
 	{
 		sounds = SOUNDS,
 		bank = 0,
-		tempo = 120
-	}: { sounds?: SoundTable | null; bank?: number; tempo?: number } = {}
+		tempo = 120,
+		told
+	}: { sounds?: SoundTable | null; bank?: number; tempo?: number; told?: TrackSound } = {}
 ): alphaTab.midi.MidiFile {
 	return midiOf(
 		`\\tempo ${tempo}
@@ -71,7 +97,8 @@ export function rewrittenMidi(
 \\staff { tabs }
 \\tuning (E4 B3 G3 D3 A2 E2)
 ${notes}`,
-		sounds
+		sounds,
+		{ 0: told }
 	);
 }
 

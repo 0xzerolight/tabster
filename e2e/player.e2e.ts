@@ -307,6 +307,92 @@ test('a WAV download holds the sounds of a pack', async ({ page, request }) => {
 	expect(samples.some((sample) => Math.abs(sample) > 100)).toBe(true);
 });
 
+test('a track plays as the instrument it is told to be: in a WAV, after a reload and on a share link', async ({
+	page,
+	request,
+	browser
+}) => {
+	const tab = await upload(request, 'frere-jacques');
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own');
+	await openDownloads(page);
+	const written = (await downloaded(page, 'WAV audio (.wav)')).bytes;
+	await page.keyboard.press('Escape');
+
+	await page.getByRole('button', { name: 'Track: Piano' }).click();
+	const tracks = page.getByRole('dialog', { name: 'Tracks' });
+	// The steel guitar may be a twelve-string or a mandolin; a piano is a piano.
+	await expect(tracks.getByRole('combobox')).toHaveCount(1);
+	const sound = tracks.getByRole('combobox', { name: 'Sound of Guitar' });
+	await expect(sound).toHaveValue('auto');
+	await expect(sound.getByRole('option')).toHaveText([
+		'Automatic (as written)',
+		'As written',
+		'12-string guitar',
+		'Mandolin'
+	]);
+	const saved = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'PATCH' &&
+			new URL(response.url()).pathname === `/api/tabs/${tab.id}/state`
+	);
+	await sound.selectOption({ label: '12-string guitar' });
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own twelve');
+	expect((await saved).status()).toBe(200);
+	await page.keyboard.press('Escape');
+
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own twelve');
+	await openDownloads(page);
+	const paired = (await downloaded(page, 'WAV audio (.wav)')).bytes;
+	expect(paired.subarray(0, 4).toString('latin1')).toBe('RIFF');
+	expect(paired.equals(written)).toBe(false);
+
+	const share = await request.post(`/api/tabs/${tab.id}/share`);
+	expect(share.status()).toBe(201);
+	const { token } = (await share.json()) as { token: string };
+	const visitor = await browser.newContext();
+	const shared = await visitor.newPage();
+	await shared.goto(`/s/${token}`);
+	await expect(shared.locator('.player')).toHaveAttribute('data-status', 'ready');
+	await expect(shared.locator('.player')).toHaveAttribute('data-track-sounds', 'own twelve');
+	await visitor.close();
+});
+
+test('a nylon guitar tuned as a ukulele plays as one, until it is told otherwise', async ({
+	page,
+	request
+}) => {
+	const text = `\\title "Open strings ${unique()}"
+\\tempo 100
+\\track "Uke" { instrument acousticguitarnylon }
+\\staff { tabs }
+\\tuning (A4 E4 C4 G4)
+:4 0.4 0.3 0.2 0.1 | (0.4 0.3 0.2 3.1).1 |`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'uke.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'ukulele');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+	await page.getByRole('button', { name: 'Track: Uke' }).click();
+	const sound = page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('combobox', { name: 'Sound of Uke' });
+	await expect(sound.getByRole('option').first()).toHaveText('Automatic (ukulele)');
+	await sound.selectOption({ label: 'As written' });
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own');
+	await sound.selectOption({ label: 'Ukulele' });
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'ukulele');
+});
+
 test('changes the playback speed', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

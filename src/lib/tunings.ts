@@ -25,6 +25,8 @@ export const TUNING_PRESETS: Record<number, TuningPreset[]> = {
 		{ name: 'Bass drop D', notes: [26, 33, 38, 43] },
 		{ name: 'Bass Eb standard', notes: [27, 32, 37, 42] },
 		{ name: 'Bass D standard', notes: [26, 31, 36, 41] },
+		{ name: 'Bass drop C', notes: [24, 31, 36, 41] },
+		{ name: 'Bass B standard', notes: [23, 28, 33, 38] },
 		{ name: 'Ukulele (G C E A)', notes: [67, 60, 64, 69] },
 		{ name: 'Ukulele low G', notes: [55, 60, 64, 69] },
 		{ name: 'Baritone ukulele', notes: [50, 55, 59, 64] },

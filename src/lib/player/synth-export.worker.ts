@@ -32,7 +32,9 @@ async function handle(request: SynthRequest): Promise<void> {
 			);
 			const settings = alphaTab.model.JsonConverter.jsObjectToSettings(request.settings);
 			const score = alphaTab.model.JsonConverter.jsObjectToScore(request.score, settings);
-			exporter = songExporter(score, settings, soundFonts, request.mix, SOUNDS);
+			exporter = songExporter(score, settings, soundFonts, request.mix, SOUNDS, {
+				trackSounds: request.trackSounds
+			});
 			post({ type: 'started' });
 			return;
 		}

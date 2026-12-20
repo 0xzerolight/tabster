@@ -9,7 +9,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **The sustain pedal plays.** Notes of a track with pedal marks ring on while the pedal is down, to where it is lifted or their key is struck again.
-- **Effects for the instruments beyond guitars.** Organs play through a rotating speaker, electric pianos, pads and synthesizer strings through a chorus, and strings, choirs, pads and the church organ ring in a hall. A WAV or MP3 lasts until the hall has died away.
+- **Effects for the instruments beyond guitars.** Electric pianos, pads and synthesizer strings play through a chorus, and strings, choirs, pads and the church organ ring in a hall. A WAV or MP3 lasts until the hall has died away.
+- **Recorded sounds for keyboards, orchestra and synthesizers.** A grand piano in four strengths, a Rhodes and an FM electric piano, a harpsichord, drawbar, percussive, rock and church organs, an accordion and a harmonica; glockenspiel, vibraphone, marimba and xylophone; a solo violin, a contrabass, string sections (bowed, tremolo and plucked) and a harp; trumpet, muted trumpet, trombone, tuba and French horn; tenor saxophone, oboe, bassoon, clarinet, piccolo, flute, recorder and ocarina; synthesizer basses, strings, leads and pads; a plucked upright bass. All from free libraries (CC0 or CC BY), credited in `/sounds/CREDITS.txt`.
+- **Hand percussion.** The kit's clap, tambourine, cowbell, vibraslap, bongos, congas, agogo bells, cabasa, maracas, guiro, claves, woodblocks, triangles and shaker are recordings, each in up to three strengths.
+- **Twelve-string guitar, mandolin and ukulele (Tracks).** A steel-string or clean electric guitar track can play with its strings in pairs, as a twelve-string guitar or a mandolin does, and a nylon guitar track as a ukulele. Tabster picks the sound from the track's name or tuning; the Tracks menu changes it for each track. The choice is remembered per tab and plays in WAV and MP3 downloads and on a share link.
+- **Guitar harmonics as an instrument.** A track written for General MIDI's guitar harmonics plays the electric guitar's harmonics through the distortion amp.
+- **Bass tunings drop C and B standard** for a four-string bass, in the new-tab and track dialogs.
 
 ### Changed
 
@@ -20,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Vibrato like a guitarist's.** It starts a moment into the note, carries on through tied notes without starting again, and differs a little from note to note; the same on every play.
 - **Hammer-ons and pull-offs follow their string.** They come in at the level the string has faded to since the note before, a pull-off a little softer, instead of at one level whatever came before.
 - **Cleaner high notes through distortion.** The distortion sound's valves work at four times the sample rate, which removes the rough, off-pitch edge under notes high on the neck.
-- **Sounds in a smaller first download, with packs for the other instruments.** Guitars, basses and drums load for every tab (29 MB, was 37 MB); the sounds of other instruments come in packs of their own, fetched and kept for offline use the first time a tab plays one. A tab with several electric guitars needs a third less memory.
+- **Sounds in a smaller first download, with packs for the other instruments.** Guitars, basses and drums load for every tab (31 MB, was 37 MB); the sounds of other instruments come in three packs (keyboards 16 MB, orchestra 18 MB, synthesizers 9 MB), each fetched and kept for offline use the first time a tab plays one of its instruments. A tab with several electric guitars needs a third less memory.
 - **Electric guitars through a measured guitar cabinet.** The clean, overdriven and distorted sounds play through the response of a real speaker and microphone (a Celestion Vintage 30 by a Shure SM57, as Jester's Brutal Pack measured them, CC0): fuller mids, tighter lows and far less hiss on top of distortion.
 
 The timings and levels of these are measured on the guitar recordings of the EG-IPT dataset (CC BY 4.0).

@@ -4,11 +4,22 @@ import type { SoundTable } from './realism';
 import type { SoundPack } from './sound-files';
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
-export const SOUNDFONT = '/sounds/tabster-b23530ba.sf3';
+export const SOUNDFONT = '/sounds/tabster-d5d432bb.sf3';
 
 /** The files of its other sounds, each loaded only for a song that plays one of its programs (sound-files.ts). */
 export const PACKS: readonly SoundPack[] = [
-	{ file: '/sounds/keys-ac0ce50c.sf3', programs: [0, 1, 2, 3, 4, 5, 6, 7] }
+	{
+		file: '/sounds/keys-bc03f5fb.sf3',
+		programs: [0, 1, 2, 3, 4, 5, 6, 9, 11, 12, 13, 16, 17, 18, 19, 21, 22, 23]
+	},
+	{
+		file: '/sounds/orchestra-1109be4c.sf3',
+		programs: [40, 43, 44, 45, 46, 48, 49, 56, 57, 58, 59, 60, 66, 68, 70, 71, 72, 73, 74, 79]
+	},
+	{
+		file: '/sounds/synths-33e18054.sf3',
+		programs: [38, 39, 50, 51, 80, 82, 86, 87, 88, 91, 92, 95]
+	}
 ];
 
 /** Decibels each program with an amp (effects/voicings.ts) is turned up after it, to the level of the others. */
@@ -17,11 +28,30 @@ export const TRIMS: Record<number, number> = {
 	'27': 4.2,
 	'28': 9.3,
 	'29': -4.8,
-	'30': -5.1
+	'30': -5.1,
+	'31': -4.7
 };
 
 /** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */
 export const SOUNDS: SoundTable = {
+	'0': { banks: { plain: [0] }, layers: [56, 88, 104] },
+	'1': { banks: { plain: [0] }, layers: [56, 88, 104] },
+	'2': { banks: { plain: [0] }, layers: [56, 88, 104] },
+	'3': { banks: { plain: [0] }, layers: [56, 88, 104] },
+	'4': { banks: { plain: [0] }, layers: [48, 73, 96, 112] },
+	'5': { banks: { plain: [0] }, layers: [72, 104] },
+	'6': { banks: { plain: [0] } },
+	'9': { banks: { plain: [0] }, layers: [72] },
+	'11': { banks: { plain: [0] }, layers: [72] },
+	'12': { banks: { plain: [0] }, layers: [72] },
+	'13': { banks: { plain: [0] }, layers: [72] },
+	'16': { banks: { plain: [0] } },
+	'17': { banks: { plain: [0] } },
+	'18': { banks: { plain: [0] } },
+	'19': { banks: { plain: [0] } },
+	'21': { banks: { plain: [0] } },
+	'22': { banks: { plain: [0] } },
+	'23': { banks: { plain: [0] } },
 	'24': {
 		tails: [6, 6, 6],
 		banks: {
@@ -31,7 +61,8 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112],
 			harmonic: [100]
 		},
-		layers: [72]
+		layers: [72],
+		extras: { ukulele: { tails: [3.5, 3.5], banks: [126, 127] } }
 	},
 	'25': {
 		tails: [6, 6, 6],
@@ -42,7 +73,11 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112],
 			harmonic: [100]
 		},
-		layers: [72]
+		layers: [72],
+		extras: {
+			unison: { tails: [6, 6, 6], banks: [120, 121, 122], layers: [72] },
+			octave: { tails: [6, 6, 6], banks: [123, 124, 125], layers: [72] }
+		}
 	},
 	'26': {
 		tails: [6, 6, 3, 3],
@@ -64,7 +99,11 @@ export const SOUNDS: SoundTable = {
 			legato: [110, 111, 112, 113],
 			harmonic: [100]
 		},
-		layers: [72]
+		layers: [72],
+		extras: {
+			unison: { tails: [6, 6, 3], banks: [120, 121, 122], layers: [72] },
+			octave: { tails: [6, 6, 3], banks: [123, 124, 125], layers: [72] }
+		}
 	},
 	'28': {
 		tails: [6, 6, 3, 3],
@@ -97,8 +136,27 @@ export const SOUNDS: SoundTable = {
 		},
 		layers: [72]
 	},
-	'31': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110] } },
-	'32': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'31': {
+		tails: [6, 6, 3, 3],
+		banks: {
+			plain: [0, 71, 72, 73],
+			palmMute: [80, 81, 82, 83],
+			dead: [90, 91, 92, 93],
+			legato: [110, 111, 112, 113]
+		},
+		layers: [72]
+	},
+	'32': {
+		tails: [4, 2.5, 2.5],
+		banks: {
+			plain: [0, 71, 72],
+			palmMute: [80, 81, 82],
+			dead: [90, 91, 92],
+			legato: [110, 111, 112],
+			harmonic: [100]
+		},
+		layers: [72]
+	},
 	'33': {
 		tails: [4, 4, 3, 3],
 		banks: {
@@ -125,5 +183,35 @@ export const SOUNDS: SoundTable = {
 	'36': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
 	'37': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
 	'38': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
-	'39': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } }
+	'39': { banks: { plain: [0], palmMute: [80], dead: [90], legato: [110], harmonic: [100] } },
+	'40': { banks: { plain: [0] }, layers: [72] },
+	'43': { banks: { plain: [0] }, layers: [72] },
+	'44': { banks: { plain: [0] } },
+	'45': { tails: [2.5, 2.5], banks: { plain: [0, 71] }, layers: [72] },
+	'46': { banks: { plain: [0] } },
+	'48': { banks: { plain: [0] }, layers: [72] },
+	'49': { banks: { plain: [0] }, layers: [72] },
+	'50': { banks: { plain: [0] } },
+	'51': { banks: { plain: [0] } },
+	'56': { banks: { plain: [0] }, layers: [72] },
+	'57': { banks: { plain: [0] }, layers: [72] },
+	'58': { banks: { plain: [0] }, layers: [72] },
+	'59': { banks: { plain: [0] }, layers: [72] },
+	'60': { banks: { plain: [0] }, layers: [72] },
+	'66': { banks: { plain: [0] }, layers: [88] },
+	'68': { banks: { plain: [0] }, layers: [72] },
+	'70': { banks: { plain: [0] }, layers: [72] },
+	'71': { banks: { plain: [0] }, layers: [72] },
+	'72': { banks: { plain: [0] } },
+	'73': { banks: { plain: [0] } },
+	'74': { banks: { plain: [0] } },
+	'79': { banks: { plain: [0] } },
+	'80': { banks: { plain: [0] } },
+	'82': { banks: { plain: [0] } },
+	'86': { banks: { plain: [0] } },
+	'87': { banks: { plain: [0] } },
+	'88': { banks: { plain: [0] } },
+	'91': { banks: { plain: [0] } },
+	'92': { banks: { plain: [0] } },
+	'95': { banks: { plain: [0] } }
 };

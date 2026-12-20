@@ -47,7 +47,8 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import { programsOf, rewriteMidi } from './realism';
+import type { TrackSound } from './banks';
+import { programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
 import { SOUNDFONT, SOUNDS } from './sound-set';
@@ -65,6 +66,7 @@ import {
 	type Layout,
 	type Notation,
 	type PlayerPreferences,
+	type SoundChoice,
 	type SourceKey,
 	type TabState
 } from './state';
@@ -141,6 +143,14 @@ export interface TrackInfo {
 	detail: string;
 	/** The open strings as MIDI notes from the lowest; empty without strings. */
 	tuning: number[];
+	/** The sounds it may be told to play in place of its program's own (banks.ts), */
+	sounds: TrackSound[];
+	/** what its owner chose of them, */
+	choice: SoundChoice;
+	/** the one its name or tuning asks for (what `auto` plays), */
+	usual: TrackSound | null;
+	/** and the one it plays, if any. */
+	sound: TrackSound | null;
 }
 
 /** One track's mixer channel; volume in percent. */
@@ -381,7 +391,8 @@ export class TabPlayer {
 		});
 		// Technique sounds and ringing strings (realism.ts), before the synthesizer gets the MIDI.
 		on(api.midiLoad, (midi) => {
-			if (api.score && api.tickCache) rewriteMidi(midi, api.score, api.tickCache, SOUNDS);
+			if (api.score && api.tickCache)
+				rewriteMidi(midi, api.score, api.tickCache, SOUNDS, this.trackSounds);
 			this.#soundFiles = soundFilesFor(programsOf(midi));
 			if (this.source === 'synth') this.#loadSounds();
 		});
@@ -450,6 +461,22 @@ export class TabPlayer {
 	/** The files of the sounds the loaded score needs (sound-files.ts), the one every song loads first. */
 	get soundFiles(): string[] {
 		return this.#soundFiles;
+	}
+
+	/** The tracks that play another sound than their program's, by index (realism.ts). */
+	get trackSounds(): TrackSounds {
+		return Object.fromEntries(this.tracks.map((track) => [track.index, track.sound]));
+	}
+
+	/** Tells a track what to sound like; the song's MIDI is made again. */
+	setTrackSound(index: number, choice: SoundChoice): void {
+		const track = this.tracks[index];
+		if (!track || track.choice === choice) return;
+		const sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
+		this.state.sounds = sounds;
+		this.#options.saveState({ sounds });
+		if (this.score) this.#readScore(this.score);
+		this.api.loadMidiForScore();
 	}
 
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
@@ -1030,18 +1057,40 @@ export class TabPlayer {
 
 	/** Track list, mixer channels (kept by index) and bar count from a new or changed score. */
 	#readScore(score: Score): void {
-		this.tracks = score.tracks.map((track) => ({
-			index: track.index,
-			name: track.name.trim() || `Track ${track.index + 1}`,
-			isPercussion: isPercussion(track),
-			detail: trackDetail(track),
-			tuning: trackTuning(track)
-		}));
-		// In the same score (edited), a track keeps its mixer settings when
-		// tracks before it come or go; a newly loaded score keeps them by position.
+		// In the same score (edited), a track keeps its mixer settings and its
+		// sound when tracks before it come or go; a newly loaded score keeps
+		// them by position.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, not state
 		const mixes = new Map(this.#mixed.map((track, index) => [track, this.mixer[index]]));
 		const edited = score.tracks.some((track) => mixes.has(track));
+		const before = this.state.sounds ?? [];
+		const choices = score.tracks.map(
+			(track, index) => (edited ? before[this.#mixed.indexOf(track)] : before[index]) ?? 'auto'
+		);
+		if (edited && before.length > 0 && choices.join() !== before.join()) {
+			this.state.sounds = choices;
+			this.#options.saveState({ sounds: choices });
+		}
+		this.tracks = score.tracks.map((track, index) => {
+			const sounds = isPercussion(track) ? [] : soundsOf(track.playbackInfo.program, SOUNDS);
+			// A choice made for another track's program (the file changed) is none.
+			const wanted = choices[index];
+			const choice =
+				wanted === 'auto' || wanted === 'own' || sounds.includes(wanted) ? wanted : 'auto';
+			const usual = usualSound(track, SOUNDS);
+			const sound = choice === 'auto' ? usual : choice === 'own' ? null : choice;
+			return {
+				index: track.index,
+				name: track.name.trim() || `Track ${track.index + 1}`,
+				isPercussion: isPercussion(track),
+				detail: trackDetail(track),
+				tuning: trackTuning(track),
+				sounds,
+				choice,
+				usual,
+				sound
+			};
+		});
 		this.mixer = score.tracks.map(
 			(track, index) =>
 				(edited ? mixes.get(track) : this.mixer[index]) ?? { volume: 100, mute: false, solo: false }

@@ -54,6 +54,18 @@ describe('validatePatch', () => {
 		expect(validatePatch(PREFERENCE_RULES, { audioVolume: 101 })).toHaveProperty('error');
 	});
 
+	it('takes what each track is told to sound like, in the tracks’ order', () => {
+		const sounds = ['auto', 'own', 'twelve', 'unison', 'ukulele'];
+		expect(validatePatch(TAB_STATE_RULES, { sounds })).toEqual({ patch: { sounds } });
+		expect(validatePatch(TAB_STATE_RULES, { sounds: [] })).toEqual({ patch: { sounds: [] } });
+		for (const wrong of [['banjo'], 'auto', [1], Array.from({ length: 1001 }, () => 'auto')]) {
+			expect(validatePatch(TAB_STATE_RULES, { sounds: wrong })).toHaveProperty('error');
+		}
+		// Absent until a choice is made: every track plays what its name and tuning say.
+		expect(DEFAULT_TAB_STATE.sounds).toBeUndefined();
+		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { sounds }).sounds).toEqual(sounds);
+	});
+
 	it('no longer takes a paper: the theme is the app’s (#lib/appearance.ts)', () => {
 		expect(validatePatch(PREFERENCE_RULES, { paper: 'dark' })).toHaveProperty('error');
 		// A document saved while there was one still reads.
@@ -101,11 +113,11 @@ describe('validatePatch', () => {
 
 	it('refuses unknown fields, empty patches and non-objects', () => {
 		expect(validatePatch(TAB_STATE_RULES, { tempo: 90 })).toEqual({
-			error: 'Unknown field "tempo"; the fields are track, speed, pitch, notation, source.'
+			error: 'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, sounds.'
 		});
 		expect(validatePatch(TAB_STATE_RULES, { toString: 1 })).toHaveProperty('error');
 		expect(validatePatch(TAB_STATE_RULES, {})).toEqual({
-			error: 'Nothing to change: send any of track, speed, pitch, notation, source.'
+			error: 'Nothing to change: send any of track, speed, pitch, notation, source, sounds.'
 		});
 		for (const body of [null, [], 'speed', 3]) {
 			expect(validatePatch(TAB_STATE_RULES, body)).toEqual({

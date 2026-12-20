@@ -38,7 +38,15 @@
 // (synth-export.ts), so it imports alphaTab's core module, as that does.
 
 import * as alphaTab from '@coderline/alphatab/core';
-import { AGE_CONTROLLER, HAMMER_ON, LEGATO_AGE, PULL_OFF } from './banks';
+import {
+	AGE_CONTROLLER,
+	HAMMER_ON,
+	LEGATO_AGE,
+	PULL_OFF,
+	TRACK_SOUNDS,
+	type Extra,
+	type TrackSound
+} from './banks';
 import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
 import { feelDrums } from './drum-feel';
 import { BUS_CONTROLLER } from './effects/voicings';
@@ -68,10 +76,76 @@ export interface ProgramSounds {
 	 * layer of its written dynamic.
 	 */
 	readonly layers?: readonly number[];
+	/**
+	 * The sounds a track may be told to play in the program's place (banks.ts
+	 * `EXTRAS`), each with the bank and length of each of its takes and its own
+	 * layers. Only a plain note plays one: its muted, dead and hammered notes
+	 * and its harmonics are the program's own.
+	 */
+	readonly extras?: Readonly<
+		Partial<
+			Record<
+				Extra,
+				{
+					readonly tails: readonly number[];
+					readonly banks: readonly number[];
+					readonly layers?: readonly number[];
+				}
+			>
+		>
+	>;
 }
 
 /** The sounds of each program that has any (sound-set.ts `SOUNDS`). */
 export type SoundTable = Readonly<Record<number, ProgramSounds>>;
+
+/** The sound of each track that is told one, by the track's index. */
+export type TrackSounds = Readonly<Record<number, TrackSound | null | undefined>>;
+
+/** The sounds a track of this program may be told to play: those the SoundFont has for it. */
+export function soundsOf(program: number, sounds: SoundTable): TrackSound[] {
+	const extras = (sounds[program] as ProgramSounds | undefined)?.extras ?? {};
+	return TRACK_SOUNDS.filter((sound) =>
+		sound === 'twelve' ? extras.unison && extras.octave : extras[sound]
+	);
+}
+
+/** The open strings of the instruments a track's tuning tells from a guitar, from the highest: a ukulele (its fourth string high or low) and a mandolin. */
+const TUNINGS: readonly (readonly [TrackSound, readonly number[]])[] = [
+	['ukulele', [69, 64, 60, 67]],
+	['ukulele', [69, 64, 60, 55]],
+	['unison', [76, 69, 62, 55]]
+];
+
+/** What a track's name tells of its instrument. */
+const NAMES: readonly (readonly [TrackSound, RegExp])[] = [
+	['twelve', /\b(12|twelve)[\s-]*str/i],
+	['unison', /mandolin/i],
+	['ukulele', /ukulele|\buke\b/i]
+];
+
+/**
+ * The sound a track plays until its owner says otherwise: its program's own,
+ * unless its name or its strings' tuning say it is a twelve-string guitar, a
+ * mandolin or a ukulele and the SoundFont has that sound for its program.
+ */
+export function usualSound(track: Track, sounds: SoundTable): TrackSound | null {
+	if (track.isPercussion) return null;
+	const tuning = track.staves[0]?.tuning ?? [];
+	const found =
+		NAMES.find(([, name]) => name.test(track.name))?.[0] ??
+		TUNINGS.find(
+			([, strings]) =>
+				strings.length === tuning.length && strings.every((key, i) => key === tuning[i])
+		)?.[0];
+	if (!found) return null;
+	return soundsOf(track.playbackInfo.program, sounds).includes(found) ? found : null;
+}
+
+/** Every track's usual sound (`usualSound`), for a song played without its owner's choices. */
+export function usualSounds(score: alphaTab.model.Score, sounds: SoundTable): TrackSounds {
+	return Object.fromEntries(score.tracks.map((track) => [track.index, usualSound(track, sounds)]));
+}
 
 /** alphaTab's MIDI ticks per quarter note. */
 const QUARTER = 960;
@@ -114,12 +188,17 @@ export function programsOf(midi: alphaTab.midi.MidiFile): Set<number> {
 	return programs;
 }
 
-/** Rewrites a MIDI file alphaTab generated for `score` (with `lookup`, its generator's tick lookup). */
+/**
+ * Rewrites a MIDI file alphaTab generated for `score` (with `lookup`, its
+ * generator's tick lookup). `trackSounds` says which tracks play another
+ * sound than their program's.
+ */
 export function rewriteMidi(
 	midi: alphaTab.midi.MidiFile,
 	score: alphaTab.model.Score,
 	lookup: alphaTab.midi.MidiTickLookup,
-	sounds: SoundTable
+	sounds: SoundTable,
+	trackSounds: TrackSounds = {}
 ): void {
 	const owners = new Map<number, Track>();
 	const drums = new Set<number>();
@@ -164,7 +243,8 @@ export function rewriteMidi(
 		tempoAt,
 		seconds,
 		performers,
-		pedals
+		pedals,
+		trackSounds
 	};
 	midi.tracks.forEach((track, index) => {
 		for (const event of track.events) {
@@ -211,6 +291,7 @@ interface Context {
 	performers: Map<Track, Performer>;
 	/** The spans each track's sustain pedal is down for, of the tracks that have one. */
 	pedals: Map<Track, Span[]>;
+	trackSounds: TrackSounds;
 }
 
 /** From one tick of the score to another, as the bars play. */
@@ -253,6 +334,7 @@ function pedalSpans(track: Track, bars: readonly BarLookup[]): Span[] {
 
 function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEvent[] {
 	const { tickShift, owners, lookup, sounds, tempoAt, seconds, performers, pedals } = context;
+	const { trackSounds } = context;
 	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
 	for (const event of events) {
 		if (!(event instanceof alphaTab.midi.NoteOnEvent) || event.noteVelocity === 0) continue;
@@ -290,21 +372,27 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			const mine = sounds[program] as ProgramSounds | undefined;
 			/** For a hammered or pulled note with a sound of its own: the seconds its string has rung. */
 			let age: number | null = null;
+			/** The velocity layers of the sound the note plays. */
+			let layers = mine?.layers;
 			if (mine) {
 				const sound = techniqueOf(note) ?? (picked ? 'plain' : 'legato');
-				const takes = mine.banks[sound];
+				const told = trackSounds[note.beat.voice.bar.staff.track.index];
+				const other = sound === 'plain' && told ? mine.extras?.[extraOf(told, note)] : undefined;
+				const takes = other ? other.banks : mine.banks[sound];
+				const tails = other ? other.tails : mine.tails;
+				if (other) layers = other.layers;
 				// A tapped note is struck anew, and a trill's later notes follow too fast to tell.
 				const slurred = sound === 'legato' && !!takes && picked && !tapped(note);
 				if (slurred && note.hammerPullOrigin) {
 					const ticks = rungFor(note, note.hammerPullOrigin);
 					age = Math.min(LEGATO_AGE, seconds(event.tick - Math.max(0, ticks), event.tick));
 				}
-				const take = mine.tails
+				const take = tails
 					? performer.take(
 							note.isStringed ? note.string : -event.noteKey,
 							event.tick - tickShift,
 							seconds(event.tick, off) + (age ?? 0),
-							mine.tails
+							tails
 						)
 					: 0;
 				const bank = takes?.[take] ?? takes?.[0] ?? 0;
@@ -329,13 +417,13 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			const gain =
 				stroke.gain + performer.strength(place, tick, beat.playbackStart === 0, !!chord?.up);
 			if (age === null) {
-				event.noteVelocity = struck(event.noteVelocity, gain, mine?.layers);
+				event.noteVelocity = struck(event.noteVelocity, gain, layers);
 			} else {
 				// alphaTab plays it a dynamic softer; here its place in its sample makes it softer.
 				const written = Math.min(127, event.noteVelocity + DYNAMIC);
 				const pulled = note.realValue < note.hammerPullOrigin!.realValue;
 				const slur = HAMMER_ON + (pulled ? PULL_OFF : 0);
-				event.noteVelocity = struck(written, gain + slur, mine?.layers);
+				event.noteVelocity = struck(written, gain + slur, layers);
 			}
 			// Its own bends are written from its beat on: it stays with them.
 			if (stroke.delay === 0 || bendsOf(note) || beat.hasWhammyBar) return;
@@ -373,6 +461,14 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	return out
 		.sort((a, b) => a.event.tick - b.event.tick || a.order - b.order)
 		.map((item) => item.event);
+}
+
+/** The sound of banks.ts `EXTRAS` a note plays on a track told to play another sound than its program's. */
+function extraOf(told: TrackSound, note: Note): Extra {
+	if (told !== 'twelve') return told;
+	// alphaTab counts strings from the lowest: all but the two highest are an octave apart.
+	const strings = note.beat.voice.bar.staff.tuning.length;
+	return note.isStringed && note.string <= strings - 2 ? 'octave' : 'unison';
 }
 
 /** A bank select and program change on a note-on's channel, at its tick. */
