@@ -384,6 +384,63 @@ test('syncs the audio: bar 1, points marked while listening, nudged and deleted'
 	await expect(player(page)).toHaveAttribute('data-sync-count', '1');
 });
 
+test('sync points follow their bars into a revision saved from the editor', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	const saved = async () =>
+		((await (await request.get(`/api/tabs/${tab.id}/audio/${audio.id}`)).json()) as Attached).sync;
+	const patched = await request.patch(`/api/tabs/${tab.id}/audio/${audio.id}`, {
+		data: {
+			sync: [
+				{ bar: 0, occurrence: 0, time: 500 },
+				{ bar: 2, occurrence: 0, time: 4500 }
+			]
+		}
+	});
+	expect(patched.status()).toBe(200);
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-sync-count', '2');
+
+	// A new bar before the first, saved as revision 2: every point is one bar later.
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-caret', /^1:/);
+	await page.keyboard.press('Shift+Insert');
+	await expect(player(page)).toHaveAttribute('data-bar-count', '9');
+	const toolbar = page.getByRole('region', { name: 'Tab editor' });
+	await toolbar.getByRole('button', { name: 'Save revision' }).click();
+	await page
+		.getByRole('dialog', { name: 'Save revision' })
+		.getByRole('button', { name: 'Save as revision 2' })
+		.click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	expect(await saved()).toEqual([
+		{ bar: 1, occurrence: 0, time: 500 },
+		{ bar: 3, occurrence: 0, time: 4500 }
+	]);
+
+	// The open player has them on the new bars too, without a reload.
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await page.getByRole('button', { name: 'Sync', exact: true }).click();
+	const editor = page.getByRole('region', { name: 'Sync editor' });
+	const starts = (bar: number) =>
+		editor.getByRole('spinbutton', { name: `Bar ${bar} starts at (seconds)` });
+	await expect(starts(2)).toHaveValue('0.500');
+	await expect(starts(4)).toHaveValue('4.500');
+	await expect(starts(3)).toHaveCount(0);
+	// The cursor on the new bar 4 puts the audio where the old bar 3 started.
+	for (let beat = 0; beat < 9; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await expect.poll(() => number(page, 'media-time')).toBeCloseTo(4500, -1);
+});
+
 test('speed, loop and seeking work on audio', async ({ page, request }) => {
 	const tab = await upload(request);
 	const audio = await attachFile(request, tab.id, 'Original');

@@ -287,10 +287,13 @@
 		untrack(() => void current.enter());
 	});
 
-	// Attached, renamed or removed audio (the page's data again).
+	// Attached, renamed or removed audio (the page's data again). After a saved
+	// revision the server has moved the sync points to the new revision's bars.
+	let syncMoved = false;
 	$effect(() => {
 		const list = audio;
-		untrack(() => player?.setAudio(list));
+		untrack(() => player?.setAudio(list, syncMoved));
+		syncMoved = false;
 	});
 
 	// The sync editor is for an attached source, with the tab editor closed.
@@ -653,7 +656,10 @@
 			panel={isEditorPanel(panel) ? panel : null}
 			ontoggle={toggle}
 			onclose={close}
-			onsaved={() => void invalidateAll()}
+			onsaved={() => {
+				syncMoved = true;
+				void invalidateAll();
+			}}
 			compact={compact.current}
 		/>
 	{:else if session?.hasDraft || session?.error}

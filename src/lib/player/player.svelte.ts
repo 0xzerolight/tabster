@@ -792,10 +792,11 @@ export class TabPlayer {
 	}
 
 	/** The page's list of attached sources changed (attached, renamed, removed). */
-	setAudio(audio: AudioSource[]): void {
-		// Sync points edited here are newer than the page's copy, which may predate their save.
+	setAudio(audio: AudioSource[], moved = false): void {
+		// Sync points edited here are newer than the page's copy, which may predate
+		// their save; unless the server moved them to another revision's bars.
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, not state
-		const local = new Map(this.#audio.map((entry) => [entry.id, entry.sync]));
+		const local = new Map(moved ? [] : this.#audio.map((entry) => [entry.id, entry.sync]));
 		this.#audio = audio.map((entry) => ({ ...entry, sync: local.get(entry.id) ?? entry.sync }));
 		this.sources = this.#sourceOptions();
 		this.#switch();

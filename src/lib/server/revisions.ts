@@ -1,7 +1,9 @@
 // Revisions: each is one stored file of a tab. A tab's current revision is the
 // one the player loads, and its tracks fill the `tracks` table. Revisions can
 // be restored (copied as the newest) and deleted, never the last one; a
-// deleted revision's file goes to the archive (archive.ts).
+// deleted revision's file goes to the archive (archive.ts). Whenever another
+// revision becomes the current one, the sync points of the tab's audio move
+// to its bars (sync-remap.ts).
 
 import type { Revision, RevisionSource, ScoreFormat, Track } from '#lib/types.js';
 import { archiveUnreferenced, revisionName, tabFolder, unreferencedHashes } from './archive';
@@ -9,6 +11,7 @@ import { deleteBlob, hashBytes, readBlob, writeBlob } from './blobs';
 import type { Db } from './db';
 import type { Library } from './library';
 import { checkSize, parseScore, readMetadata, readTracks, type ScoreMetadata } from './score';
+import { followBars } from './sync-remap';
 
 export interface RevisionRow {
 	id: number;
@@ -136,18 +139,33 @@ export function replaceTracks(db: Db, tabId: number, tracks: Track[]): void {
 	}
 }
 
+/** The file of the tab's current revision, by its hash; null for a tab without one yet. */
+function currentHash(db: Db, tabId: number): string | null {
+	const hash = db
+		.prepare(
+			`SELECT revisions.hash FROM tabs JOIN revisions ON revisions.id = tabs.current_revision_id
+			 WHERE tabs.id = ?`
+		)
+		.pluck()
+		.get(tabId) as string | undefined;
+	return hash ?? null;
+}
+
 /**
  * Inserts the next revision of a tab and makes it the current one, tracks
- * included. Runs inside the caller's transaction.
+ * included; the audio's sync points move to its bars. Runs inside the
+ * caller's transaction, with the file's blob already written.
  */
 export function insertRevision(
-	db: Db,
+	library: Library,
 	tabId: number,
 	file: ParsedFile,
 	source: RevisionSource,
 	note: string,
 	createdAt = now()
 ): Revision {
+	const { db } = library;
+	const before = currentHash(db, tabId);
 	// Numbers are never reused, even after the newest revision was deleted.
 	const next = db
 		.prepare(
@@ -180,6 +198,7 @@ export function insertRevision(
 		tabId
 	);
 	replaceTracks(db, tabId, file.metadata.tracks);
+	if (before) followBars(library, tabId, before, file.hash);
 	return toRevision(row);
 }
 
@@ -203,7 +222,7 @@ export function addRevision(
 	if (!library.db.prepare('SELECT 1 FROM tabs WHERE id = ?').get(tabId)) return null;
 	const file = parseFile(library, bytes);
 	return storeFile(library, file, () =>
-		insertRevision(library.db, tabId, file, options.source, options.note?.trim() ?? '')
+		insertRevision(library, tabId, file, options.source, options.note?.trim() ?? '')
 	);
 }
 
@@ -229,8 +248,9 @@ export function readRevision(library: Library, revisionId: number): NonSharedBuf
 }
 
 /**
- * Makes an existing revision of the tab the current one and rebuilds the
- * tracks from its file. Returns null when the tab has no such revision.
+ * Makes an existing revision of the tab the current one, rebuilds the tracks
+ * from its file and moves the audio's sync points to its bars. Returns null
+ * when the tab has no such revision.
  */
 export function setCurrentRevision(
 	library: Library,
@@ -241,10 +261,12 @@ export function setCurrentRevision(
 	if (!revision || revision.tabId !== tabId) return null;
 	const tracks = readTracks(parseScore(readBlob(library.blobDir, revision.hash)).score);
 	library.db.transaction(() => {
+		const before = currentHash(library.db, tabId);
 		library.db
 			.prepare('UPDATE tabs SET current_revision_id = ?, updated_at = ? WHERE id = ?')
 			.run(revision.id, now(), tabId);
 		replaceTracks(library.db, tabId, tracks);
+		if (before) followBars(library, tabId, before, revision.hash);
 	})();
 	return revision;
 }
@@ -289,7 +311,7 @@ export type DeleteRevisionResult =
 /**
  * Deletes one revision of a tab, never its only one. When it was the current
  * revision, the newest one older than it becomes current (or, failing that,
- * the oldest newer one) and the tracks follow. When nothing else uses its
+ * the oldest newer one), and the tracks and sync points follow. When nothing else uses its
  * file, the file is copied to the archive and its blob goes; throws
  * ArchiveError, deleting nothing, when that copy fails. `current` is the tab's
  * current revision afterwards.
@@ -332,6 +354,7 @@ export function deleteRevision(
 				tabId
 			);
 			replaceTracks(db, tabId, tracks);
+			followBars(library, tabId, revision.hash, current.hash);
 		}
 		db.prepare('DELETE FROM revisions WHERE id = ?').run(revision.id);
 		archiveUnreferenced(library, folder, [

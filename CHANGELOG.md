@@ -38,6 +38,7 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 
 ### Fixed
 
+- **Sync points drifted after bars were inserted or deleted.** When a draft is saved as a revision, or a revision is restored or deleted, each sync point of the tab's audio follows its bar into the new current revision; a point on a deleted bar goes.
 - **A failed save of the player's settings was silent, and the change was lost.** The player says so with a Try again button, and sends the change again with the next one and when the connection is back.
 - **A track whose file names a sound bank was silent.** Some Guitar Pro files pick a variation of an instrument (a 12-string guitar, a mandolin) by its bank, which Tabster's sounds do not have: the track now plays its instrument.
 

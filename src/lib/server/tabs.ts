@@ -136,7 +136,7 @@ export function importFile(library: Library, bytes: Uint8Array, filename: string
 				 VALUES (?, ?, ?, ?, ?) RETURNING id`
 			)
 			.get(title, artist, file.metadata.album, createdAt, createdAt) as { id: number };
-		insertRevision(library.db, id, file, 'upload', '', createdAt);
+		insertRevision(library, id, file, 'upload', '', createdAt);
 		return id;
 	});
 	return { status: 'imported', tab: getTab(library, id)! };
@@ -162,7 +162,7 @@ export function createBlankTab(library: Library, spec: NewTabSpec): Tab {
 				 VALUES (?, ?, '', ?, ?) RETURNING id`
 			)
 			.get(spec.title, spec.artist, createdAt, createdAt) as { id: number };
-		insertRevision(library.db, id, file, 'edit', NEW_TAB_NOTE, createdAt);
+		insertRevision(library, id, file, 'edit', NEW_TAB_NOTE, createdAt);
 		return id;
 	});
 	return getTab(library, id)!;

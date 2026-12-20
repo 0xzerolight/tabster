@@ -19,15 +19,15 @@ type Json = Map<string, unknown>;
 /** Keys that differ between equal bars: object ids and positions in the whole song. */
 const IGNORED = new Set(['id', 'start']);
 
-/** A stable string of a serialised alphaTab object, keys sorted, ids left out. */
-function stringify(value: unknown): string {
+/** A stable string of a serialised alphaTab object, keys sorted, the ignored keys left out. */
+function print(value: unknown, ignored: ReadonlySet<string>): string {
 	if (value instanceof Map) {
 		const entries = [...(value as Json).entries()]
-			.filter(([key]) => !IGNORED.has(key))
+			.filter(([key]) => !ignored.has(key))
 			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-		return `{${entries.map(([key, item]) => `${key}:${stringify(item)}`).join(',')}}`;
+		return `{${entries.map(([key, item]) => `${key}:${print(item, ignored)}`).join(',')}}`;
 	}
-	if (Array.isArray(value)) return `[${value.map(stringify).join(',')}]`;
+	if (Array.isArray(value)) return `[${value.map((item) => print(item, ignored)).join(',')}]`;
 	if (value === undefined) return 'u';
 	return JSON.stringify(value) ?? 'u';
 }
@@ -42,8 +42,13 @@ export interface ScoreJson {
 	tracks: { name: string; settings: string; bars: string[] }[];
 }
 
-/** The score's fingerprints, read from its Guitar Pro 7 round trip. */
-export function scoreJson(score: Score): ScoreJson {
+/**
+ * The score's fingerprints, read from its Guitar Pro 7 round trip. `without`
+ * names more keys to leave out, for a caller that compares less.
+ */
+export function scoreJson(score: Score, without: readonly string[] = []): ScoreJson {
+	const ignored = new Set([...IGNORED, ...without]);
+	const stringify = (value: unknown) => print(value, ignored);
 	const bytes = new alphaTab.exporter.Gp7Exporter().export(score, null);
 	const normal = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
 	const json = asMap(alphaTab.model.JsonConverter.scoreToJsObject(normal));

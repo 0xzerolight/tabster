@@ -103,7 +103,7 @@ export function saveDraftAsRevision(library: Library, tabId: number, note = ''):
 	if (!bytes) return { status: 'no-draft' };
 	const file = parseDraft(library, new Uint8Array(bytes));
 	const revision = storeFile(library, file, () => {
-		const revision = insertRevision(library.db, tabId, file, 'edit', note.trim());
+		const revision = insertRevision(library, tabId, file, 'edit', note.trim());
 		library.db.prepare('DELETE FROM drafts WHERE tab_id = ?').run(tabId);
 		return revision;
 	});
