@@ -455,11 +455,22 @@ function bakeModulators(bank: BasicSoundBank): BasicSoundBank {
 	return bank;
 }
 
+/** The sources opened so far, by what was asked of them. */
+const opened = new Map<string, Promise<BasicSoundBank>>();
+
 /**
  * A source's bank, downloaded if need be, with its modulators baked in; of an
- * SFZ instrument, the maps `sfz` names.
+ * SFZ instrument, the maps `sfz` names. Parts that ask for the same get the
+ * same bank, so a sample several of them play is stored once (`SampleMaker`).
  */
-async function openSource(id: string, sfz?: Sfz): Promise<BasicSoundBank> {
+function openSource(id: string, sfz?: Sfz): Promise<BasicSoundBank> {
+	const key = JSON.stringify([id, sfz]);
+	const bank = opened.get(key) ?? readSource(id, sfz);
+	opened.set(key, bank);
+	return bank;
+}
+
+async function readSource(id: string, sfz?: Sfz): Promise<BasicSoundBank> {
 	if (!sfz) return bakeModulators(loadBank(await sourceFile(id)));
 	const first = sfz.maps[0].file;
 	const root = (await sourceFile(id, first)).slice(0, -first.length);
@@ -1156,7 +1167,8 @@ export async function build(recipe: Recipe): Promise<{
 				`program ${program} is ${direct.has(program) ? '' : 'not '}direct in the recipe, which the player's voicings.ts does not match`
 			);
 	}
-	const bank = await openSource(recipe.base);
+	// Not shared: the build turns it into its own.
+	const bank = await readSource(recipe.base);
 	const replaced = new Set(own.flatMap((part) => part.programs));
 	for (const part of recipe.melodic) {
 		if (!part.sound) continue;
