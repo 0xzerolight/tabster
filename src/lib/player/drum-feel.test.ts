@@ -64,11 +64,12 @@ describe('feelDrums', () => {
 		const velocities = () => hits(sixteenths, HAT).map((hat) => hat.velocity);
 		expect(velocities()).toEqual(velocities());
 
-		const piano = played(
+		// An organ: nothing else changes its notes' strength (realism.ts).
+		const organ = played(
 			midiOf(
-				'\\tempo 120\n\\track "Piano" { instrument 0 }\n\\staff { score }\n:8 C4 C4 C4 C4 C4 C4 C4 C4 |'
+				'\\tempo 120\n\\track "Organ" { instrument 16 }\n\\staff { score }\n:8 C4 C4 C4 C4 C4 C4 C4 C4 |'
 			)
 		);
-		expect(new Set(piano.map((note) => note.velocity)).size).toBe(1);
+		expect(new Set(organ.map((note) => note.velocity)).size).toBe(1);
 	});
 });

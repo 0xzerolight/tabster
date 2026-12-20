@@ -467,10 +467,105 @@ describe('rewriteMidi: strength', () => {
 		expect(at('fff').every((velocity) => velocity >= 104)).toBe(true);
 	});
 
-	it('leaves a drum kit’s and a piano’s notes to their own rules', () => {
-		const piano = played(
-			midiOf('\\tempo 120\n\\track "Piano" { instrument 0 }\n\\staff { score }\n:4 C4 C4 C4 C4 |')
+	it('strikes a piano’s keys no two alike either, and plays an organ’s all the same', () => {
+		const keys = (program: number) =>
+			played(
+				midiOf(
+					`\\tempo 120\n\\track "Keys" { instrument ${program} }\n\\staff { score }\n:8 C4 C4 C4 C4 C4 C4 C4 C4 |`
+				)
+			).map((note) => note.velocity);
+		const piano = keys(0);
+		expect(new Set(piano).size).toBeGreaterThan(3);
+		expect(piano[0]).toBeGreaterThan(Math.max(...piano.slice(1)));
+		expect(keys(0)).toEqual(piano);
+		expect(keys(16)).toEqual(Array(8).fill(95));
+	});
+});
+
+/** The notes of a one-track tab on a standard staff, as the synthesizer plays them. */
+const keyboard = (program: number, notes: string) =>
+	played(
+		midiOf(`\\tempo 120\n\\track "Keys" { instrument ${program} }\n\\staff { score }\n${notes}`)
+	);
+
+describe('rewriteMidi: hands on keys', () => {
+	it('strikes the keys of a chord a few milliseconds apart, never early, the same every time', () => {
+		const notes = keyboard(0, ':2 (C4 E4 G4 C5) (C4 E4 G4 C5) |');
+		const first = notes.filter((note) => note.tick < 2 * Q).map((note) => note.tick);
+		const second = notes.filter((note) => note.tick >= 2 * Q).map((note) => note.tick - 2 * Q);
+		// 8 ms at 120 quarters a minute: 15 ticks.
+		for (const tick of [...first, ...second]) {
+			expect(tick).toBeGreaterThanOrEqual(0);
+			expect(tick).toBeLessThanOrEqual(16);
+		}
+		expect(new Set(first).size).toBeGreaterThan(1);
+		expect(first).not.toEqual(second);
+		expect(keyboard(0, ':2 (C4 E4 G4 C5) (C4 E4 G4 C5) |').map((note) => note.tick)).toEqual(
+			notes.map((note) => note.tick)
 		);
-		expect(piano.map((note) => note.velocity)).toEqual([95, 95, 95, 95]);
+	});
+
+	it('leaves single notes, an organ’s chords and a bass’s where they are written', () => {
+		expect(keyboard(0, ':4 C4 E4 G4 C5 |').map((note) => note.tick)).toEqual([0, Q, 2 * Q, 3 * Q]);
+		expect(keyboard(16, ':2 (C4 E4 G4) (C4 E4 G4) |').map((note) => note.tick)).toEqual([
+			0,
+			0,
+			0,
+			2 * Q,
+			2 * Q,
+			2 * Q
+		]);
+		const bass = rewritten(33, ':2 (3.4 5.3) (3.4 5.3) |').map((note) => note.tick);
+		expect(bass).toEqual([0, 0, 2 * Q, 2 * Q]);
+	});
+
+	it('spreads the chords of a piano written on strings as a piano’s, not as a strum', () => {
+		const notes = rewritten(0, `:2 ${E_MAJOR} ${E_MAJOR} |`).filter((note) => note.tick < 2 * Q);
+		expect(notes.length).toBe(6);
+		expect(Math.max(...notes.map((note) => note.tick))).toBeLessThanOrEqual(16);
+		// A strum's strings are softer one by one; hands differ a little, in no order.
+		const byString = notes.map((note) => note.velocity);
+		expect(Math.max(...byString) - Math.min(...byString)).toBeLessThan(12);
+	});
+});
+
+describe('rewriteMidi: sustain pedal', () => {
+	const ends = (notes: string) => keyboard(0, notes).map((note) => note.end);
+
+	it('lets notes sound on to where the pedal is lifted', () => {
+		expect(ends(':4 C4{spd} E4 G4 C5{spu} | C4 E4 G4 C5 |')).toEqual([
+			3 * Q,
+			3 * Q,
+			3 * Q,
+			4 * Q,
+			5 * Q,
+			6 * Q,
+			7 * Q,
+			8 * Q
+		]);
+	});
+
+	it('ends a note where its key is struck again', () => {
+		expect(ends(':4 C4{spd} E4 C4 G4{spu} |')).toEqual([2 * Q, 3 * Q, 3 * Q, 4 * Q]);
+	});
+
+	it('does not catch a note that ends as the pedal goes down', () => {
+		expect(ends(':4 C4 E4{spd} G4 C5{spe} |')).toEqual([Q, 4 * Q, 4 * Q, 4 * Q]);
+	});
+
+	it('holds through the bars between down and up, and lifts where a repeat jumps back', () => {
+		expect(ends(':1 C4{spd} | E4 | G4{spe} | C5 |')).toEqual([12 * Q, 12 * Q, 12 * Q, 16 * Q]);
+		expect(ends('\\ro :2 C4 E4{spd} | \\rc 2 :1 G4 |')).toEqual([
+			2 * Q,
+			8 * Q,
+			8 * Q,
+			10 * Q,
+			16 * Q,
+			16 * Q
+		]);
+	});
+
+	it('leaves a track without a pedal alone', () => {
+		expect(ends(':4 C4 E4 G4 C5 |')).toEqual([Q, 2 * Q, 3 * Q, 4 * Q]);
 	});
 });

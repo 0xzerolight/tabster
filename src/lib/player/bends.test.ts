@@ -1,6 +1,14 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { BEND_CENTRE, GLIDE, SEMITONE, VIBRATO, VIBRATO_DELAY, VIBRATO_SPREAD } from './bends';
+import {
+	BEND_CENTRE,
+	GLIDE,
+	SEMITONE,
+	VIBRATO,
+	VIBRATO_AROUND,
+	VIBRATO_DELAY,
+	VIBRATO_SPREAD
+} from './bends';
 import { bendsOn, pitchesAt, Q, rewrittenMidi } from './testing';
 
 /** Ticks in a second at the tests' tempo, 120. */
@@ -120,6 +128,29 @@ describe('rewriteMidi: vibrato', () => {
 			expect(Math.max(...curve) - 62).toBeGreaterThanOrEqual(least);
 			expect(Math.max(...curve) - 62).toBeLessThanOrEqual(most);
 		}
+	});
+
+	it('shakes around the note of a voice, a bow and a wind, and less far than a string’s', () => {
+		const swing = (program: number) => {
+			const curve = pitchCurve(rewrittenMidi(program, ':1 7.3{v} |'), 0, 4 * Q - 8);
+			return [62 - Math.min(...curve), Math.max(...curve) - 62];
+		};
+		for (const [program, kind] of [
+			[40, VIBRATO_AROUND.bowed],
+			[52, VIBRATO_AROUND.voice],
+			[73, VIBRATO_AROUND.wind],
+			[80, VIBRATO_AROUND.other]
+		] as const) {
+			const [under, over] = swing(program);
+			const [least, most] = within(kind.slight.semitones / 2, VIBRATO_SPREAD.semitones);
+			expect(under).toBeGreaterThanOrEqual(least);
+			expect(over).toBeLessThanOrEqual(most);
+			expect(Math.abs(under - over)).toBeLessThanOrEqual(0.02);
+			expect(over).toBeLessThan(VIBRATO.slight.semitones * (1 - VIBRATO_SPREAD.semitones));
+		}
+		// A bass and a harp are strings a finger bends: up only.
+		expect(swing(33)[0]).toBe(0);
+		expect(swing(46)[0]).toBe(0);
 	});
 
 	it('starts once the note stands: after a moment, a third into a short note', () => {

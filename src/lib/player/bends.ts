@@ -17,7 +17,8 @@
 // the note, as pushing a string does, and starts a moment into the note, once
 // the note stands; it runs on through the notes tied to it; and no two notes
 // shake quite alike (each differs by where it stands in the tab, so a tab
-// sounds the same on every play).
+// sounds the same on every play). That is a fretted string's; a voice, a bow
+// and a wind instrument shake around the note, and less far (families.ts).
 //
 // A slide's glide is as long as a hand takes for its distance, at most:
 // alphaTab glides through half of a note that slides on to the next, however
@@ -35,6 +36,7 @@
 // Pure (no DOM): imports alphaTab's core module, as realism.ts does.
 
 import * as alphaTab from '@coderline/alphatab/core';
+import { familyOf, type Family } from './families';
 import { chance } from './performance';
 import type { Played } from './realism';
 
@@ -54,13 +56,53 @@ const WHEEL_SEMITONE = 8192 / 16;
 
 const { SlideInType, SlideOutType, VibratoType, NoteOrnament } = alphaTab.model;
 
-/** How fast and how far up each vibrato shakes, */
+/** How fast a vibrato shakes and how far, from its lowest pitch to its highest. */
+interface Shaking {
+	hertz: number;
+	semitones: number;
+}
+
+/** How fast and how far up each vibrato of a fretted string shakes: a finger can only bend it sharp, */
 export const VIBRATO = {
 	slight: { hertz: 5.2, semitones: 0.5 },
 	wide: { hertz: 5, semitones: 1 }
 } as const;
 /** and by what share of that one note's differs from another's, at most, either way. */
 export const VIBRATO_SPREAD = { hertz: 0.06, semitones: 0.15 } as const;
+
+/**
+ * The vibratos of what is not fretted go as far under the note as over it,
+ * and less far: a bow's finger rocks, a singer's and a wind player's breath
+ * swells. A voice's is the widest, a wind's the narrowest.
+ */
+export const VIBRATO_AROUND = {
+	bowed: { slight: { hertz: 5.6, semitones: 0.35 }, wide: { hertz: 5.8, semitones: 0.6 } },
+	voice: { slight: { hertz: 5.3, semitones: 0.5 }, wide: { hertz: 5.5, semitones: 0.9 } },
+	wind: { slight: { hertz: 5, semitones: 0.25 }, wide: { hertz: 5, semitones: 0.45 } },
+	other: { slight: { hertz: 5.2, semitones: 0.3 }, wide: { hertz: 5.2, semitones: 0.6 } }
+} as const;
+
+/** How a family's vibrato shakes, and whether around the note (or up from it). */
+export function vibratoOf(family: Family, wide: boolean): Shaking & { around: boolean } {
+	const pick = (kind: { slight: Shaking; wide: Shaking }) => (wide ? kind.wide : kind.slight);
+	switch (family) {
+		case 'guitar':
+		case 'bass':
+		case 'plucked':
+			return { ...pick(VIBRATO), around: false };
+		case 'bowed':
+		case 'ensemble':
+			return { ...pick(VIBRATO_AROUND.bowed), around: true };
+		case 'voice':
+			return { ...pick(VIBRATO_AROUND.voice), around: true };
+		case 'wind':
+		case 'brass':
+		case 'freeReed':
+			return { ...pick(VIBRATO_AROUND.wind), around: true };
+		default:
+			return { ...pick(VIBRATO_AROUND.other), around: true };
+	}
+}
 
 /** Seconds a note stands still before its vibrato starts; a short note's starts after a third of it. */
 export const VIBRATO_DELAY = 0.3;
@@ -208,8 +250,10 @@ export const VIBRATO_GROWS = 2;
 /** A vibrato as it goes on through the notes tied to it. */
 interface Shake {
 	hertz: number;
-	/** How far up it bends, as a bend's value. */
+	/** How far it bends from its lowest pitch to its highest, as a bend's value. */
 	depth: number;
+	/** Whether it goes as far under the note as over it; if not, only up. */
+	around: boolean;
 	/** The tick its cycles count from. */
 	from: number;
 	/** The tick up to which it is written, and the bends that end there. */
@@ -219,9 +263,9 @@ interface Shake {
 
 /**
  * A vibrato's bends from `from` to `to` around `base` (a bend value): still
- * until its first cycle starts, then rising from the base and falling back,
- * at a rate set in time, not ticks, a little further each time at first; back
- * on the base at the end.
+ * until its first cycle starts, then rising from the base and falling back
+ * (to it, or as far under it), at a rate set in time, not ticks, a little
+ * further each time at first; back on the base at the end.
  */
 function vibrato(
 	shake: Shake,
@@ -239,7 +283,9 @@ function vibrato(
 	for (let tick = Math.max(from, shake.from); tick < to; tick += step) {
 		const cycles = (shake.hertz * (tick - shake.from)) / ticksPerSecond;
 		const depth = shake.depth * Math.min(1, (1 + cycles) / VIBRATO_GROWS);
-		const rise = (depth * (1 - Math.cos(2 * Math.PI * cycles))) / 2;
+		const rise = shake.around
+			? (depth * Math.sin(2 * Math.PI * cycles)) / 2
+			: (depth * (1 - Math.cos(2 * Math.PI * cycles))) / 2;
 		bends.push({ tick: Math.round(tick), value: Math.round(base + rise) });
 	}
 	bends.push({ tick: to, value: base });
@@ -383,12 +429,16 @@ export function rewriteBends(
 						from = shake.until;
 						marks.shaken.delete(shake.last.pop()!);
 					} else {
-						const { hertz, semitones } = type === VibratoType.Wide ? VIBRATO.wide : VIBRATO.slight;
+						const { hertz, semitones, around } = vibratoOf(
+							familyOf(track.playbackInfo.program),
+							type === VibratoType.Wide
+						);
 						const off = (salt: number, share: number) =>
 							1 + (2 * chance(...seeds, salt) - 1) * share;
 						shake = {
 							hertz: hertz * off(3, VIBRATO_SPREAD.hertz),
 							depth: semitones * SEMITONE * off(4, VIBRATO_SPREAD.semitones),
+							around,
 							from: Math.max(from, stands),
 							until: from,
 							last: []

@@ -13,10 +13,13 @@
 //   play a sound without the pick's attack, another of those banks;
 // - a note the SoundFont holds several takes of plays the one performance.ts
 //   picks, in the same way: each take is a bank;
-// - a chord's strings start one after the other, as a pick crosses them, and
-//   every note is struck a little harder or softer than the last
-//   (performance.ts): only ever later than written, so that a note still
-//   sounds when playback starts or loops at its beat;
+// - a chord's strings start one after the other, as a pick crosses them, the
+//   keys of a chord on a piano a few milliseconds apart, and every note is
+//   struck a little harder or softer than the last (performance.ts): only
+//   ever later than written, so that a note still sounds when playback starts
+//   or loops at its beat;
+// - notes sound on while the sustain pedal is down, to where it is lifted:
+//   alphaTab draws the pedal and plays nothing for it;
 // - drum hits get a drummer's accents (drum-feel.ts);
 // - notes on clean and acoustic guitars ring until their string plays again,
 //   a rest, or the end of the bar, as a real guitar's do; a note held on by
@@ -39,6 +42,7 @@ import { AGE_CONTROLLER, HAMMER_ON, LEGATO_AGE, PULL_OFF } from './banks';
 import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
 import { feelDrums } from './drum-feel';
 import { BUS_CONTROLLER } from './effects/voicings';
+import { familyOf, touchOf, touchSensitive } from './families';
 import { Performer, type Chord } from './performance';
 
 type Beat = alphaTab.model.Beat;
@@ -147,6 +151,11 @@ export function rewriteMidi(
 		return sum + ((to - at) / QUARTER) * (60 / tempoAt(at));
 	};
 	const performers = new Map(score.tracks.map((track) => [track, new Performer(track.index)]));
+	const pedals = new Map<Track, Span[]>();
+	for (const track of owners.values()) {
+		const spans = pedalSpans(track, lookup.masterBars);
+		if (spans.length > 0) pedals.set(track, spans);
+	}
 	const context: Context = {
 		tickShift: midi.tickShift,
 		owners,
@@ -154,7 +163,8 @@ export function rewriteMidi(
 		sounds,
 		tempoAt,
 		seconds,
-		performers
+		performers,
+		pedals
 	};
 	midi.tracks.forEach((track, index) => {
 		for (const event of track.events) {
@@ -199,10 +209,50 @@ interface Context {
 	tempoAt: TempoAt;
 	seconds: (from: number, to: number) => number;
 	performers: Map<Track, Performer>;
+	/** The spans each track's sustain pedal is down for, of the tracks that have one. */
+	pedals: Map<Track, Span[]>;
+}
+
+/** From one tick of the score to another, as the bars play. */
+type Span = readonly [from: number, to: number];
+
+/**
+ * The spans a track's sustain pedal is down for, in the order its bars play.
+ * A jump (a repeat, a coda) lifts it, unless the bar it lands in holds it on.
+ */
+function pedalSpans(track: Track, bars: readonly BarLookup[]): Span[] {
+	const spans: [number, number][] = [];
+	const add = (from: number, to: number) => {
+		const last = spans[spans.length - 1];
+		if (last && last[1] === from) last[1] = to;
+		else if (to > from) spans.push([from, to]);
+	};
+	for (const staff of track.staves) {
+		if (!staff.bars.some((bar) => bar.sustainPedals.length > 0)) continue;
+		let down: number | null = null;
+		let last: BarLookup | null = null;
+		for (const bar of bars) {
+			if (down !== null && last && bar.masterBar.index !== last.masterBar.index + 1) {
+				add(down, bar.start);
+				down = null;
+			}
+			for (const marker of staff.bars[bar.masterBar.index]?.sustainPedals ?? []) {
+				const tick = bar.start + Math.round(marker.ratioPosition * (bar.end - bar.start));
+				if (marker.pedalType !== alphaTab.model.SustainPedalMarkerType.Up) down ??= tick;
+				else if (down !== null) {
+					add(down, tick);
+					down = null;
+				}
+			}
+			last = bar;
+		}
+		if (down !== null && last) add(down, last.end);
+	}
+	return spans;
 }
 
 function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEvent[] {
-	const { tickShift, owners, lookup, sounds, tempoAt, seconds, performers } = context;
+	const { tickShift, owners, lookup, sounds, tempoAt, seconds, performers, pedals } = context;
 	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
 	for (const event of events) {
 		if (!(event instanceof alphaTab.midi.NoteOnEvent) || event.noteVelocity === 0) continue;
@@ -224,6 +274,8 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 		if (event instanceof alphaTab.midi.ProgramChangeEvent) {
 			programs.set(event.channel, event.program);
 		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
+			const pedal = pedals.get(owners.get(event.channel)!);
+			if (pedal) sustain(events, index, pedal, tickShift, moved);
 			const played = traced.get(event);
 			if (!played) return;
 			const program = programs.get(event.channel) ?? 0;
@@ -258,15 +310,24 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 				const bank = takes?.[take] ?? takes?.[0] ?? 0;
 				if (bank !== 0) switches.set(index, { bank, program, age });
 			}
-			if (!note.isStringed) return;
 			// The hand: last, so that everything above saw the note where it is written.
+			const family = familyOf(program);
+			const touch = touchOf(family);
 			const tick = event.tick - tickShift;
-			const chord = picked
-				? chordOf(played, tick, program, (ticks) => seconds(event.tick, event.tick + ticks))
-				: null;
-			const stroke = chord ? performer.strum(chord, note.string) : { delay: 0, gain: 0 };
+			/** What tells the note from the others of its beat: its string, or its key. */
+			const place = note.isStringed ? note.string : -event.noteKey;
+			const chord =
+				picked && touch === 'strummed' && note.isStringed
+					? chordOf(played, tick, (ticks) => seconds(event.tick, event.tick + ticks))
+					: null;
+			let stroke = { delay: 0, gain: 0 };
+			if (chord) stroke = performer.strum(chord, note.string);
+			else if (picked && touch === 'struck' && struckTogether(beat)) {
+				stroke.delay = performer.spread(place, tick);
+			}
+			if (!touchSensitive(family)) return;
 			const gain =
-				stroke.gain + performer.strength(note.string, tick, beat.playbackStart === 0, !!chord?.up);
+				stroke.gain + performer.strength(place, tick, beat.playbackStart === 0, !!chord?.up);
 			if (age === null) {
 				event.noteVelocity = struck(event.noteVelocity, gain, mine?.layers);
 			} else {
@@ -393,8 +454,13 @@ function strummed(beat: Beat): boolean {
 	);
 }
 
-/** Programs whose chords are plucked together, not strummed: the basses. */
-const PLUCKED = (program: number) => program >= 32 && program <= 39;
+/** Whether a beat is a chord hands strike as written: several keys at once, no stroke or roll written out for them. */
+const struckTogether = (beat: Beat) =>
+	beat.graceType === alphaTab.model.GraceType.None &&
+	beat.brushType === alphaTab.model.BrushType.None &&
+	!beat.isTremolo &&
+	beat.notes.filter((note) => !note.isTieDestination).length >= 2;
+
 /** The strings from which a chord is one of a strumming hand's, when the chords beside it are too. */
 const STRUMMING = 3;
 /** The ticks between chords up to which the hand comes back up on every other one: eighths. Slower chords are all struck down. */
@@ -409,10 +475,9 @@ const SWUNG = QUARTER / 2;
 function chordOf(
 	{ beat }: Played,
 	tick: number,
-	program: number,
 	secondsOf: (ticks: number) => number
 ): Chord | null {
-	if (PLUCKED(program) || !strummed(beat)) return null;
+	if (!strummed(beat)) return null;
 	const struckStrings = strings(beat).map((note) => note.string);
 	const run = (other: Beat | null) =>
 		other && other.voice === beat.voice && strummed(other) && strings(other).length >= STRUMMING;
@@ -505,6 +570,46 @@ function noteOff(events: readonly MidiEvent[], index: number): alphaTab.midi.Not
 		if (event instanceof alphaTab.midi.NoteOffEvent || event.noteVelocity === 0) return event;
 	}
 	return null;
+}
+
+/**
+ * Lets the note the note-on at `index` starts sound on while the sustain
+ * pedal holds it: if it ends within one of the pedal's `spans` (the score's
+ * ticks), it ends where the pedal is lifted, or where its key is struck again.
+ */
+function sustain(
+	events: readonly MidiEvent[],
+	index: number,
+	spans: readonly Span[],
+	tickShift: number,
+	moved: Set<MidiEvent>
+) {
+	const on = events[index] as alphaTab.midi.NoteOnEvent;
+	let off: alphaTab.midi.NoteEvent | null = null;
+	let end = Infinity;
+	for (let i = index + 1; i < events.length; i++) {
+		const event = events[i];
+		// Events stand in the order alphaTab wrote them: one moved later is no sign that the rest are.
+		if (off && !moved.has(event) && event.tick > end) break;
+		if (!(event instanceof alphaTab.midi.NoteEvent)) continue;
+		if (event.channel !== on.channel || event.noteKey !== on.noteKey) continue;
+		const isOff = event instanceof alphaTab.midi.NoteOffEvent || event.noteVelocity === 0;
+		if (off) {
+			if (!isOff) end = Math.min(end, event.tick);
+			break;
+		}
+		if (!isOff) return;
+		const tick = event.tick - tickShift;
+		// One that ends as the pedal goes down is not caught by it.
+		const span = spans.find(([from, to]) => from < tick && tick < to);
+		if (!span) return;
+		off = event;
+		end = span[1] + tickShift;
+	}
+	if (off && end > off.tick) {
+		off.tick = end;
+		moved.add(off);
+	}
 }
 
 /**

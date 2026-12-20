@@ -118,3 +118,15 @@ describe('Performer: strength', () => {
 		expect(performer.strength(3, 240, false, true)).toBeCloseTo(plain[1] - 1.5, 6);
 	});
 });
+
+describe('Performer: hands', () => {
+	const performer = new Performer(0);
+	const delays = Array.from({ length: 500 }, (_, i) => performer.spread(-60 - (i % 24), i * 240));
+
+	it('strikes a key up to 8 ms after its chord’s moment, never before, the same every time', () => {
+		expect(Math.min(...delays)).toBeGreaterThanOrEqual(0);
+		expect(Math.max(...delays)).toBeLessThanOrEqual(0.008);
+		expect(Math.max(...delays) - Math.min(...delays)).toBeGreaterThan(0.006);
+		expect(new Performer(0).spread(-61, 240)).toBe(delays[1]);
+	});
+});

@@ -85,9 +85,10 @@ alphaTab is given no SoundFont of its own to load. `player/sound-files.ts` works
 
 Before playback, the MIDI alphaTab generates is rewritten (`api.midiLoad`) so that it sounds played rather than sequenced, the same way every time:
 
-- `bends.ts` joins slides and ties into single notes and plays vibrato at a guitarist's rate.
-- `realism.ts` picks a sample bank for each note: plain, palm mute, dead note, harmonic, or legato (hammer-ons, pull-offs, taps), plus the take, from `banks.ts`. It also lets the acoustic and clean guitars ring until the next note on the same string.
-- `performance.ts` varies takes, strums chords slightly late and sets each note's strength; `drum-feel.ts` accents and varies the drums. All of it is seeded by track, string and position.
+- `families.ts` names the kind of instrument each General MIDI program is; the three below and the effects follow it.
+- `bends.ts` joins slides and ties into single notes and plays vibrato at a guitarist's rate, or around the note for a voice, a bow or a wind instrument.
+- `realism.ts` picks a sample bank for each note: plain, palm mute, dead note, harmonic, or legato (hammer-ons, pull-offs, taps), plus the take, from `banks.ts`. It also lets the acoustic and clean guitars ring until the next note on the same string, and notes under a sustain pedal until the pedal is lifted.
+- `performance.ts` varies takes, strums a guitar's chords slightly late, strikes a keyboard's a few milliseconds apart and sets each note's strength; `drum-feel.ts` accents and varies the drums. All of it is seeded by track, string and position.
 
 alphaTab's synthesizer runs in its own worker. `player/effects/hook.ts` patches it there (installed by a plugin in `vite.config.ts`): each track gets its own bus, electric guitars go through an amp model (`amp.ts`, `voicings.ts`), then a shared room (`reverb.ts`) and a limiter (`limiter.ts`). WAV and MP3 exports run the same chain.
 

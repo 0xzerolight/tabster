@@ -6,7 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **The sustain pedal plays.** Notes of a track with pedal marks ring on while the pedal is down, to where it is lifted or their key is struck again.
+
 ### Changed
+
+- **Keyboards are played by hands.** The keys of a piano chord land a few milliseconds apart (never early), and every note of an instrument that answers to touch is a little harder or softer than the last, the first of a bar the hardest; an organ's stay even. The same on every play.
+- **Vibrato fits the instrument.** A voice, bowed strings, brass and winds shake around the note and less far than a guitar string, which still only bends up.
 
 - **Smoother bends, slides and whammy bar dives.** Pitch moves in steps too small to hear instead of sixths of a semitone, a bend arrives on its note with a rounded corner, and a slide on a long note holds the note, then glides as fast as a hand does.
 - **Vibrato like a guitarist's.** It starts a moment into the note, carries on through tied notes without starting again, and differs a little from note to note; the same on every play.

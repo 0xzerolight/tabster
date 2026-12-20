@@ -19,6 +19,10 @@
 // leaned on, an upstroke is lighter, and each note differs a little from the
 // last.
 //
+// Hands: the fingers of a chord on a keyboard (or a harp) do not land in the
+// same instant. Each key sounds a few milliseconds after the chord's moment,
+// never before it.
+//
 // Pure (no DOM, no alphaTab).
 
 import { SPEED_LIMITS } from './state';
@@ -73,6 +77,8 @@ const NEXT_STRING = -0.4;
 const DOWNBEAT = 1;
 const UPSTROKE = -1.5;
 const SPREAD = 0.7;
+/** Seconds from the first key of a chord struck by hand to its last, at most. */
+const HANDS = 0.008;
 
 /** The choices made for one track's notes, in the order they play. */
 export class Performer {
@@ -117,6 +123,14 @@ export class Performer {
 				? Math.min(SLOWEST, SWING_SHARE * 2 * chord.spacing) / (STRINGS - 1)
 				: STRUCK.min + chance(this.#track, chord.tick, 1) * (STRUCK.max - STRUCK.min);
 		return { delay: place * gap, gain: place * NEXT_STRING };
+	}
+
+	/**
+	 * When a key of a chord struck by hand sounds, in seconds after the chord's
+	 * moment.
+	 */
+	spread(key: number, tick: number): number {
+		return chance(this.#track, key, tick, 5) * HANDS;
 	}
 
 	/** Decibels a note is struck harder than written. */
