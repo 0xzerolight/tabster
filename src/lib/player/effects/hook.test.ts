@@ -1,7 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { SOUND_FILES } from '../sound-files';
+import { SOUND_FILES, soundFilesFor } from '../sound-files';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../sound-set';
 import { songExporter, songMidi, type SongExporter } from '../synth-export';
 import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
@@ -71,6 +71,33 @@ function rendered(exporter: SongExporter): Float32Array {
 		chunks.push(chunk.samples);
 	}
 	return join(chunks);
+}
+
+/**
+ * alphaTab's player synthesizer, and what it plays from where it is to the
+ * end: a request for each buffer the output has room for, as the player's
+ * worker makes them.
+ */
+function livePlayer() {
+	const chunks: Float32Array[] = [];
+	let ready = () => {};
+	let request = () => {};
+	const none = { on: () => () => {}, off: () => {} };
+	const output = {
+		...silentOutput(SAMPLE_RATE),
+		ready: { ...none, on: (handler: () => void) => ((ready = handler), () => {}) },
+		sampleRequest: { ...none, on: (handler: () => void) => ((request = handler), () => {}) },
+		addSamples: (samples: Float32Array) => chunks.push(samples)
+	} as unknown as alphaTab.synth.ISynthOutput;
+	const synth = new alphaTab.synth.AlphaSynth(output, 500);
+	ready();
+	const played = () => {
+		expect(synth.play()).toBe(true);
+		do request();
+		while (chunks[chunks.length - 1].length > 0);
+		return join(chunks);
+	};
+	return { synth, played };
 }
 
 const peak = (audio: Float32Array) =>
@@ -152,26 +179,11 @@ describe('the synthesizer’s effects', () => {
 	it('sound the same in the player’s synthesizer as in an export', () => {
 		const { score, settings } = song(DUO);
 		const { midi } = songMidi(score, settings, SOUNDS);
-		const chunks: Float32Array[] = [];
-		let ready = () => {};
-		let request = () => {};
-		const none = { on: () => () => {}, off: () => {} };
-		const output = {
-			...silentOutput(SAMPLE_RATE),
-			ready: { ...none, on: (handler: () => void) => ((ready = handler), () => {}) },
-			sampleRequest: { ...none, on: (handler: () => void) => ((request = handler), () => {}) },
-			addSamples: (samples: Float32Array) => chunks.push(samples)
-		} as unknown as alphaTab.synth.ISynthOutput;
-		const synth = new alphaTab.synth.AlphaSynth(output, 500);
-		ready();
+		const { synth, played } = livePlayer();
 		synth.loadSoundFont(soundFont, false);
 		synth.loadMidiFile(midi);
-		expect(synth.play()).toBe(true);
-		// As the player's worker does: a request for each buffer the output has room for.
-		do request();
-		while (chunks[chunks.length - 1].length > 0);
 
-		const live = join(chunks);
+		const live = played();
 		const exported = rendered(exporterOf(DUO));
 		expect(live.length).toBeGreaterThan(SAMPLE_RATE);
 		expect(peak(live)).toBeGreaterThan(0.05);
@@ -516,5 +528,61 @@ describe('the instruments beyond guitars', () => {
 			expect(peak(first)).toBeGreaterThan(0.01);
 			expect(passage()).toEqual(first);
 		}
+	});
+
+	it('start anew when alphaTab goes back to the start too, where it makes no silent pass', () => {
+		for (const program of [4, 48]) {
+			const { synthesizer } = exporter(keys(program, ':1 r |')) as unknown as {
+				synthesizer: {
+					_voices: { playingPreset: number }[];
+					resetSoft(): void;
+					channelSetPresetNumber(channel: number, program: number): boolean;
+					channelNoteOn(channel: number, key: number, velocity: number): void;
+					channelNoteOff(channel: number, key: number): void;
+					synthesize(buffer: Float32Array, offset: number, frames: number): unknown;
+				};
+			};
+			const play = (blocks: number) => {
+				const audio = new Float32Array(2 * 64 * blocks);
+				for (let at = 0; at < audio.length; at += 128) synthesizer.synthesize(audio, at, 64);
+				return audio;
+			};
+			const passage = () => {
+				// What alphaTab does to go back: every voice ended, every channel as new.
+				synthesizer.resetSoft();
+				synthesizer.channelSetPresetNumber(0, program);
+				synthesizer.channelNoteOn(0, 60, 0.75);
+				return play(300);
+			};
+			const first = passage();
+			expect(peak(first)).toBeGreaterThan(0.01);
+			// The note dies away; its room and its sweep are where it left them.
+			synthesizer.channelNoteOff(0, 60);
+			for (let i = 0; synthesizer._voices.some((voice) => voice.playingPreset !== -1); i++) {
+				expect(i).toBeLessThan(100);
+				play(100);
+			}
+			// But for what a voice alphaTab uses again keeps of its filter.
+			expect(farthest(passage(), first)).toBeLessThan(1e-6);
+		}
+	});
+
+	it('play an instrument whose sounds the synthesizer got after it was told the program', () => {
+		const { score, settings } = song(keys(0, ':1 (C4 E4 G4) | (C4 E4 G4) | (C4 E4 G4) |'));
+		const { midi } = songMidi(score, settings, SOUNDS);
+		const { synth, played } = livePlayer();
+		synth.loadMidiFile(midi);
+		// Bars to play (a remembered loop) take the synthesizer to the first of
+		// them, past the song's program changes, while its sounds are on their way.
+		const range = new alphaTab.synth.PlaybackRange();
+		range.startTick = 3840;
+		range.endTick = 2 * 3840;
+		synth.playbackRange = range;
+		const files = soundFilesFor(new Set([0]), new Set());
+		expect(files.length).toBe(2);
+		for (const [index, file] of files.entries()) {
+			synth.loadSoundFont(everySound[SOUND_FILES.indexOf(file)], index > 0);
+		}
+		expect(peak(played())).toBeGreaterThan(0.05);
 	});
 });

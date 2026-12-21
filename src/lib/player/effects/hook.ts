@@ -103,6 +103,10 @@ interface Synth {
 	channelMidiControl: (this: Synth, channel: number, controller: number, value: number) => void;
 	noteOn: (this: Synth, preset: number, key: number, velocity: number) => void;
 	loadPresets: (this: Synth, ...args: unknown[]) => void;
+	/** A program change: `kit` for the drum channel. */
+	channelSetPresetNumber: (this: Synth, channel: number, program: number, kit?: boolean) => boolean;
+	/** Going back in the song: every voice ended, every channel as new. */
+	resetSoft: (this: Synth) => void;
 }
 
 /** alphaTab's bank for drum kits. */
@@ -363,13 +367,17 @@ export function effectsOf(synthesizer: unknown): Effects {
 }
 
 const PATCHED = new WeakSet<object>();
+/** The program each channel of a synthesizer was last told to play, and whether as a drum kit. */
+const PROGRAMS = new WeakMap<object, Map<number, { program: number; kit: boolean }>>();
 
 function patchSynth(proto: Synth): void {
 	for (const method of [
 		'_fillWorkingBuffer',
 		'channelMidiControl',
 		'noteOn',
-		'loadPresets'
+		'loadPresets',
+		'channelSetPresetNumber',
+		'resetSoft'
 	] as const) {
 		if (typeof proto[method] !== 'function') {
 			throw new Error(`alphaTab's synthesizer has no ${method}: Tabster's effects need updating.`);
@@ -403,15 +411,36 @@ function patchSynth(proto: Synth): void {
 		} else control.call(this, channel, controller, value);
 	};
 
-	// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
+	// Going back to the very start makes no silent pass: alphaTab only ends
+	// the voices there.
+	const resetSoft = proto.resetSoft;
+	proto.resetSoft = function (this: Synth) {
+		resetSoft.call(this);
+		effectsOf(this).clear();
+	};
+
+	const setProgram = proto.channelSetPresetNumber;
+	proto.channelSetPresetNumber = function (this: Synth, channel, program, kit = false) {
+		const told = PROGRAMS.get(this) ?? new Map<number, { program: number; kit: boolean }>();
+		PROGRAMS.set(this, told.set(channel, { program, kit }));
+		return setProgram.call(this, channel, program, kit);
+	};
+
 	const loadPresets = proto.loadPresets;
 	proto.loadPresets = function (this: Synth, ...args) {
 		loadPresets.apply(this, args);
+		// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
 		for (const preset of this.presets ?? []) {
 			if (preset.bank < BANKS.legato || preset.bank >= BANKS.legato + MAX_TAKES) continue;
 			for (const region of preset.regions ?? []) {
 				region.offset = Math.min(Math.round(LEGATO_SKIP * region.sampleRate), region.end);
 			}
+		}
+		// alphaTab finds a channel's sound when the channel is told its program,
+		// and not again: one told before the file that holds its sound was loaded
+		// (a seek while the sounds are on their way) would stay silent.
+		for (const [channel, { program, kit }] of PROGRAMS.get(this) ?? []) {
+			setProgram.call(this, channel, program, kit);
 		}
 	};
 
