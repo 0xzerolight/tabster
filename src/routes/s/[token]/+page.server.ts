@@ -14,11 +14,14 @@ export const load: PageServerLoad = ({ params }) => {
 	const library = getLibrary();
 	const tab = sharedTab(library, params.token);
 	if (!tab) error(404, 'Not found');
+	const saved = getTabState(library, tab.id);
 	return {
 		tab,
 		audio: listAudio(library, tab.id),
-		// What the owner told each track to sound like: part of how the tab plays.
-		sounds: getTabState(library, tab.id)?.sounds,
+		// What the owner told each track to sound like, and the tracks that is
+		// said of: part of how the tab plays.
+		sounds: saved?.sounds,
+		tracks: saved?.tracks,
 		token: params.token,
 		extension: FORMATS[tab.revision.format].extension
 	};

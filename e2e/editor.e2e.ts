@@ -491,6 +491,66 @@ test('adds a track, changes its settings and instrument, deletes tracks, and und
 	expect(score.tracks.map((track) => track.name)).toEqual(['Lead Guitar', 'Bass']);
 });
 
+test('a track keeps its mixer channel and its sound while a draft has other tracks than the revision', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	// The bass muted, the drums on the brush kit.
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	await mixer.getByRole('button', { name: 'Mute Bass' }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: /Track:/ }).click();
+	await page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('combobox', { name: 'Sound of Drums' })
+		.selectOption({ label: 'Brush kit' });
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own brush');
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+
+	// The draft loses its first track.
+	await enterEditor(page);
+	await editorBar(page).getByRole('button', { name: 'Track', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'Track' })
+		.getByRole('button', { name: 'Delete track' })
+		.click();
+	await redraw(page, () =>
+		page
+			.getByRole('dialog', { name: 'Delete track?' })
+			.getByRole('button', { name: 'Delete track' })
+			.click()
+	);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own brush');
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	const asLeft = async () => {
+		await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own brush');
+		await page.getByRole('button', { name: 'Mixer' }).click();
+		await expect(mixer.getByRole('button', { name: 'Mute Lead Guitar' })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
+		await expect(mixer.getByRole('button', { name: 'Mute Bass' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await page.keyboard.press('Escape');
+	};
+	// Outside the editor the revision's three tracks are back, each as it was left.
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await asLeft();
+	await open(page, id);
+	await asLeft();
+	// And in the editor again, the draft's two.
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own brush');
+});
+
 test('copies, cuts and pastes bars with the keys', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

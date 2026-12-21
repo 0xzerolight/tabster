@@ -6,6 +6,8 @@ import {
 	PREFERENCE_RULES,
 	readState,
 	TAB_STATE_RULES,
+	trackKey,
+	trackPlaces,
 	validatePatch,
 	wantedSource
 } from './state';
@@ -108,6 +110,17 @@ describe('validatePatch', () => {
 		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { mixer, loop }).loop).toEqual(loop);
 	});
 
+	it('takes the tracks the sounds and the mixer are for', () => {
+		const tracks = [trackKey('Lead Guitar', 30), trackKey(' Drums ', 'kit')];
+		expect(tracks).toEqual(['30:Lead Guitar', 'kit:Drums']);
+		expect(validatePatch(TAB_STATE_RULES, { tracks })).toEqual({ patch: { tracks } });
+		for (const wrong of [[1], ['x'.repeat(121)], 'kit:Drums']) {
+			expect(validatePatch(TAB_STATE_RULES, { tracks: wrong })).toHaveProperty('error');
+		}
+		expect(trackKey('x'.repeat(200), 0)).toHaveLength(120);
+		expect(DEFAULT_TAB_STATE).not.toHaveProperty('tracks');
+	});
+
 	it('no longer takes a paper: the theme is the app’s (#lib/appearance.ts)', () => {
 		expect(validatePatch(PREFERENCE_RULES, { paper: 'dark' })).toHaveProperty('error');
 		// A document saved while there was one still reads.
@@ -156,12 +169,12 @@ describe('validatePatch', () => {
 	it('refuses unknown fields, empty patches and non-objects', () => {
 		expect(validatePatch(TAB_STATE_RULES, { tempo: 90 })).toEqual({
 			error:
-				'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, sounds, mixer, loop, looping, chordsCapo.'
+				'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, tracks, sounds, mixer, loop, looping, chordsCapo.'
 		});
 		expect(validatePatch(TAB_STATE_RULES, { toString: 1 })).toHaveProperty('error');
 		expect(validatePatch(TAB_STATE_RULES, {})).toEqual({
 			error:
-				'Nothing to change: send any of track, speed, pitch, notation, source, sounds, mixer, loop, looping, chordsCapo.'
+				'Nothing to change: send any of track, speed, pitch, notation, source, tracks, sounds, mixer, loop, looping, chordsCapo.'
 		});
 		for (const body of [null, [], 'speed', 3]) {
 			expect(validatePatch(TAB_STATE_RULES, body)).toEqual({
@@ -220,5 +233,23 @@ describe('clampWhole', () => {
 		expect(clampWhole(62.4, { min: 25, max: 200 })).toBe(62);
 		expect(clampWhole(10, { min: 25, max: 200 })).toBe(25);
 		expect(clampWhole(500, { min: 25, max: 200 })).toBe(200);
+	});
+});
+
+describe('trackPlaces', () => {
+	const [guitar, bass, drums] = ['30:Guitar', '33:Bass', 'kit:Drums'];
+
+	it('finds each track where it was, when the tracks are the same', () => {
+		expect(trackPlaces([guitar, bass, drums], [guitar, bass, drums])).toEqual([0, 1, 2]);
+	});
+
+	it('finds a draft’s tracks among its revision’s, and the revision’s among the draft’s', () => {
+		expect(trackPlaces([guitar, bass, drums], [bass, drums])).toEqual([1, 2]);
+		expect(trackPlaces([bass, drums], [guitar, bass, drums])).toEqual([-1, 0, 1]);
+		expect(trackPlaces([guitar, bass], [bass, '24:Rhythm', guitar])).toEqual([1, -1, 0]);
+	});
+
+	it('gives tracks of one name and instrument their entries in order, each once', () => {
+		expect(trackPlaces([guitar, bass, guitar], [guitar, guitar, guitar])).toEqual([0, 2, -1]);
 	});
 });

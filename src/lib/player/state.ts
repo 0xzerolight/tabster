@@ -36,6 +36,8 @@ export const ZOOM_LIMITS = { min: 50, max: 200 } as const;
 export const VOLUME_LIMITS = { min: 0, max: 100 } as const;
 /** No real tab has this many tracks; it only bounds what the server stores. */
 export const MAX_TRACK_INDEX = 999;
+/** The longest a track's key (`trackKey`) is. */
+export const MAX_TRACK_KEY = 120;
 /** Nor this many bars. */
 export const MAX_BAR_INDEX = 99_999;
 /** The frets the chords view's capo can sit on; 0 is no capo. */
@@ -64,9 +66,16 @@ export interface TabState {
 	 * file carries then plays, the synthesizer for any other file.
 	 */
 	source?: SourceKey;
-	/** Each track's sound, by its index: absent until one is chosen, and `auto` for a track past its end. */
+	/**
+	 * The tracks `sounds` and `mixer` are for, each as `trackKey` names it. A
+	 * tab's draft and its revision need not have the same tracks: a score finds
+	 * its tracks' entries by these (`trackPlaces`). Absent in a state saved
+	 * before they were kept, whose lists go by the track's index.
+	 */
+	tracks?: string[];
+	/** Each of those tracks' sound: absent until one is chosen, and `auto` for a track past its end. */
 	sounds?: SoundChoice[];
-	/** Each track's mixer channel, by its index: absent until one is changed. */
+	/** Each of those tracks' mixer channel: absent until one is changed. */
 	mixer?: TrackMix[];
 	/** The bars playback is limited to; null or absent for the whole song. */
 	loop?: BarRange | null;
@@ -153,6 +162,29 @@ const trackMix: Rule = {
 	describe: `{ volume, mute, solo }, the volume ${volume.describe}`
 };
 
+const key: Rule = {
+	check: (value) => typeof value === 'string' && value.length <= MAX_TRACK_KEY,
+	describe: `a text of at most ${MAX_TRACK_KEY} characters`
+};
+
+/** What a track's remembered settings find it by: its name and its instrument (a program, or a drum kit). */
+export const trackKey = (name: string, program: number | 'kit'): string =>
+	`${program}:${name.trim()}`.slice(0, MAX_TRACK_KEY);
+
+/**
+ * Where each of a score's tracks is in the lists remembered for the tracks
+ * `saved`: the first of its name and instrument that no track before it took,
+ * -1 when there is none.
+ */
+export function trackPlaces(saved: readonly string[], tracks: readonly string[]): number[] {
+	const taken = new Set<number>();
+	return tracks.map((track) => {
+		const place = saved.findIndex((other, index) => other === track && !taken.has(index));
+		if (place >= 0) taken.add(place);
+		return place;
+	});
+}
+
 const bar = whole(0, MAX_BAR_INDEX);
 
 const bars: Rule = {
@@ -192,6 +224,7 @@ export const TAB_STATE_RULES: Rules<TabState> = {
 	pitch: whole(PITCH_LIMITS.min, PITCH_LIMITS.max),
 	notation: oneOf(NOTATIONS),
 	source: sourceKey,
+	tracks: listOf(key, MAX_TRACK_INDEX + 1),
 	sounds: listOf(oneOf(SOUND_CHOICES), MAX_TRACK_INDEX + 1),
 	mixer: listOf(trackMix, MAX_TRACK_INDEX + 1),
 	loop: bars,

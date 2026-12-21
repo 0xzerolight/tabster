@@ -61,6 +61,8 @@ import {
 	DEFAULT_TAB_STATE,
 	PITCH_LIMITS,
 	SPEED_LIMITS,
+	trackKey,
+	trackPlaces,
 	VOLUME_LIMITS,
 	wantedSource,
 	ZOOM_LIMITS,
@@ -192,6 +194,10 @@ export interface PlayerOptions {
 const isPercussion = (track: alphaTab.model.Track) =>
 	track.staves.some((staff) => staff.isPercussion);
 
+/** What a track's remembered settings find it by (state.ts). */
+const keyOf = (track: alphaTab.model.Track) =>
+	trackKey(track.name, isPercussion(track) ? 'kit' : track.playbackInfo.program);
+
 /** A fretted track's open strings from the lowest (alphaTab lists them from the highest). */
 function trackTuning(track: alphaTab.model.Track): number[] {
 	const staff = track.staves[0];
@@ -277,6 +283,11 @@ export class TabPlayer {
 	#trackLookup = trackLookup(0);
 	/** The tracks `mixer` was last read for, in its order. */
 	#mixed: alphaTab.model.Track[] = [];
+	/**
+	 * The tracks `mixer` and the state's `sounds` are for, as `keyOf` names
+	 * them: null for lists saved before these were kept, which go by index.
+	 */
+	#listed: string[] | null = null;
 	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
 	#audio: AudioSource[] = [];
 	/** The audio bytes the loaded file carries (Guitar Pro 8), if any. */
@@ -322,6 +333,7 @@ export class TabPlayer {
 		this.preferences = { ...options.preferences };
 		// What the tab was left with: its mixer, its bars to play and whether they repeat.
 		this.mixer = (this.state.mixer ?? []).map((mix) => ({ ...mix }));
+		this.#listed = this.state.tracks ?? null;
 		this.selection = this.state.loop ? { ...this.state.loop } : null;
 		this.looping = this.state.looping ?? false;
 		this.#audio = options.audio;
@@ -499,9 +511,8 @@ export class TabPlayer {
 	setTrackSound(index: number, choice: SoundChoice): void {
 		const track = this.tracks[index];
 		if (!track || track.choice === choice) return;
-		const sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
-		this.state.sounds = sounds;
-		this.#options.saveState({ sounds });
+		this.state.sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
+		this.#saveTracks();
 		if (this.score) this.#readScore(this.score);
 		this.api.loadMidiForScore();
 	}
@@ -714,9 +725,21 @@ export class TabPlayer {
 	}
 
 	#saveMixer(): void {
-		const mixer = this.mixer.map((mix) => ({ ...mix }));
-		this.state.mixer = mixer;
-		this.#options.saveState({ mixer });
+		this.state.mixer ??= [];
+		this.#saveTracks();
+	}
+
+	/**
+	 * Saves what is remembered by track (each one's sound, the mixer). The
+	 * lists go together, with the tracks they are for: the saved ones are
+	 * never for different tracks.
+	 */
+	#saveTracks(): void {
+		const patch: Partial<TabState> = { tracks: this.#mixed.map(keyOf) };
+		if (this.state.sounds) patch.sounds = [...this.state.sounds];
+		if (this.state.mixer) patch.mixer = this.mixer.map((mix) => ({ ...mix }));
+		Object.assign(this.state, patch);
+		this.#options.saveState(patch);
 	}
 
 	// Speed, pitch, clicks, volume
@@ -1160,22 +1183,23 @@ export class TabPlayer {
 		this.api.playbackRange = range;
 	}
 
-	/** Track list, mixer channels (kept by index) and bar count from a new or changed score. */
+	/** Track list, mixer channels and bar count from a new or changed score. */
 	#readScore(score: Score): void {
-		// In the same score (edited), a track keeps its mixer settings and its
-		// sound when tracks before it come or go; a newly loaded score keeps
-		// them by position.
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a lookup, not state
-		const mixes = new Map(this.#mixed.map((track, index) => [track, this.mixer[index]]));
-		const edited = score.tracks.some((track) => mixes.has(track));
+		// Where each track's entry is in what is remembered by track (its sound,
+		// its mixer channel). In the same score (edited), a track keeps its own
+		// when tracks before it come or go. A newly loaded score finds them by
+		// its tracks' names and instruments: a draft and its revision need not
+		// have the same tracks.
+		const keys = score.tracks.map(keyOf);
+		const edited = score.tracks.some((track) => this.#mixed.includes(track));
+		const places = edited
+			? score.tracks.map((track) => this.#mixed.indexOf(track))
+			: this.#listed
+				? trackPlaces(this.#listed, keys)
+				: keys.map((_, index) => index);
 		const before = this.state.sounds ?? [];
-		const choices = score.tracks.map(
-			(track, index) => (edited ? before[this.#mixed.indexOf(track)] : before[index]) ?? 'auto'
-		);
-		if (edited && before.length > 0 && choices.join() !== before.join()) {
-			this.state.sounds = choices;
-			this.#options.saveState({ sounds: choices });
-		}
+		const choices = places.map((place) => before[place] ?? 'auto');
+		if (this.state.sounds) this.state.sounds = choices;
 		this.tracks = score.tracks.map((track, index) => {
 			const sounds: TrackSound[] = isPercussion(track)
 				? KIT_SOUNDS
@@ -1198,17 +1222,17 @@ export class TabPlayer {
 				sound
 			};
 		});
+		const listed = this.#listed ?? [];
 		const moved =
 			edited &&
-			(score.tracks.length !== this.#mixed.length ||
-				score.tracks.some((track, index) => track !== this.#mixed[index]));
-		this.mixer = score.tracks.map(
-			(track, index) =>
-				(edited ? mixes.get(track) : this.mixer[index]) ?? { volume: 100, mute: false, solo: false }
-		);
+			(keys.length !== listed.length ||
+				keys.some((key, index) => key !== listed[index] || places[index] !== index));
+		const mixer = this.mixer;
+		this.mixer = places.map((place) => mixer[place] ?? { volume: 100, mute: false, solo: false });
 		this.#mixed = [...score.tracks];
-		// Tracks came or went: what is remembered by a track's place is written again.
-		if (moved && this.state.mixer) this.#saveMixer();
+		this.#listed = keys;
+		// Tracks came, went or changed: what is remembered by track is written again.
+		if (moved && (this.state.sounds || this.state.mixer)) this.#saveTracks();
 		this.#detected = null;
 		this.#plan = null;
 		this.status.barCount = score.masterBars.length;

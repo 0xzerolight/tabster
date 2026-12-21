@@ -7,7 +7,7 @@
 
 	let { data }: PageProps = $props();
 
-	let tabState = $derived({ ...DEFAULT_TAB_STATE, sounds: data.sounds });
+	let tabState = $derived({ ...DEFAULT_TAB_STATE, sounds: data.sounds, tracks: data.tracks });
 </script>
 
 <!-- Read-only: no owner, so no editor, nothing saved and no link into the library. -->
