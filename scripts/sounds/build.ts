@@ -169,9 +169,11 @@ export interface MelodicPart {
 	 */
 	preset?: number;
 	/**
-	 * The side it keeps of a source recorded in stereo. Both mixed when absent:
-	 * right for most, but two microphones far apart cancel some of each other's
-	 * sound when mixed, and a sound that moves between them stands still.
+	 * The side it keeps of a SoundFont source recorded in stereo. Both mixed
+	 * when absent: right for most, but two microphones far apart cancel some of
+	 * each other's sound when mixed, and a sound that moves between them stands
+	 * still. An SFZ source or a folder of recordings is always read from its
+	 * files' first channel (sfz.ts).
 	 */
 	channel?: 'left' | 'right';
 	/** Seconds over which a sample cut to `tail` fades out: a quarter of one when absent. */
