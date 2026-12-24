@@ -226,6 +226,16 @@ describe('saving a revision', () => {
 		expect(session.source).toBe('revision');
 	});
 
+	it('loads the new revision when the editor is closed', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		await session.close();
+		session.loaded.mockClear();
+		expect(await session.saveRevision()).toBe(true);
+		expect(session.loaded).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'gp');
+		expect(session).toMatchObject({ hasDraft: false, source: 'revision', open: false });
+	});
+
 	it('closes on the revision whose answer was lost, in its own format', async () => {
 		const onchange = vi.fn();
 		const session = await openSession(onchange);

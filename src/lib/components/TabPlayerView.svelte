@@ -91,9 +91,9 @@
 		star?: Snippet;
 		/**
 		 * The owner's rows of the More menu (learned, difficulty, playlists, share);
-		 * given what closes the menu, for a row that opens a dialog.
+		 * given what closes the menu, for a row that opens a dialog, and the editor.
 		 */
-		extras?: Snippet<[() => void]>;
+		extras?: Snippet<[() => void, EditorSession | null]>;
 		/** A bar under the header, e.g. playlist navigation. */
 		notice?: Snippet;
 		/** The bar to open at, counted from 1 (a link's `?bar=`). */
@@ -1188,7 +1188,7 @@
 		</ul>
 		{#if extras}
 			<hr class="menu-rule" />
-			{@render extras(closeMore)}
+			{@render extras(closeMore, session)}
 		{/if}
 	{/if}
 {/snippet}

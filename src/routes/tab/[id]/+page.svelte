@@ -8,6 +8,7 @@
 	import PlaylistDialog from '#lib/components/PlaylistDialog.svelte';
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import TabPlayerView from '#lib/components/TabPlayerView.svelte';
+	import type { EditorSession } from '#lib/editor/session.svelte.js';
 	import type { AudioSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
@@ -25,7 +26,8 @@
 	});
 
 	let collecting = $state(false);
-	let sharing = $state(false);
+	/** The share dialog is open, with the tab's editor (null until the player is made). */
+	let sharing = $state.raw<{ editor: EditorSession | null } | null>(null);
 
 	/** Another tab of the playlist this one was opened from. */
 	const inPlaylist = (id: number, playlistId: number) =>
@@ -79,7 +81,7 @@
 				title={data.tab.title}
 			/>
 		{/snippet}
-		{#snippet extras(close: () => void)}
+		{#snippet extras(close: () => void, editor: EditorSession | null)}
 			<ul class="menu">
 				<li>
 					<MarkToggle
@@ -108,7 +110,7 @@
 						title={data.share ? 'Shared: see or revoke the link' : 'Share a read-only link'}
 						onclick={() => {
 							close();
-							sharing = true;
+							sharing = { editor };
 						}}
 					>
 						<Icon name="share" />
@@ -164,7 +166,8 @@
 	<ShareDialog
 		tabId={data.tab.id}
 		share={data.share}
-		onclose={() => (sharing = false)}
+		editor={sharing.editor}
+		onclose={() => (sharing = null)}
 		onchange={() => invalidate('app:share')}
 	/>
 {/if}

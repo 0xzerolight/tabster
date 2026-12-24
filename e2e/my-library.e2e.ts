@@ -1,3 +1,4 @@
+import * as alphaTab from '@coderline/alphatab';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -351,6 +352,46 @@ test('filters by favourites, instrument and tuning, with the search, in the URL'
 	await expect(rows(page)).toHaveCount(3);
 	await expect(page).toHaveURL(new RegExp(`q=${token}`));
 	await expect(page).not.toHaveURL(/instrument=/);
+});
+
+test('the share dialog says a draft is not in the link, and saves it as a revision', async ({
+	page,
+	request
+}) => {
+	const ode = await upload(request, 'ode-to-joy', unique());
+	const fretOf = (bytes: Buffer) =>
+		alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(bytes)).tracks[0].staves[0]
+			.bars[0].voices[0].beats[0].notes[0].fret;
+	await openTab(page, ode.id);
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await page.keyboard.press('7');
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page.getByRole('button', { name: 'Share', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Share this tab' });
+	await expect(dialog).toContainText('The link shows revision 1, without the draft’s edits.');
+	await dialog.getByRole('button', { name: 'Create link' }).click();
+	const link = dialog.getByRole('textbox', { name: 'Share link' });
+	await expect(link).toHaveValue(/\/s\//);
+	await dialog.getByRole('button', { name: 'Save revision' }).click();
+	await expect(dialog.getByRole('status')).toHaveText(
+		'The draft is saved: the link shows revision 2.'
+	);
+	await expect(dialog.getByRole('button', { name: 'Save revision' })).toHaveCount(0);
+	const shared = await request.get(`${await link.inputValue()}/file`);
+	expect(fretOf(await shared.body())).toBe(7);
+
+	// The player behind the dialog plays the new revision too.
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await dialog.getByRole('button', { name: 'Close' }).click();
+	await expect(page.getByText('This tab has an unsaved draft')).toHaveCount(0);
 });
 
 test('a share link opens a read-only player that plays, until it is revoked', async ({

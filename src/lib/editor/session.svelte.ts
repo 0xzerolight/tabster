@@ -432,8 +432,10 @@ export class EditorSession {
 				return false;
 			}
 			await this.#saved(saved);
-			// The score in the player is what the new revision holds.
-			this.source = 'revision';
+			// The draft in the player is what the new revision holds; with the editor
+			// closed the player still has the revision before it.
+			if (this.source === 'draft') this.source = 'revision';
+			else await this.#loadRevision();
 			return true;
 		} catch (error) {
 			this.error = `The revision could not be saved: ${(error as Error).message}.`;
