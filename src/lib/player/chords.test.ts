@@ -183,6 +183,25 @@ describe('storedChords and chordChanges', () => {
 		expect(trackChords(load(fixtureText('saints')).tracks[1])).toEqual([]);
 	});
 
+	it('reads the music signs Guitar Pro writes in chord names as # and b', () => {
+		const score = load(fixtureText('amazing-grace'));
+		const names = ['F\u266Fm', 'B\u266D', 'F\u266Fm/C\u266F', 'G'];
+		const chords = score.tracks[0].staves[0].bars
+			.flatMap((bar) => bar.voices[0].beats)
+			.filter((beat) => beat.chord);
+		let index = 0;
+		for (const name of names) {
+			const chord = new alphaTab.model.Chord();
+			chord.name = name;
+			const beat = chords[index++];
+			beat.chordId = name;
+			beat.voice.bar.staff.addChord(name, chord);
+		}
+		const read = trackChords(score.tracks[0]).map((mark) => mark.name);
+		expect(read).toEqual(['F#m', 'Bb', 'F#m/C#', 'G']);
+		expect(read.map((name) => transposeChord(name, -2))).toEqual(['Em', 'Ab', 'Em/B', 'F']);
+	});
+
 	it('suggests detected chords where the track names none, as changes from its own', () => {
 		const mark = (bar: number, name: string, start = 0) => ({ bar, start, name });
 		const detected = [mark(0, 'G'), mark(1, 'G'), mark(2, 'C'), mark(3, 'C'), mark(4, 'D')];

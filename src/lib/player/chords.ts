@@ -13,6 +13,7 @@
 
 import type * as alphaTab from '@coderline/alphatab';
 import { pitchClassName } from '#lib/music.js';
+import { relabel } from './labels';
 
 type Score = alphaTab.model.Score;
 
@@ -258,13 +259,16 @@ export function suggestedChords(
 		.map((entry) => entry.mark);
 }
 
-/** The chord names written on a track, in order (from its first staff that has any). */
+/**
+ * The chord names written on a track, in order (from its first staff that has
+ * any), with "#" and "b" for the music signs Guitar Pro writes.
+ */
 export function trackChords(track: alphaTab.model.Track): ChordMark[] {
 	for (const staff of track.staves) {
 		const marks: ChordMark[] = [];
 		for (const bar of staff.bars) {
 			for (const beat of bar.voices[0]?.beats ?? []) {
-				const name = beat.chord?.name.trim();
+				const name = relabel(beat.chord?.name.trim() ?? '');
 				if (name) marks.push({ bar: bar.index, start: beat.playbackStart, name });
 			}
 		}
