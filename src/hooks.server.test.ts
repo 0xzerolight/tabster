@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeLibrary, getLibrary, useLibrary } from '#lib/server/library.js';
-import { init } from './hooks.server';
+import { handle, init } from './hooks.server';
 import { load } from './routes/+layout.server';
 
 const env = vi.hoisted((): Record<string, string | undefined> => ({
@@ -39,5 +39,33 @@ describe('init', () => {
 		await init();
 		expect(getLibrary().maxFileBytes).toBe(bytes);
 		expect(load({} as never)).toMatchObject({ maxFileBytes: bytes });
+	});
+});
+
+describe('handle', () => {
+	/** The answer to a request SvelteKit would answer with `response`. */
+	async function answer(headers: HeadersInit, method = 'GET', response = new Response('ok')) {
+		const request = new Request('http://localhost/tab/1', { method, headers });
+		return handle({
+			event: { request, url: new URL(request.url) } as never,
+			resolve: () => Promise.resolve(response)
+		});
+	}
+
+	it('lets no other site show Tabster in a frame, whatever the answer', async () => {
+		await init();
+		const page = await answer({ host: 'localhost' });
+		const missing = await answer({ host: 'localhost' }, 'GET', new Response(null, { status: 404 }));
+		const wrongHost = await answer({ host: 'evil.example' });
+		const crossSite = await answer(
+			{ host: 'localhost', origin: 'http://evil.example', 'content-type': 'text/plain' },
+			'POST'
+		);
+		expect([page, missing, wrongHost, crossSite].map((each) => each.status)).toEqual([
+			200, 404, 403, 403
+		]);
+		for (const { headers } of [page, missing, wrongHost, crossSite]) {
+			expect(headers.get('content-security-policy')).toBe("frame-ancestors 'self'");
+		}
 	});
 });

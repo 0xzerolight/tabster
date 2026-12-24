@@ -17,7 +17,7 @@ export const init: ServerInit = () => {
 // replaces SvelteKit's CSRF check, which refuses form submissions over plain http.
 // A page is sent with the saved theme and highlight colour on <html> (app.html),
 // so it is never drawn in other colours first, and with the text font preloaded.
-export const handle: Handle = ({ event, resolve }) => {
+const answer: Handle = ({ event, resolve }) => {
 	const host = event.request.headers.get('host');
 	if (!isAllowedHost(host, ORIGIN)) {
 		return new Response(
@@ -43,4 +43,13 @@ export const handle: Handle = ({ event, resolve }) => {
 			file.type === 'css' ||
 			(file.type === 'font' && file.path.includes('inter-latin-wght-normal'))
 	});
+};
+
+// No other site may show Tabster in a frame, where a click aimed at that site
+// would press Tabster's buttons. What Tabster frames itself (YouTube's player)
+// is not restricted by this.
+export const handle: Handle = async (input) => {
+	const response = await answer(input);
+	response.headers.set('content-security-policy', "frame-ancestors 'self'");
+	return response;
 };
