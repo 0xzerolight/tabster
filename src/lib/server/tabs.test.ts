@@ -44,8 +44,8 @@ beforeEach(() => {
 
 afterEach(() => test.cleanup());
 
-function imported(bytes: Uint8Array, filename = 'upload.alphatex'): Tab {
-	const result = importFile(library, bytes, filename);
+async function imported(bytes: Uint8Array, filename = 'upload.alphatex'): Promise<Tab> {
+	const result = await importFile(library, bytes, filename);
 	if (result.status !== 'imported') throw new Error(`expected an import, got ${result.status}`);
 	return result.tab;
 }
@@ -63,9 +63,9 @@ const archive = () =>
 		: {};
 
 describe('importFile', () => {
-	it('creates the tab, revision 1, its tracks and its blob', () => {
+	it('creates the tab, revision 1, its tracks and its blob', async () => {
 		const bytes = fixtureBytes('ode-to-joy');
-		const tab = imported(bytes, 'ode-to-joy.alphatex');
+		const tab = await imported(bytes, 'ode-to-joy.alphatex');
 		expect(tab).toMatchObject({
 			title: 'Ode to Joy',
 			artist: 'Ludwig van Beethoven',
@@ -88,46 +88,58 @@ describe('importFile', () => {
 		expect(getTab(library, tab.id)).toEqual(tab);
 	});
 
-	it('imports a Guitar Pro 7 file', () => {
-		const tab = imported(fixtureGp7('scarborough-fair'), 'scarborough.gp');
+	it('imports a Guitar Pro 7 file', async () => {
+		const tab = await imported(fixtureGp7('scarborough-fair'), 'scarborough.gp');
 		expect(tab.title).toBe('Scarborough Fair');
 		expect(tab.revision.format).toBe('gp');
 		expect(tab.tracks[0].tuningName).toBe('DADGAD');
 	});
 
-	it('falls back to the filename for a file without title and artist', () => {
-		const tab = imported(fixtureBytes('greensleeves'), 'Traditional - Greensleeves.alphatex');
+	it('falls back to the filename for a file without title and artist', async () => {
+		const tab = await imported(fixtureBytes('greensleeves'), 'Traditional - Greensleeves.alphatex');
 		expect(tab).toMatchObject({ title: 'Greensleeves', artist: 'Traditional' });
-		const bare = imported(variant('greensleeves', 'bare'), 'greensleeves.alphatex');
+		const bare = await imported(variant('greensleeves', 'bare'), 'greensleeves.alphatex');
 		expect(bare).toMatchObject({ title: 'greensleeves', artist: '' });
 	});
 
-	it('reports a file already stored as a duplicate of its tab and creates nothing', () => {
+	it('reports a file already stored as a duplicate of its tab and creates nothing', async () => {
 		const bytes = fixtureBytes('ode-to-joy');
-		const first = imported(bytes);
-		const again = importFile(library, bytes, 'other name.alphatex');
+		const first = await imported(bytes);
+		const again = await importFile(library, bytes, 'other name.alphatex');
 		expect(again).toEqual({ status: 'duplicate', tab: first });
 		expect(countTabs(library)).toBe(1);
 		expect(blobs()).toHaveLength(1);
 	});
 
-	it('reports a duplicate of a later revision too', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('makes one tab of a file uploaded twice at once', async () => {
+		const bytes = fixtureBytes('ode-to-joy');
+		const [first, second] = await Promise.all([
+			importFile(library, bytes, 'ode.alphatex'),
+			importFile(library, bytes, 'ode copy.alphatex')
+		]);
+		expect(first.status).toBe('imported');
+		expect(second).toEqual({ ...first, status: 'duplicate' });
+		expect(countTabs(library)).toBe(1);
+		expect(blobs()).toHaveLength(1);
+	});
+
+	it('reports a duplicate of a later revision too', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		const edit = variant('ode-to-joy', 'edited');
-		addRevision(library, tab.id, edit, { source: 'edit' });
-		const result = importFile(library, edit, 'x.alphatex');
+		await addRevision(library, tab.id, edit, { source: 'edit' });
+		const result = await importFile(library, edit, 'x.alphatex');
 		expect(result.status).toBe('duplicate');
 		expect(result.status === 'duplicate' && result.tab.id).toBe(tab.id);
 	});
 
-	it('rejects junk and stores nothing', () => {
+	it('rejects junk and stores nothing', async () => {
 		const junk: [Uint8Array, string][] = [
 			[new Uint8Array(0), 'empty'],
 			[new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), 'unreadable'],
 			[new Uint8Array(2048).map((_, i) => (i * 7919) % 251), 'unreadable']
 		];
 		for (const [bytes, code] of junk) {
-			const result = importFile(library, bytes, 'junk.gp5');
+			const result = await importFile(library, bytes, 'junk.gp5');
 			expect(result).toMatchObject({
 				status: 'rejected',
 				code,
@@ -138,11 +150,11 @@ describe('importFile', () => {
 		expect(blobs()).toEqual([]);
 	});
 
-	it('rejects a file over the size limit before parsing it', () => {
+	it('rejects a file over the size limit before parsing it', async () => {
 		test.cleanup();
 		test = createTestLibrary({ maxFileBytes: 1024 * 1024 });
 		library = test.library;
-		const result = importFile(library, new Uint8Array(1024 * 1024 + 1), 'big.gp5');
+		const result = await importFile(library, new Uint8Array(1024 * 1024 + 1), 'big.gp5');
 		expect(result).toEqual({
 			status: 'rejected',
 			code: 'too-large',
@@ -153,8 +165,8 @@ describe('importFile', () => {
 });
 
 describe('updateTab', () => {
-	it('changes title, artist and album and keeps the search index in step', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('changes title, artist and album and keeps the search index in step', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		const updated = updateTab(library, tab.id, { title: 'Hymn', album: '' });
 		expect(updated).toMatchObject({ title: 'Hymn', artist: 'Ludwig van Beethoven', album: '' });
 		expect(updated!.updatedAt >= tab.updatedAt).toBe(true);
@@ -178,9 +190,9 @@ describe('updateTab', () => {
 });
 
 describe('deleteTab', () => {
-	it('removes the tab, its revisions, tracks and blobs', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
-		addRevision(library, tab.id, variant('ode-to-joy', 'v2'), { source: 'edit' });
+	it('removes the tab, its revisions, tracks and blobs', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
+		await addRevision(library, tab.id, variant('ode-to-joy', 'v2'), { source: 'edit' });
 		expect(blobs()).toHaveLength(2);
 		expect(deleteTab(library, tab.id)).toBe(true);
 		expect(getTab(library, tab.id)).toBeNull();
@@ -190,11 +202,11 @@ describe('deleteTab', () => {
 		expect(deleteTab(library, tab.id)).toBe(false);
 	});
 
-	it('moves its revisions and audio files to its archive folder, each file once', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('moves its revisions and audio files to its archive folder, each file once', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		const second = variant('ode-to-joy', 'v2');
-		addRevision(library, tab.id, second, { source: 'edit' });
-		restoreRevision(library, tab.id, 1);
+		await addRevision(library, tab.id, second, { source: 'edit' });
+		await restoreRevision(library, tab.id, 1);
 		const audio = clickTrack(1);
 		attachAudioFile(library, tab.id, audio, { label: 'Live: take 1' });
 		expect(deleteTab(library, tab.id)).toBe(true);
@@ -211,19 +223,19 @@ describe('deleteTab', () => {
 		expect(blobs()).toEqual([]);
 	});
 
-	it('deletes nothing when its files cannot be archived', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('deletes nothing when its files cannot be archived', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		writeFileSync(library.archiveDir, 'not a folder');
 		expect(() => deleteTab(library, tab.id)).toThrow(ArchiveError);
 		expect(getTab(library, tab.id)).toEqual(tab);
 		expect(blobs()).toEqual([tab.revision.hash]);
 	});
 
-	it('keeps a blob another tab’s revision still references', () => {
+	it('keeps a blob another tab’s revision still references', async () => {
 		const shared = fixtureBytes('scarborough-fair');
-		const first = imported(shared);
-		const second = imported(fixtureBytes('ode-to-joy'));
-		addRevision(library, second.id, shared, { source: 'edit' });
+		const first = await imported(shared);
+		const second = await imported(fixtureBytes('ode-to-joy'));
+		await addRevision(library, second.id, shared, { source: 'edit' });
 		expect(blobs()).toHaveLength(2);
 		deleteTab(library, first.id);
 		expect(existsSync(path.join(library.blobDir, hashBytes(shared)))).toBe(true);
@@ -240,9 +252,9 @@ describe('deleteTab', () => {
 });
 
 describe('getCurrentFile', () => {
-	it('returns the current revision’s bytes with a download name', () => {
+	it('returns the current revision’s bytes with a download name', async () => {
 		const bytes = fixtureBytes('ode-to-joy');
-		const tab = imported(bytes);
+		const tab = await imported(bytes);
 		const file = getCurrentFile(library, tab.id)!;
 		expect(new Uint8Array(file.bytes)).toEqual(bytes);
 		expect(file.filename).toBe('Ludwig van Beethoven - Ode to Joy.alphatex');
@@ -251,8 +263,8 @@ describe('getCurrentFile', () => {
 		expect(downloadName('A/B: "C"', '', 'gp')).toBe('A B C.gp');
 	});
 
-	it('names a file whose name is cut at an emoji without cutting the emoji in half', () => {
-		const tab = imported(variant('greensleeves', 'long'));
+	it('names a file whose name is cut at an emoji without cutting the emoji in half', async () => {
+		const tab = await imported(variant('greensleeves', 'long'));
 		updateTab(library, tab.id, { title: `${'a'.repeat(199)}🎸 and more`, artist: '' });
 		const file = getCurrentFile(library, tab.id)!;
 		expect(file.filename).toBe(`${'a'.repeat(199)}🎸.alphatex`);
@@ -270,10 +282,10 @@ describe('listTabs', () => {
 		['Für Elise', 'Ludwig van Beethoven']
 	];
 
-	beforeEach(() => {
+	beforeEach(async () => {
 		// The fixture has no title or artist of its own, so both come from the filename.
 		for (const [title, artist] of songs) {
-			imported(variant('greensleeves', title), `${artist} - ${title}.alphatex`);
+			await imported(variant('greensleeves', title), `${artist} - ${title}.alphatex`);
 		}
 	});
 
@@ -320,7 +332,7 @@ describe('listTabs', () => {
 		expect(titles({})).toEqual(songs.map(([title]) => title).reverse());
 	});
 
-	it('sorts names with accents where their plain letters would be', () => {
+	it('sorts names with accents where their plain letters would be', async () => {
 		for (const [title, artist] of [
 			['Ärzte', 'Édith Piaf'],
 			['Zebra', 'Zappa'],
@@ -328,7 +340,7 @@ describe('listTabs', () => {
 			['Cafe', 'edwin'],
 			['Łódź', 'Pugliese']
 		]) {
-			imported(variant('greensleeves', title), `${artist} - ${title}.alphatex`);
+			await imported(variant('greensleeves', title), `${artist} - ${title}.alphatex`);
 		}
 		const byTitle = [
 			'Apple Tree',
@@ -423,7 +435,7 @@ describe('listTabs', () => {
 		expect(listTabs(library, { pageSize: 2, page: -1 }).page).toBe(1);
 	});
 
-	it('summarises each row’s tracks', () => {
+	it('summarises each row’s tracks', async () => {
 		const [item] = listTabs(library, { q: 'apple' }).items;
 		expect(item).toMatchObject({
 			title: 'Apple Tree',
@@ -432,7 +444,7 @@ describe('listTabs', () => {
 			instruments: ['Guitar', 'Bass'],
 			tuning: 'Drop D'
 		});
-		const ode = imported(fixtureBytes('ode-to-joy'));
+		const ode = await imported(fixtureBytes('ode-to-joy'));
 		const [row] = listTabs(library, { q: 'symphony' }).items;
 		expect(row).toMatchObject({
 			id: ode.id,
@@ -452,8 +464,8 @@ describe('ftsQuery', () => {
 });
 
 describe('createBlankTab', () => {
-	it('stores a Guitar Pro 7 file with one track of empty bars as revision 1', () => {
-		const tab = createBlankTab(library, {
+	it('stores a Guitar Pro 7 file with one track of empty bars as revision 1', async () => {
+		const tab = await createBlankTab(library, {
 			title: 'Sketch',
 			artist: '',
 			track: { name: 'Lead', instrument: 29, tuning: [38, 45, 50, 55, 59, 64], capo: 0 },

@@ -155,4 +155,36 @@ describe('createDraftSaver', () => {
 		expect(instance.state).toBe('none');
 		expect(instance.unsaved).toBe(false);
 	});
+
+	it('hands a conflict on, and sends again at once only when told to', async () => {
+		const answers = [409, 409, 200];
+		const known: string[] = [];
+		let writer = 'old';
+		const ask = vi.fn(() => {
+			writer = 'new';
+			return ask.mock.calls.length === 2;
+		});
+		const instance = createDraftSaver({
+			url: '/api/tabs/1/draft',
+			headers: () => ({ 'x-writer': writer }),
+			build: () => new Uint8Array(1),
+			delay: 500,
+			fetch: (_url, init) => {
+				known.push(new Headers(init?.headers).get('x-writer')!);
+				const conflict = { message: 'Changed elsewhere.' };
+				return Promise.resolve(Response.json(conflict, { status: answers.shift() }));
+			},
+			onconflict: ask
+		});
+		instance.changed();
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(known).toEqual(['old']);
+		expect(instance).toMatchObject({
+			state: 'error',
+			problem: 'Changed elsewhere.',
+			unsaved: true
+		});
+		expect(await instance.flush()).toBe(true);
+		expect(known).toEqual(['old', 'new', 'new']);
+	});
 });

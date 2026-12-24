@@ -15,11 +15,11 @@ let test: TestLibrary;
 let library: Library;
 let tabId: number;
 
-beforeEach(() => {
+beforeEach(async () => {
 	test = createTestLibrary();
 	library = test.library;
 	useLibrary(library);
-	const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+	const result = await importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
 	if (result.status !== 'imported') throw new Error(result.status);
 	tabId = result.tab.id;
 });

@@ -25,16 +25,16 @@ let test: TestLibrary;
 let library: Library;
 let tabId: number;
 
-beforeEach(() => {
+beforeEach(async () => {
 	test = createTestLibrary();
 	library = test.library;
-	tabId = imported('ode-to-joy');
+	tabId = await imported('ode-to-joy');
 });
 
 afterEach(() => test.cleanup());
 
-function imported(name: 'ode-to-joy' | 'greensleeves'): number {
-	const result = importFile(library, fixtureBytes(name), `${name}.alphatex`);
+async function imported(name: 'ode-to-joy' | 'greensleeves'): Promise<number> {
+	const result = await importFile(library, fixtureBytes(name), `${name}.alphatex`);
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
@@ -103,7 +103,7 @@ describe('attaching audio', () => {
 		expect(labelFromFilename('.mp3')).toBe('Audio file');
 	});
 
-	it('refuses an unknown tab, a file that is not audio and one over the limit', () => {
+	it('refuses an unknown tab, a file that is not audio and one over the limit', async () => {
 		expect(attachAudioFile(library, 9999, clickTrack(1))).toEqual({ status: 'not-found' });
 		expect(attachAudioFile(library, tabId, fixtureBytes('ode-to-joy'))).toMatchObject({
 			status: 'rejected',
@@ -114,7 +114,7 @@ describe('attaching audio', () => {
 		});
 		const small = createTestLibrary({ maxFileBytes: 10_000 });
 		try {
-			const id = importFile(small.library, fixtureBytes('ode-to-joy'), 'x.alphatex');
+			const id = await importFile(small.library, fixtureBytes('ode-to-joy'), 'x.alphatex');
 			if (id.status !== 'imported') throw new Error(id.status);
 			expect(attachAudioFile(small.library, id.tab.id, clickTrack(1))).toMatchObject({
 				status: 'rejected',
@@ -143,7 +143,7 @@ describe('attaching audio', () => {
 });
 
 describe('renaming, syncing and removing', () => {
-	it('renames a source and replaces its sync points', () => {
+	it('renames a source and replaces its sync points', async () => {
 		const audio = attached(clickTrack(1));
 		const sync = [
 			{ bar: 2, occurrence: 0, time: 4100 },
@@ -155,7 +155,7 @@ describe('renaming, syncing and removing', () => {
 		expect(updateAudio(library, tabId, audio.id, { sync: [] })?.sync).toEqual([]);
 		expect(updateAudio(library, tabId, 9999, { label: 'x' })).toBeNull();
 		// A source belongs to its tab only.
-		const other = imported('greensleeves');
+		const other = await imported('greensleeves');
 		expect(updateAudio(library, other, audio.id, { label: 'x' })).toBeNull();
 		expect(getAudio(library, other, audio.id)).toBeNull();
 		expect(removeAudio(library, other, audio.id)).toBe(false);
@@ -171,10 +171,10 @@ describe('renaming, syncing and removing', () => {
 		}
 	});
 
-	it('removes a file once no other source and no revision uses it', () => {
+	it('removes a file once no other source and no revision uses it', async () => {
 		const bytes = clickTrack(1);
 		const first = attached(bytes);
-		const other = imported('greensleeves');
+		const other = await imported('greensleeves');
 		const second = attached(bytes, other);
 		const hash = hashOf(first.id);
 		expect(hashOf(second.id, other)).toBe(hash);
@@ -205,11 +205,11 @@ describe('renaming, syncing and removing', () => {
 		expect(new Uint8Array(readFileSync(copy))).toEqual(bytes);
 	});
 
-	it('keeps a blob while a revision or a source refers to it, and only then', () => {
+	it('keeps a blob while a revision or a source refers to it, and only then', async () => {
 		const audio = attached(clickTrack(1));
 		const audioHash = hashOf(audio.id);
 		const revisionHash = (
-			addRevision(library, tabId, variant('ode-to-joy', 'two'), { source: 'upload' }) as {
+			(await addRevision(library, tabId, variant('ode-to-joy', 'two'), { source: 'upload' })) as {
 				hash: string;
 			}
 		).hash;
@@ -225,20 +225,20 @@ describe('renaming, syncing and removing', () => {
 		expect(blob(revisionHash)).toBe(true);
 
 		// The revision goes; the source still uses the blob.
-		expect(deleteRevision(library, tabId, 2).status).toBe('deleted');
+		expect((await deleteRevision(library, tabId, 2)).status).toBe('deleted');
 		expect(blob(revisionHash)).toBe(true);
 		const sameBytes = listAudio(library, tabId).find((entry) => entry.label === 'Same bytes')!;
 		expect(removeAudio(library, tabId, sameBytes.id)).toBe(true);
 		expect(blob(revisionHash)).toBe(false);
 	});
 
-	it('deleting a tab removes its audio and the files nothing else uses', () => {
+	it('deleting a tab removes its audio and the files nothing else uses', async () => {
 		const shared = clickTrack(1);
 		const own = clickTrack(2);
 		attached(shared);
 		const ownAudio = attached(own);
 		attachYouTube(library, tabId, 'dQw4w9WgXcQ');
-		const other = imported('greensleeves');
+		const other = await imported('greensleeves');
 		const kept = attached(shared, other);
 		const ownHash = hashOf(ownAudio.id);
 

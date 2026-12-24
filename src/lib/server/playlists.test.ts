@@ -27,8 +27,8 @@ beforeEach(() => {
 
 afterEach(() => test.cleanup());
 
-function imported(tag: string): Tab {
-	const result = importFile(library, variant('greensleeves', tag), `Folk - ${tag}.alphatex`);
+async function imported(tag: string): Promise<Tab> {
+	const result = await importFile(library, variant('greensleeves', tag), `Folk - ${tag}.alphatex`);
 	if (result.status !== 'imported') throw new Error(`expected an import, got ${result.status}`);
 	return result.tab;
 }
@@ -36,7 +36,7 @@ function imported(tag: string): Tab {
 const titles = (id: number) => playlistItems(library, id).map((item) => item.title);
 
 describe('playlists', () => {
-	it('are created, listed by name, renamed and deleted without their tabs', () => {
+	it('are created, listed by name, renamed and deleted without their tabs', async () => {
 		const warmUps = createPlaylist(library, 'warm-ups');
 		const ballads = createPlaylist(library, 'Ballads');
 		expect(warmUps).toMatchObject({ name: 'warm-ups', tabCount: 0 });
@@ -47,7 +47,7 @@ describe('playlists', () => {
 		expect(renamePlaylist(library, warmUps.id, 'Warm-ups')!.name).toBe('Warm-ups');
 		expect(renamePlaylist(library, 9999, 'x')).toBeNull();
 
-		const tab = imported('A');
+		const tab = await imported('A');
 		addToPlaylist(library, ballads.id, tab.id);
 		expect(deletePlaylist(library, ballads.id)).toBe(true);
 		expect(deletePlaylist(library, ballads.id)).toBe(false);
@@ -64,9 +64,9 @@ describe('playlists', () => {
 });
 
 describe('playlist membership', () => {
-	it('appends tabs once each, and removes them', () => {
+	it('appends tabs once each, and removes them', async () => {
 		const list = createPlaylist(library, 'Set');
-		const [a, b, c] = ['A', 'B', 'C'].map(imported);
+		const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(imported));
 		expect(addToPlaylist(library, list.id, b.id)).toBe('added');
 		expect(addToPlaylist(library, list.id, a.id)).toBe('added');
 		expect(addToPlaylist(library, list.id, b.id)).toBe('present');
@@ -81,24 +81,24 @@ describe('playlist membership', () => {
 		expect(titles(list.id)).toEqual(['B', 'C', 'A']);
 	});
 
-	it('refuses unknown playlists and tabs', () => {
+	it('refuses unknown playlists and tabs', async () => {
 		const list = createPlaylist(library, 'Set');
-		expect(addToPlaylist(library, 9999, imported('A').id)).toBe('no-playlist');
+		expect(addToPlaylist(library, 9999, (await imported('A')).id)).toBe('no-playlist');
 		expect(addToPlaylist(library, list.id, 9999)).toBe('no-tab');
 	});
 
-	it('drops a deleted tab', () => {
+	it('drops a deleted tab', async () => {
 		const list = createPlaylist(library, 'Set');
-		const [a, b] = ['A', 'B'].map(imported);
+		const [a, b] = await Promise.all(['A', 'B'].map(imported));
 		addToPlaylist(library, list.id, a.id);
 		addToPlaylist(library, list.id, b.id);
 		deleteTab(library, a.id);
 		expect(titles(list.id)).toEqual(['B']);
 	});
 
-	it('says which playlists hold a tab', () => {
+	it('says which playlists hold a tab', async () => {
 		const [one, two] = [createPlaylist(library, 'One'), createPlaylist(library, 'Two')];
-		const tab = imported('A');
+		const tab = await imported('A');
 		addToPlaylist(library, two.id, tab.id);
 		expect(listPlaylists(library, tab.id).map((playlist) => playlist.hasTab)).toEqual([
 			false,
@@ -110,9 +110,9 @@ describe('playlist membership', () => {
 });
 
 describe('moveInPlaylist', () => {
-	it('moves a tab to a position, clamped, and keeps the order', () => {
+	it('moves a tab to a position, clamped, and keeps the order', async () => {
 		const list = createPlaylist(library, 'Set');
-		const tabs = ['A', 'B', 'C', 'D'].map(imported);
+		const tabs = await Promise.all(['A', 'B', 'C', 'D'].map(imported));
 		for (const tab of tabs) addToPlaylist(library, list.id, tab.id);
 		const [a, b, c, d] = tabs.map((tab) => tab.id);
 
@@ -126,9 +126,9 @@ describe('moveInPlaylist', () => {
 });
 
 describe('playlistPosition', () => {
-	it('gives the position and the neighbours', () => {
+	it('gives the position and the neighbours', async () => {
 		const list = createPlaylist(library, 'Set');
-		const [a, b, c] = ['A', 'B', 'C'].map(imported);
+		const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(imported));
 		for (const tab of [a, b, c]) addToPlaylist(library, list.id, tab.id);
 		expect(playlistPosition(library, list.id, a.id)).toEqual({
 			playlist: { id: list.id, name: 'Set' },
@@ -143,7 +143,7 @@ describe('playlistPosition', () => {
 			next: { id: c.id }
 		});
 		expect(playlistPosition(library, list.id, c.id)).toMatchObject({ position: 3, next: null });
-		expect(playlistPosition(library, list.id, imported('D').id)).toBeNull();
+		expect(playlistPosition(library, list.id, (await imported('D')).id)).toBeNull();
 		expect(playlistPosition(library, 9999, a.id)).toBeNull();
 	});
 });

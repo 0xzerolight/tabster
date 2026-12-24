@@ -103,7 +103,7 @@ async function importOne(
 			reason: `The file could not be read (${code(error)}).`
 		};
 	}
-	const result = importFile(library, bytes, path.basename(relative));
+	const result = await importFile(library, bytes, path.basename(relative));
 	switch (result.status) {
 		case 'imported':
 			return null;

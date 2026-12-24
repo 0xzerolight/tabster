@@ -37,10 +37,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
  * Removes it: 204. Its file moves to the archive folder once nothing else uses
  * it; 500 with the reason, removing nothing, when it cannot be archived.
  */
-export const DELETE: RequestHandler = ({ params }) => {
+export const DELETE: RequestHandler = async ({ params }) => {
 	const found = ids(params);
 	if (!found) return apiError(400, INVALID_ID);
-	const removed = archiving(() => removeAudio(getLibrary(), found.tabId, found.audioId));
+	const removed = await archiving(() => removeAudio(getLibrary(), found.tabId, found.audioId));
 	if (removed instanceof Response) return removed;
 	return removed ? new Response(null, { status: 204 }) : apiError(404, NOT_FOUND);
 };

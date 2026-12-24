@@ -1,21 +1,25 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import type { EditorSession } from '#lib/editor/session.svelte.js';
 	import type { ApiError, Share } from '#lib/types.js';
 	import Dialog from './Dialog.svelte';
 
 	// Share a tab: a link with an unguessable token that opens a read-only
-	// player for this tab only, and revoking it.
+	// player for this tab only, and revoking it. The link shows the saved
+	// revision, so a tab with a draft offers to save that first.
 
 	interface Props {
 		tabId: number;
 		/** The tab's live link, if it has one. */
 		share: Share | null;
+		/** The tab's editor, which has its draft. */
+		editor: EditorSession | null;
 		onclose: () => void;
 		/** After a link was made or revoked. */
 		onchange: () => unknown;
 	}
 
-	let { tabId, share, onclose, onchange }: Props = $props();
+	let { tabId, share, editor, onclose, onchange }: Props = $props();
 
 	/** The link as made or revoked here, once it was; the page's data until then. */
 	let changed = $state<{ share: Share | null } | null>(null);
@@ -24,6 +28,8 @@
 	let problem = $state('');
 	let copied = $state(false);
 	let input = $state<HTMLInputElement>();
+	/** The draft was saved here, as this revision. */
+	let saved = $state<number | null>(null);
 
 	let url = $derived(
 		current ? new URL(resolve('/s/[token]', { token: current.token }), location.origin).href : ''
@@ -49,6 +55,14 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function saveDraft(from: EditorSession) {
+		busy = true;
+		problem = '';
+		if (await from.saveRevision()) saved = from.revision.number;
+		else problem = from.error ?? '';
+		busy = false;
 	}
 
 	async function copy() {
@@ -90,6 +104,24 @@
 			nothing else. You can revoke it at any time.
 		</p>
 	{/if}
+	{#if editor?.hasDraft}
+		<div class="draft">
+			<p>
+				This tab has an unsaved draft. The link shows revision {editor.revision.number}, without the
+				draft’s edits.
+				{#if editor.olderDraft}
+					The draft was made from another revision: open it in the editor before you save it.
+				{/if}
+			</p>
+			{#if !editor.olderDraft}
+				<button type="button" disabled={busy || editor.busy} onclick={() => saveDraft(editor)}>
+					Save revision
+				</button>
+			{/if}
+		</div>
+	{:else if saved !== null}
+		<p role="status">The draft is saved: the link shows revision {saved}.</p>
+	{/if}
 	{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 	<div class="buttons">
 		{#if current}
@@ -106,6 +138,15 @@
 </Dialog>
 
 <style>
+	.draft {
+		display: grid;
+		justify-items: start;
+		gap: 0.625rem;
+		padding: 0.625rem 0.75rem;
+		border-radius: var(--radius);
+		background: var(--surface-2);
+	}
+
 	.link {
 		display: flex;
 		gap: 0.5rem;

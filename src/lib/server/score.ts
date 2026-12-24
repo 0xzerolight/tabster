@@ -1,4 +1,5 @@
 // Reads tab files with alphaTab and extracts the metadata the library keeps.
+// The server parses only in its worker thread: use score-thread.ts there.
 
 import * as alphaTab from '@coderline/alphatab';
 import { tooLargeReason } from '#lib/limits.js';
@@ -164,6 +165,12 @@ export interface ScoreMetadata {
 	tempo: number;
 	barCount: number;
 	tracks: Track[];
+}
+
+/** What the library keeps of a file it has read. */
+export interface ScoreFile {
+	format: ScoreFormat;
+	metadata: ScoreMetadata;
 }
 
 const clean = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim();

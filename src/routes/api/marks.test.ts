@@ -27,8 +27,8 @@ function event<E>(request: Request, params: Record<string, string> = {}): E {
 	return { request, params, url: new URL(request.url) } as unknown as E;
 }
 
-function newTab(): number {
-	const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+async function newTab(): Promise<number> {
+	const result = await importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
@@ -45,7 +45,7 @@ function mark(name: keyof typeof ENDPOINTS, method: 'PUT' | 'DELETE', id: string
 
 describe.each(['favourite', 'learned'] as const)('PUT/DELETE /api/tabs/[id]/%s', (name) => {
 	it('sets and clears the mark with 204, repeatably', async () => {
-		const id = newTab();
+		const id = await newTab();
 		expect((await mark(name, 'PUT', id)).status).toBe(204);
 		expect((await mark(name, 'PUT', id)).status).toBe(204);
 		expect(getTab(library, id)![name]).toBe(true);
@@ -79,7 +79,7 @@ describe('PATCH /api/tabs/[id] difficulty', () => {
 		);
 
 	it('sets and clears it', async () => {
-		const id = newTab();
+		const id = await newTab();
 		const set = await patch(id, { difficulty: 'advanced' });
 		expect(set.status).toBe(200);
 		expect(await set.json()).toMatchObject({ id, difficulty: 'advanced' });
@@ -89,7 +89,7 @@ describe('PATCH /api/tabs/[id] difficulty', () => {
 	});
 
 	it('answers 400 for an unknown level', async () => {
-		const response = await patch(newTab(), { difficulty: 'expert' });
+		const response = await patch(await newTab(), { difficulty: 'expert' });
 		expect(response.status).toBe(400);
 	});
 });

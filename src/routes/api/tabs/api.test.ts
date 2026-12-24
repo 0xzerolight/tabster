@@ -42,8 +42,8 @@ function upload(bytes: Uint8Array<ArrayBuffer> | null, name = 'tab.alphatex'): P
 	return Promise.resolve(POST(event(request)));
 }
 
-function existing(): Tab {
-	const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+async function existing(): Promise<Tab> {
+	const result = await importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab;
 }
@@ -198,7 +198,7 @@ describe('POST /api/tabs with JSON: a new blank tab', () => {
 
 describe('GET /api/tabs/[id]', () => {
 	it('answers the tab as JSON', async () => {
-		const tab = existing();
+		const tab = await existing();
 		const response = await GET(tabRequest(tab.id));
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual(tab);
@@ -219,7 +219,7 @@ describe('PATCH /api/tabs/[id]', () => {
 		PATCH(tabRequest(id, { method: 'PATCH', headers: { 'content-type': type }, body }));
 
 	it('changes title, artist and album', async () => {
-		const tab = existing();
+		const tab = await existing();
 		const response = await patch(tab.id, JSON.stringify({ title: 'Hymn', album: 'Ninth' }));
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({
@@ -231,7 +231,7 @@ describe('PATCH /api/tabs/[id]', () => {
 	});
 
 	it('answers 400 for a bad body, 415 for non-JSON and 404 for an unknown tab', async () => {
-		const tab = existing();
+		const tab = await existing();
 		for (const body of ['{', '[]', '{}', '{"title":""}', '{"title":1}', '{"tempo":"x"}']) {
 			expect((await patch(tab.id, body)).status, body).toBe(400);
 		}
@@ -243,7 +243,7 @@ describe('PATCH /api/tabs/[id]', () => {
 
 describe('DELETE /api/tabs/[id]', () => {
 	it('answers 204, then 404', async () => {
-		const tab = existing();
+		const tab = await existing();
 		const response = await DELETE(tabRequest(tab.id, { method: 'DELETE' }));
 		expect(response.status).toBe(204);
 		expect((await GET(tabRequest(tab.id))).status).toBe(404);
@@ -254,7 +254,7 @@ describe('DELETE /api/tabs/[id]', () => {
 
 describe('GET /api/tabs/[id]/file', () => {
 	it('answers the current file with type, ETag and filename', async () => {
-		const tab = existing();
+		const tab = await existing();
 		const response = await GET_FILE(tabRequest(tab.id, {}, '/file'));
 		expect(response.status).toBe(200);
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(fixtureBytes('ode-to-joy'));
@@ -267,7 +267,7 @@ describe('GET /api/tabs/[id]/file', () => {
 	});
 
 	it('answers 304 when the ETag still matches', async () => {
-		const tab = existing();
+		const tab = await existing();
 		const etag = `"${tab.revision.hash}"`;
 		const response = await GET_FILE(
 			tabRequest(tab.id, { headers: { 'if-none-match': `"other", ${etag}` } }, '/file')
@@ -277,7 +277,7 @@ describe('GET /api/tabs/[id]/file', () => {
 	});
 
 	it('serves Guitar Pro files as such and answers 404 and 400', async () => {
-		const result = importFile(library, fixtureGp7('greensleeves'), 'Greensleeves.gp');
+		const result = await importFile(library, fixtureGp7('greensleeves'), 'Greensleeves.gp');
 		if (result.status !== 'imported') throw new Error(result.status);
 		const response = await GET_FILE(tabRequest(result.tab.id, {}, '/file'));
 		expect(response.headers.get('content-type')).toBe('application/x-guitar-pro');

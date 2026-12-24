@@ -35,9 +35,10 @@ import {
 	parseFile,
 	removeUnreferencedBlobs,
 	REVISION_COLUMNS,
-	storeFile,
+	storeTabFile,
 	toRevision,
 	toTrack,
+	type ParsedFile,
 	type RevisionRow,
 	type TrackRow
 } from './revisions';
@@ -117,13 +118,23 @@ export type ImportResult =
  * already stored as any revision is a duplicate of that revision's tab and
  * creates nothing; a file alphaTab cannot read is rejected and never stored.
  */
-export function importFile(library: Library, bytes: Uint8Array, filename: string): ImportResult {
+export async function importFile(
+	library: Library,
+	bytes: Uint8Array,
+	filename: string
+): Promise<ImportResult> {
 	const hash = hashBytes(bytes);
-	const existing = findTabByHash(library, hash);
-	if (existing !== null) return { status: 'duplicate', tab: getTab(library, existing)! };
-	let file;
+	const duplicate = () => {
+		const existing = findTabByHash(library, hash);
+		return existing === null
+			? null
+			: ({ status: 'duplicate', tab: getTab(library, existing)! } as const);
+	};
+	const stored = duplicate();
+	if (stored) return stored;
+	let file: ParsedFile;
 	try {
-		file = parseFile(library, bytes, hash);
+		file = await parseFile(library, bytes, hash);
 	} catch (error) {
 		if (error instanceof ScoreRejectedError) {
 			return { status: 'rejected', code: error.code, reason: error.message };
@@ -131,7 +142,10 @@ export function importFile(library: Library, bytes: Uint8Array, filename: string
 		throw error;
 	}
 	const { title, artist } = resolveNames(file.metadata, filename);
-	const id = storeFile(library, file, () => {
+	return storeTabFile(library, file, (facts) => {
+		// The same file may have been imported while this one was read.
+		const stored = duplicate();
+		if (stored) return stored;
 		const createdAt = now();
 		const { id } = library.db
 			.prepare(
@@ -139,10 +153,9 @@ export function importFile(library: Library, bytes: Uint8Array, filename: string
 				 VALUES (${nextId('tabs')}, ?, ?, ?, ?, ?) RETURNING id`
 			)
 			.get(title, artist, file.metadata.album, createdAt, createdAt) as { id: number };
-		insertRevision(library, id, file, 'upload', '', createdAt);
-		return id;
+		insertRevision(library, facts, id, file, 'upload', '', createdAt);
+		return { status: 'imported', tab: getTab(library, id)! };
 	});
-	return { status: 'imported', tab: getTab(library, id)! };
 }
 
 /** The note on a blank tab's first revision. */
@@ -153,11 +166,11 @@ export const NEW_TAB_NOTE = 'New tab';
  * as a Guitar Pro 7 file in its first revision (source "edit": the editor
  * made it). Returns the tab.
  */
-export function createBlankTab(library: Library, spec: NewTabSpec): Tab {
+export async function createBlankTab(library: Library, spec: NewTabSpec): Promise<Tab> {
 	const score = blankScore(spec);
 	const bytes = new Uint8Array(new alphaTab.exporter.Gp7Exporter().export(score, null));
-	const file = parseFile(library, bytes);
-	const id = storeFile(library, file, () => {
+	const file = await parseFile(library, bytes);
+	return storeTabFile(library, file, (facts) => {
 		const createdAt = now();
 		const { id } = library.db
 			.prepare(
@@ -165,10 +178,9 @@ export function createBlankTab(library: Library, spec: NewTabSpec): Tab {
 				 VALUES (${nextId('tabs')}, ?, ?, '', ?, ?) RETURNING id`
 			)
 			.get(spec.title, spec.artist, createdAt, createdAt) as { id: number };
-		insertRevision(library, id, file, 'edit', NEW_TAB_NOTE, createdAt);
-		return id;
+		insertRevision(library, facts, id, file, 'edit', NEW_TAB_NOTE, createdAt);
+		return getTab(library, id)!;
 	});
-	return getTab(library, id)!;
 }
 
 export const FIELD_MAX_LENGTH = 500;

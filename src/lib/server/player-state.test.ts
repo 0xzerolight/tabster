@@ -24,20 +24,20 @@ beforeEach(() => {
 
 afterEach(() => test.cleanup());
 
-function newTab(fixture: Fixture = 'ode-to-joy'): number {
-	const result = importFile(library, fixtureBytes(fixture), `${fixture}.alphatex`);
+async function newTab(fixture: Fixture = 'ode-to-joy'): Promise<number> {
+	const result = await importFile(library, fixtureBytes(fixture), `${fixture}.alphatex`);
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
 
 describe('tab state', () => {
-	it('is the defaults until something is saved', () => {
-		expect(getTabState(library, newTab())).toEqual(DEFAULT_TAB_STATE);
+	it('is the defaults until something is saved', async () => {
+		expect(getTabState(library, await newTab())).toEqual(DEFAULT_TAB_STATE);
 	});
 
-	it('merges saved changes and keeps them per tab', () => {
-		const first = newTab();
-		const second = importFile(library, fixtureBytes('greensleeves'), 'g.alphatex');
+	it('merges saved changes and keeps them per tab', async () => {
+		const first = await newTab();
+		const second = await importFile(library, fixtureBytes('greensleeves'), 'g.alphatex');
 		if (second.status !== 'imported') throw new Error(second.status);
 		expect(saveTabState(library, first, { speed: 60 })).toEqual({
 			...DEFAULT_TAB_STATE,
@@ -59,17 +59,17 @@ describe('tab state', () => {
 		expect(library.db.prepare('SELECT count(*) FROM tab_states').pluck().get()).toBe(0);
 	});
 
-	it('goes with its tab', () => {
-		const id = newTab();
+	it('goes with its tab', async () => {
+		const id = await newTab();
 		saveTabState(library, id, { pitch: 3 });
 		deleteTab(library, id);
 		expect(library.db.prepare('SELECT count(*) FROM tab_states').pluck().get()).toBe(0);
 	});
 
-	it('keeps "never chosen" apart from a chosen source, for states saved before the difference', () => {
-		const old = newTab();
-		const attached = newTab('greensleeves');
-		const chosen = newTab('amazing-grace');
+	it('keeps "never chosen" apart from a chosen source, for states saved before the difference', async () => {
+		const old = await newTab();
+		const attached = await newTab('greensleeves');
+		const chosen = await newTab('amazing-grace');
 		const store = (id: number, state: object) =>
 			library.db
 				.prepare('UPDATE tab_states SET state = ? WHERE tab_id = ?')
@@ -89,8 +89,8 @@ describe('tab state', () => {
 		expect(saveTabState(library, chosen, { pitch: 1 })).toMatchObject({ source: 'synth' });
 	});
 
-	it('reads a stored document with a broken field as the defaults for that field', () => {
-		const id = newTab();
+	it('reads a stored document with a broken field as the defaults for that field', async () => {
+		const id = await newTab();
 		library.db
 			.prepare("INSERT INTO tab_states (tab_id, state, updated_at) VALUES (?, ?, '')")
 			.run(id, JSON.stringify({ speed: 999, pitch: 2 }));

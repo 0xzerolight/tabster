@@ -3,13 +3,18 @@
 // the latest score matters, so a change made while a save is in flight is
 // sent after it. A save the network lost is retried; one that cannot work as
 // it is (the score cannot be written, or the server refuses it) waits for the
-// next change and says why. No DOM here.
+// next change and says why. A tab that changed in another window or browser is
+// the editor's to answer (`onconflict`). No DOM here.
+
+import type { DraftConflict } from '#lib/types.js';
 
 export type DraftState = 'none' | 'pending' | 'saved' | 'error';
 
 export interface DraftSaverOptions {
 	/** `PUT` target: /api/tabs/[id]/draft. */
 	url: string;
+	/** Headers for each save: who saves, and what it takes the tab to be. */
+	headers?: () => Record<string, string>;
 	/** Makes the file to send. Called when the save goes out, not on every change. */
 	build: () => Uint8Array<ArrayBuffer>;
 	/** Quiet time after the last change before saving, in milliseconds. */
@@ -20,6 +25,11 @@ export interface DraftSaverOptions {
 	initial?: 'none' | 'saved';
 	/** `problem` says why the last save failed when retrying alone will not help. */
 	onstate?: (state: DraftState, problem: string | null) => void;
+	/**
+	 * The server has something this editor has not seen: true sends the save again
+	 * at once (with new headers), false leaves it waiting.
+	 */
+	onconflict?: (conflict: DraftConflict) => boolean;
 	fetch?: typeof fetch;
 }
 
@@ -92,7 +102,7 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		try {
 			response = await send(options.url, {
 				method: 'PUT',
-				headers: { 'content-type': DRAFT_CONTENT_TYPE },
+				headers: { 'content-type': DRAFT_CONTENT_TYPE, ...options.headers?.() },
 				body
 			});
 		} catch {
@@ -100,6 +110,12 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 			dirty = true;
 			report('error');
 			schedule(retry);
+			return;
+		}
+		if (response.status === 409 && options.onconflict) {
+			const conflict = (await response.json()) as DraftConflict;
+			fail(conflict.message);
+			if (options.onconflict(conflict)) await attempt();
 			return;
 		}
 		if (!response.ok) {

@@ -12,7 +12,7 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { beforeNavigate, invalidate, invalidateAll } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
@@ -94,9 +94,9 @@
 		star?: Snippet;
 		/**
 		 * The owner's rows of the More menu (learned, difficulty, playlists, share);
-		 * given what closes the menu, for a row that opens a dialog.
+		 * given what closes the menu, for a row that opens a dialog, and the editor.
 		 */
-		extras?: Snippet<[() => void]>;
+		extras?: Snippet<[() => void, EditorSession | null]>;
 		/** A bar under the header, e.g. playlist navigation. */
 		notice?: Snippet;
 		/** The bar to open at, counted from 1 (a link's `?bar=`). */
@@ -282,7 +282,11 @@
 					tabId: tab.id,
 					revision: tab.revision,
 					lastRevisionNumber: tab.lastRevisionNumber,
-					draft: owner.draft
+					draft: owner.draft,
+					onchange: () => {
+						syncMoved = true;
+						void invalidateAll();
+					}
 				})
 			: null;
 		session = editor;
@@ -316,11 +320,18 @@
 			retry();
 			instance.retrySounds();
 		};
+		// The draft can be too long for a request that outlives the page, so it goes
+		// out as soon as the page is hidden: a phone closes it without asking.
+		const hide = () => {
+			if (document.visibilityState === 'hidden') void editor?.flush();
+		};
 		window.addEventListener('pagehide', leave);
 		window.addEventListener('online', online);
+		document.addEventListener('visibilitychange', hide);
 		return () => {
 			window.removeEventListener('pagehide', leave);
 			window.removeEventListener('online', online);
+			document.removeEventListener('visibilitychange', hide);
 			loading.abort();
 			flush();
 			editor?.destroy();
@@ -404,15 +415,43 @@
 		if (current && track !== undefined) untrack(() => current.setTrack(track));
 	});
 
-	// Edits not on the server yet would be lost: the browser asks before the
-	// page closes or reloads, and a link inside the app asks here.
+	// Edits not on the server yet would be lost, so they go there first: a link
+	// inside the app waits for that and asks only when it fails. The page cannot
+	// hold up closing or reloading, so there the browser asks.
+	/** Where the navigation held up goes on to; the last one asked for wins. */
+	let goOn: (() => void) | null = null;
 	beforeNavigate((navigation) => {
-		if (!session?.unsaved) return;
-		if (navigation.type === 'leave') navigation.cancel();
-		else if (!confirm('Some edits are not saved to the draft yet. Leave anyway?')) {
-			navigation.cancel();
+		const current = session;
+		if (!current?.unsaved || leaving) return;
+		navigation.cancel();
+		const waiting = goOn !== null;
+		if (navigation.type !== 'leave') {
+			const { url } = navigation.to!;
+			goOn = () => {
+				if (navigation.type === 'popstate') history.go(navigation.delta);
+				else if (navigation.willUnload) location.assign(url);
+				// eslint-disable-next-line svelte/no-navigation-without-resolve -- where the link went
+				else void goto(url);
+			};
 		}
+		if (!waiting) void saveAndGoOn(current);
 	});
+
+	/** The owner leaves without the edits that could not be saved. */
+	let leaving = false;
+
+	async function saveAndGoOn(current: EditorSession) {
+		const saved = await current.flush();
+		const go = goOn;
+		goOn = null;
+		// A version to choose first has its own question.
+		if (!go || session !== current || current.conflict) return;
+		if (!saved) {
+			if (!confirm('Some edits could not be saved to the draft. Leave anyway?')) return;
+			leaving = true;
+		}
+		go();
+	}
 
 	/** Print: the chords view's sheet while it is open, alphaTab's print view of the notation otherwise. */
 	function print(current: TabPlayer) {
@@ -745,10 +784,6 @@
 			panel={isEditorPanel(panel) ? panel : null}
 			ontoggle={toggle}
 			onclose={close}
-			onsaved={() => {
-				syncMoved = true;
-				void invalidateAll();
-			}}
 			compact={compact.current}
 		/>
 	{:else if session?.hasDraft || session?.error}
@@ -1244,7 +1279,7 @@
 		</ul>
 		{#if extras}
 			<hr class="menu-rule" />
-			{@render extras(closeMore)}
+			{@render extras(closeMore, session)}
 		{/if}
 	{/if}
 {/snippet}
@@ -1401,6 +1436,45 @@
 				Discard the draft
 			</button>
 			<button type="button" onclick={() => session?.openOlderDraft()}>Open the draft</button>
+		</div>
+	</Dialog>
+{/if}
+
+{#if session?.conflict}
+	{@const { revision, draft } = session.conflict}
+	{@const base = session.draftBase}
+	{@const later = () => session && (session.conflict = null)}
+	<Dialog title="This tab changed elsewhere" onclose={later}>
+		<div class="older">
+			{#if draft}
+				<p>
+					A newer draft of this tab was saved in another window or browser. A tab has one draft, so
+					only that one or your edits here can stay.
+				</p>
+			{/if}
+			{#if revision.id !== session.revision.id}
+				<p>
+					Revision {revision.number} is the current one now: it was made current in another window or
+					browser. Your edits here were made from
+					{base === null ? 'a revision that has since been deleted' : `revision ${base}`}, so saving
+					them as a revision would undo what changed in between.
+				</p>
+			{/if}
+			{#if session.error}<p class="problem" role="alert">{session.error}</p>{/if}
+		</div>
+		<div class="choices">
+			<button type="button" onclick={later}>Cancel</button>
+			<button
+				type="button"
+				class="danger"
+				disabled={session.busy}
+				onclick={() => session?.takeTheirs()}
+			>
+				{draft ? 'Load the newer draft' : `Load revision ${revision.number}`}
+			</button>
+			<button type="button" disabled={session.busy} onclick={() => session?.keepMine()}>
+				Keep my edits
+			</button>
 		</div>
 	</Dialog>
 {/if}

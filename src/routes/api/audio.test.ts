@@ -24,11 +24,11 @@ let test: TestLibrary;
 let library: Library;
 let tabId: number;
 
-beforeEach(() => {
+beforeEach(async () => {
 	test = createTestLibrary();
 	library = test.library;
 	useLibrary(library);
-	tabId = imported('ode-to-joy');
+	tabId = await imported('ode-to-joy');
 });
 
 afterEach(() => {
@@ -36,8 +36,8 @@ afterEach(() => {
 	test.cleanup();
 });
 
-function imported(name: 'ode-to-joy' | 'greensleeves'): number {
-	const result = importFile(library, fixtureBytes(name), `${name}.alphatex`);
+async function imported(name: 'ode-to-joy' | 'greensleeves'): Promise<number> {
+	const result = await importFile(library, fixtureBytes(name), `${name}.alphatex`);
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
@@ -148,7 +148,7 @@ describe('/api/tabs/[id]/audio', () => {
 		test = createTestLibrary({ maxFileBytes: 10_000 });
 		library = test.library;
 		useLibrary(library);
-		tabId = imported('ode-to-joy');
+		tabId = await imported('ode-to-joy');
 		expect((await upload(clickTrack(1))).status).toBe(413);
 	});
 });
@@ -181,7 +181,7 @@ describe('/api/tabs/[id]/audio/[audioId]', () => {
 		expect(notJson.status).toBe(415);
 		expect((await patch(9999, { label: 'x' })).status).toBe(404);
 		expect((await remove('x')).status).toBe(400);
-		const other = imported('greensleeves');
+		const other = await imported('greensleeves');
 		expect((await remove(audio.id, other)).status).toBe(404);
 	});
 });
@@ -199,7 +199,7 @@ describe('/s/[token] audio', () => {
 
 	it('lists and serves the shared tab’s audio, nothing else, until revoked', async () => {
 		const audio = (await (await upload(clickTrack(1))).json()) as AudioSource;
-		const other = imported('greensleeves');
+		const other = await imported('greensleeves');
 		const foreign = (await (await upload(clickTrack(2), 'Other', other)).json()) as AudioSource;
 		const { token } = createShare(library, tabId)!.share;
 

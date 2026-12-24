@@ -17,8 +17,8 @@ beforeEach(() => {
 
 afterEach(() => test.cleanup());
 
-function imported(tag: string): Tab {
-	const result = importFile(library, variant('greensleeves', tag), `Folk - ${tag}.alphatex`);
+async function imported(tag: string): Promise<Tab> {
+	const result = await importFile(library, variant('greensleeves', tag), `Folk - ${tag}.alphatex`);
 	if (result.status !== 'imported') throw new Error(`expected an import, got ${result.status}`);
 	return result.tab;
 }
@@ -26,8 +26,8 @@ function imported(tag: string): Tab {
 const titles = (items: { title: string }[]) => items.map((item) => item.title);
 
 describe('history', () => {
-	it('lists opened tabs newest first, once each', () => {
-		const [a, b, c] = ['A', 'B', 'C'].map(imported);
+	it('lists opened tabs newest first, once each', async () => {
+		const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(imported));
 		for (const tab of [a, b, c, a]) expect(recordOpened(library, tab.id)).toBe(true);
 		expect(titles(listHistory(library))).toEqual(['A', 'C', 'B']);
 		expect(listHistory(library)[0]).toMatchObject({
@@ -42,8 +42,10 @@ describe('history', () => {
 		expect(listHistory(library)).toEqual([]);
 	});
 
-	it('keeps only the most recent entries', () => {
-		const tabs = Array.from({ length: HISTORY_LIMIT + 2 }, (_, index) => imported(`T${index}`));
+	it('keeps only the most recent entries', async () => {
+		const tabs = await Promise.all(
+			Array.from({ length: HISTORY_LIMIT + 2 }, (_, index) => imported(`T${index}`))
+		);
 		for (const tab of tabs) recordOpened(library, tab.id);
 		const history = listHistory(library);
 		expect(history).toHaveLength(HISTORY_LIMIT);
@@ -51,8 +53,8 @@ describe('history', () => {
 		expect(history.at(-1)!.id).toBe(tabs[2].id);
 	});
 
-	it('forgets a deleted tab and clears', () => {
-		const [a, b] = ['A', 'B'].map(imported);
+	it('forgets a deleted tab and clears', async () => {
+		const [a, b] = await Promise.all(['A', 'B'].map(imported));
 		recordOpened(library, a.id);
 		recordOpened(library, b.id);
 		deleteTab(library, b.id);
@@ -63,8 +65,8 @@ describe('history', () => {
 });
 
 describe('listMarked', () => {
-	it('lists the marked tabs, most recently marked first', () => {
-		const [a, b, c] = ['A', 'B', 'C'].map(imported);
+	it('lists the marked tabs, most recently marked first', async () => {
+		const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(imported));
 		setMark(library, b.id, 'favourite', true);
 		setMark(library, a.id, 'favourite', true);
 		setMark(library, c.id, 'learned', true);
@@ -78,10 +80,10 @@ describe('listMarked', () => {
 });
 
 describe('listEdited', () => {
-	it('lists tabs made or changed in the editor, most recently edited first', () => {
-		const uploaded = imported('Uploaded');
-		const edited = imported('Edited');
-		const blank = createBlankTab(library, {
+	it('lists tabs made or changed in the editor, most recently edited first', async () => {
+		const uploaded = await imported('Uploaded');
+		const edited = await imported('Edited');
+		const blank = await createBlankTab(library, {
 			title: 'Sketch',
 			artist: '',
 			track: { name: 'Lead', instrument: 29, tuning: [40, 45, 50, 55, 59, 64], capo: 0 },
@@ -89,8 +91,8 @@ describe('listEdited', () => {
 			timeSignature: { numerator: 4, denominator: 4 }
 		});
 		expect(titles(listEdited(library))).toEqual(['Sketch']);
-		addRevision(library, edited.id, fixtureGp7('greensleeves'), { source: 'edit' });
-		addRevision(library, uploaded.id, fixtureBytes('ode-to-joy'), { source: 'restore' });
+		await addRevision(library, edited.id, fixtureGp7('greensleeves'), { source: 'edit' });
+		await addRevision(library, uploaded.id, fixtureBytes('ode-to-joy'), { source: 'restore' });
 		expect(listEdited(library).map((item) => item.id)).toEqual([edited.id, blank.id]);
 	});
 });

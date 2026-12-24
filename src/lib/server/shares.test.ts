@@ -10,10 +10,10 @@ let test: TestLibrary;
 let library: Library;
 let tabId: number;
 
-beforeEach(() => {
+beforeEach(async () => {
 	test = createTestLibrary();
 	library = test.library;
-	const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+	const result = await importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
 	if (result.status !== 'imported') throw new Error(result.status);
 	tabId = result.tab.id;
 });
@@ -31,11 +31,11 @@ describe('share links', () => {
 		expect(sharedTab(library, made.share.token)).toMatchObject({ id: tabId, title: 'Ode to Joy' });
 	});
 
-	it('show the tab without the owner’s note, marks and dates', () => {
+	it('show the tab without the owner’s note, marks and dates', async () => {
 		updateTab(library, tabId, { difficulty: 'advanced' });
 		setMark(library, tabId, 'favourite', true);
 		setMark(library, tabId, 'learned', true);
-		addRevision(library, tabId, variant('ode-to-joy', 'two'), {
+		await addRevision(library, tabId, variant('ode-to-joy', 'two'), {
 			source: 'edit',
 			note: 'Private note'
 		});
@@ -79,8 +79,8 @@ describe('share links', () => {
 		expect(sharedTab(library, token)).toBeNull();
 	});
 
-	it('use different tokens for different tabs', () => {
-		const other = importFile(library, fixtureBytes('greensleeves'), 'g.alphatex');
+	it('use different tokens for different tabs', async () => {
+		const other = await importFile(library, fixtureBytes('greensleeves'), 'g.alphatex');
 		if (other.status !== 'imported') throw new Error(other.status);
 		const a = createShare(library, tabId)!.share.token;
 		const b = createShare(library, other.tab.id)!.share.token;

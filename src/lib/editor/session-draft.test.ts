@@ -1,7 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabPlayer } from '#lib/player/player.svelte.js';
-import type { Revision } from '#lib/types.js';
+import type { Draft, DraftConflict, DraftWriter, Revision } from '#lib/types.js';
 import { Editor } from './editor';
 import { EditorSession } from './session.svelte';
 import { guitarTex, loadTex } from './testing';
@@ -11,32 +11,64 @@ import { guitarTex, loadTex } from './testing';
 // stand-in that only holds a score.
 
 const revision = (number: number, source: Revision['source']) =>
-	({ id: number, tabId: 1, number, source, format: 'gp' }) as Revision;
+	({ id: number, tabId: 1, number, source, format: source === 'edit' ? 'gp' : 'gp5' }) as Revision;
 
 /** A server with one tab: its draft, and the revisions made from it. */
 function fakeServer() {
-	let draft = false;
+	let draft: { writer: string; base: number; at: number } | null = null;
 	let current = revision(1, 'upload');
 	let last = 1;
+	let clock = 0;
 	/** Loses requests of a method: before the server acts on them, or its answer. */
 	const lost: { method: string | null; when: 'request' | 'answer' } = {
 		method: null,
 		when: 'request'
 	};
-	const answer = (url: string, method: string): Response => {
+	const detailsOf = (each: NonNullable<typeof draft>): Draft => ({
+		tabId: 1,
+		size: 1,
+		baseRevisionId: each.base,
+		baseRevisionNumber: each.base,
+		updatedAt: String(each.at)
+	});
+	const conflictWith = (writer: DraftWriter, revisionToo = true) => {
+		const unseen =
+			draft && draft.writer !== writer.id && String(draft.at) !== writer.draft ? draft : null;
+		if (!unseen && (!revisionToo || writer.current === current.id)) return null;
+		const conflict: DraftConflict = {
+			message: 'This tab changed elsewhere.',
+			revision: current,
+			lastRevisionNumber: last,
+			draft: unseen && detailsOf(unseen)
+		};
+		return Response.json(conflict, { status: 409 });
+	};
+	const answer = (url: string, method: string, init?: RequestInit): Response => {
 		const none = (status: number) => Response.json({ message: 'No draft.' }, { status });
 		if (url.endsWith('/draft')) {
+			if (method === 'GET') {
+				if (!draft) return none(404);
+				const headers = { 'x-draft': JSON.stringify(detailsOf(draft)) };
+				return new Response(new Uint8Array(1), { headers });
+			}
+			const header = new Headers(init?.headers).get('x-draft-writer')!;
+			const writer = JSON.parse(header) as DraftWriter;
+			const conflict = conflictWith(writer, method === 'PUT');
+			if (conflict) return conflict;
 			if (method === 'PUT') {
-				draft = true;
-				return Response.json({});
+				draft = { writer: writer.id, base: writer.base!, at: ++clock };
+				return Response.json(detailsOf(draft));
 			}
 			if (!draft) return none(404);
-			draft = false;
+			draft = null;
 			return new Response(null, { status: 204 });
 		}
 		if (url.endsWith('/revisions') && method === 'POST') {
 			if (!draft) return none(409);
-			draft = false;
+			const { writer } = JSON.parse(init?.body as string) as { writer: DraftWriter };
+			const conflict = conflictWith(writer);
+			if (conflict) return conflict;
+			draft = null;
 			current = revision(++last, 'edit');
 			return Response.json(current, { status: 201 });
 		}
@@ -47,7 +79,7 @@ function fakeServer() {
 		const method = init?.method ?? 'GET';
 		const fail = () => Promise.reject(new TypeError('Failed to fetch'));
 		if (lost.method === method && lost.when === 'request') return fail();
-		const response = answer(url, method);
+		const response = answer(url, method, init);
 		return lost.method === method ? fail() : Promise.resolve(response);
 	});
 	return {
@@ -55,17 +87,26 @@ function fakeServer() {
 			Object.assign(lost, { method, when });
 		},
 		get draft() {
+			return draft !== null;
+		},
+		/** The draft as it is stored. */
+		get stored() {
 			return draft;
 		},
 		get last() {
 			return last;
 		},
-		/** Another browser saves the draft as a revision. */
-		saveElsewhere: () => answer('/revisions', 'POST')
+		/** Another browser saves its own draft over the one there is. */
+		draftElsewhere: () => (draft = { writer: 'phone', base: current.id, at: ++clock }),
+		/** Another browser makes another revision current, and the draft its own way. */
+		reviseElsewhere(source: Revision['source']) {
+			if (source === 'edit') draft = null;
+			current = revision(++last, source);
+		}
 	};
 }
 
-async function openSession() {
+async function openSession(onchange = () => {}) {
 	const event = { on: () => () => {} };
 	const player = {
 		score: loadTex(guitarTex('3.1 | 5.1')),
@@ -81,7 +122,7 @@ async function openSession() {
 			updateSettings() {},
 			render() {}
 		} as unknown as alphaTab.AlphaTabApi,
-		load() {},
+		load: vi.fn(),
 		refresh() {},
 		seekToBeat() {},
 		useSynthOnly() {},
@@ -92,10 +133,11 @@ async function openSession() {
 		tabId: 1,
 		revision: revision(1, 'upload'),
 		lastRevisionNumber: 1,
-		draft: null
+		draft: null,
+		onchange
 	});
 	await session.enter();
-	return session;
+	return Object.assign(session, { loaded: player.load });
 }
 
 let server: ReturnType<typeof fakeServer>;
@@ -184,13 +226,184 @@ describe('saving a revision', () => {
 		expect(session.source).toBe('revision');
 	});
 
+	it('loads the new revision when the editor is closed', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		await session.close();
+		session.loaded.mockClear();
+		expect(await session.saveRevision()).toBe(true);
+		expect(session.loaded).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'gp');
+		expect(session).toMatchObject({ hasDraft: false, source: 'revision', open: false });
+	});
+
+	it('closes on the revision whose answer was lost, in its own format', async () => {
+		const onchange = vi.fn();
+		const session = await openSession(onchange);
+		session.perform('insertBarAfter');
+		server.lose('POST', 'answer');
+		expect(await session.saveRevision()).toBe(false);
+		server.lose(null);
+		await session.close();
+		expect(session.loaded).toHaveBeenLastCalledWith(expect.anything(), 'gp');
+		expect(session.revision.number).toBe(2);
+		expect(session.hasDraft).toBe(false);
+		expect(session.draftState).toBe('none');
+		expect(onchange).toHaveBeenCalledOnce();
+	});
+
+	it('closes on the revision there was when the lost request never arrived', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		server.lose('POST');
+		expect(await session.saveRevision()).toBe(false);
+		server.lose(null);
+		await session.close();
+		expect(session.loaded).toHaveBeenLastCalledWith(expect.anything(), 'gp5');
+		expect(session.hasDraft).toBe(true);
+	});
+
 	it('does not take a revision another browser saved for its own', async () => {
 		const session = await openSession();
 		session.perform('insertBarAfter');
 		await vi.advanceTimersByTimeAsync(1000);
-		server.saveElsewhere();
+		server.reviseElsewhere('edit');
 		expect(await session.saveRevision()).toBe(false);
 		expect(session.error).toMatch(/could not be saved/);
 		expect(session.revision.number).toBe(1);
+	});
+});
+
+describe('leaving', () => {
+	it('sends waiting edits at once, and says whether the server has them', async () => {
+		const session = await openSession();
+		expect(await session.flush()).toBe(true);
+		expect(server.draft).toBe(false);
+		session.perform('insertBarAfter');
+		expect(await session.flush()).toBe(true);
+		expect(server.draft).toBe(true);
+		server.lose('PUT');
+		session.perform('insertBarAfter');
+		expect(await session.flush()).toBe(false);
+	});
+});
+
+describe('a tab that changed in another browser', () => {
+	const typed = async (session: EditorSession) => {
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+	};
+
+	it('asks before a draft saved there is replaced, and keeps the edits here', async () => {
+		const session = await openSession();
+		server.draftElsewhere();
+		await typed(session);
+		expect(session.conflict?.draft).toMatchObject({ baseRevisionNumber: 1 });
+		expect(session.unsaved).toBe(true);
+		expect(server.stored?.writer).toBe('phone');
+
+		await session.keepMine();
+		expect(session.conflict).toBeNull();
+		expect(session.draftState).toBe('saved');
+		expect(server.stored?.writer).not.toBe('phone');
+		// It has the other's place now, and is asked again only for something new.
+		await typed(session);
+		expect(session.conflict).toBeNull();
+		server.draftElsewhere();
+		await typed(session);
+		expect(session.conflict).not.toBeNull();
+	});
+
+	it('loads the draft saved there instead', async () => {
+		const session = await openSession();
+		server.draftElsewhere();
+		await typed(session);
+		session.loaded.mockClear();
+		await session.takeTheirs();
+		expect(session.loaded).toHaveBeenCalledOnce();
+		expect(session.conflict).toBeNull();
+		expect(session.unsaved).toBe(false);
+		expect(session.source).toBe('draft');
+		expect(server.stored?.writer).toBe('phone');
+		// Seen now, also after a revision that was not: only that one is asked about.
+		server.reviseElsewhere('restore');
+		await typed(session);
+		expect(session.conflict).toMatchObject({ revision: { number: 2 }, draft: null });
+		await session.keepMine();
+		expect(session.conflict).toBeNull();
+		expect(session.draftState).toBe('saved');
+	});
+
+	it('leaves both versions alone while the other draft cannot be loaded', async () => {
+		const session = await openSession();
+		server.draftElsewhere();
+		await typed(session);
+		server.lose('GET');
+		await session.takeTheirs();
+		expect(session.conflict).not.toBeNull();
+		expect(session.error).toMatch(/could not be loaded/);
+		expect(session.unsaved).toBe(true);
+	});
+
+	it('asks when another revision is current, and says so of a draft that is kept', async () => {
+		const onchange = vi.fn();
+		const session = await openSession(onchange);
+		await typed(session);
+		server.reviseElsewhere('restore');
+		await typed(session);
+		expect(session.conflict).toMatchObject({ revision: { number: 2 }, draft: null });
+		expect(onchange).not.toHaveBeenCalled();
+		await session.keepMine();
+		expect(session.draftState).toBe('saved');
+		expect(session.revision.number).toBe(2);
+		expect(session.olderDraft).toEqual({ number: 1 });
+		expect(server.stored?.base).toBe(1);
+		expect(onchange).toHaveBeenCalled();
+		expect(await session.saveRevision()).toBe(true);
+		expect(session.revision.number).toBe(3);
+	});
+
+	it('drops the edits here for the revision that is current', async () => {
+		const session = await openSession();
+		await typed(session);
+		server.reviseElsewhere('restore');
+		await typed(session);
+		await session.takeTheirs();
+		expect(server.draft).toBe(false);
+		expect(session).toMatchObject({
+			conflict: null,
+			hasDraft: false,
+			unsaved: false,
+			source: 'revision',
+			revision: { number: 2 },
+			lastRevisionNumber: 2
+		});
+	});
+
+	it('saves or discards no draft that is not the one here', async () => {
+		const session = await openSession();
+		await typed(session);
+		server.draftElsewhere();
+		expect(await session.saveRevision()).toBe(false);
+		expect(session.conflict?.draft).toBeTruthy();
+		expect(server.last).toBe(1);
+		Object.assign(session, { conflict: null });
+		expect(await session.discardDraft()).toBe(false);
+		expect(session.conflict?.draft).toBeTruthy();
+		expect(server.stored?.writer).toBe('phone');
+	});
+
+	it('does not take its own revision, whose answer was lost, for another’s', async () => {
+		const session = await openSession();
+		await typed(session);
+		server.lose('POST', 'answer');
+		expect(await session.saveRevision()).toBe(false);
+		server.lose(null);
+		await typed(session);
+		expect(session.conflict).toBeNull();
+		expect(session.draftState).toBe('saved');
+		expect(session.revision.number).toBe(2);
+		expect(server.stored?.base).toBe(2);
+		expect(await session.saveRevision()).toBe(true);
+		expect(session.revision.number).toBe(3);
 	});
 });

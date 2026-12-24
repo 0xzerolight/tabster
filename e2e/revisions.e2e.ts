@@ -202,6 +202,47 @@ test('dates are in the browser’s time zone, not in the server’s UTC', async 
 	await context.close();
 });
 
+test('uploads a corrected file as the next revision', async ({ page, request }) => {
+	const id = await tabWithTwoRevisions(request);
+	const learned = await request.put(`/api/tabs/${id}/learned`);
+	expect(learned.ok()).toBe(true);
+	await page.goto(`/tab/${id}/revisions`);
+	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixture());
+	score.tracks[0].staves[0].bars[2].voices[0].beats[0].notes[0].fret = 11;
+	const corrected = {
+		name: 'corrected.gp',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from(new alphaTab.exporter.Gp7Exporter().export(score, null))
+	};
+
+	// The button opens the browser's file picker.
+	const picking = page.waitForEvent('filechooser');
+	await page.getByRole('button', { name: 'Upload a new revision…' }).click();
+	const picker = await picking;
+	await picker.setFiles({
+		name: 'shopping.txt',
+		mimeType: 'text/plain',
+		buffer: Buffer.from('Milk\nEggs\n')
+	});
+	await expect(page.getByRole('alert')).toContainText('Not a file alphaTab can read');
+	await expect(page.locator('tbody tr')).toHaveCount(2);
+
+	await page.getByLabel('Upload a new revision', { exact: true }).setInputFiles(corrected);
+	await expect(page.getByRole('status')).toHaveText('“corrected.gp” is revision 3 now.');
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(row(page, 3)).toHaveAttribute('data-current', 'yes');
+	await expect(row(page, 3)).toContainText('Upload');
+
+	// The same tab, with its mark, plays the new file.
+	expect(await (await request.get(`/api/tabs/${id}`)).json()).toMatchObject({
+		learned: true,
+		revision: { number: 3, source: 'upload' }
+	});
+	await page.getByRole('link', { name: 'Back to the tab' }).click();
+	await expect(page.locator('.player')).toHaveAttribute('data-revision', '3');
+	await expect(page.locator('.player')).toHaveAttribute('data-status', 'ready');
+});
+
 test('restores, downloads and deletes revisions, never the last one', async ({ page, request }) => {
 	const id = await tabWithTwoRevisions(request);
 	await page.goto(`/tab/${id}/revisions`);

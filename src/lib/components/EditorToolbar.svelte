@@ -25,13 +25,11 @@
 		panel: EditorPanel | null;
 		ontoggle: (panel: EditorPanel) => void;
 		onclose: () => void;
-		/** Called after a revision was saved or the draft discarded. */
-		onsaved: () => void;
 		/** A phone: the tools in one row that scrolls sideways, and a fret pad for want of keys. */
 		compact?: boolean;
 	}
 
-	let { session, panel, ontoggle, onclose, onsaved, compact = false }: Props = $props();
+	let { session, panel, ontoggle, onclose, compact = false }: Props = $props();
 
 	// The row that scrolls sideways would clip a panel opening below its button.
 	placePanels(() => (compact ? 'fixed' : 'below'));
@@ -169,15 +167,12 @@
 		if (await session.saveRevision(note.trim())) {
 			note = '';
 			onclose();
-			onsaved();
 		}
 	}
 
 	async function discard() {
-		if (await session.discardDraft()) {
-			discarding = false;
-			onsaved();
-		}
+		// A conflict has its own question (the page's dialog).
+		if ((await session.discardDraft()) || session.conflict) discarding = false;
 	}
 
 	/** Editor keys for the help panel: one row per action that has keys. */

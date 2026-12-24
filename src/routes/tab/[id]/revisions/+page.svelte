@@ -5,11 +5,14 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import LocalTime from '#lib/components/LocalTime.svelte';
 	import RevisionCompare from '#lib/components/RevisionCompare.svelte';
+	import { MAX_FILE_BYTES, tooLargeReason } from '#lib/limits.js';
+	import { ACCEPTED_FILES } from '#lib/upload.js';
 	import type { ApiError, Revision, RevisionSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
 	// Every revision of a tab: compare one with the one before it, restore it
-	// as the newest, download its file or delete it (never the only one).
+	// as the newest, download its file or delete it (never the only one). A file
+	// corrected in another program is uploaded as the next one.
 
 	let { data }: PageProps = $props();
 	let tab = $derived(data.tab);
@@ -21,6 +24,7 @@
 	let busy = $state(false);
 	let message = $state('');
 	let problem = $state('');
+	let picker = $state<HTMLInputElement>();
 
 	const SOURCES: Record<RevisionSource, string> = {
 		upload: 'Upload',
@@ -71,8 +75,31 @@
 		return null;
 	}
 
+	const revisionsUrl = () => resolve('/api/tabs/[id]/revisions', { id: String(tab.id) });
+
+	async function upload(event: Event & { currentTarget: HTMLInputElement }) {
+		const input = event.currentTarget;
+		const file = input.files?.[0];
+		if (!file) return;
+		if (file.size > MAX_FILE_BYTES) {
+			message = '';
+			problem = tooLargeReason();
+		} else {
+			const body = new FormData();
+			body.append('file', file);
+			const response = await send(revisionsUrl(), { method: 'POST', body });
+			if (response) {
+				const uploaded = (await response.json()) as Revision;
+				await invalidateAll();
+				message = `“${file.name}” is revision ${uploaded.number} now.`;
+			}
+		}
+		// The same file can be chosen again.
+		input.value = '';
+	}
+
 	async function restore(revision: Revision) {
-		const response = await send(resolve('/api/tabs/[id]/revisions', { id: String(tab.id) }), {
+		const response = await send(revisionsUrl(), {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ from: 'revision', revision: revision.number })
@@ -122,12 +149,31 @@
 					? ` · ${tab.artist}`
 					: ''}
 			</span>
+			<button
+				type="button"
+				class="upload"
+				disabled={busy}
+				title="A corrected file becomes this tab's next revision; its audio, marks and playlists stay"
+				onclick={() => picker?.click()}
+			>
+				<Icon name="upload" />
+				Upload a new revision…
+			</button>
+			<input
+				class="visually-hidden"
+				type="file"
+				accept={ACCEPTED_FILES}
+				aria-label="Upload a new revision"
+				tabindex="-1"
+				bind:this={picker}
+				onchange={upload}
+			/>
 		</header>
 
 		{#if data.hasDraft}
 			<p class="muted note">
-				This tab also has an unsaved draft in the editor; restoring or deleting a revision leaves it
-				as it is.
+				This tab also has an unsaved draft in the editor; uploading, restoring or deleting a
+				revision leaves it as it is.
 			</p>
 		{/if}
 		{#if message}<p class="note" role="status">{message}</p>{/if}
@@ -244,6 +290,10 @@
 <style>
 	.revisions {
 		max-width: 96rem;
+	}
+
+	.upload {
+		margin-left: auto;
 	}
 
 	.note {
