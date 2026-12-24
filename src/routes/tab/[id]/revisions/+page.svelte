@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import LocalTime from '#lib/components/LocalTime.svelte';
 	import RevisionCompare from '#lib/components/RevisionCompare.svelte';
 	import type { ApiError, Revision, RevisionSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
@@ -26,16 +27,6 @@
 		edit: 'Editor',
 		restore: 'Restore'
 	};
-
-	// Formatted in UTC so the server's and the browser's rendering agree.
-	const dateFormat = new Intl.DateTimeFormat('en-GB', {
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit',
-		timeZone: 'UTC'
-	});
 
 	function size(bytes: number): string {
 		if (bytes < 1024) return `${bytes} bytes`;
@@ -168,7 +159,7 @@
 									{revision.number}
 									{#if current}<span class="badge">Current</span>{/if}
 								</td>
-								<td class="date">{dateFormat.format(new Date(revision.createdAt))}</td>
+								<td class="date"><LocalTime value={revision.createdAt} clock /></td>
 								<td class="wide">{SOURCES[revision.source]}</td>
 								<td class="wide">{revision.note}</td>
 								<td class="wide size">{size(revision.size)}</td>
