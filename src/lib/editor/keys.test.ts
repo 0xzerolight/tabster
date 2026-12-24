@@ -96,6 +96,28 @@ describe('editor keys', () => {
 		expect(action('ArrowUp')).toBe('up');
 	});
 
+	it('types frets from the number row of any keyboard', () => {
+		const typed = (key: string, code: string, shift = false) => {
+			const binding = editorBindingFor({ ...press(key, { shift }), code });
+			return binding && [binding.action, binding.value ?? null];
+		};
+		// AZERTY: digits with Shift, symbols and accented letters without.
+		[...'0123456789'].forEach((digit, value) => {
+			expect(typed(digit, `Digit${digit}`, true)).toEqual(['fret', value]);
+		});
+		expect(typed('&', 'Digit1')).toEqual(['fret', 1]);
+		expect(typed('é', 'Digit2')).toEqual(['fret', 2]);
+		// A symbol with a meaning of its own keeps it.
+		expect(typed('-', 'Digit6')).toEqual(['longer', null]);
+		expect(typed('_', 'Digit8')).toEqual(['longer', null]);
+		expect(typed('*', 'Digit8', true)).toEqual(['harmonic', null]);
+		// Arabic digits, and the number pad with and without Num Lock.
+		expect(typed('٣', 'Digit3')).toEqual(['fret', 3]);
+		expect(typed('7', 'Numpad7')).toEqual(['fret', 7]);
+		expect(typed('Home', 'Numpad7')).toBeNull();
+		expect(typed('ArrowLeft', 'Numpad4')).toEqual(['left', null]);
+	});
+
 	it('undoes with Ctrl+Z (Cmd+Z) and redoes with Ctrl+Shift+Z or Ctrl+Y', () => {
 		expect(action('z', { ctrl: true })).toBe('undo');
 		expect(action('z', { meta: true })).toBe('undo');
