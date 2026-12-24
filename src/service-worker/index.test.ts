@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PACKS } from '#lib/player/sound-set.js';
+import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 
 // The worker itself, run in Node against a stand-in for the browser's Cache
 // API and a network the tests switch. Its rules have their own tests in
@@ -7,8 +7,9 @@ import { PACKS } from '#lib/player/sound-set.js';
 
 const ORIGIN = 'https://tabs.example';
 
-type Key = Request | string;
-const href = (key: Key) => new URL(typeof key === 'string' ? key : key.url, ORIGIN).href;
+type Key = Request | URL | string;
+const href = (key: Key) =>
+	new URL(typeof key === 'string' || key instanceof URL ? key : key.url, ORIGIN).href;
 
 /** Whether the browser's storage is full: every write is refused. */
 let full = false;
@@ -204,6 +205,17 @@ describe('sounds and build files', () => {
 		expect(await worker.text(pack)).toBe('first half, second half');
 	});
 
+	it('set up offline use without waiting for the SoundFont, stored when a tab needs it', async () => {
+		network = (url) =>
+			url.pathname === SOUNDFONT ? offline() : new Response(`server: ${url.pathname}`);
+		const worker = await running('1');
+		network = (url) => new Response(`server: ${url.pathname}`);
+		await worker.keep([ORIGIN + '/tab/1', ORIGIN + SOUNDFONT]);
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('server: /tab/1');
+		expect(await worker.text(SOUNDFONT)).toBe(`server: ${SOUNDFONT}`);
+	});
+
 	it('are stored by the time a hand-over from a page is done', async () => {
 		const worker = await running('1');
 		await worker.keep([ORIGIN + pack]);
@@ -371,6 +383,16 @@ describe('a new version of the app', () => {
 		expect(kept(/-1$/)).toEqual([]);
 		network = offline;
 		expect(await worker.text('/tab/1')).toBe('/tab/1 of 2');
+	});
+
+	it('brings its SoundFont where an older one was stored, so the tabs kept still play', async () => {
+		const older = '/sounds/tabster-00000000.sf3';
+		await (await first()).text(older);
+		network = server('2');
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text(SOUNDFONT)).toBe(`${SOUNDFONT} of 2`);
+		expect((await worker.request(older).answer.catch(() => Response.error())).type).toBe('error');
 	});
 
 	it('does not give an old page’s data to its own pages', async () => {

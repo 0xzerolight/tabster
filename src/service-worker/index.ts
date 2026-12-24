@@ -5,11 +5,11 @@
 // Caches: `build-<version>` holds this version's build files, font and icons
 // (stored at install); `pages-<version>` the HTML and page data, which belong
 // to the build that rendered them (a new version asks for the stored pages
-// again, and older caches go once it has them all); `sounds` the files of Tabster's sounds
-// (the SoundFont every song loads stored at install, a pack when a song first
-// needs it), each kept while its name stays; `data` the API's answers and tab files, and
-// `media` full copies of attached audio files that played, both kept across
-// versions. Writes are never queued: offline, they fail.
+// again, and older caches go once it has them all); `sounds` the files of
+// Tabster's sounds, each stored when a song first needs it (an update brings a
+// changed SoundFont at install) and kept while its name stays; `data` the
+// API's answers and tab files, and `media` full copies of attached audio files
+// that played, both kept across versions. Writes are never queued: offline, they fail.
 // Deleting a tab, an attached audio or a share drops the copies it made stale.
 
 import { self } from '$app/service-worker';
@@ -46,17 +46,12 @@ const MEDIA = 'media';
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(
-		Promise.all([
-			(async () => {
-				await (await caches.open(BUILD)).addAll(precacheList(immutable, assets));
-				// While the server answers: the app may next be opened away from it.
-				await renewPages();
-			})(),
-			// Tens of megabytes: fetched again only when a new version changed it.
-			caches
-				.open(SOUNDS)
-				.then(async (cache) => (await cache.match(SOUNDFONT)) ?? cache.add(SOUNDFONT))
-		])
+		(async () => {
+			await (await caches.open(BUILD)).addAll(precacheList(immutable, assets));
+			// While the server answers: the app may next be opened away from it.
+			await renewPages();
+			await renewSoundFont();
+		})()
 	);
 });
 
@@ -124,6 +119,19 @@ async function renewPages(): Promise<void> {
 			drop: (url) => older.delete(url)
 		});
 	}
+}
+
+/**
+ * Brings this version's SoundFont where tabs played with an older one, which
+ * goes with its version. A first visit does not wait for its tens of
+ * megabytes: the first tab opened stores it.
+ */
+async function renewSoundFont(): Promise<void> {
+	const sounds = await caches.open(SOUNDS);
+	const stored = (await sounds.keys()).map(({ url }) => new URL(url).pathname);
+	const anyVersion = SOUNDFONT.slice(0, SOUNDFONT.lastIndexOf('-') + 1);
+	if (stored.includes(SOUNDFONT) || !stored.some((path) => path.startsWith(anyVersion))) return;
+	await sounds.add(SOUNDFONT).catch(() => {});
 }
 
 /**
@@ -305,8 +313,8 @@ async function storedShareToken(tab: number): Promise<string | null> {
 }
 
 /**
- * Stores pages, data and packs of sounds fetched past the worker; a page's
- * data too, for moving to it within the app.
+ * Stores pages, data and sounds fetched past the worker; a page's data too,
+ * for moving to it within the app.
  */
 async function keep(urls: string[]): Promise<void> {
 	for (const href of urls) {

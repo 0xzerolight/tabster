@@ -7,8 +7,8 @@
 // - alphaTab's font, the icons and the manifest: cache first, stored at
 //   install, renewed with each version of the app.
 // - Tabster's sounds: cache first and kept across versions until a file's
-//   name (its content) changes. The SoundFont every song loads is stored at
-//   install unless already there, a pack the first time a song needs it.
+//   name (its content) changes; stored the first time a song needs one, so
+//   that offline use does not wait for the SoundFont's tens of megabytes.
 // - Pages and data (the HTML, SvelteKit's `__data.json`, GETs under `/api/`,
 //   a tab's file): the network first; the copy from the last visit only when
 //   the network fails or does not answer within `PATIENCE`, or a proxy answers
