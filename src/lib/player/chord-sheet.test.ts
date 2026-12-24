@@ -14,7 +14,7 @@ const lines = (sheet: ReturnType<typeof chordSheet>, capo = 0) =>
 			(line.section ? `${line.section}: ` : '') +
 			line.bars
 				.map((bar) =>
-					[...bar.chords.map((name) => transposeChord(name, -capo)), ...bar.lyrics]
+					[...bar.chords.map(({ name, key }) => transposeChord(name, -capo, key)), ...bar.lyrics]
 						.filter(Boolean)
 						.join(' ')
 				)
@@ -37,6 +37,22 @@ describe('chordSheet', () => {
 		expect(lines(chordSheet(load('saints')), 2)[2]).toBe(
 			'Verse: F go march ing | Am in | Dm C7 Oh when the saints | F go'
 		);
+	});
+
+	it('spells the chords for a capo in the key they move to', () => {
+		// E, G#m, C#m and B by their key signature, then without one.
+		for (const signature of ['\\ks E', '']) {
+			const sheet = chordSheet(
+				alphaTab.importer.ScoreLoader
+					.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) ${signature}
+:1 (0.6 2.5 2.4 1.3 0.2 0.1) | :1 (4.6 6.5 6.4 4.3 4.2 4.1) |
+:1 (4.5 6.4 6.3 5.2 4.1) | :1 (2.5 4.4 4.3 4.2 2.1) |`)
+			);
+			expect(lines(sheet)).toEqual(['E | G#m | C#m | B']);
+			expect(lines(sheet, 1)).toEqual(['Eb | Gm | Cm | Bb']);
+			expect(lines(sheet, 2)).toEqual(['D | F#m | Bm | A']);
+		}
 	});
 
 	it('uses the chord names in the file when it has any, four bars a line', () => {

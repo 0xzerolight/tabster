@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { chordSheet } from '#lib/player/chord-sheet.js';
+	import { chordSheet, type SheetChord } from '#lib/player/chord-sheet.js';
 	import { transposeChord } from '#lib/player/chords.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import { CHORDS_CAPO_LIMITS } from '#lib/player/state.js';
@@ -29,7 +29,7 @@
 		return score ? chordSheet(score) : null;
 	});
 
-	const named = (name: string) => transposeChord(name, -capo);
+	const named = (chord: SheetChord) => transposeChord(chord.name, -capo, chord.key);
 
 	// The playing bar's line comes to the middle when playback leaves what is
 	// shown, unless the reader has scrolled away since Play (as in the notation).
@@ -85,7 +85,7 @@
 						data-bar={bar.bar + 1}
 					>
 						<span class="chords">
-							{#each bar.chords as name, at (at)}<b class="chord">{named(name)}</b>{/each}
+							{#each bar.chords as chord, at (at)}<b class="chord">{named(chord)}</b>{/each}
 						</span>
 						{#each bar.lyrics as words, verse (verse)}<span class="lyrics">{words}</span>{/each}
 					</li>

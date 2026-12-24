@@ -3,17 +3,23 @@
 // names when it has any, detected from the notes otherwise (chords.ts).
 
 import type * as alphaTab from '@coderline/alphatab';
-import { chordChanges, detectChords, storedChords, type ChordMark } from './chords';
+import { chordChanges, chordKeys, detectChords, storedChords } from './chords';
 import { lyricLines, lyricStaff, sungIn } from './lyrics';
 
 /** Bars on a line of the sheet (a section always starts a new line). */
 export const BARS_PER_LINE = 4;
 
+export interface SheetChord {
+	name: string;
+	/** The key it sounds in, which spells it when a capo moves it (chords.ts). */
+	key: number;
+}
+
 export interface SheetBar {
 	/** The master bar, from 0. */
 	bar: number;
 	/** The chords that start in the bar, in order; empty while the last one goes on. */
-	chords: string[];
+	chords: SheetChord[];
 	/**
 	 * The bar's lyrics, its syllables joined by spaces: one text for each verse
 	 * sung on the bar's line of the sheet, empty where that verse is silent.
@@ -51,7 +57,9 @@ function barLyrics(score: alphaTab.model.Score): string[][] {
 
 export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	const stored = storedChords(score);
-	const marks: ChordMark[] = chordChanges(stored.length ? stored : detectChords(score));
+	const sounding = stored.length ? stored : detectChords(score);
+	const marks = chordChanges(sounding);
+	const keys = chordKeys(score, sounding);
 	const lyrics = barLyrics(score);
 	const lines: SheetLine[] = [];
 	let line: SheetLine | null = null;
@@ -63,7 +71,9 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 		}
 		line.bars.push({
 			bar: masterBar.index,
-			chords: marks.filter((mark) => mark.bar === masterBar.index).map((mark) => mark.name),
+			chords: marks
+				.filter((mark) => mark.bar === masterBar.index)
+				.map((mark) => ({ name: mark.name, key: keys[mark.bar] })),
 			lyrics: lyrics[masterBar.index] ?? []
 		});
 	}
