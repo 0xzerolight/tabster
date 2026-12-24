@@ -258,6 +258,7 @@
 					player: instance,
 					tabId: tab.id,
 					revision: tab.revision,
+					lastRevisionNumber: tab.lastRevisionNumber,
 					draft: owner.draft
 				})
 			: null;

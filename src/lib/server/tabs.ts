@@ -70,11 +70,12 @@ export function getTab(library: Library, id: number): Tab | null {
 	const { db } = library;
 	const tab = db
 		.prepare(
-			`SELECT id, title, artist, album, current_revision_id, created_at, updated_at, ${MARK_COLUMNS},
+			`SELECT id, title, artist, album, current_revision_id, last_revision_number, created_at, updated_at,
+			        ${MARK_COLUMNS},
 			        (SELECT count(*) FROM revisions WHERE tab_id = tabs.id) AS revision_count
 			 FROM tabs WHERE id = ?`
 		)
-		.get(id) as (TabRow & { revision_count: number }) | undefined;
+		.get(id) as (TabRow & { last_revision_number: number; revision_count: number }) | undefined;
 	if (!tab) return null;
 	const revision = db
 		.prepare(`SELECT ${REVISION_COLUMNS} FROM revisions WHERE id = ?`)
@@ -91,6 +92,7 @@ export function getTab(library: Library, id: number): Tab | null {
 		updatedAt: tab.updated_at,
 		revision: toRevision(revision),
 		revisionCount: tab.revision_count,
+		lastRevisionNumber: tab.last_revision_number,
 		tracks: tracks.map(toTrack),
 		...toMarks(tab)
 	};

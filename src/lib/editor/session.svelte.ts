@@ -102,6 +102,8 @@ export interface EditorSessionOptions {
 	tabId: number;
 	/** The tab's current revision. */
 	revision: Revision;
+	/** The highest revision number the tab has given, even if that revision is deleted. */
+	lastRevisionNumber: number;
 	/** The tab's draft, if it has one. */
 	draft: Draft | null;
 }
@@ -158,6 +160,8 @@ export class EditorSession {
 	source = $state<'revision' | 'draft'>('revision');
 	/** The tab's current revision. */
 	revision = $state.raw<Revision>(null as unknown as Revision);
+	/** The highest revision number given so far: the next revision gets the one after it. */
+	lastRevisionNumber = $state(0);
 	/** The last thing that went wrong, for the page to show. */
 	error = $state<string | null>(null);
 	/**
@@ -182,6 +186,7 @@ export class EditorSession {
 		this.#player = options.player;
 		this.#tabId = String(options.tabId);
 		this.revision = options.revision;
+		this.lastRevisionNumber = options.lastRevisionNumber;
 		this.hasDraft = options.draft !== null;
 		this.draftState = options.draft ? 'saved' : 'none';
 		if (options.draft) {
@@ -360,6 +365,7 @@ export class EditorSession {
 				return false;
 			}
 			this.revision = (await response.json()) as Revision;
+			this.lastRevisionNumber = this.revision.number;
 			await this.#saver.settle('none');
 			this.hasDraft = false;
 			// The score in the player is what the new revision holds.

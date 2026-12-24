@@ -392,7 +392,7 @@
 						<input type="text" bind:value={note} maxlength="500" placeholder="What changed" />
 					</label>
 					<button type="submit" class="primary" disabled={session.busy}>
-						Save as revision {session.revision.number + 1}
+						Save as revision {session.lastRevisionNumber + 1}
 					</button>
 				</form>
 			</Popover>
