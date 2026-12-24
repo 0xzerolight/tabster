@@ -163,3 +163,34 @@ describe('the error message', () => {
 		expect(session.error).toBeNull();
 	});
 });
+
+describe('saving a revision', () => {
+	it('takes the revision whose answer was lost as the result of trying again', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		server.lose('POST', 'answer');
+		expect(await session.saveRevision()).toBe(false);
+		expect(session.error).toMatch(/could not be saved/);
+		expect(server.last).toBe(2);
+
+		server.lose(null);
+		expect(await session.saveRevision()).toBe(true);
+		expect(server.last).toBe(2);
+		expect(session.revision).toMatchObject({ number: 2, source: 'edit' });
+		expect(session.lastRevisionNumber).toBe(2);
+		expect(session.error).toBeNull();
+		expect(session.hasDraft).toBe(false);
+		expect(session.draftState).toBe('none');
+		expect(session.source).toBe('revision');
+	});
+
+	it('does not take a revision another browser saved for its own', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		server.saveElsewhere();
+		expect(await session.saveRevision()).toBe(false);
+		expect(session.error).toMatch(/could not be saved/);
+		expect(session.revision.number).toBe(1);
+	});
+});

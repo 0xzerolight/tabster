@@ -17,7 +17,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
-import type { Draft, Revision } from '#lib/types.js';
+import type { Draft, Revision, Tab } from '#lib/types.js';
 import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
@@ -181,6 +181,8 @@ export class EditorSession {
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
 	/** Whether the owner chose to open a draft made from another revision. */
 	#keepOlder = false;
+	/** Whether the last save of a revision got no answer: the server may have made it. */
+	#unanswered = false;
 
 	constructor(options: EditorSessionOptions) {
 		this.#player = options.player;
@@ -357,16 +359,24 @@ export class EditorSession {
 				this.error = 'The draft could not be saved, so no revision was made. Try again.';
 				return false;
 			}
+			const again = this.#unanswered;
+			this.#unanswered = true;
 			const response = await fetch(resolve('/api/tabs/[id]/revisions', { id: this.#tabId }), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ from: 'draft', note })
 			});
-			if (!response.ok) {
+			let saved: Revision | null = null;
+			if (response.ok) saved = (await response.json()) as Revision;
+			// No draft is left to save: the try before this one may have saved it.
+			else if (response.status === 409 && again) saved = await this.#savedBefore();
+			// A proxy's 502 or 504 says nothing about what the server did.
+			this.#unanswered = response.status >= 500;
+			if (!saved) {
 				this.error = `The revision could not be saved: ${await failure(response)}`;
 				return false;
 			}
-			this.revision = (await response.json()) as Revision;
+			this.revision = saved;
 			this.lastRevisionNumber = this.revision.number;
 			await this.#saver.settle('none');
 			this.hasDraft = false;
@@ -436,6 +446,16 @@ export class EditorSession {
 			? new Editor(score, this.#player.api.settings, this.#player.state.track)
 			: null;
 		if (this.#editor) this.#editor.clipboard = this.#clipboard;
+	}
+
+	/** The tab's current revision if the editor saved it after the last one known here, else null. */
+	async #savedBefore(): Promise<Revision | null> {
+		const response = await fetch(resolve('/api/tabs/[id]', { id: this.#tabId }));
+		if (!response.ok) throw new Error(`the server answered ${response.status}`);
+		const { revision } = (await response.json()) as Tab;
+		return revision.source === 'edit' && revision.number > this.lastRevisionNumber
+			? revision
+			: null;
 	}
 
 	async #loadRevision(): Promise<void> {
