@@ -278,7 +278,11 @@
 					tabId: tab.id,
 					revision: tab.revision,
 					lastRevisionNumber: tab.lastRevisionNumber,
-					draft: owner.draft
+					draft: owner.draft,
+					onchange: () => {
+						syncMoved = true;
+						void invalidateAll();
+					}
 				})
 			: null;
 		session = editor;
@@ -707,10 +711,6 @@
 			panel={isEditorPanel(panel) ? panel : null}
 			ontoggle={toggle}
 			onclose={close}
-			onsaved={() => {
-				syncMoved = true;
-				void invalidateAll();
-			}}
 			compact={compact.current}
 		/>
 	{:else if session?.hasDraft || session?.error}
@@ -1345,6 +1345,45 @@
 				Discard the draft
 			</button>
 			<button type="button" onclick={() => session?.openOlderDraft()}>Open the draft</button>
+		</div>
+	</Dialog>
+{/if}
+
+{#if session?.conflict}
+	{@const { revision, draft } = session.conflict}
+	{@const base = session.draftBase}
+	{@const later = () => session && (session.conflict = null)}
+	<Dialog title="This tab changed elsewhere" onclose={later}>
+		<div class="older">
+			{#if draft}
+				<p>
+					A newer draft of this tab was saved in another window or browser. A tab has one draft, so
+					only that one or your edits here can stay.
+				</p>
+			{/if}
+			{#if revision.id !== session.revision.id}
+				<p>
+					Revision {revision.number} is the current one now: it was made current in another window or
+					browser. Your edits here were made from
+					{base === null ? 'a revision that has since been deleted' : `revision ${base}`}, so saving
+					them as a revision would undo what changed in between.
+				</p>
+			{/if}
+			{#if session.error}<p class="problem" role="alert">{session.error}</p>{/if}
+		</div>
+		<div class="choices">
+			<button type="button" onclick={later}>Cancel</button>
+			<button
+				type="button"
+				class="danger"
+				disabled={session.busy}
+				onclick={() => session?.takeTheirs()}
+			>
+				{draft ? 'Load the newer draft' : `Load revision ${revision.number}`}
+			</button>
+			<button type="button" disabled={session.busy} onclick={() => session?.keepMine()}>
+				Keep my edits
+			</button>
 		</div>
 	</Dialog>
 {/if}

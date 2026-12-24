@@ -123,7 +123,7 @@ describe('a tab that changes while a file is read', () => {
 		const saved = saveDraft(library, tab.id, fixtureGp7('ode-to-joy'));
 		deleteTab(library, tab.id);
 		expect(await added).toBeNull();
-		expect(await saved).toBeNull();
+		expect(await saved).toEqual({ status: 'no-tab' });
 		expect(blobs()).toEqual([]);
 	});
 

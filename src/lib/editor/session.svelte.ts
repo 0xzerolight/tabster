@@ -9,6 +9,10 @@
 // the editor is open and nothing plays, alphaTab's scrolling to the cursor
 // after each render is switched off.
 //
+// The tab may change in another window or browser meanwhile. Every save says
+// what this editor takes the tab to be, and the server refuses one made over
+// something newer: then the owner chooses which version stays (`conflict`).
+//
 // The player plays the saved revision outside the editor: opening the editor
 // loads the draft if there is one, and closing it after any change loads the
 // current revision again.
@@ -17,7 +21,15 @@ import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
-import type { Draft, Revision, Tab } from '#lib/types.js';
+import {
+	DRAFT_HEADER,
+	DRAFT_WRITER_HEADER,
+	type Draft,
+	type DraftConflict,
+	type DraftWriter,
+	type Revision,
+	type Tab
+} from '#lib/types.js';
 import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
@@ -106,6 +118,8 @@ export interface EditorSessionOptions {
 	lastRevisionNumber: number;
 	/** The tab's draft, if it has one. */
 	draft: Draft | null;
+	/** The tab's current revision or its draft became another one: what the page knows of them is old. */
+	onchange?: () => void;
 }
 
 /** A scroll handler that never scrolls. */
@@ -115,10 +129,24 @@ const STILL: alphaTab.IScrollHandler = {
 	[Symbol.dispose]() {}
 };
 
-async function fetchBytes(url: string): Promise<Uint8Array> {
+async function fetchOk(url: string): Promise<Response> {
 	const response = await fetch(url);
 	if (!response.ok) throw new Error(`the server answered ${response.status}`);
-	return new Uint8Array(await response.arrayBuffer());
+	return response;
+}
+
+const bytesOf = async (response: Response) => new Uint8Array(await response.arrayBuffer());
+
+/** An id for this editor; `randomUUID` needs HTTPS or localhost. */
+const newWriterId = () =>
+	Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+		byte.toString(16).padStart(2, '0')
+	).join('');
+
+/** What the tab has now, when that is why the server refused; null for another 409. */
+async function conflictIn(response: Response): Promise<DraftConflict | null> {
+	const body = (await response.clone().json()) as Partial<DraftConflict>;
+	return body.revision ? (body as DraftConflict) : null;
 }
 
 async function failure(response: Response): Promise<string> {
@@ -169,6 +197,12 @@ export class EditorSession {
 	 * current one: the owner opens it anyway or discards it.
 	 */
 	asking = $state(false);
+	/**
+	 * Set when the server has a draft or a current revision this editor has not
+	 * seen, and there are edits here: the owner keeps them (`keepMine`) or loads
+	 * what the server has (`takeTheirs`).
+	 */
+	conflict = $state.raw<DraftConflict | null>(null);
 
 	#player: TabPlayer;
 	#tabId: string;
@@ -179,6 +213,11 @@ export class EditorSession {
 	#unsubscribe: (() => void)[] = [];
 	/** The revision the draft was made from (id null once that revision is deleted). */
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
+	/** Who writes the draft, for the server to tell this editor from another one. */
+	#writerId = newWriterId();
+	/** `updatedAt` of the newest draft of another editor (or an earlier visit) known here. */
+	#seen: string | null = null;
+	#onchange: () => void;
 	/** Whether the owner chose to open a draft made from another revision. */
 	#keepOlder = false;
 	/** Whether the last save of a revision got no answer: the server may have made it. */
@@ -192,18 +231,22 @@ export class EditorSession {
 		this.hasDraft = options.draft !== null;
 		this.draftState = options.draft ? 'saved' : 'none';
 		if (options.draft) {
-			this.#base = {
-				id: options.draft.baseRevisionId,
-				number: options.draft.baseRevisionNumber
-			};
+			this.#know(options.draft);
 		}
+		this.#onchange = options.onchange ?? (() => {});
 		this.#saver = createDraftSaver({
-			url: resolve('/api/tabs/[id]/draft', { id: this.#tabId }),
+			url: this.#draftUrl,
+			headers: () => this.#writerHeader(),
 			build: () => this.#exportScore(),
 			initial: options.draft ? 'saved' : 'none',
 			onstate: (state, problem) => {
 				this.draftState = state;
 				this.draftProblem = problem;
+			},
+			onconflict: (conflict) => {
+				if (this.#isMine(conflict)) return true;
+				this.conflict = conflict;
+				return false;
 			}
 		});
 		const api = this.#player.api;
@@ -229,6 +272,11 @@ export class EditorSession {
 		const base = this.#base;
 		if (!this.hasDraft || !base || base.id === this.revision.id) return null;
 		return { number: base.number };
+	}
+
+	/** The number of the revision the draft was made from; null once it is deleted. */
+	get draftBase(): number | null {
+		return this.#base?.number ?? null;
 	}
 
 	/** Whether some edit is not on the server yet: leaving now would lose it. */
@@ -274,9 +322,7 @@ export class EditorSession {
 		if (this.hasDraft && this.source !== 'draft') {
 			this.loading = true;
 			try {
-				const url = resolve('/api/tabs/[id]/draft', { id: this.#tabId });
-				this.#player.load(await fetchBytes(url), 'gp');
-				this.source = 'draft';
+				await this.#loadDraft();
 			} catch (error) {
 				this.error = `The draft could not be loaded: ${(error as Error).message}.`;
 				this.#player.useSynthOnly(false);
@@ -307,7 +353,9 @@ export class EditorSession {
 			const saved = await this.#saver.flush();
 			this.busy = false;
 			if (!saved) {
-				this.error = 'The draft could not be saved, so the editor stays open. Try again.';
+				if (!this.conflict) {
+					this.error = 'The draft could not be saved, so the editor stays open. Try again.';
+				}
 				return;
 			}
 		}
@@ -356,7 +404,9 @@ export class EditorSession {
 		this.error = null;
 		try {
 			if (!(await this.#saver.flush())) {
-				this.error = 'The draft could not be saved, so no revision was made. Try again.';
+				if (!this.conflict) {
+					this.error = 'The draft could not be saved, so no revision was made. Try again.';
+				}
 				return false;
 			}
 			const again = this.#unanswered;
@@ -364,22 +414,24 @@ export class EditorSession {
 			const response = await fetch(resolve('/api/tabs/[id]/revisions', { id: this.#tabId }), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ from: 'draft', note })
+				body: JSON.stringify({ from: 'draft', note, writer: this.#writer() })
 			});
 			let saved: Revision | null = null;
+			const conflict = response.status === 409 ? await conflictIn(response) : null;
 			if (response.ok) saved = (await response.json()) as Revision;
 			// No draft is left to save: the try before this one may have saved it.
-			else if (response.status === 409 && again) saved = await this.#savedBefore();
+			else if (response.status === 409 && !conflict && again) saved = await this.#savedBefore();
 			// A proxy's 502 or 504 says nothing about what the server did.
 			this.#unanswered = response.status >= 500;
+			if (conflict) {
+				this.#refused(conflict);
+				return false;
+			}
 			if (!saved) {
 				this.error = `The revision could not be saved: ${await failure(response)}`;
 				return false;
 			}
-			this.revision = saved;
-			this.lastRevisionNumber = this.revision.number;
-			await this.#saver.settle('none');
-			this.hasDraft = false;
+			await this.#saved(saved);
 			// The score in the player is what the new revision holds.
 			this.source = 'revision';
 			return true;
@@ -413,9 +465,15 @@ export class EditorSession {
 		try {
 			// Waiting edits are dropped; until the server confirms, the draft it has is still there.
 			await this.#saver.settle('saved');
-			const response = await fetch(resolve('/api/tabs/[id]/draft', { id: this.#tabId }), {
-				method: 'DELETE'
+			const response = await fetch(this.#draftUrl, {
+				method: 'DELETE',
+				headers: this.#writerHeader()
 			});
+			const conflict = response.status === 409 ? await conflictIn(response) : null;
+			if (conflict) {
+				this.#refused(conflict);
+				return false;
+			}
 			if (!response.ok && response.status !== 404) {
 				this.error = `The draft could not be discarded: ${await failure(response)}`;
 				return false;
@@ -423,6 +481,7 @@ export class EditorSession {
 			discarded = true;
 			await this.#saver.settle('none');
 			this.hasDraft = false;
+			this.#onchange();
 			await this.#loadRevision();
 			if (this.open) this.#attach();
 			this.#update();
@@ -437,7 +496,127 @@ export class EditorSession {
 		}
 	}
 
+	/** Keeps the edits here: they take the place of a draft saved elsewhere. */
+	async keepMine(): Promise<void> {
+		const { conflict } = this;
+		if (!conflict || this.busy) return;
+		this.conflict = null;
+		this.error = null;
+		this.#take(conflict);
+		if (conflict.draft) this.#seen = conflict.draft.updatedAt;
+		// The draft still says which revision it was made from; that is chosen now.
+		this.#keepOlder = true;
+		this.#saver.changed();
+		await this.#saver.flush();
+	}
+
+	/** Drops the edits here and loads what the server has: the draft saved elsewhere, or the current revision. */
+	async takeTheirs(): Promise<void> {
+		const { conflict } = this;
+		if (!conflict || this.busy) return;
+		if (!conflict.draft) {
+			// Of the drafts only this editor's own is left, if any: dropping it loads the revision.
+			this.conflict = null;
+			this.#take(conflict);
+			await this.discardDraft();
+			return;
+		}
+		this.busy = true;
+		this.error = null;
+		try {
+			await this.#loadDraft();
+			this.conflict = null;
+			this.#take(conflict);
+			await this.#saver.settle('saved');
+			if (this.open) this.#attach();
+			this.#update();
+		} catch (error) {
+			this.error = `The draft could not be loaded: ${(error as Error).message}.`;
+		} finally {
+			this.busy = false;
+		}
+	}
+
 	// Internals
+
+	get #draftUrl(): string {
+		return resolve('/api/tabs/[id]/draft', { id: this.#tabId });
+	}
+
+	#writer(): DraftWriter {
+		return {
+			id: this.#writerId,
+			current: this.revision.id,
+			base: this.#base?.id ?? null,
+			draft: this.#seen
+		};
+	}
+
+	#writerHeader(): Record<string, string> {
+		return { [DRAFT_WRITER_HEADER]: JSON.stringify(this.#writer()) };
+	}
+
+	/** This draft is the one worked on from now. */
+	#know(draft: Draft): void {
+		this.#seen = draft.updatedAt;
+		this.#base = { id: draft.baseRevisionId, number: draft.baseRevisionNumber };
+	}
+
+	/** Loads the server's draft into the player. */
+	async #loadDraft(): Promise<void> {
+		const response = await fetchOk(this.#draftUrl);
+		const draft = JSON.parse(response.headers.get(DRAFT_HEADER)!) as Draft;
+		const bytes = await bytesOf(response);
+		this.#know(draft);
+		this.#player.load(bytes, 'gp');
+		this.source = 'draft';
+	}
+
+	/** Takes the tab to be what the server said it is. */
+	#take(conflict: DraftConflict): void {
+		this.revision = conflict.revision;
+		this.lastRevisionNumber = conflict.lastRevisionNumber;
+		this.#onchange();
+	}
+
+	/**
+	 * The server kept its draft from being saved or discarded unseen. With edits
+	 * in the player the owner chooses; otherwise there is only that one to go on with.
+	 */
+	#refused(conflict: DraftConflict): void {
+		if (this.source === 'draft') {
+			this.conflict = conflict;
+			return;
+		}
+		this.#take(conflict);
+		if (conflict.draft) this.#know(conflict.draft);
+		this.error = `${conflict.message} Look at it first, then try again.`;
+	}
+
+	/** Whether what the server has is this editor's own revision, whose answer was lost. */
+	#isMine({ draft, revision, lastRevisionNumber }: DraftConflict): boolean {
+		if (!this.#unanswered || draft || !this.#isNewEdit(revision)) return false;
+		this.#unanswered = false;
+		this.revision = revision;
+		this.lastRevisionNumber = lastRevisionNumber;
+		// What was changed since was changed on that revision.
+		this.#base = { id: revision.id, number: revision.number };
+		this.#onchange();
+		return true;
+	}
+
+	#isNewEdit = (revision: Revision) =>
+		revision.source === 'edit' && revision.number > this.lastRevisionNumber;
+
+	/** The draft became this revision, the current one. */
+	async #saved(revision: Revision): Promise<void> {
+		this.#unanswered = false;
+		this.revision = revision;
+		this.lastRevisionNumber = revision.number;
+		await this.#saver.settle('none');
+		this.hasDraft = false;
+		this.#onchange();
+	}
 
 	/** A new editor on the player's score, the caret on the shown track. */
 	#attach(): void {
@@ -450,19 +629,16 @@ export class EditorSession {
 
 	/** The tab's current revision if the editor saved it after the last one known here, else null. */
 	async #savedBefore(): Promise<Revision | null> {
-		const response = await fetch(resolve('/api/tabs/[id]', { id: this.#tabId }));
-		if (!response.ok) throw new Error(`the server answered ${response.status}`);
+		const response = await fetchOk(resolve('/api/tabs/[id]', { id: this.#tabId }));
 		const { revision } = (await response.json()) as Tab;
-		return revision.source === 'edit' && revision.number > this.lastRevisionNumber
-			? revision
-			: null;
+		return this.#isNewEdit(revision) ? revision : null;
 	}
 
 	async #loadRevision(): Promise<void> {
 		this.loading = true;
 		try {
-			const bytes = await fetchBytes(resolve('/api/tabs/[id]/file', { id: this.#tabId }));
-			this.#player.load(bytes, this.revision.format);
+			const file = await fetchOk(resolve('/api/tabs/[id]/file', { id: this.#tabId }));
+			this.#player.load(await bytesOf(file), this.revision.format);
 			this.source = 'revision';
 		} catch (error) {
 			this.error = `The saved revision could not be loaded: ${(error as Error).message}.`;

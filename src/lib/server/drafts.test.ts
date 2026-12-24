@@ -1,6 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Tab } from '#lib/types.js';
+import type { DraftWriter, Tab } from '#lib/types.js';
 import { deleteDraft, getDraft, readDraft, saveDraft, saveDraftAsRevision } from './drafts';
 import type { Library } from './library';
 import { deleteRevision, listRevisions, readRevision, restoreRevision } from './revisions';
@@ -33,29 +33,33 @@ describe('drafts', () => {
 	it('saves, reads, replaces and deletes a tab’s draft', async () => {
 		expect(getDraft(library, tab.id)).toBeNull();
 		const first = edited(5);
-		const draft = (await saveDraft(library, tab.id, first))!;
-		expect(draft).toEqual({
-			tabId: tab.id,
-			size: first.length,
-			baseRevisionId: tab.revision.id,
-			baseRevisionNumber: 1,
-			updatedAt: expect.any(String) as unknown
+		expect(await saveDraft(library, tab.id, first)).toEqual({
+			status: 'saved',
+			draft: {
+				tabId: tab.id,
+				size: first.length,
+				baseRevisionId: tab.revision.id,
+				baseRevisionNumber: 1,
+				updatedAt: expect.any(String) as unknown
+			}
 		});
 		expect(new Uint8Array(readDraft(library, tab.id)!)).toEqual(first);
 
 		const second = edited(7);
-		expect(await saveDraft(library, tab.id, second)).toMatchObject({ size: second.length });
+		expect(await saveDraft(library, tab.id, second)).toMatchObject({
+			draft: { size: second.length }
+		});
 		expect(new Uint8Array(readDraft(library, tab.id)!)).toEqual(second);
 		// A draft is not a revision.
 		expect(listRevisions(library, tab.id)).toHaveLength(1);
 
-		expect(deleteDraft(library, tab.id)).toBe(true);
-		expect(deleteDraft(library, tab.id)).toBe(false);
+		expect(deleteDraft(library, tab.id)).toEqual({ status: 'deleted' });
+		expect(deleteDraft(library, tab.id)).toEqual({ status: 'no-draft' });
 		expect(readDraft(library, tab.id)).toBeNull();
 	});
 
 	it('refuses files that are not Guitar Pro 7, and missing tabs', async () => {
-		expect(await saveDraft(library, 9999, edited(5))).toBeNull();
+		expect(await saveDraft(library, 9999, edited(5))).toEqual({ status: 'no-tab' });
 		await expect(saveDraft(library, tab.id, fixtureBytes('ode-to-joy'))).rejects.toThrow(
 			'A draft must be a Guitar Pro 7 file'
 		);
@@ -101,6 +105,106 @@ describe('drafts', () => {
 		await saveDraft(library, tab.id, edited(5));
 		deleteTab(library, tab.id);
 		expect(library.db.prepare('SELECT count(*) FROM drafts').pluck().get()).toBe(0);
+	});
+});
+
+describe('a tab open in two editors', () => {
+	/** An editor that opened the tab as it is now. */
+	const opened = (id: string): DraftWriter => {
+		const draft = getDraft(library, tab.id);
+		const { revision } = getTab(library, tab.id)!;
+		return {
+			id,
+			current: revision.id,
+			base: draft ? draft.baseRevisionId : revision.id,
+			draft: draft?.updatedAt ?? null
+		};
+	};
+	const stored = () => new Uint8Array(readDraft(library, tab.id)!);
+	/** Time goes on between two saves, as it does between two requests. */
+	const later = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+	it('refuses a draft over one the editor has not seen', async () => {
+		const [desk, phone] = [opened('desk'), opened('phone')];
+		expect((await saveDraft(library, tab.id, edited(5), phone)).status).toBe('saved');
+		const refused = await saveDraft(library, tab.id, edited(7), desk);
+		expect(refused).toEqual({
+			status: 'conflict',
+			conflict: {
+				message: expect.stringContaining('another window or browser') as unknown,
+				revision: tab.revision,
+				lastRevisionNumber: 1,
+				draft: getDraft(library, tab.id)
+			}
+		});
+		expect(stored()).toEqual(edited(5));
+		expect(deleteDraft(library, tab.id, desk).status).toBe('conflict');
+		expect((await saveDraftAsRevision(library, tab.id, '', desk)).status).toBe('conflict');
+		expect(listRevisions(library, tab.id)).toHaveLength(1);
+
+		// Now it has seen that draft and takes its place; the phone has not seen this one.
+		await later();
+		const seen = { ...desk, draft: getDraft(library, tab.id)!.updatedAt };
+		expect((await saveDraft(library, tab.id, edited(7), seen)).status).toBe('saved');
+		expect(stored()).toEqual(edited(7));
+		expect((await saveDraft(library, tab.id, edited(9), phone)).status).toBe('conflict');
+	});
+
+	it('takes the same editor’s save again after its answer was lost', async () => {
+		const desk = opened('desk');
+		await saveDraft(library, tab.id, edited(5), desk);
+		await later();
+		expect((await saveDraft(library, tab.id, edited(5), desk)).status).toBe('saved');
+		expect(deleteDraft(library, tab.id, desk)).toEqual({ status: 'deleted' });
+	});
+
+	it('refuses a draft made before another revision became current, until that is seen', async () => {
+		const desk = opened('desk');
+		const second = await restoreRevision(library, tab.id, 1);
+		const refused = await saveDraft(library, tab.id, edited(5), desk);
+		expect(refused).toMatchObject({
+			status: 'conflict',
+			conflict: { revision: { number: 2 }, lastRevisionNumber: 2, draft: null }
+		});
+		expect(getDraft(library, tab.id)).toBeNull();
+		// Kept all the same: the draft says which revision it came from.
+		const seen = { ...desk, current: second!.id };
+		expect(await saveDraft(library, tab.id, edited(5), seen)).toMatchObject({
+			status: 'saved',
+			draft: { baseRevisionNumber: 1 }
+		});
+		// Its own draft is no draft to be told of.
+		await restoreRevision(library, tab.id, 1);
+		expect(await saveDraft(library, tab.id, edited(7), seen)).toMatchObject({
+			conflict: { revision: { number: 3 }, draft: null }
+		});
+		expect(deleteDraft(library, tab.id, seen)).toEqual({ status: 'deleted' });
+	});
+
+	it('checks once the file is read, not before', async () => {
+		const [desk, phone] = [opened('desk'), opened('phone')];
+		const results = await Promise.all([
+			saveDraft(library, tab.id, edited(5), phone),
+			saveDraft(library, tab.id, edited(7), desk)
+		]);
+		expect(results.map((result) => result.status)).toEqual(['saved', 'conflict']);
+		const [saved, late] = await Promise.all([
+			saveDraftAsRevision(library, tab.id, '', phone),
+			saveDraft(library, tab.id, edited(9), phone)
+		]);
+		expect([saved.status, late.status]).toEqual(['saved', 'conflict']);
+		expect(getDraft(library, tab.id)).toBeNull();
+	});
+
+	it('keeps a draft whose base is deleted, without a base', async () => {
+		await restoreRevision(library, tab.id, 1);
+		const desk = opened('desk');
+		await deleteRevision(library, tab.id, 2);
+		const seen = { ...desk, current: tab.revision.id };
+		expect(await saveDraft(library, tab.id, edited(5), seen)).toMatchObject({
+			status: 'saved',
+			draft: { baseRevisionId: null }
+		});
 	});
 });
 

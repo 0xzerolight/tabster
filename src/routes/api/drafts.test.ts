@@ -11,7 +11,7 @@ import {
 	fixtureGp7,
 	type TestLibrary
 } from '#lib/server/testing.js';
-import type { Draft, Revision } from '#lib/types.js';
+import type { Draft, DraftConflict, Revision } from '#lib/types.js';
 import * as draft from './tabs/[id]/draft/+server';
 import * as revisions from './tabs/[id]/revisions/+server';
 
@@ -85,6 +85,52 @@ describe('/api/tabs/[id]/draft', () => {
 		const gone = await call('DELETE', tabId);
 		expect(gone.status).toBe(404);
 		expect(await gone.json()).toEqual({ message: 'This tab has no draft.' });
+	});
+
+	it('answers 409 with what the tab has now to an editor that has not seen it', async () => {
+		const { revision } = getTab(library, tabId)!;
+		const writer = (id: string, draft: string | null = null) => ({
+			'content-type': GP,
+			'x-draft-writer': JSON.stringify({ id, current: revision.id, base: revision.id, draft })
+		});
+		const first = await call('PUT', tabId, { body: edited(5), headers: writer('phone') });
+		const saved = (await first.json()) as Draft;
+		expect(first.status).toBe(200);
+		const read = await call('GET', tabId);
+		expect(JSON.parse(read.headers.get('x-draft')!)).toEqual(saved);
+
+		const refused = await call('PUT', tabId, { body: edited(7), headers: writer('desk') });
+		expect(refused.status).toBe(409);
+		const conflict = (await refused.json()) as DraftConflict;
+		expect(conflict).toMatchObject({ revision, lastRevisionNumber: 1, draft: saved });
+		expect((await call('DELETE', tabId, { headers: writer('desk') })).status).toBe(409);
+		const { 'x-draft-writer': header } = writer('desk');
+		const save = { from: 'draft', writer: JSON.parse(header) as unknown };
+		const revisionRefused = await saveRevision(tabId, save);
+		expect(revisionRefused.status).toBe(409);
+		expect(await revisionRefused.json()).toEqual(conflict);
+
+		const seen = writer('desk', saved.updatedAt);
+		expect((await call('PUT', tabId, { body: edited(7), headers: seen })).status).toBe(200);
+		expect((await call('DELETE', tabId, { headers: seen })).status).toBe(204);
+	});
+
+	it('refuses a malformed writer', async () => {
+		const good = { id: 'desk', current: 1, base: null, draft: null };
+		for (const bad of [
+			{ ...good, id: 'a b' },
+			{ ...good, current: '1' },
+			{ id: 'desk' },
+			'x',
+			null
+		]) {
+			const headers = { 'content-type': GP, 'x-draft-writer': JSON.stringify(bad) };
+			expect((await call('PUT', tabId, { body: edited(5), headers })).status).toBe(400);
+			expect((await saveRevision(tabId, { from: 'draft', writer: bad })).status).toBe(400);
+		}
+		const headers = { 'x-draft-writer': '{' };
+		expect((await call('DELETE', tabId, { headers })).status).toBe(400);
+		expect(getDraft(library, tabId)).toBeNull();
 	});
 
 	it('refuses what cannot be a draft with the reason', async () => {

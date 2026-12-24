@@ -1,10 +1,12 @@
 // Drafts: the editor's unsaved work on a tab, one per tab, kept as a Guitar
 // Pro 7 file in the database until it is saved as the tab's next revision or
-// discarded.
+// discarded. The same tab may be open in two editors (a second browser, a
+// window left open), so each says who it is and what it takes the tab to be: a
+// change over a draft or a revision it has not seen is refused.
 
-import type { Draft, Revision } from '#lib/types.js';
+import type { Draft, DraftConflict, DraftWriter, Revision } from '#lib/types.js';
 import type { Library } from './library';
-import { insertRevision, now, parseFile, storeTabFile } from './revisions';
+import { getRevision, insertRevision, now, parseFile, storeTabFile } from './revisions';
 import { ScoreRejectedError } from './score';
 
 interface DraftRow {
@@ -56,51 +58,144 @@ export function readDraft(library: Library, tabId: number): Buffer | null {
 	return bytes ?? null;
 }
 
+const isId = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
+
+/** Checks a {@link DraftWriter} as a request sends it: the writer, or the problem. */
+export function checkWriter(value: unknown): { writer: DraftWriter } | { error: string } {
+	const { id, current, base, draft, ...rest } = (value ?? {}) as Record<string, unknown>;
+	if (
+		typeof id !== 'string' ||
+		!/^[\w-]{1,64}$/.test(id) ||
+		!isId(current) ||
+		(base !== null && !isId(base)) ||
+		(draft !== null && typeof draft !== 'string') ||
+		Object.keys(rest).length > 0
+	) {
+		return {
+			error:
+				'The writer must be { id, current, base, draft }: its id, two revision ids and the time of the draft it knows (the last two may be null).'
+		};
+	}
+	return { writer: { id, current, base, draft } };
+}
+
+const CHANGED_ELSEWHERE =
+	'This tab changed in another window or browser since it was opened here, so nothing was saved over it.';
+
+/** The tab's draft when an editor has not seen it: another one saved it after this one looked. */
+function unseenDraft(library: Library, tabId: number, writer: DraftWriter): Draft | null {
+	const writtenBy = library.db
+		.prepare('SELECT writer FROM drafts WHERE tab_id = ?')
+		.pluck()
+		.get(tabId) as string | null | undefined;
+	if (writtenBy === undefined || writtenBy === writer.id) return null;
+	const draft = getDraft(library, tabId)!;
+	return draft.updatedAt === writer.draft ? null : draft;
+}
+
+function conflictOf(library: Library, tabId: number, draft: Draft | null): DraftConflict {
+	const tab = library.db
+		.prepare(
+			'SELECT current_revision_id AS id, last_revision_number AS last FROM tabs WHERE id = ?'
+		)
+		.get(tabId) as { id: number; last: number };
+	return {
+		message: CHANGED_ELSEWHERE,
+		revision: getRevision(library, tab.id)!,
+		lastRevisionNumber: tab.last,
+		draft
+	};
+}
+
+/** What the tab has that the writer has not seen; null when it knows all. Call it in the transaction that writes. */
+function conflictWith(
+	library: Library,
+	tabId: number,
+	writer: DraftWriter | undefined
+): DraftConflict | null {
+	if (!writer) return null;
+	const conflict = conflictOf(library, tabId, unseenDraft(library, tabId, writer));
+	return conflict.draft || conflict.revision.id !== writer.current ? conflict : null;
+}
+
+export type DraftWriteResult =
+	| { status: 'saved'; draft: Draft }
+	| { status: 'no-tab' }
+	| { status: 'conflict'; conflict: DraftConflict };
+
 /**
- * Stores the file as the tab's draft, replacing the one it had. A new draft
- * starts from the tab's current revision and keeps that base while it is
- * replaced, so the editor can tell when another revision became current. Returns null when the tab does not
- * exist; throws ScoreRejectedError for a file that is empty, too large,
- * unreadable or not Guitar Pro 7.
+ * Stores the file as the tab's draft, replacing the one it had, unless the
+ * writer has not seen what the tab has now. The draft remembers the revision
+ * it was made from, so the editor can tell when another one became current.
+ * Without a writer nothing is refused, and a new draft starts from the tab's
+ * current revision. Throws ScoreRejectedError for a file that is empty, too
+ * large, unreadable or not Guitar Pro 7.
  */
 export async function saveDraft(
 	library: Library,
 	tabId: number,
-	bytes: Uint8Array
-): Promise<Draft | null> {
+	bytes: Uint8Array,
+	writer?: DraftWriter
+): Promise<DraftWriteResult> {
 	const { db } = library;
 	const currentRevision = db.prepare('SELECT current_revision_id FROM tabs WHERE id = ?').pluck();
-	if (currentRevision.get(tabId) === undefined) return null;
+	if (currentRevision.get(tabId) === undefined) return { status: 'no-tab' };
 	await parseDraft(library, bytes);
-	return db.transaction(() => {
+	return db.transaction((): DraftWriteResult => {
 		// Read now: the tab may have changed or gone while the file was read.
-		const base = currentRevision.get(tabId) as number | undefined;
-		if (base === undefined) return null;
+		const current = currentRevision.get(tabId) as number | undefined;
+		if (current === undefined) return { status: 'no-tab' };
+		const conflict = conflictWith(library, tabId, writer);
+		if (conflict) return { status: 'conflict', conflict };
+		const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		db.prepare(
-			`INSERT INTO drafts (tab_id, bytes, base_revision_id, updated_at) VALUES (?, ?, ?, ?)
-			 ON CONFLICT (tab_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at`
-		).run(tabId, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), base, now());
-		return getDraft(library, tabId);
+			`INSERT INTO drafts (tab_id, bytes, base_revision_id, updated_at, writer)
+			 VALUES (@tabId, @file, (SELECT id FROM revisions WHERE id = @base AND tab_id = @tabId), @now, @writer)
+			 ON CONFLICT (tab_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at,
+				writer = excluded.writer${writer ? ', base_revision_id = excluded.base_revision_id' : ''}`
+		).run({
+			tabId,
+			file,
+			base: writer ? writer.base : current,
+			now: now(),
+			writer: writer?.id ?? null
+		});
+		return { status: 'saved', draft: getDraft(library, tabId)! };
 	})();
 }
 
-/** Drops the tab's draft; false when it had none. */
-export function deleteDraft(library: Library, tabId: number): boolean {
-	return library.db.prepare('DELETE FROM drafts WHERE tab_id = ?').run(tabId).changes > 0;
+export type DraftDeleteResult =
+	{ status: 'deleted' } | { status: 'no-draft' } | { status: 'conflict'; conflict: DraftConflict };
+
+/** Drops the tab's draft, unless it is one the writer has not seen. */
+export function deleteDraft(
+	library: Library,
+	tabId: number,
+	writer?: DraftWriter
+): DraftDeleteResult {
+	const unseen = writer && unseenDraft(library, tabId, writer);
+	if (unseen) return { status: 'conflict', conflict: conflictOf(library, tabId, unseen) };
+	const { changes } = library.db.prepare('DELETE FROM drafts WHERE tab_id = ?').run(tabId);
+	return { status: changes > 0 ? 'deleted' : 'no-draft' };
 }
 
 export type DraftSaveResult =
-	{ status: 'saved'; revision: Revision } | { status: 'no-tab' } | { status: 'no-draft' };
+	| { status: 'saved'; revision: Revision }
+	| { status: 'no-tab' }
+	| { status: 'no-draft' }
+	| { status: 'conflict'; conflict: DraftConflict };
 
 /**
  * Stores the draft as the tab's next revision (source "edit"), makes it
- * current and drops the draft, all at once. Throws ScoreRejectedError if the
- * stored draft can no longer be read.
+ * current and drops the draft, all at once, unless the writer has not seen what
+ * the tab has now. Throws ScoreRejectedError if the stored draft can no longer
+ * be read.
  */
 export async function saveDraftAsRevision(
 	library: Library,
 	tabId: number,
-	note = ''
+	note = '',
+	writer?: DraftWriter
 ): Promise<DraftSaveResult> {
 	for (;;) {
 		if (!library.db.prepare('SELECT 1 FROM tabs WHERE id = ?').get(tabId)) {
@@ -109,13 +204,15 @@ export async function saveDraftAsRevision(
 		const bytes = readDraft(library, tabId);
 		if (!bytes) return { status: 'no-draft' };
 		const file = await parseDraft(library, bytes);
-		const revision = await storeTabFile(library, file, (facts) => {
+		const result = await storeTabFile(library, file, (facts): DraftSaveResult | null => {
 			// Another draft, or none, came while the file was read: start again.
 			if (!readDraft(library, tabId)?.equals(bytes)) return null;
+			const conflict = conflictWith(library, tabId, writer);
+			if (conflict) return { status: 'conflict', conflict };
 			const revision = insertRevision(library, facts, tabId, file, 'edit', note.trim());
 			library.db.prepare('DELETE FROM drafts WHERE tab_id = ?').run(tabId);
-			return revision;
+			return { status: 'saved', revision };
 		});
-		if (revision) return { status: 'saved', revision };
+		if (result) return result;
 	}
 }

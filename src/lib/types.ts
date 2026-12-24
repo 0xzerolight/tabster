@@ -171,6 +171,38 @@ export interface Draft {
 	updatedAt: string;
 }
 
+/**
+ * Which editor changes a draft, and what it takes the tab to be: a change made
+ * over something it has not seen is refused with a {@link DraftConflict}. Sent
+ * as JSON, in the header DRAFT_WRITER_HEADER or a body's `writer`.
+ */
+export interface DraftWriter {
+	/** The editor's own id, made up when it starts: what it wrote itself it may always replace. */
+	id: string;
+	/** The tab's current revision, as far as it knows. */
+	current: number;
+	/** The revision its draft was made from; null when that is deleted. */
+	base: number | null;
+	/** `updatedAt` of the draft it loaded or was told of; null when it knows none. */
+	draft: string | null;
+}
+
+/** The 409 answer when a tab changed in another window or browser: what it has now. */
+export interface DraftConflict {
+	message: string;
+	/** The tab's current revision. */
+	revision: Revision;
+	/** The highest revision number the tab has given. */
+	lastRevisionNumber: number;
+	/** The draft another editor saved; null when the tab has none or the asking editor's own. */
+	draft: Draft | null;
+}
+
+/** Where a {@link DraftWriter} goes in a draft request. */
+export const DRAFT_WRITER_HEADER = 'x-draft-writer';
+/** The {@link Draft} whose file an answer holds. */
+export const DRAFT_HEADER = 'x-draft';
+
 /** A tab's share link: `/s/<token>` opens a read-only player for it. */
 export interface Share {
 	token: string;

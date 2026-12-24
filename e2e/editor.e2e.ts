@@ -256,6 +256,48 @@ test('a draft made from another revision asks before it opens', async ({ page, r
 	expect((await revisionOf(request, id)).number).toBe(2);
 });
 
+test('asks which version stays when the tab changed in another window', async ({
+	page,
+	context,
+	request
+}) => {
+	const id = await upload(request);
+	const other = await context.newPage();
+	await open(page, id);
+	await enterEditor(page);
+	await open(other, id);
+	await enterEditor(other);
+	await editFirstBar(other);
+	await expect(player(other)).toHaveAttribute('data-draft', 'saved');
+
+	// This window has not seen that draft: its own first edit asks.
+	const question = page.getByRole('dialog', { name: 'This tab changed elsewhere' });
+	await page.keyboard.press('9');
+	await expect(question).toContainText('A newer draft of this tab was saved in another window');
+	await expect(player(page)).toHaveAttribute('data-draft', 'error');
+	await redraw(page, () => question.getByRole('button', { name: 'Load the newer draft' }).click());
+	await expect(question).toHaveCount(0);
+	await expect(fret(page, 12)).toHaveCount(1);
+	await expect(fret(page, 9)).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	// Revision 1 is restored as revision 2 elsewhere; the edits here are kept over it.
+	const restored = await request.post(`/api/tabs/${id}/revisions`, {
+		data: { from: 'revision', revision: 1 }
+	});
+	expect(restored.status()).toBe(201);
+	await page.keyboard.press('9');
+	await expect(question).toContainText('Revision 2 is the current one now');
+	await expect(question).toContainText('Your edits here were made from revision 1');
+	await question.getByRole('button', { name: 'Keep my edits' }).click();
+	await expect(question).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(fret(page, 9)).toHaveCount(1);
+	const draft = await request.get(`/api/tabs/${id}/draft`);
+	expect(JSON.parse(draft.headers()['x-draft'])).toMatchObject({ baseRevisionNumber: 1 });
+});
+
 test('saves the draft as the next revision', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

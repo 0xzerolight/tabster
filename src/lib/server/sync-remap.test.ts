@@ -97,7 +97,7 @@ describe('sync points follow their bars to another revision', () => {
 	const times = () => getAudio(context.library, tabId, audioId)!.sync.map((point) => point.time);
 
 	async function save(bytes: Uint8Array) {
-		expect(await saveDraft(context.library, tabId, bytes)).not.toBeNull();
+		expect((await saveDraft(context.library, tabId, bytes)).status).toBe('saved');
 		const result = await saveDraftAsRevision(context.library, tabId);
 		if (result.status !== 'saved') throw new Error(result.status);
 		return result.revision;
