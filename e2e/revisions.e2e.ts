@@ -70,7 +70,7 @@ test('lists the revisions and compares one with the one before', async ({ page, 
 	await expect(compare(page)).toHaveAttribute('data-changed-older', '3');
 	await expect(compare(page)).toHaveAttribute('data-changed-newer', '3');
 	await expect(compare(page).getByRole('status')).toHaveText(
-		'Changed in revision 1: bars 3; revision 2: bars 3.'
+		'Changed in revision 1: bar 3; revision 2: bar 3.'
 	);
 	// Side by side, each with its changed bar marked once drawn.
 	for (const number of [1, 2]) {
