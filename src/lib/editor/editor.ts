@@ -6,6 +6,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import {
+	beatAt,
 	caretDown,
 	caretLeft,
 	caretOn,
@@ -23,14 +24,16 @@ import {
 	editableStaff,
 	ensureBeats,
 	refinish,
+	rhythmOf,
 	type Beat,
+	type Rhythm,
 	type Score,
 	type Settings,
 	type Staff
 } from './model';
 import type { BarRange } from '#lib/player/loop.js';
 import { clearBarsStep, copyBars, pasteStep, type BarsClip } from './clipboard';
-import { captureBars, putBars, restoreBars, type BarsSnapshot } from './snapshot';
+import { captureBars, putBars, redrawFrom, restoreBars, type BarsSnapshot } from './snapshot';
 import {
 	addTrackStep,
 	deleteTrackStep,
@@ -70,14 +73,18 @@ class BarsEdit implements HistoryEntry {
 		public caretAfter: Caret
 	) {}
 
+	get firstBar(): number {
+		return Math.min(redrawFrom(this.before), redrawFrom(this.after));
+	}
+
 	undo(): Change {
 		restoreBars(this.staff, this.before, this.settings);
-		return { firstBar: this.before.first, caret: this.caretBefore };
+		return { firstBar: this.firstBar, caret: this.caretBefore };
 	}
 
 	redo(): Change {
 		restoreBars(this.staff, this.after, this.settings);
-		return { firstBar: this.after.first, caret: this.caretAfter };
+		return { firstBar: this.firstBar, caret: this.caretAfter };
 	}
 
 	absorb(next: HistoryEntry): boolean {
@@ -133,20 +140,24 @@ class ScoreEdit implements HistoryEntry {
 		readonly caretAfter: Caret
 	) {}
 
+	/**
+	 * The bars copied around those the step touches are drawn again too: an arc
+	 * from one of them may have lost its other end, and after undo what is on
+	 * screen refers to their old beats.
+	 */
+	get firstBar(): number {
+		return Math.min(this.step.firstBar, ...[...this.before.values()].map(redrawFrom));
+	}
+
 	undo(): Change {
 		takeBack(this.score, this.settings, this.step, this.before);
-		// The bars put back are drawn again too: what is on screen refers to their old beats.
-		const firstBar = Math.min(
-			this.step.firstBar,
-			...[...this.before.values()].map((bars) => bars.first)
-		);
-		return { firstBar, caret: this.caretBefore, tracks: this.step.tracks };
+		return { firstBar: this.firstBar, caret: this.caretBefore, tracks: this.step.tracks };
 	}
 
 	redo(): Change {
 		this.step.apply();
 		refinishScore(this.score, this.settings);
-		return { firstBar: this.step.firstBar, caret: this.caretAfter, tracks: this.step.tracks };
+		return { firstBar: this.firstBar, caret: this.caretAfter, tracks: this.step.tracks };
 	}
 }
 
@@ -163,9 +174,11 @@ export interface EditorChange {
 export class Editor {
 	readonly score: Score;
 	readonly history = new History();
-	caret: Caret;
 	/** Bars copied or cut, for pasting. */
 	clipboard: BarsClip | null = null;
+	#caret: Caret;
+	/** The rhythm last used: of the last beat the caret was on, or the last one chosen. */
+	#rhythm: Rhythm | null = null;
 	#settings: Settings | null;
 	#digit: FretEntry | null = null;
 	#digitEdit: HistoryEntry | null = null;
@@ -174,8 +187,36 @@ export class Editor {
 		this.score = score;
 		this.#settings = settings;
 		// Not on any track yet: setTrack starts the caret on the top line of the first beat.
-		this.caret = { track: -1, bar: 0, beat: 0, string: 1 };
+		this.#caret = { track: -1, bar: 0, beat: 0, string: 1 };
 		this.setTrack(track);
+	}
+
+	get caret(): Caret {
+		return this.#caret;
+	}
+
+	/** The rhythm in use follows the caret, but not over empty bars and bars of rest. */
+	set caret(caret: Caret) {
+		this.#caret = caret;
+		const beat = this.#beat;
+		if (beat && !beat.isFullBarRest) this.#useRhythm(beat);
+	}
+
+	/** The beat under the caret; null when the track cannot be edited. */
+	get #beat(): Beat | null {
+		const staff = this.staff;
+		return staff && beatAt(staff, this.#caret);
+	}
+
+	#useRhythm(beat: Beat): void {
+		if (beat.isEmpty || beat.graceType !== alphaTab.model.GraceType.None) return;
+		this.#rhythm = rhythmOf(beat);
+	}
+
+	/** The rhythm of the caret's beat; in an empty bar, the one its first beat will get. */
+	get rhythm(): Rhythm | null {
+		const beat = this.#beat;
+		return beat && rhythmOf(beat.isEmpty ? (this.#rhythm ?? beat) : beat);
 	}
 
 	/** The staff the caret is on, or null when the track cannot be edited (drums, no strings). */
@@ -207,7 +248,9 @@ export class Editor {
 	/** What a command would work on now; null when the track cannot be edited. */
 	target(): Target | null {
 		const staff = this.staff;
-		return staff ? target(this.score, staff, this.caret, this.#settings) : null;
+		if (!staff) return null;
+		const rhythm = this.#rhythm ?? rhythmOf(beatAt(staff, this.caret));
+		return target(this.score, staff, this.caret, this.#settings, rhythm);
 	}
 
 	/**
@@ -231,18 +274,21 @@ export class Editor {
 		return change;
 	}
 
-	/** Moves the caret; Right from the end of a bar with time left adds a rest there. */
+	/**
+	 * Moves the caret; Right from the end of a bar with time left adds a rest
+	 * there, and from the end of a full last bar with notes a bar in every track.
+	 */
 	move(direction: Direction): EditorChange | null {
 		this.#forgetDigit();
 		const staff = this.staff;
 		if (!staff) return null;
-		let next: Caret | 'append';
+		let next: Caret | 'append' | 'addBar';
 		switch (direction) {
 			case 'left':
 				next = caretLeft(staff, this.caret);
 				break;
 			case 'right':
-				next = caretRight(staff, this.caret);
+				next = caretRight(staff, this.caret, this.#rhythm ?? beatAt(staff, this.caret));
 				break;
 			case 'up':
 				next = caretUp(staff, this.caret);
@@ -252,6 +298,7 @@ export class Editor {
 				break;
 		}
 		if (next === 'append') return this.#run('appendBeat', undefined, false);
+		if (next === 'addBar') return this.insertBar('after');
 		if (sameCaret(next, this.caret)) return null;
 		this.caret = next;
 		return { caret: next, firstBar: null };
@@ -296,10 +343,9 @@ export class Editor {
 			throw error;
 		}
 		this.caret = this.#settle(step.caret ?? this.caret);
-		this.history.push(
-			new ScoreEdit(this.score, this.#settings, step, before, caretBefore, this.caret)
-		);
-		return { firstBar: step.firstBar, caret: this.caret, tracks: step.tracks };
+		const edit = new ScoreEdit(this.score, this.#settings, step, before, caretBefore, this.caret);
+		this.history.push(edit);
+		return { firstBar: edit.firstBar, caret: this.caret, tracks: step.tracks };
 	}
 
 	/** Inserts an empty bar in every track, before or after the caret's bar. */
@@ -431,7 +477,9 @@ export class Editor {
 		const outcome = command.run(target, arg);
 		if (!outcome) return null;
 		refinish(staff, this.#settings);
-		this.caret = clampCaret(staff, outcome.caret ?? this.caret);
+		this.#caret = clampCaret(staff, outcome.caret ?? this.caret);
+		// A rest added on the way is only as long as the bar has room for.
+		if (name !== 'appendBeat') this.#useRhythm(beatAt(staff, this.caret));
 		const entry = new BarsEdit(
 			staff,
 			this.#settings,
@@ -443,7 +491,7 @@ export class Editor {
 		const top = merge ? this.#digitEdit : null;
 		this.history.push(entry, top);
 		if (!(top && this.history.top === top)) this.#digitEdit = entry;
-		return { firstBar: from, caret: this.caret };
+		return { firstBar: entry.firstBar, caret: this.caret };
 	}
 }
 

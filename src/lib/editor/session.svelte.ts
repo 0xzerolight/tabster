@@ -549,15 +549,16 @@ export class EditorSession {
 			const { caret } = editor;
 			const beat = beatAt(staff, caret);
 			const note = beat.notes.find((each) => each.string === caret.string) ?? null;
+			const rhythm = editor.rhythm ?? beat;
 			this.caret = {
 				bar: caret.bar + 1,
 				beat: caret.beat + 1,
 				string: displayString(staff, caret.string),
 				fret: note ? note.fret : null,
 				tied: note?.isTieDestination ?? false,
-				duration: beat.duration,
-				dotted: beat.dots > 0,
-				triplet: beat.hasTuplet,
+				duration: rhythm.duration,
+				dotted: rhythm.dots > 0,
+				triplet: rhythm.tupletNumerator > 1,
 				rest: !beat.isEmpty && beat.notes.length === 0,
 				fill: barFill(staff.bars[caret.bar]),
 				techniques: techniquesOf(beat, note),

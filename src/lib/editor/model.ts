@@ -68,13 +68,24 @@ export function durationTicks(duration: number): number {
 	return duration < 0 ? whole * -duration : whole / duration;
 }
 
+/** The length of a beat as written: its duration, dots and tuplet. */
+export type Rhythm = Pick<Beat, 'duration' | 'dots' | 'tupletNumerator' | 'tupletDenominator'>;
+
+/** A duration without dots or tuplet (alphaTab writes "no tuplet" as -1). */
+export function plainRhythm(duration: Duration): Rhythm {
+	return { duration, dots: 0, tupletNumerator: -1, tupletDenominator: -1 };
+}
+
+export function rhythmOf(beat: Rhythm): Rhythm {
+	const { duration, dots, tupletNumerator, tupletDenominator } = beat;
+	return { duration, dots, tupletNumerator, tupletDenominator };
+}
+
 /**
- * Ticks a beat lasts as written: duration, dots and tuplet. Not rounded: seven
- * notes of a septuplet add up to their whole only with their fractions.
+ * Ticks a beat lasts as written. Not rounded: seven notes of a septuplet add
+ * up to their whole only with their fractions.
  */
-export function beatTicks(
-	beat: Pick<Beat, 'duration' | 'dots' | 'tupletNumerator' | 'tupletDenominator'>
-) {
+export function beatTicks(beat: Rhythm) {
 	let ticks = durationTicks(beat.duration);
 	if (beat.dots === 1) ticks *= 1.5;
 	else if (beat.dots === 2) ticks *= 1.75;
@@ -133,10 +144,23 @@ export function longestFitting(ticks: number, limit: Duration): Duration | null 
 	return null;
 }
 
-/** A rest of the given duration. */
-export function restBeat(duration: Duration): Beat {
+/**
+ * The rhythm of a beat added to the end of a bar: the one in use when the bar
+ * has that much time left, otherwise the longest plain duration that fits, no
+ * longer than it; null when none does.
+ */
+export function rhythmThatFits(bar: Bar, inUse: Rhythm): Rhythm | null {
+	const free = freeTicks(bar);
+	// Whole ticks, as the bar's time is counted: the last note of a septuplet fits.
+	if (Math.round(beatTicks(inUse)) <= free) return inUse;
+	const duration = longestFitting(free, inUse.duration);
+	return duration === null ? null : plainRhythm(duration);
+}
+
+/** A rest of the given rhythm. */
+export function restBeat(rhythm: Rhythm): Beat {
 	const beat = new alphaTab.model.Beat();
-	beat.duration = duration;
+	Object.assign(beat, rhythmOf(rhythm));
 	beat.isEmpty = false;
 	return beat;
 }
@@ -173,6 +197,21 @@ export function removeBeat(voice: Voice, beat: Beat): void {
 	voice.beats.forEach((each, position) => (each.index = position));
 }
 
+/**
+ * The last instrument, volume and balance change of each kind on some beats:
+ * the ones that go on after them.
+ */
+export function lastChanges(beats: Beat[]): alphaTab.model.Automation[] {
+	const last = new Map<alphaTab.model.AutomationType, alphaTab.model.Automation>();
+	for (const automation of beats.flatMap((beat) => beat.automations)) {
+		const other = last.get(automation.type);
+		if (!other || automation.ratioPosition >= other.ratioPosition) {
+			last.set(automation.type, automation);
+		}
+	}
+	return [...last.values()];
+}
+
 /** Gives every voice of the staff at least one beat, as the editor needs a place for the caret. */
 export function ensureBeats(staff: Staff): void {
 	for (const bar of staff.bars) {
@@ -202,10 +241,14 @@ export function refinish(staff: Staff, settings: Settings | null): void {
 	staff.finish(settings as Settings, new Map());
 }
 
-/** Clears what alphaTab derives from positions on every beat and note of the staff (see refinish). */
+/** Clears what alphaTab derives from positions on every beat, note and pedal mark of the staff (see refinish). */
 export function clearDerived(staff: Staff): void {
 	const live = new Set(notesOf(staff));
 	for (const bar of staff.bars) {
+		for (const mark of bar.sustainPedals) {
+			mark.previousPedalMarker = null;
+			mark.nextPedalMarker = null;
+		}
 		for (const voice of bar.voices) {
 			voice.beats.forEach((beat, index) => {
 				beat.index = index;

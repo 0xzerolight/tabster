@@ -8,7 +8,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { captureBars, cloneBeat } from './snapshot';
-import { emptyBeat, type Bar, type Beat, type Score, type Staff } from './model';
+import { emptyBeat, lastChanges, type Bar, type Beat, type Score, type Staff } from './model';
 import {
 	blankColumn,
 	insertColumns,
@@ -41,20 +41,12 @@ export function copyBars(staff: Staff, first: number, last: number): BarsClip {
  * `beats` must have been taken off.
  */
 function replaceBeats(bar: Bar, beats: Beat[][]): void {
-	const last = new Map<alphaTab.model.AutomationType, alphaTab.model.Automation>();
-	for (const automation of bar.voices.flatMap((voice) =>
-		voice.beats.flatMap((beat) => beat.automations)
-	)) {
-		const other = last.get(automation.type);
-		if (!other || automation.ratioPosition >= other.ratioPosition) {
-			last.set(automation.type, automation);
-		}
-	}
+	const changes = lastChanges(bar.voices.flatMap((voice) => voice.beats));
 	bar.voices.forEach((voice, index) => {
 		voice.beats = [];
 		for (const beat of beats[index] ?? [emptyBeat()]) voice.addBeat(beat);
 	});
-	bar.voices[0].beats[0].automations = [...last.values()];
+	bar.voices[0].beats[0].automations = changes;
 }
 
 /** Leaves bars `first` to `last` of the staff empty (every voice); false when they already are. */

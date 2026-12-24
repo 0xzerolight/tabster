@@ -100,6 +100,33 @@ describe('insert and delete bars', () => {
 		expect(editor.score.masterBars[1].tempoAutomations).toHaveLength(0);
 	});
 
+	it('keeps the tempo set in a deleted bar, in the bar that takes its place', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | 0.1 | 0.1 | 0.1 | 0.1')), 2);
+		const tempos = () => [0, 1, 2, 3, 4].map((bar) => tempoAt(editor.score, bar));
+		editor.setTempo(180);
+		editor.deleteBar();
+		expect(tempos()).toEqual([120, 120, 180, 180, 180]);
+		expect(barInfo(roundTrip(editor.score), 2)).toMatchObject({ tempo: 180, tempoChange: true });
+		editor.undo();
+		expect(tempos()).toEqual([120, 120, 180, 180, 180]);
+		expect(editor.score.masterBars.map((bar) => bar.tempoAutomations.length)).toEqual([
+			1, 0, 1, 0, 0
+		]);
+		// The next bar's own tempo stays.
+		at(editor, 3).setTempo(60);
+		at(editor, 2).deleteBar();
+		expect(tempos().slice(0, 4)).toEqual([120, 120, 60, 60]);
+		expect(editor.score.masterBars[2].tempoAutomations).toHaveLength(1);
+		// The last of several counts, also in the first bar.
+		const several = editorFor(guitarTex('\\tempo (90 0) \\tempo (200 0.5) :1 0.1 | 0.1 | 0.1'));
+		several.deleteBar();
+		expect(several.score.tempo).toBe(200);
+		// The last bar has none after it.
+		at(several, 1).setTempo(70);
+		several.deleteBar();
+		expect(tempoAt(several.score, 0)).toBe(200);
+	});
+
 	it('mixes with note edits in one undo history', () => {
 		const editor = at(ode(), 0, 0);
 		const original = everything(editor.score);

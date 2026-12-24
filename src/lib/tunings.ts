@@ -97,6 +97,13 @@ export const STAND_IN_TUNINGS = {
 	other: [43, 38, 33, 28, 23]
 } as const;
 
+/**
+ * The name Tabster gives a chosen tuning that equals a stand-in one. A Guitar
+ * Pro file keeps a tuning's name, and alphaTab calls its stand-in "Guitar
+ * Standard Tuning".
+ */
+export const CHOSEN_TUNING = 'E standard';
+
 /** What says whether an alphaTab staff is fretted. */
 export interface StaffShape {
 	/** The staff's place in its track. */
@@ -104,6 +111,8 @@ export interface StaffShape {
 	isPercussion: boolean;
 	/** Highest string first; empty without strings. */
 	tuning: readonly number[];
+	/** What the file or alphaTab calls the tuning. */
+	tuningName: string;
 	track: { playbackInfo: { program: number } };
 }
 
@@ -111,15 +120,21 @@ export interface StaffShape {
  * Whether a staff has strings to draw as tablature and to edit: not
  * percussion, with a tuning, and not a staff without strings that went
  * through a Guitar Pro file (the editor saves one): that has alphaTab's
- * stand-in tuning on an instrument that is not a guitar or a bass.
+ * stand-in tuning on an instrument that is not a guitar or a bass, without the
+ * name of a chosen one.
  */
 export function isFretted(staff: StaffShape): boolean {
 	if (staff.isPercussion || staff.tuning.length === 0) return false;
-	const program = staff.track.playbackInfo.program;
-	if (program >= 24 && program <= 39) return true;
-	const standIn = staff.index === 0 ? STAND_IN_TUNINGS.first : STAND_IN_TUNINGS.other;
-	return !(
-		staff.tuning.length === standIn.length &&
-		staff.tuning.every((note, index) => note === standIn[index])
-	);
+	const { program } = staff.track.playbackInfo;
+	return !isStandIn(program, staff.tuning, staff.index) || staff.tuningName === CHOSEN_TUNING;
+}
+
+/**
+ * Whether a tuning (highest string first) is the one a staff without strings
+ * gets in a Guitar Pro file: the staff's instrument and its place in the track.
+ */
+export function isStandIn(program: number, tuning: readonly number[], index: number): boolean {
+	if (program >= 24 && program <= 39) return false;
+	const standIn = index === 0 ? STAND_IN_TUNINGS.first : STAND_IN_TUNINGS.other;
+	return tuning.length === standIn.length && tuning.every((note, at) => note === standIn[at]);
 }

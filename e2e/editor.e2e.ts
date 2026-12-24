@@ -515,6 +515,52 @@ test('creates a new blank tab, types notes into it and saves a revision', async 
 	]);
 });
 
+test('writes on past the last bar in the same rhythm, on any instrument', async ({
+	page,
+	request
+}) => {
+	const response = await request.post('/api/tabs', {
+		data: {
+			title: `Banjo ${unique()}`,
+			track: { name: '', instrument: 105, tuning: [40, 45, 50, 55, 59, 64], capo: 0 },
+			timeSignature: { numerator: 1, denominator: 4 }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await page.goto(`/tab/${id}?edit`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-editable', 'yes');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+
+	// Eighths, two to a bar, through the four bars: the duration is chosen once.
+	await redraw(page, () => page.keyboard.press('5'));
+	await redraw(page, () => page.keyboard.press('+'));
+	for (let bar = 1; bar <= 4; bar++) {
+		await expect(player(page)).toHaveAttribute('data-caret', `${bar}:1:1`);
+		await expect(player(page)).toHaveAttribute('data-caret-duration', '8');
+		await redraw(page, () => page.keyboard.press('7'));
+		await redraw(page, () => page.keyboard.press('ArrowRight'));
+		await expect(player(page)).toHaveAttribute('data-caret', `${bar}:2:1`);
+		await page.keyboard.press('ArrowRight');
+	}
+	await expect(player(page)).toHaveAttribute('data-caret', '5:1:1');
+	await expect(player(page)).toHaveAttribute('data-bar-count', '5');
+	await expect(player(page)).toHaveAttribute('data-caret-duration', '8');
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-bar-count', '4');
+	await expect(player(page)).toHaveAttribute('data-caret', '4:2:1');
+
+	// Still editable once the draft is loaded from the server.
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-source', 'draft');
+	await expect(player(page)).toHaveAttribute('data-editable', 'yes');
+	await expect(fret(page, 7)).toHaveCount(4);
+});
+
 test('adds a track, changes its settings and instrument, deletes tracks, and undoes it', async ({
 	page,
 	request
