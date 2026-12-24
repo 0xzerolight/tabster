@@ -1441,6 +1441,28 @@
 	</Dialog>
 {/if}
 
+{#if session?.losing}
+	{@const cancel = () => session && (session.losing = null)}
+	<Dialog title="This tab has changes the editor cannot keep" onclose={cancel}>
+		<div class="older">
+			<p>The editor saves as Guitar Pro 7, and not everything in this tab goes into its file:</p>
+			<ul class="losing">
+				{#each session.losing as change (change)}
+					<li>{change}</li>
+				{/each}
+			</ul>
+			<p>
+				Revision {session.revision.number}, the file as it is now, stays in Revisions whatever you
+				edit.
+			</p>
+		</div>
+		<div class="choices">
+			<button type="button" onclick={cancel}>Cancel</button>
+			<button type="button" onclick={() => session?.enter(true)}>Edit anyway</button>
+		</div>
+	</Dialog>
+{/if}
+
 {#if session?.conflict}
 	{@const { revision, draft } = session.conflict}
 	{@const base = session.draftBase}
@@ -1884,6 +1906,11 @@
 
 	.older {
 		margin-bottom: 1rem;
+	}
+
+	.losing {
+		margin: 0.5rem 0;
+		padding-left: 1.25rem;
 	}
 
 	.choices {

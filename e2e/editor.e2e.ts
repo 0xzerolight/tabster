@@ -322,6 +322,53 @@ test('a draft made from another revision asks before it opens', async ({ page, r
 	expect((await revisionOf(request, id)).number).toBe(2);
 });
 
+test('warns before a tab with changes that no save keeps is edited', async ({ page, request }) => {
+	const tex = `\\title "Fading ${unique()}" \\tempo 120
+\\track "Guitar" { instrument acousticguitarsteel } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+:4 3.1 5.1 7.1{volume 4} 5.1 | 3.1{volume 12} r 5.1{instrument 30} r`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'fading.alphatex', mimeType: 'text/plain', buffer: Buffer.from(tex) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+
+	// E asks first; Cancel leaves the editor closed and the tab as it is.
+	const question = page.getByRole('dialog', {
+		name: 'This tab has changes the editor cannot keep'
+	});
+	await page.keyboard.press('e');
+	await expect(question.getByRole('listitem')).toHaveText([
+		'2 volume changes inside tracks are lost.',
+		'1 instrument change in the middle of a bar moves to the start of its bar.'
+	]);
+	await expect(question).toContainText('Revision 1, the file as it is now, stays in Revisions');
+	await question.getByRole('button', { name: 'Cancel' }).click();
+	await expect(question).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+
+	// Edited anyway, and saved as revision 2: from then on there is nothing to lose.
+	await page.getByRole('button', { name: 'Edit', exact: true }).click();
+	await redraw(page, () => question.getByRole('button', { name: 'Edit anyway' }).click());
+	await expect(question).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await redraw(page, () => page.keyboard.press('9'));
+	await editorBar(page).getByRole('button', { name: 'Save revision' }).click();
+	const save = page.getByRole('dialog', { name: 'Save revision' });
+	await save.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await enterEditor(page);
+	await expect(question).toHaveCount(0);
+	await expect(fret(page, 9)).toHaveCount(1);
+	await open(page, id);
+	await enterEditor(page);
+	await expect(question).toHaveCount(0);
+});
+
 test('asks which version stays when the tab changed in another window', async ({
 	page,
 	context,

@@ -35,6 +35,7 @@ import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
 import { DraftFile } from './draft-file';
+import { lostInWords, lostOnSave } from './lost';
 import { Editor, type EditorChange } from './editor';
 import {
 	barFill,
@@ -200,6 +201,11 @@ export class EditorSession {
 	 */
 	asking = $state(false);
 	/**
+	 * Set when opening found changes in the tab that no save of the editor keeps,
+	 * a sentence for each kind: the owner edits it anyway (`enter(true)`) or not.
+	 */
+	losing = $state.raw<string[] | null>(null);
+	/**
 	 * Set when the server has a draft or a current revision this editor has not
 	 * seen, and there are edits here: the owner keeps them (`keepMine`) or loads
 	 * what the server has (`takeTheirs`).
@@ -214,14 +220,14 @@ export class EditorSession {
 	#saver: DraftSaver;
 	/** Writes the draft's file, in a worker, */
 	#file = new DraftFile();
+	/** unless the page may go before the worker answers. */
+	#going = false;
 	#unsubscribe: (() => void)[] = [];
 	/** The revision the draft was made from (id null once that revision is deleted). */
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
 	/** Who writes the draft, for the server to tell this editor from another one. */
 	#writerId = newWriterId();
 	/** `updatedAt` of the newest draft of another editor (or an earlier visit) known here. */
-	/** unless the page may go before the worker answers. */
-	#going = false;
 	#seen: string | null = null;
 	#onchange: () => void;
 	/** Whether the owner chose to open a draft made from another revision. */
@@ -322,15 +328,20 @@ export class EditorSession {
 	/**
 	 * Opens the editor, on the draft if the tab has one. A draft made from
 	 * another revision than the current one waits for the owner to choose
-	 * (`asking`): `openOlderDraft` or `discardOlderDraft`.
+	 * (`asking`): `openOlderDraft` or `discardOlderDraft`. So does a tab with
+	 * changes that saving loses (`losing`), unless `anyway`.
 	 */
-	async enter(): Promise<void> {
+	async enter(anyway = false): Promise<void> {
 		if (this.open || this.loading || !this.#player.score) return;
 		if (this.source !== 'draft' && this.olderDraft && !this.#keepOlder) {
 			this.asking = true;
 			return;
 		}
 		this.asking = false;
+		// A draft was saved already: it has nothing left to lose.
+		const lost = anyway || this.hasDraft ? [] : lostInWords(lostOnSave(this.#player.score));
+		this.losing = lost.length ? lost : null;
+		if (this.losing) return;
 		this.error = null;
 		// The editor plays what it edits: the synth, whatever audio was chosen, and
 		// shows the track it edits, whatever auto-switch would show.
@@ -367,8 +378,9 @@ export class EditorSession {
 
 	/**
 	 * Closes the editor; with a draft in the player, the saved revision is
-	 * loaded again. The draft is saved first, since it is exported from the
-	 * player's score.
+	 * loaded again, and so is a revision saved here that lost something: the
+	 * player still has it. The draft is saved first, since it is exported from
+	 * the player's score.
 	 */
 	async close(): Promise<void> {
 		if (!this.open || this.busy) return;
@@ -388,7 +400,10 @@ export class EditorSession {
 		this.#editor = null;
 		this.#holdScroll();
 		this.#update();
-		if (this.source === 'draft') await this.#loadRevision();
+		const { score } = this.#player;
+		const lost = score !== null && lostInWords(lostOnSave(score)).length > 0;
+		if (this.source === 'draft' || (lost && this.revision.source === 'edit'))
+			await this.#loadRevision();
 		this.#player.useSynthOnly(false);
 		this.#player.holdTrack(false);
 	}
