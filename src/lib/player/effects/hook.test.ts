@@ -285,6 +285,45 @@ ${GUITAR}:1 r | 5.3{tbe (0 0 60 -12)} | :2 5.3{v} 5.3{b (0 4)} |`);
 		expect(farthest(played(), first)).toBeLessThan(1e-6);
 	});
 
+	it('let a new speed or place during the count-in reach the song, counted in anew', () => {
+		const bars = '5.3 5.3 5.3 5.3 |'.repeat(4);
+		const { score, settings } = song(ACOUSTIC_DUO.replace('5.5) r |', `5.5) r | ${bars}`));
+		const { midi } = songMidi(score, settings, SOUNDS);
+		type Synth = alphaTab.synth.AlphaSynth;
+		const count = 4 * 0.5;
+		const bar = 3840;
+		for (const [from, act, speed, tick] of [
+			[0, (synth: Synth) => (synth.playbackSpeed = 0.99), 0.99, 0],
+			[2 * bar, (synth: Synth) => (synth.playbackSpeed = 0.6), 0.6, 2 * bar],
+			[2 * bar, (synth: Synth) => (synth.playbackSpeed = 1.25), 1.25, 2 * bar],
+			[2 * bar, (synth: Synth) => (synth.tickPosition = 0), 1, 0],
+			[0, (synth: Synth) => (synth.tickPosition = bar), 1, bar]
+		] as const) {
+			const { synth, listened } = livePlayer();
+			synth.loadSoundFont(soundFile(SOUNDFONT), false);
+			synth.loadMidiFile(midi);
+			synth.tickPosition = from;
+			synth.countInVolume = 1;
+			synth.play();
+			const places: number[] = [];
+			listened(1);
+			act(synth);
+			synth.positionChanged.on(({ currentTick }) => places.push(currentTick));
+			// Told once at once, for whoever comes late.
+			places.length = 0;
+			expect(peak(listened(count / speed - 0.1))).toBeGreaterThan(0.05);
+			expect(places).toEqual([]);
+			listened(0.2);
+			// The song starts where the cursor is, at the speed there is now.
+			expect(Math.abs(places[0] - tick)).toBeLessThanOrEqual(1);
+			places.length = 0;
+			listened(0.5);
+			expect(places.length).toBeGreaterThan(5);
+			expect(places[places.length - 1] - places[0]).toBeGreaterThan(960 * speed * 0.8);
+			expect(places[places.length - 1] - places[0]).toBeLessThan(960 * speed * 1.2);
+		}
+	});
+
 	it('are put in once, however often they are installed', () => {
 		const before = rendered(exporterOf(DUO));
 		installEffects(alphaTab);
