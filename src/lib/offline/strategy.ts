@@ -178,6 +178,12 @@ export async function networkFirst(io: NetworkFirst): Promise<Answer> {
 }
 
 /**
+ * Whether a cache holds copies of what was opened (`pages-<version>`, `data`,
+ * `media`), not the app itself or its sounds.
+ */
+export const holdsCopies = (name: string): boolean => /^(pages-.*|data|media)$/.test(name);
+
+/**
  * The caches of `own`'s kind (`pages-…`, `build-…`) that versions of the app
  * before it left, the newest first. `names` is in the order the caches were
  * made, as the browser lists them: a version that waits to take over comes

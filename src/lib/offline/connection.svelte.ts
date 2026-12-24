@@ -92,7 +92,14 @@ class Connection {
 				event.preventDefault();
 				this.install = event as InstallPrompt;
 			});
-			on('appinstalled', () => (this.install = null));
+			// Installed for offline use: the browser is asked not to drop the copies
+			// when space is short.
+			const protect = () => void navigator.storage.persist();
+			on('appinstalled', () => {
+				this.install = null;
+				protect();
+			});
+			if (matchMedia('(display-mode: standalone)').matches) protect();
 		}
 		return () => cleanups.forEach((cleanup) => cleanup());
 	}

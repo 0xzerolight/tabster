@@ -8,6 +8,7 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import OfflineCopies from '#lib/components/OfflineCopies.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import { connection, keep } from '#lib/offline/connection.svelte.js';
 	import { onlySearched } from '#lib/offline/strategy.js';
@@ -122,6 +123,9 @@
 						<Icon name={appearance.shade === 'dark' ? 'moon' : 'sun'} />
 					{/snippet}
 					<AppearanceControls />
+					{#if connection.offline}
+						<OfflineCopies />
+					{/if}
 				</Popover>
 			</div>
 		</header>

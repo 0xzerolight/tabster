@@ -20,6 +20,7 @@ import {
 	cacheKey,
 	gone,
 	goneWith,
+	holdsCopies,
 	networkFirst,
 	offlinePage,
 	olderCaches,
@@ -326,8 +327,7 @@ async function forget(removal: Removal): Promise<void> {
 
 /** Drops the stored copies of pages, data and audio whose address is `stale`. */
 async function drop(stale: (stored: URL) => boolean): Promise<void> {
-	const pages = (await caches.keys()).filter((name) => name.startsWith('pages-'));
-	for (const name of [DATA, MEDIA, ...pages]) {
+	for (const name of (await caches.keys()).filter(holdsCopies)) {
 		const cache = await caches.open(name);
 		for (const key of await cache.keys()) {
 			if (stale(new URL(key.url))) await cache.delete(key);

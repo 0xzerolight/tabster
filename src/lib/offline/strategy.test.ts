@@ -4,6 +4,7 @@ import {
 	cacheKey,
 	gone,
 	goneWith,
+	holdsCopies,
 	networkFirst,
 	offlinePage,
 	olderCaches,
@@ -276,6 +277,13 @@ describe('networkFirst', () => {
 		await expect(
 			networkFirst({ ...store(), fetch: () => Promise.reject(new TypeError('Failed to fetch')) })
 		).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('holdsCopies', () => {
+	it('picks the caches of what was opened, not the app and its sounds', () => {
+		const names = ['build-1', 'pages-1', 'sounds', 'pages-2-rc', 'data', 'media', 'other-data'];
+		expect(names.filter(holdsCopies)).toEqual(['pages-1', 'pages-2-rc', 'data', 'media']);
 	});
 });
 

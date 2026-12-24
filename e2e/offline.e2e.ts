@@ -371,6 +371,61 @@ test('offline, moving within the app opens what was opened before', async ({
 	await context.setOffline(false);
 });
 
+test('the header shows what the offline copies take, and clears them', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const copies = [`/tab/${tab.id}`, `/api/tabs/${tab.id}/file`, '/'];
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	await expect
+		.poll(() => stored(page, [...copies.slice(0, 2), SOUNDFONT]), { timeout: 20_000 })
+		.toBe(true);
+	await page.goto('/');
+	await expect.poll(() => stored(page, copies)).toBe(true);
+
+	const appearance = page.getByRole('button', { name: 'Appearance', exact: true });
+	const row = page.getByRole('group', { name: 'Offline copies' });
+	const megabytes = async () =>
+		Number(/([\d.]+) MB/.exec((await row.getByRole('status').textContent()) ?? '')?.[1]);
+	await appearance.click();
+	// The SoundFont alone is about 30 MB.
+	await expect.poll(megabytes).toBeGreaterThan(25);
+	await row.getByRole('button', { name: 'Clear' }).click();
+	await expect(row.getByRole('status')).toContainText('Cleared');
+
+	// The app and its sounds stay, and what is opened from now on is kept.
+	for (const copy of copies) expect(await stored(page, [copy]), copy).toBe(false);
+	expect(await stored(page, [SOUNDFONT, '/font/Bravura.woff2'])).toBe(true);
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	await context.setOffline(true);
+	await page.reload();
+	await ready(page);
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'You are offline' })).toBeVisible();
+	await context.setOffline(false);
+});
+
+test('installing the app asks the browser to keep its offline copies', async ({ page }) => {
+	await page.addInitScript(() => {
+		navigator.storage.persist = () => {
+			document.documentElement.dataset.persist = 'asked';
+			return Promise.resolve(true);
+		};
+	});
+	await page.goto('/');
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+	// Not asked for a page in a browser tab; the page may still be starting to listen.
+	await expect(page.locator('html')).not.toHaveAttribute('data-persist');
+	await expect(async () => {
+		await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+		await expect(page.locator('html')).toHaveAttribute('data-persist', 'asked', { timeout: 500 });
+	}).toPass();
+});
+
 test('an attached audio file that played once plays offline, answered by ranges', async ({
 	page,
 	context,
@@ -452,6 +507,10 @@ test('over plain http at another address there is no offline use and no install,
 		await page.evaluate(() => ({ secure: isSecureContext, worker: 'serviceWorker' in navigator }))
 	).toEqual({ secure: false, worker: false });
 	await expect(page.getByRole('button', { name: 'Install app' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+	await expect(page.getByRole('dialog', { name: 'Appearance' })).toBeVisible();
+	await expect(page.getByText('Offline copies')).toHaveCount(0);
+	await page.keyboard.press('Escape');
 	await expect(note).toBeVisible();
 
 	// On a phone the note has a line of its own: the theme button stays at the top right.
