@@ -182,6 +182,30 @@ test('plays an edit from the caret, with bars selected too', async ({ page, requ
 	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBeGreaterThanOrEqual(9490);
 });
 
+test('undo shows the track it changes', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await redraw(page, () => page.keyboard.press('7'));
+	await expect(fret(page, 7)).toHaveCount(1);
+	await page.getByRole('button', { name: /Track:/ }).click();
+	await redraw(page, () =>
+		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click()
+	);
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-track', '1');
+	await expect(fret(page, 7)).toHaveCount(0);
+
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-track', '0');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '0');
+	await expect(page.locator('.caret-beat')).toBeVisible();
+	// What is typed next is on the track shown.
+	await redraw(page, () => page.keyboard.press('9'));
+	await expect(fret(page, 9)).toHaveCount(1);
+});
+
 test('a draft made from another revision asks before it opens', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

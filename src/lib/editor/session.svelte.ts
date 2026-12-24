@@ -451,10 +451,12 @@ export class EditorSession {
 				this.source = 'draft';
 				if (!this.hasDraft) this.#base = { id: this.revision.id, number: this.revision.number };
 				this.hasDraft = true;
-				// After tracks came, went or changed, the player shows the caret's track.
+				// The player shows the caret's track after tracks came, went or changed,
+				// and when undo or redo went to an edit of a track that is not shown.
+				const { track } = change.caret;
 				this.#player.refresh(
 					{ firstChangedMasterBar: change.firstBar, reuseViewport: true },
-					change.tracks ? change.caret.track : undefined
+					change.tracks || track !== this.#player.state.track ? track : undefined
 				);
 				this.#saver.changed();
 			}

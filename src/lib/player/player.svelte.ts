@@ -574,8 +574,9 @@ export class TabPlayer {
 	 * the mixer, pitch and selection are applied again once the audio is ready,
 	 * and the cursor stays where it is.
 	 * `hints` lets alphaTab redraw only from the first changed bar. After tracks
-	 * were added, removed or changed, `track` is the one to show: the whole
-	 * score is drawn again and each track keeps its own mixer settings.
+	 * were added, removed or changed, or a track that is not shown was, `track`
+	 * is the one to show: the whole score is drawn again and each track keeps
+	 * its own mixer settings.
 	 */
 	refresh(hints?: alphaTab.rendering.RenderHints, track?: number): void {
 		const score = this.score;
