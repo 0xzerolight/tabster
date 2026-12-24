@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { attachYouTube, removeAudio } from './audio';
 import { connect, loadMigrations, migrate, MIGRATIONS, openDatabase, type Db } from './db';
 import { closeLibrary, openLibrary, type Library } from './library';
+import { createPlaylist, deletePlaylist } from './playlists';
+import { addRevision, deleteRevision } from './revisions';
 import { deleteTab, importFile, listTabs } from './tabs';
 import { variant } from './testing';
 
@@ -105,13 +107,13 @@ describe('migrations', () => {
 
 	it('each run on a library that already holds rows, keeping them', () => {
 		db = connect(path.join(dir, 'tabster.db'));
-		/** Every ordinary table with its rows. */
+		/** Every table of the library with its rows; the counters of ids are looked at below. */
 		const contents = (database: Db) =>
 			Object.fromEntries(
 				(
 					database
 						.prepare(
-							"SELECT name FROM pragma_table_list WHERE type = 'table' AND name NOT LIKE 'sqlite%'"
+							"SELECT name FROM pragma_table_list WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name != 'last_ids'"
 						)
 						.pluck()
 						.all() as string[]
@@ -145,9 +147,13 @@ describe('migrations', () => {
 			[3, '{"speed":0.5}'],
 			[7, '{"speed":1,"source":"audio:12"}']
 		]);
-		// 11: the last ids given.
-		expect(all("SELECT id FROM last_ids WHERE table_name = 'tabs'")).toEqual([[7]]);
-		expect(all("SELECT id FROM last_ids WHERE table_name = 'audio_sources'")).toEqual([[12]]);
+		// 11 and 14: the last ids given.
+		expect(all('SELECT table_name, id FROM last_ids')).toEqual([
+			['audio_sources', 12],
+			['playlists', 4],
+			['revisions', 5],
+			['tabs', 7]
+		]);
 		// 12: nobody is known to have written an older draft.
 		expect(all('SELECT tab_id, writer FROM drafts')).toEqual([[3, null]]);
 		// 13: names in one form, the characters as they were.
@@ -244,7 +250,7 @@ describe('migrations', () => {
 		expect(() => loadMigrations({ './migrations/002-b.sql': '' })).toThrow(/without gaps/);
 	});
 
-	describe('ids of tabs and audio', () => {
+	describe('ids of rows', () => {
 		/** Imports a new file; gives the tab's id. */
 		async function add(library: Library, tag: string): Promise<number> {
 			const result = await importFile(library, variant('ode-to-joy', tag), `${tag}.alphatex`);
@@ -280,6 +286,25 @@ describe('migrations', () => {
 				expect(last).toBeGreaterThan(Math.max(later, audio));
 				expect(removeAudio(library, fourth, last)).toBe(true);
 				expect(attach(library, fourth)).toBeGreaterThan(last);
+			} finally {
+				closeLibrary(library);
+			}
+		});
+
+		it('of playlists and revisions are never handed out twice either', async () => {
+			let library = openLibrary(dir);
+			try {
+				const tab = await add(library, 'one');
+				const revise = async (tag: string) =>
+					(await addRevision(library, tab, variant('ode-to-joy', tag), { source: 'edit' }))!;
+				const newest = await revise('two');
+				const list = createPlaylist(library, 'Mine').id;
+				await deleteRevision(library, tab, newest.number);
+				deletePlaylist(library, list);
+				closeLibrary(library);
+				library = openLibrary(dir);
+				expect((await revise('three')).id).toBeGreaterThan(newest.id);
+				expect(createPlaylist(library, 'Mine again').id).toBeGreaterThan(list);
 			} finally {
 				closeLibrary(library);
 			}

@@ -1,6 +1,7 @@
 // Playlists: named, ordered lists of tabs, each tab at most once per list.
 
 import type { LibraryItem, Playlist, PlaylistPosition } from '#lib/types.js';
+import { nextId } from './db';
 import type { Library } from './library';
 import { now } from './revisions';
 import { itemsByIds } from './tabs';
@@ -50,7 +51,10 @@ export function validatePlaylistName(body: unknown): { name: string } | { error:
 export function createPlaylist(library: Library, name: string): Playlist {
 	const createdAt = now();
 	const { id } = library.db
-		.prepare('INSERT INTO playlists (name, created_at, updated_at) VALUES (?, ?, ?) RETURNING id')
+		.prepare(
+			`INSERT INTO playlists (id, name, created_at, updated_at)
+			 VALUES (${nextId('playlists')}, ?, ?, ?) RETURNING id`
+		)
 		.get(name, createdAt, createdAt) as { id: number };
 	return getPlaylist(library, id)!;
 }

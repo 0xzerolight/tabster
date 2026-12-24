@@ -105,8 +105,8 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 	return latest;
 }
 
-/** SQL for the id of a new row in a table whose ids are never reused (migration 011). */
-export const nextId = (table: 'tabs' | 'audio_sources') =>
+/** SQL for the id of a new row in a table whose ids are never reused (migrations 011 and 014). */
+export const nextId = (table: 'tabs' | 'audio_sources' | 'playlists' | 'revisions') =>
 	`(SELECT id + 1 FROM last_ids WHERE table_name = '${table}')`;
 
 /**
