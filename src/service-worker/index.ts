@@ -5,22 +5,27 @@
 // Caches: `build-<version>` holds this version's build files, font and icons
 // (stored at install); `pages-<version>` the HTML and page data, which belong
 // to the build that rendered them (a new version asks for the stored pages
-// again, and older caches go once it has them all); `sounds` the files of Tabster's sounds
-// (the SoundFont every song loads stored at install, a pack when a song first
-// needs it), each kept while its name stays; `data` the API's answers and tab files, and
-// `media` full copies of attached audio files that played, both kept across
-// versions. Writes are never queued: offline, they fail.
-// Deleting a tab, an attached audio or a share drops the copies it made stale.
+// again, and older caches go once it has them all); `sounds` the files of
+// Tabster's sounds, each stored when a song first needs it (an update brings a
+// changed SoundFont at install) and kept while its name stays; `data` the
+// API's answers and tab files, and `media` full copies of attached audio files
+// that played, both kept across versions. Writes are never queued: offline, they fail.
+// Deleting a tab, an attached audio or a share drops the copies it made stale,
+// and so does the server's answer that one of them is no longer there.
 
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import {
 	cacheKey,
+	gone,
+	goneWith,
+	holdsCopies,
 	networkFirst,
 	offlinePage,
 	olderCaches,
 	pageDataUrl,
+	PATIENCE,
 	precacheList,
 	rangeResponse,
 	removalFor,
@@ -30,9 +35,9 @@ import {
 	sharePath,
 	staleAfter,
 	strategyFor,
+	type Answer,
 	type Removal
 } from '#lib/offline/strategy.js';
-import { unreachable } from '#lib/offline/unreachable.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
 import { SOUND_FILES } from '#lib/player/sound-files.js';
 import { SOUNDFONT } from '#lib/player/sound-set.js';
@@ -45,17 +50,12 @@ const MEDIA = 'media';
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(
-		Promise.all([
-			(async () => {
-				await (await caches.open(BUILD)).addAll(precacheList(immutable, assets));
-				// While the server answers: the app may next be opened away from it.
-				await renewPages();
-			})(),
-			// Tens of megabytes: fetched again only when a new version changed it.
-			caches
-				.open(SOUNDS)
-				.then(async (cache) => (await cache.match(SOUNDFONT)) ?? cache.add(SOUNDFONT))
-		])
+		(async () => {
+			await (await caches.open(BUILD)).addAll(precacheList(immutable, assets));
+			// While the server answers: the app may next be opened away from it.
+			await renewPages();
+			await renewSoundFont();
+		})()
 	);
 });
 
@@ -104,6 +104,8 @@ self.addEventListener('message', (event) => {
 	// A page loaded before the worker took control (or moved within the app)
 	// hands over what it fetched, so it opens offline too.
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
+	// A page opened from its stored copy was not there yet when the pages were told.
+	if (message?.type === 'reachable') event.source?.postMessage(serverNotice());
 });
 
 /** Stores this version's copies of the pages older versions stored and it has none of. */
@@ -118,9 +120,22 @@ async function renewPages(): Promise<void> {
 		await renew(missing, {
 			fetch: (url) => fetch(url),
 			write: (url, response) => pages.put(url, response),
-			drop: (url) => older.delete(url)
+			drop: (url) => forgetAt(new URL(url))
 		});
 	}
+}
+
+/**
+ * Brings this version's SoundFont where tabs played with an older one, which
+ * goes with its version. A first visit does not wait for its tens of
+ * megabytes: the first tab opened stores it.
+ */
+async function renewSoundFont(): Promise<void> {
+	const sounds = await caches.open(SOUNDS);
+	const stored = (await sounds.keys()).map(({ url }) => new URL(url).pathname);
+	const anyVersion = SOUNDFONT.slice(0, SOUNDFONT.lastIndexOf('-') + 1);
+	if (stored.includes(SOUNDFONT) || !stored.some((path) => path.startsWith(anyVersion))) return;
+	await sounds.add(SOUNDFONT).catch(() => {});
 }
 
 /**
@@ -191,19 +206,44 @@ async function olderCopy(url: URL): Promise<Response | undefined> {
 	return undefined;
 }
 
+/** The time the network has to answer where a stored copy could. */
+const limit = () => new Promise<void>((resolve) => setTimeout(resolve, PATIENCE));
+
+/**
+ * Acts on an answer, and on the late one behind a stored copy: tells the pages
+ * whether Tabster answered, and drops the copies of what it says is gone.
+ */
+async function heard(event: FetchEvent, url: URL, answer: Answer): Promise<void> {
+	const { response, reachable, late } = answer;
+	notify(reachable);
+	if (reachable && gone(response)) await forgetAt(url);
+	if (late) {
+		event.waitUntil(
+			late.then(async (response) => {
+				if (!response) return;
+				notify(true);
+				if (gone(response)) await forgetAt(url);
+			})
+		);
+	}
+}
+
 async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 	const request = event.request;
 	const key = cacheKey(url);
 	const cache = await caches.open(storeFor(url));
 	try {
-		const { response, reachable } = await networkFirst({
+		const answer = await networkFirst({
 			fetch: () => fetch(request),
 			read: async () => (await cache.match(key)) ?? (await olderCopy(url)),
-			write: (response) => cache.put(key, response)
+			write: (response) => cache.put(key, response),
+			limit
 		});
-		notify(reachable);
-		if (reachable && response.ok) event.waitUntil((renewing ??= renewPages().then(dropOlder)));
-		return response;
+		await heard(event, url, answer);
+		if (answer.reachable && answer.response.ok) {
+			event.waitUntil((renewing ??= renewPages().then(dropOlder)));
+		}
+		return answer.response;
 	} catch {
 		notify(false);
 		if (request.mode === 'navigate') {
@@ -227,11 +267,21 @@ const storing = new Set<string>();
 async function media(event: FetchEvent, url: URL): Promise<Response> {
 	const key = cacheKey(url);
 	const cache = await caches.open(MEDIA);
-	const response = await fetch(event.request).catch(() => null);
-	if (response && !unreachable(response.status)) {
-		notify(true);
+	const read = async () => {
 		const stored = await cache.match(key);
-		if (response.ok && !storing.has(key) && (!stored || replaced(stored, response))) {
+		if (!stored) return undefined;
+		return rangeResponse(
+			await stored.blob(),
+			event.request.headers.get('range'),
+			stored.headers.get('content-type') ?? 'application/octet-stream'
+		);
+	};
+	try {
+		const answer = await networkFirst({ fetch: () => fetch(event.request), read, limit });
+		await heard(event, url, answer);
+		const { response, reachable } = answer;
+		const stored = reachable ? await cache.match(key) : undefined;
+		if (reachable && response.ok && !storing.has(key) && (!stored || replaced(stored, response))) {
 			storing.add(key);
 			// Never to be played again, even where the new file cannot be stored.
 			if (stored) await cache.delete(key);
@@ -243,15 +293,10 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 			);
 		}
 		return response;
+	} catch {
+		notify(false);
+		return Response.error();
 	}
-	notify(false);
-	const stored = await cache.match(key);
-	if (!stored) return response ?? Response.error();
-	return rangeResponse(
-		await stored.blob(),
-		event.request.headers.get('range'),
-		stored.headers.get('content-type') ?? 'application/octet-stream'
-	);
 }
 
 /**
@@ -266,13 +311,26 @@ async function remove(request: Request, removal: Removal): Promise<Response> {
 	return response;
 }
 
+/** Drops the stored copies at an address where Tabster has nothing, and of all that is gone with it. */
+async function forgetAt(url: URL): Promise<void> {
+	const removal = goneWith(url.pathname);
+	if (removal) return forget(removal);
+	const data = pageDataUrl(url);
+	const keys = (data ? [url, data] : [url]).map(cacheKey);
+	await drop((stored) => keys.includes(stored.href));
+}
+
 async function forget(removal: Removal): Promise<void> {
-	const token = await storedShareToken(removal.tab);
-	const pages = (await caches.keys()).filter((name) => name.startsWith('pages-'));
-	for (const name of [DATA, MEDIA, ...pages]) {
+	const token = 'tab' in removal ? await storedShareToken(removal.tab) : null;
+	await drop((stored) => staleAfter(removal, stored.pathname, token));
+}
+
+/** Drops the stored copies of pages, data and audio whose address is `stale`. */
+async function drop(stale: (stored: URL) => boolean): Promise<void> {
+	for (const name of (await caches.keys()).filter(holdsCopies)) {
 		const cache = await caches.open(name);
 		for (const key of await cache.keys()) {
-			if (staleAfter(removal, new URL(key.url).pathname, token)) await cache.delete(key);
+			if (stale(new URL(key.url))) await cache.delete(key);
 		}
 	}
 }
@@ -285,8 +343,8 @@ async function storedShareToken(tab: number): Promise<string | null> {
 }
 
 /**
- * Stores pages, data and packs of sounds fetched past the worker; a page's
- * data too, for moving to it within the app.
+ * Stores pages, data and sounds fetched past the worker; a page's data too,
+ * for moving to it within the app, unless moving to it stored that already.
  */
 async function keep(urls: string[]): Promise<void> {
 	for (const href of urls) {
@@ -301,11 +359,16 @@ async function keep(urls: string[]): Promise<void> {
 		}
 		if (strategy !== 'network') continue;
 		const data = pageDataUrl(url);
-		for (const each of data ? [url, data] : [url]) {
+		const held = data && (await (await caches.open(PAGES)).match(cacheKey(data)));
+		for (const each of data && !held ? [url, data] : [url]) {
 			try {
 				const response = await fetch(each, { credentials: 'same-origin' });
 				if (response.status === 200) {
 					await (await caches.open(storeFor(each))).put(cacheKey(each), response);
+				} else if (gone(response)) {
+					// Its data comes as a good answer that holds the error.
+					await forgetAt(url);
+					break;
 				}
 			} catch {
 				// Offline already: nothing to keep.
@@ -324,8 +387,10 @@ let reachable = true;
 function notify(answered: boolean): void {
 	if (answered && reachable) return;
 	reachable = answered;
-	const notice: ServiceWorkerNotice = { type: 'reachable', value: answered };
+	const notice = serverNotice();
 	void self.clients
 		.matchAll({ type: 'window' })
 		.then((clients) => clients.forEach((client) => client.postMessage(notice)));
 }
+
+const serverNotice = (): ServiceWorkerNotice => ({ type: 'reachable', value: reachable });

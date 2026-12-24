@@ -69,6 +69,8 @@ class Connection {
 			workers.addEventListener('message', onmessage);
 			cleanups.push(() => workers.removeEventListener('message', onmessage));
 			this.offline = workers.controller !== null;
+			// This page may be the worker's stored copy, and ask for nothing that would show it.
+			tell({ type: 'reachable' });
 			if (!this.offline) {
 				// The first visit: this page, and what it fetched before the worker took
 				// control (some of it still arriving), went past the worker.
@@ -90,7 +92,14 @@ class Connection {
 				event.preventDefault();
 				this.install = event as InstallPrompt;
 			});
-			on('appinstalled', () => (this.install = null));
+			// Installed for offline use: the browser is asked not to drop the copies
+			// when space is short.
+			const protect = () => void navigator.storage.persist();
+			on('appinstalled', () => {
+				this.install = null;
+				protect();
+			});
+			if (matchMedia('(display-mode: standalone)').matches) protect();
 		}
 		return () => cleanups.forEach((cleanup) => cleanup());
 	}
@@ -133,6 +142,9 @@ function ownFiles(entries: PerformanceEntryList): string[] {
 
 /** Asks the service worker to store pages and data for offline use. */
 export function keep(urls: string[]): void {
-	const message: ServiceWorkerRequest = { type: 'keep', urls };
+	tell({ type: 'keep', urls });
+}
+
+function tell(message: ServiceWorkerRequest): void {
 	navigator.serviceWorker?.controller?.postMessage(message);
 }

@@ -7,12 +7,12 @@
 // - alphaTab's font, the icons and the manifest: cache first, stored at
 //   install, renewed with each version of the app.
 // - Tabster's sounds: cache first and kept across versions until a file's
-//   name (its content) changes. The SoundFont every song loads is stored at
-//   install unless already there, a pack the first time a song needs it.
+//   name (its content) changes; stored the first time a song needs one, so
+//   that offline use does not wait for the SoundFont's tens of megabytes.
 // - Pages and data (the HTML, SvelteKit's `__data.json`, GETs under `/api/`,
-//   a tab's file): the network first, so a reachable server is never shown
-//   stale; the copy from the last visit only when the network fails or a proxy
-//   answers for a stopped server. A new version of the app asks for the stored
+//   a tab's file): the network first; the copy from the last visit only when
+//   the network fails or does not answer within `PATIENCE`, or a proxy answers
+//   for a stopped server. A new version of the app asks for the stored
 //   pages again, since each belongs to the build that rendered it; one it could
 //   not get stays, with the old build, until it can.
 // - Attached audio files: the network first; a full copy is stored the first
@@ -20,7 +20,8 @@
 //   the browser's Range requests are answered from that copy.
 // - Everything else (writes, other sites, the folder import's progress, the
 //   app's version check) passes through untouched; a delete of a tab, an
-//   attached audio or a share drops the stored copies it made stale.
+//   attached audio or a share drops the stored copies it made stale, and so
+//   does Tabster's word that one of them is no longer there.
 
 import { unreachable } from './unreachable';
 
@@ -92,6 +93,18 @@ export function pageDataUrl(url: URL): URL | null {
 	return data;
 }
 
+/**
+ * Whether moving from one page to another only searched, filtered or sorted the
+ * library: not worth another copy of the page, whose data the move stored.
+ * Back to all of it is: that is the page the app starts with.
+ */
+export function onlySearched(
+	from: Readonly<Pick<URL, 'pathname'>> | undefined,
+	to: Readonly<Pick<URL, 'pathname' | 'search'>>
+): boolean {
+	return from?.pathname === '/' && to.pathname === '/' && to.search !== '';
+}
+
 /** What the worker stores when it installs: every build file and the static files above. */
 export function precacheList(
 	immutable: readonly { path: string }[],
@@ -104,43 +117,71 @@ export function precacheList(
 	);
 }
 
+/**
+ * How long the network has to answer where a stored copy could (milliseconds):
+ * away from home, a private address may drop what is sent to it, and the
+ * browser would wait for minutes.
+ */
+export const PATIENCE = 4000;
+
 export interface NetworkFirst {
 	/** The request over the network; rejects when the network fails. */
 	fetch(): Promise<Response>;
 	/** The stored copy, if any. */
 	read(): Promise<Response | undefined>;
-	/** Stores a copy of a good answer. */
-	write(response: Response): Promise<void>;
+	/** Stores a copy of a good answer; without it none is stored. */
+	write?(response: Response): Promise<void>;
+	/** Resolves when the network has had its time (`PATIENCE`). */
+	limit(): Promise<void>;
+}
+
+export interface Answer {
+	response: Response;
+	from: 'network' | 'cache';
+	/** Whether Tabster itself answered. */
+	reachable: boolean;
+	/** Tabster's answer that came after the stored copy was used, stored by then; null if none came. */
+	late?: Promise<Response | null>;
 }
 
 /**
  * The network's answer, stored when it is a good one; the stored copy only
- * when the network fails or a proxy answers for a stopped server (an error
- * from Tabster itself is passed on as it is). `from` says which it was,
- * `reachable` whether Tabster answered; with no copy the proxy's answer is
- * passed on, and the network's error thrown.
+ * when the network fails, has had its time, or a proxy answers for a stopped
+ * server (an error from Tabster itself is passed on as it is). With no copy
+ * the network has all the time it takes, the proxy's answer is passed on, and
+ * the network's error thrown.
  */
-export async function networkFirst(
-	io: NetworkFirst
-): Promise<{ response: Response; from: 'network' | 'cache'; reachable: boolean }> {
-	let response: Response;
-	try {
-		response = await io.fetch();
-	} catch (error) {
+export async function networkFirst(io: NetworkFirst): Promise<Answer> {
+	const store = async (response: Response) => {
+		if (io.write && response.status === 200 && response.type !== 'opaque') {
+			await io.write(response.clone()).catch(() => {});
+		}
+		return response;
+	};
+	const network = io.fetch();
+	// A failure is dealt with below, whenever it comes.
+	network.catch(() => {});
+	const timely = await Promise.race([network.catch(() => null), io.limit()]);
+	if (!timely || unreachable(timely.status)) {
 		const stored = await io.read();
-		if (stored) return { response: stored, from: 'cache', reachable: false };
-		throw error;
+		if (stored) {
+			const late = network.then(
+				(response) => (unreachable(response.status) ? null : store(response)),
+				() => null
+			);
+			return { response: stored, from: 'cache', reachable: false, late };
+		}
 	}
-	if (unreachable(response.status)) {
-		const stored = await io.read();
-		if (stored) return { response: stored, from: 'cache', reachable: false };
-		return { response, from: 'network', reachable: false };
-	}
-	if (response.status === 200 && response.type !== 'opaque') {
-		await io.write(response.clone()).catch(() => {});
-	}
-	return { response, from: 'network', reachable: true };
+	const response = await network;
+	if (unreachable(response.status)) return { response, from: 'network', reachable: false };
+	return { response: await store(response), from: 'network', reachable: true };
 }
+
+/**
+ * Whether a cache holds copies of what was opened (`pages-<version>`, `data`,
+ * `media`), not the app itself or its sounds.
+ */
+export const holdsCopies = (name: string): boolean => /^(pages-.*|data|media)$/.test(name);
 
 /**
  * The caches of `own`'s kind (`pages-…`, `build-…`) that versions of the app
@@ -161,7 +202,7 @@ export interface Renewal {
 	fetch(url: string): Promise<Response>;
 	/** Stores the new copy. */
 	write(url: string, response: Response): Promise<void>;
-	/** Drops the old copy of a page Tabster no longer has. */
+	/** Drops the copies of a page Tabster no longer has. */
 	drop(url: string): Promise<unknown>;
 }
 
@@ -170,9 +211,8 @@ const RENEWALS = 6;
 
 /**
  * Asks the server for stored pages again, for a new version of the app. What
- * it does not answer with a page or a "no such page" of its own (a proxy may
- * answer 404 for a stopped server) is left as it is, and so is the rest once
- * the server cannot be reached.
+ * it does not answer with a page or a "no such page" of its own (`gone`) is
+ * left as it is, and so is the rest once the server cannot be reached.
  */
 export async function renew(urls: readonly string[], io: Renewal): Promise<void> {
 	const queue = [...urls];
@@ -183,7 +223,7 @@ export async function renew(urls: readonly string[], io: Renewal): Promise<void>
 				queue.length = 0;
 			} else if (response.status === 200) {
 				await io.write(url, response).catch(() => {});
-			} else if (response.status === 404 && response.headers.has('x-sveltekit-page')) {
+			} else if (gone(response)) {
 				await io.drop(url);
 			}
 		}
@@ -276,11 +316,13 @@ export function offlinePage(path: string): string {
 </html>`;
 }
 
-/** A delete that makes stored copies stale once the server has done it. */
+/** What is no longer on the server, which makes stored copies stale. */
 export type Removal =
 	| { kind: 'tab'; tab: number }
 	| { kind: 'audio'; tab: number; audio: number }
-	| { kind: 'share'; tab: number };
+	| { kind: 'share'; tab: number }
+	/** A share known by its link alone. */
+	| { kind: 'link'; token: string };
 
 /** What a request removes on the server: a tab, an attached audio or a share; null for anything else. */
 export function removalFor(url: URL, method: string, origin: string): Removal | null {
@@ -295,13 +337,40 @@ export function removalFor(url: URL, method: string, origin: string): Removal | 
 	return null;
 }
 
+/**
+ * Whether Tabster says there is no such thing (any more): its pages carry
+ * SvelteKit's header, its other answers are JSON. A proxy may answer 404
+ * itself while the server behind it is stopped, which says nothing.
+ */
+export function gone(response: Response): boolean {
+	if (response.status !== 404 && response.status !== 410) return false;
+	const type = response.headers.get('content-type') ?? '';
+	return response.headers.has('x-sveltekit-page') || type.startsWith('application/json');
+}
+
+/** What is no longer there when Tabster has nothing at `path`; null for that address alone. */
+export function goneWith(path: string): Removal | null {
+	let match =
+		/^\/tab\/(\d+)(?:\/revisions)?$/.exec(path) ??
+		/^\/api\/tabs\/(\d+)(?:\/file|\/state)?$/.exec(path);
+	if (match) return { kind: 'tab', tab: Number(match[1]) };
+	match = /^\/api\/tabs\/(\d+)\/audio\/(\d+)(?:\/file)?$/.exec(path);
+	if (match) return { kind: 'audio', tab: Number(match[1]), audio: Number(match[2]) };
+	match = /^\/api\/tabs\/(\d+)\/share$/.exec(path);
+	if (match) return { kind: 'share', tab: Number(match[1]) };
+	match = /^\/s\/([^/]+)(?:\/file)?$/.exec(path);
+	if (match) return { kind: 'link', token: match[1] };
+	return null;
+}
+
 /** Where a tab's share link is stored (`{ token }`), which names the share's pages. */
 export const sharePath = (tab: number) => `/api/tabs/${tab}/share`;
 
 /**
  * Whether the stored copy of `path` is stale once `removal` is done: a
  * deleted tab's pages, data, files and audio; a removed audio's details and
- * files; a revoked share's link and pages. `token` is the tab's share token,
+ * files; a revoked share's link and pages, or the pages alone when only its
+ * link is known. `token` is the tab's share token,
  * when one was stored. Ids are used again, so a stale copy could otherwise
  * stand in for a new tab or audio offline.
  */
@@ -318,5 +387,7 @@ export function staleAfter(removal: Removal, path: string, token: string | null)
 			);
 		case 'share':
 			return path === sharePath(removal.tab) || shared;
+		case 'link':
+			return under(`/s/${removal.token}`);
 	}
 }

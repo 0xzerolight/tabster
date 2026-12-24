@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 import {
 	cacheKey,
+	gone,
+	goneWith,
+	holdsCopies,
 	networkFirst,
 	offlinePage,
 	olderCaches,
+	onlySearched,
 	pageDataUrl,
 	parseRange,
 	precacheList,
@@ -120,6 +124,17 @@ describe('pageDataUrl', () => {
 	});
 });
 
+describe('onlySearched', () => {
+	it('is a search or filter on the library, not a way to it or back to all of it', () => {
+		expect(onlySearched(at('/'), at('/?q=ode'))).toBe(true);
+		expect(onlySearched(at('/?q=ode'), at('/?q=ode&page=2'))).toBe(true);
+		expect(onlySearched(at('/?q=ode'), at('/'))).toBe(false);
+		expect(onlySearched(at('/tab/12'), at('/?q=ode'))).toBe(false);
+		expect(onlySearched(at('/tab/12'), at('/tab/12?playlist=3'))).toBe(false);
+		expect(onlySearched(undefined, at('/?q=ode'))).toBe(false);
+	});
+});
+
 describe('precacheList', () => {
 	it('takes every build file and only the static files the app uses, not the SoundFont', () => {
 		const list = precacheList(
@@ -147,10 +162,12 @@ describe('precacheList', () => {
 });
 
 describe('networkFirst', () => {
+	/** A store, on a clock that stands still. */
 	function store(initial?: Response) {
 		let stored = initial;
 		const writes: number[] = [];
 		return {
+			limit: () => new Promise<void>(() => {}),
 			read: () => Promise.resolve(stored?.clone()),
 			write: async (response: Response) => {
 				writes.push(response.status);
@@ -211,10 +228,62 @@ describe('networkFirst', () => {
 		}
 	);
 
+	describe('once the network has had its time', () => {
+		const limit = () => Promise.resolve();
+		/** A network that answers when told to. */
+		function slow() {
+			let answer!: (response: Response) => void;
+			let fail!: (error: Error) => void;
+			const answered = new Promise<Response>((resolve, reject) => {
+				answer = resolve;
+				fail = reject;
+			});
+			return { fetch: () => answered, answer, fail };
+		}
+
+		it('answers with the stored copy; a late answer still renews it', async () => {
+			const cache = store(new Response('old'));
+			const network = slow();
+			const result = await networkFirst({ ...cache, limit, fetch: network.fetch });
+			expect(result).toMatchObject({ from: 'cache', reachable: false });
+			expect(await result.response.text()).toBe('old');
+			network.answer(new Response('new'));
+			expect((await result.late)?.status).toBe(200);
+			expect(await cache.stored()!.text()).toBe('new');
+		});
+
+		it('takes no late answer from a proxy or a network that failed', async () => {
+			const cache = store(new Response('old'));
+			const [proxy, broken] = [slow(), slow()];
+			const first = await networkFirst({ ...cache, limit, fetch: proxy.fetch });
+			proxy.answer(new Response('Gateway Timeout', { status: 504 }));
+			expect(await first.late).toBeNull();
+			const second = await networkFirst({ ...cache, limit, fetch: broken.fetch });
+			broken.fail(new TypeError('Failed to fetch'));
+			expect(await second.late).toBeNull();
+			expect(cache.writes).toEqual([]);
+		});
+
+		it('goes on waiting when nothing is stored', async () => {
+			const network = slow();
+			const result = networkFirst({ ...store(), limit, fetch: network.fetch });
+			await new Promise((resolve) => setTimeout(resolve));
+			network.answer(new Response('new'));
+			expect(await (await result).response.text()).toBe('new');
+		});
+	});
+
 	it('fails as the network did when nothing is stored', async () => {
 		await expect(
 			networkFirst({ ...store(), fetch: () => Promise.reject(new TypeError('Failed to fetch')) })
 		).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('holdsCopies', () => {
+	it('picks the caches of what was opened, not the app and its sounds', () => {
+		const names = ['build-1', 'pages-1', 'sounds', 'pages-2-rc', 'data', 'media', 'other-data'];
+		expect(names.filter(holdsCopies)).toEqual(['pages-1', 'pages-2-rc', 'data', 'media']);
 	});
 });
 
@@ -357,6 +426,51 @@ describe('offlinePage', () => {
 	});
 });
 
+describe('gone and goneWith', () => {
+	it('believes a 404 or 410 of Tabster itself, not one of a proxy before a stopped server', () => {
+		const answer = (status: number, headers: Record<string, string>) =>
+			gone(new Response('', { status, headers }));
+		const page = { 'x-sveltekit-page': 'true', 'content-type': 'text/html' };
+		expect(answer(404, page)).toBe(true);
+		expect(answer(410, page)).toBe(true);
+		expect(answer(404, { 'content-type': 'application/json' })).toBe(true);
+		expect(answer(404, { 'content-type': 'text/plain; charset=utf-8' })).toBe(false);
+		expect(answer(404, { 'content-type': 'text/html' })).toBe(false);
+		expect(answer(200, page)).toBe(false);
+		expect(answer(500, page)).toBe(false);
+	});
+
+	it('knows what else is gone with an address', () => {
+		const tab = { kind: 'tab', tab: 12 };
+		for (const path of [
+			'/tab/12',
+			'/tab/12/revisions',
+			'/api/tabs/12',
+			'/api/tabs/12/file',
+			'/api/tabs/12/state'
+		]) {
+			expect(goneWith(path), path).toEqual(tab);
+		}
+		const audio = { kind: 'audio', tab: 12, audio: 3 };
+		expect(goneWith('/api/tabs/12/audio/3')).toEqual(audio);
+		expect(goneWith('/api/tabs/12/audio/3/file')).toEqual(audio);
+		expect(goneWith('/api/tabs/12/share')).toEqual({ kind: 'share', tab: 12 });
+		expect(goneWith('/s/tok12')).toEqual({ kind: 'link', token: 'tok12' });
+		expect(goneWith('/s/tok12/file')).toEqual({ kind: 'link', token: 'tok12' });
+		// Only the address itself: the tab or the share may well be there.
+		for (const path of [
+			'/api/tabs/12/draft',
+			'/api/tabs/12/revisions/2/file',
+			'/tab/12/typo',
+			'/s/tok12/audio/3',
+			'/playlists/12',
+			'/'
+		]) {
+			expect(goneWith(path), path).toBeNull();
+		}
+	});
+});
+
 describe('removalFor and staleAfter', () => {
 	const removal = (path: string, method = 'DELETE') => removalFor(at(path), method, ORIGIN);
 	const stale = (done: Removal, paths: string[], token: string | null = null) =>
@@ -424,6 +538,15 @@ describe('removalFor and staleAfter', () => {
 			'/api/tabs/12/audio/3/file',
 			'/s/tok12/audio/3',
 			'/s/other/audio/3'
+		]);
+	});
+
+	it('drops the pages of a share link that no longer works', () => {
+		expect(stale({ kind: 'link', token: 'tok12' }, stored)).toEqual([
+			'/s/tok12',
+			'/s/tok12/__data.json',
+			'/s/tok12/file',
+			'/s/tok12/audio/3'
 		]);
 	});
 

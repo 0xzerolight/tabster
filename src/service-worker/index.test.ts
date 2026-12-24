@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PACKS } from '#lib/player/sound-set.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 
 // The worker itself, run in Node against a stand-in for the browser's Cache
 // API and a network the tests switch. Its rules have their own tests in
@@ -7,8 +7,9 @@ import { PACKS } from '#lib/player/sound-set.js';
 
 const ORIGIN = 'https://tabs.example';
 
-type Key = Request | string;
-const href = (key: Key) => new URL(typeof key === 'string' ? key : key.url, ORIGIN).href;
+type Key = Request | URL | string;
+const href = (key: Key) =>
+	new URL(typeof key === 'string' || key instanceof URL ? key : key.url, ORIGIN).href;
 
 /** Whether the browser's storage is full: every write is refused. */
 let full = false;
@@ -119,6 +120,15 @@ async function start(version: string) {
 		install: () => send('install'),
 		activate: () => send('activate'),
 		keep: (urls: string[]) => send('message', { data: { type: 'keep', urls } }),
+		/** What a page hears that asks whether the server answers. */
+		async reachable() {
+			const heard: unknown[] = [];
+			await send('message', {
+				data: { type: 'reachable' },
+				source: { postMessage: (notice: unknown) => void heard.push(notice) }
+			});
+			return heard;
+		},
 		/** A request of a page: the worker's answer, and what it goes on doing after it. */
 		request(path: string, init: RequestInit = {}) {
 			let answer: Promise<Response> | undefined;
@@ -195,11 +205,39 @@ describe('sounds and build files', () => {
 		expect(await worker.text(pack)).toBe('first half, second half');
 	});
 
+	it('set up offline use without waiting for the SoundFont, stored when a tab needs it', async () => {
+		network = (url) =>
+			url.pathname === SOUNDFONT ? offline() : new Response(`server: ${url.pathname}`);
+		const worker = await running('1');
+		network = (url) => new Response(`server: ${url.pathname}`);
+		await worker.keep([ORIGIN + '/tab/1', ORIGIN + SOUNDFONT]);
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('server: /tab/1');
+		expect(await worker.text(SOUNDFONT)).toBe(`server: ${SOUNDFONT}`);
+	});
+
 	it('are stored by the time a hand-over from a page is done', async () => {
 		const worker = await running('1');
 		await worker.keep([ORIGIN + pack]);
 		network = offline;
 		expect(await worker.text(pack)).toBe(`server: ${pack}`);
+	});
+});
+
+describe('a page handed over by the app', () => {
+	it('is asked for alone where moving to it fetched its data through the worker', async () => {
+		const worker = await running('1');
+		const asked: string[] = [];
+		network = (url) => {
+			asked.push(url.pathname + url.search);
+			return new Response(`server: ${url.pathname}`);
+		};
+		await worker.text('/tab/1/__data.json?playlist=3&x-sveltekit-invalidated=01');
+		await worker.keep([ORIGIN + '/tab/1?playlist=3']);
+		await worker.keep([ORIGIN + '/tab/2']);
+		expect(asked.slice(1)).toEqual(['/tab/1?playlist=3', '/tab/2', '/tab/2/__data.json']);
+		network = offline;
+		expect(await worker.text('/tab/1/__data.json?playlist=3')).toBe('server: /tab/1/__data.json');
 	});
 });
 
@@ -224,6 +262,15 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }]);
 	});
 
+	it('a page that opened from its stored copy hears it on asking', async () => {
+		const worker = await running('1');
+		await worker.text('/');
+		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }]);
+		network = down;
+		await worker.text('/');
+		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: false }]);
+	});
+
 	it('an attached recording plays from its stored copy', async () => {
 		const worker = await running('1');
 		const audio = '/api/tabs/1/audio/5/file';
@@ -232,6 +279,59 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		expect(await worker.text(audio, { headers: { range: 'bytes=0-5' } })).toBe('server');
 		expect(notices).toEqual([{ type: 'reachable', value: false }]);
 		expect(await worker.text('/api/tabs/1/audio/6/file')).toBe('Bad Gateway');
+	});
+});
+
+describe('where the server’s network drops what is sent to it', () => {
+	beforeEach(() => void vi.useFakeTimers());
+	afterEach(() => void vi.useRealTimers());
+	const LONG = 60_000;
+
+	/** The network answers only when told to. */
+	function hold() {
+		let answer!: (response: Response) => void;
+		network = () => new Promise<Response>((resolve) => (answer = resolve));
+		return (text: string) => answer(new Response(text));
+	}
+
+	it('a stored page opens after about four seconds; a late answer renews it', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		const answerLate = hold();
+		const { answer, done } = worker.request('/tab/1');
+		const opened = vi.fn();
+		void answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(await (await answer).text()).toBe('server: /tab/1');
+		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+
+		answerLate('newer');
+		await done();
+		expect(notices.slice(1)).toEqual([{ type: 'reachable', value: true }]);
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('newer');
+	});
+
+	it('an attached recording plays from its stored copy', async () => {
+		const worker = await running('1');
+		const audio = '/api/tabs/1/audio/5/file';
+		await worker.text(audio);
+		hold();
+		const { answer } = worker.request(audio, { headers: { range: 'bytes=0-5' } });
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(await (await answer).text()).toBe('server');
+		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+	});
+
+	it('a page never opened here waits for the network', async () => {
+		const worker = await running('1');
+		const answerLate = hold();
+		const { answer } = worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(LONG);
+		answerLate('at last');
+		expect(await (await answer).text()).toBe('at last');
 	});
 });
 
@@ -247,6 +347,65 @@ describe('attached audio', () => {
 		expect(await worker.text(audio)).toBe('right song');
 		network = offline;
 		expect(await worker.text(audio)).toBe('right song');
+	});
+});
+
+describe('what another browser removed', () => {
+	const audio = '/api/tabs/1/audio/5/file';
+	const everything = ['/', '/tab/1', '/tab/1/__data.json', '/api/tabs/1/file', audio];
+
+	/** Which of `paths` still open without the server. */
+	async function kept(worker: Awaited<ReturnType<typeof running>>, paths: string[]) {
+		network = offline;
+		const found: string[] = [];
+		for (const path of paths) {
+			if ((await worker.request(path).answer).type !== 'error') found.push(path);
+		}
+		return found;
+	}
+	async function opened(paths = everything) {
+		const worker = await running('1');
+		for (const path of paths) await worker.text(path);
+		return worker;
+	}
+	const missing = (headers: Record<string, string>) => (url: URL) =>
+		url.pathname === '/' ? new Response('library') : new Response('', { status: 404, headers });
+	const page = missing({ 'x-sveltekit-page': 'true' });
+
+	it('a deleted tab goes with its data, file and audio once its page is not found', async () => {
+		const worker = await opened();
+		network = page;
+		expect((await worker.request('/tab/1').answer).status).toBe(404);
+		expect(await kept(worker, everything)).toEqual(['/']);
+	});
+
+	it('and so on moving to it within the app, whose data says so in a good answer', async () => {
+		const worker = await opened();
+		network = (url) =>
+			url.pathname.endsWith('/__data.json') ? new Response('{"type":"error"}') : page(url);
+		await worker.text('/tab/1/__data.json');
+		await worker.keep([ORIGIN + '/tab/1']);
+		expect(await kept(worker, everything)).toEqual(['/']);
+	});
+
+	it('a removed audio, a revoked share and a deleted playlist go', async () => {
+		const [shared, playlist] = [['/s/tok', '/s/tok/file', '/s/tok/audio/5'], '/playlists/3'];
+		const worker = await opened([...everything, ...shared, playlist, `${playlist}/__data.json`]);
+		network = missing({ 'content-type': 'application/json' });
+		await worker.text(audio);
+		network = page;
+		await worker.text('/s/tok');
+		await worker.text(playlist);
+		expect(
+			await kept(worker, [...everything, ...shared, playlist, `${playlist}/__data.json`])
+		).toEqual(everything.filter((path) => path !== audio));
+	});
+
+	it('nothing goes on the word of a proxy whose Tabster is stopped', async () => {
+		const worker = await opened();
+		network = () => new Response('404 page not found', { status: 404 });
+		for (const path of everything) await worker.text(path);
+		expect(await kept(worker, everything)).toEqual(everything);
 	});
 });
 
@@ -300,6 +459,16 @@ describe('a new version of the app', () => {
 		expect(kept(/-1$/)).toEqual([]);
 		network = offline;
 		expect(await worker.text('/tab/1')).toBe('/tab/1 of 2');
+	});
+
+	it('brings its SoundFont where an older one was stored, so the tabs kept still play', async () => {
+		const older = '/sounds/tabster-00000000.sf3';
+		await (await first()).text(older);
+		network = server('2');
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text(SOUNDFONT)).toBe(`${SOUNDFONT} of 2`);
+		expect((await worker.request(older).answer.catch(() => Response.error())).type).toBe('error');
 	});
 
 	it('does not give an old page’s data to its own pages', async () => {
