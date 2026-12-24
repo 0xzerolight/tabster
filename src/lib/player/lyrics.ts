@@ -53,6 +53,35 @@ export function lyricStaff(score: Score, shown: number): Staff | null {
 	return null;
 }
 
+/**
+ * The room a bar needs from its first beat to its end for the words of the
+ * given lines to stay in it, in the pixels of `width`; 0 without words. The
+ * words are placed as `placeLyrics` does, over a bar whose time is spread
+ * evenly. One sung later than its last eighth may hang over the bar's end:
+ * a single upbeat word does not make a resting bar wide.
+ */
+export function roomForWords(
+	bar: Bar,
+	lines: readonly number[],
+	width: (text: string) => number
+): number {
+	const duration = bar.masterBar.calculateDuration();
+	let room = 0;
+	for (const line of lines) {
+		// From the last word back: what stands from each one to the bar's end.
+		let taken = 0;
+		for (const { tick, text } of sungIn(bar, line).reverse()) {
+			const size = width(text);
+			const left = Math.max(1 - tick / duration, 1 / 8);
+			room = Math.max(room, (taken + size / 2 + LYRICS.gap) / left);
+			taken += size + LYRICS.gap;
+		}
+		// The first word may be pushed to where the bar starts.
+		room = Math.max(room, taken);
+	}
+	return room;
+}
+
 /** A moment of a bar and where it is drawn. */
 export interface TimeMark {
 	tick: number;
@@ -104,26 +133,38 @@ function across(bar: LyricBar, inset: number): (tick: number) => number {
 
 /**
  * The words of each line, centred on their moment, each pushed right of the
- * one before it when they would touch. `width` measures a word as drawn.
+ * one before it when they would touch, and the last ones back from the line's
+ * right edge if they all fit on the line. `width` measures a word as drawn.
  */
 export function placeLyrics(
 	lines: readonly LyricLine[],
 	width: (text: string) => number,
 	scale: number
 ): LyricWord[] {
-	const words: LyricWord[] = [];
-	for (const line of lines) {
+	const gap = LYRICS.gap * scale;
+	return lines.flatMap((line) => {
+		const words: (LyricWord & { size: number })[] = [];
 		let taken = -Infinity;
 		for (const bar of line.bars) {
 			if (!bar.words.length) continue;
 			const at = across(bar, 8 * scale);
 			for (const word of bar.words) {
 				const size = width(word.text);
-				const x = Math.max(at(word.tick) - size / 2, taken + LYRICS.gap * scale);
-				words.push({ x: Math.round(x * 100) / 100, y: line.y, text: word.text });
+				const x = Math.max(at(word.tick) - size / 2, taken + gap);
+				words.push({ x, y: line.y, text: word.text, size });
 				taken = x + size;
 			}
 		}
-	}
-	return words;
+		const first = line.bars[0];
+		const last = line.bars[line.bars.length - 1];
+		const total = words.reduce((sum, { size }) => sum + size + gap, -gap);
+		if (words.length && total <= last.right - first.left) {
+			let end = last.right;
+			for (const word of words.toReversed()) {
+				word.x = Math.min(word.x, end - word.size);
+				end = word.x - gap;
+			}
+		}
+		return words.map(({ x, y, text }) => ({ x: Math.round(x * 100) / 100, y, text }));
+	});
 }

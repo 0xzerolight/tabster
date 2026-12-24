@@ -938,6 +938,49 @@ test('the tab view: tuning beside the strings, a rhythm row and the words under 
 	expect((await words.first().boundingBox())!.y).toBeGreaterThan(staves.y + staves.height);
 });
 
+test('keeps the words sung over a resting track on the page, each under its bar', async ({
+	page,
+	request
+}) => {
+	const staff = '\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)';
+	const song = 'the long and wind ing road goes on'.split(' ');
+	const bar = `:8 ${song.map((word) => `3.3 {lyrics "${word}"}`).join(' ')} |`;
+	const text = `\\title "Rests ${unique()}"
+\\track "Guitar" { instrument acousticguitarsteel } ${staff} ${':1 r | '.repeat(12)}
+\\track "Voice" { instrument acousticguitarsteel } ${staff} ${`${bar} `.repeat(12)}`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'rests.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	await page.setViewportSize({ width: 900, height: 700 });
+	await open(page, ((await response.json()) as { id: number }).id);
+	const words = page.locator('.overlay .lyrics text');
+	await expect(words).toHaveText(Array<string[]>(12).fill(song).flat());
+
+	const edges = (texts: Locator) =>
+		texts.evaluateAll((all) =>
+			all.map((each) => {
+				const { x, y, right } = each.getBoundingClientRect();
+				return { x, y, right };
+			})
+		);
+	const sung = await edges(words);
+	const sheet = (await notation(page).boundingBox())!;
+	expect(Math.max(...sung.map(({ right }) => right))).toBeLessThanOrEqual(sheet.x + sheet.width);
+	// The first word of each bar stands by that bar's number.
+	const numbers = await edges(
+		notation(page).locator('text[style*="font:10px"]', { hasText: /^\d+$/ })
+	);
+	expect(numbers).toHaveLength(12);
+	numbers.forEach(({ x, y }, index) => {
+		const first = sung[index * song.length];
+		expect(Math.abs(first.x - x)).toBeLessThan(40);
+		expect(first.y).toBeGreaterThan(y);
+	});
+});
+
 test('stacks the verses of a song under the staff, clear of the next line, and in the chords view', async ({
 	page,
 	request

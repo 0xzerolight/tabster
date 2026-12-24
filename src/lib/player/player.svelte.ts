@@ -337,7 +337,7 @@ export class TabPlayer {
 	#opened = false;
 	/** Set by `destroy`: a file or a choice that comes later (the page was left) does nothing. */
 	#destroyed = false;
-	/** Measures the words under the staff (see `#drawOverlay`). */
+	/** Measures the words under the staff (see `#wordWidth`). */
 	#ruler: CanvasRenderingContext2D | null = null;
 	/** The room left under a tab staff for its rhythm row (`#leaveRoom`), at 100% zoom. */
 	#room = 0;
@@ -571,7 +571,7 @@ export class TabPlayer {
 		if (this.selection && this.selection.end >= this.status.barCount) this.selection = null;
 		this.#opened = true;
 		applyNotation(score, this.state.notation);
-		if (!this.#holdTrack) narrowEmptyBars(score);
+		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
 		this.shown = this.state.track;
 		this.#leaveRoom(score);
 		this.api.renderScore(score, [this.state.track]);
@@ -604,7 +604,7 @@ export class TabPlayer {
 		}
 		if (this.selection && this.selection.end >= this.status.barCount) this.select(null);
 		applyNotation(score, this.state.notation);
-		if (!this.#holdTrack) narrowEmptyBars(score);
+		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
 		const target = score.tracks[this.state.track];
 		this.shown = this.state.track;
 		this.#leaveRoom(score);
@@ -725,7 +725,7 @@ export class TabPlayer {
 		const score = this.score;
 		if (score) {
 			if (on) widenBars(score);
-			else narrowEmptyBars(score);
+			else narrowEmptyBars(score, this.#wordWidth(1));
 			this.api.render();
 		}
 		this.#follow();
@@ -993,7 +993,10 @@ export class TabPlayer {
 	print(): void {
 		const score = this.score;
 		if (!score || this.status.phase !== 'ready') return;
+		// Another track's words are not on the paper: the bars it rests through need no room for them.
+		if (!this.#holdTrack) narrowEmptyBars(score);
 		const copy = printCopy(score, this.api.settings);
+		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
 		// alphaTab prints the tracks its api shows: this one shows the copy's.
 		const api = Object.create(this.api, {
 			score: { value: copy },
@@ -1168,15 +1171,20 @@ export class TabPlayer {
 			return;
 		}
 		const scale = this.api.settings.display.scale;
-		const ruler = (this.#ruler ??= document.createElement('canvas').getContext('2d'));
-		if (ruler) ruler.font = `${LYRICS.size * scale}px ${this.#options.font}`;
 		this.overlay = readOverlay(lookup, {
 			scale,
 			room: this.#room,
 			restBars: this.#holdTrack,
 			lyrics: lyricStaff(score, this.shown),
-			wordWidth: (text) => ruler?.measureText(text).width ?? text.length * LYRICS.size * 0.5 * scale
+			wordWidth: this.#wordWidth(scale)
 		});
+	}
+
+	/** Measures a word as the page draws it at a zoom (1 for 100%). */
+	#wordWidth(scale: number): (text: string) => number {
+		const ruler = (this.#ruler ??= document.createElement('canvas').getContext('2d'));
+		if (ruler) ruler.font = `${LYRICS.size * scale}px ${this.#options.font}`;
+		return (text) => ruler?.measureText(text).width ?? text.length * LYRICS.size * 0.5 * scale;
 	}
 
 	/** The bar playing at a tick (playedBeatChanged does not fire on seeks while paused). */

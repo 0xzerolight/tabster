@@ -6,7 +6,7 @@ import { LYRICS } from './lyrics';
 import { applyNotation } from './notation';
 import { readOverlay, roomUnder, showsRhythmRow } from './overlay';
 import { RHYTHM, type RhythmRow } from './rhythm';
-import { drawn } from './testing';
+import { drawn, wordWidth } from './testing';
 
 type Lookup = alphaTab.rendering.BoundsLookup;
 type Staff = alphaTab.model.Staff;
@@ -173,9 +173,58 @@ describe('readOverlay over what alphaTab draws', () => {
 	});
 });
 
-describe('readOverlay', () => {
-	const wordWidth = (text: string) => text.length * 6;
+describe('the words under what alphaTab draws', () => {
+	const STAFF = '\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)';
+	const SONG = 'I walk a lone ly road the on ly one that I have ev er known'.split(' ');
+	/** Sixteen sung bars of eight syllables, two verses. */
+	const sung = (lyric: (at: number) => string) =>
+		Array.from({ length: 16 }, (_, bar) => {
+			const notes = Array.from({ length: 8 }, (_, at) => `3.3 {lyrics 1 "${lyric(bar * 8 + at)}"}`);
+			return `:8 ${notes.join(' ')} |`;
+		}).join('\n');
 
+	/** The words under a guitar beside that voice, and the bar each one stands under. */
+	function under(guitar: string, width?: number) {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "Guitar" ${STAFF}\n${guitar}\n\\track "Voice" ${STAFF}\n${sung((at) => SONG[at % SONG.length])}`
+		);
+		applyNotation(score, 'tab');
+		narrowEmptyBars(score, wordWidth);
+		const { lookup, overlay } = drawn(score, { width });
+		const lines = lookup.staffSystems.map(({ bars }) => {
+			const { x, w } = bars[bars.length - 1].visualBounds;
+			return { bottom: bars[0].visualBounds.y + bars[0].visualBounds.h, right: x + w, bars };
+		});
+		return overlay.lyrics.map((word) => {
+			const line = lines.findLast(({ bottom }) => word.y > bottom)!;
+			const end = word.x + wordWidth(word.text);
+			const holds = line.bars.find(({ visualBounds: { x, w } }) => word.x >= x && end <= x + w);
+			return { text: word.text, over: Math.max(0, end - line.right), bar: holds?.index };
+		});
+	}
+
+	it('gives the bars a track rests through room for the words sung in them', () => {
+		const words = under(Array(16).fill(':1 r |').join('\n'));
+		expect(words.map(({ text }) => text)).toEqual(Array(8).fill(SONG).flat());
+		// Every word stands under the bar it is sung in.
+		expect(words.map(({ bar }) => bar)).toEqual(words.map((_, at) => Math.floor(at / 8)));
+	});
+
+	it('gives them the room on a phone, and when the rest is written in parts', () => {
+		const words = under(Array(16).fill(':2 r :4 r r |').join('\n'), 390);
+		expect(words.map(({ bar }) => bar)).toEqual(words.map((_, at) => Math.floor(at / 8)));
+	});
+
+	it('keeps the words of the bars after them on the line', () => {
+		const bars = Array(4)
+			.fill(':1 r |')
+			.concat(Array(12).fill(':8 3.3 3.3 3.3 3.3 3.3 3.3 3.3 3.3 |'));
+		const words = under(bars.join('\n'));
+		expect(words.filter(({ over }) => over > 0)).toEqual([]);
+	});
+});
+
+describe('readOverlay', () => {
 	it('draws the row under a tab staff and the words under the row', () => {
 		const score = load();
 		applyNotation(score, 'tab');
