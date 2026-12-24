@@ -28,7 +28,8 @@
 // one, where alphaTab plays the notes they start on or a tie carries on to
 // them. A note a legato slide carries on to one is moved there here. And
 // alphaTab leaves the channel where a dive ends, so a note that starts there
-// later first brings it back.
+// later first brings it back. Where a bar starts off its rest, alphaTab bends
+// both the channel and each note that far: the note's own bend is taken out.
 //
 // Last, every bend is smoothed: alphaTab writes a bend, a slide or a whammy
 // bar's dive as steps of a sixth of a semitone, with a corner wherever its
@@ -195,15 +196,14 @@ function restruck(note: Note): boolean {
 	);
 }
 
-/**
- * Whether alphaTab bends the track's whole second channel during a beat: its
- * first note writes a whammy bar's bends, unless it has its own.
- */
-function bendsChannel(beat: Note['beat']): boolean {
-	if (beat.vibrato !== VibratoType.None) return true;
+/** Whether alphaTab plays a beat's whammy bar: its first note writes its bends, unless it has its own. */
+function movesBar(beat: Note['beat']): boolean {
 	const first = beat.notes.at(0);
 	return beat.hasWhammyBar && !!first && !first.hasBend && !restruck(first);
 }
+
+/** Whether alphaTab bends the track's whole second channel during a beat. */
+const bendsChannel = (beat: Note['beat']) => beat.vibrato !== VibratoType.None || movesBar(beat);
 
 /** Whether a note's bends end with one exactly at its end, as a vibrato's and a slide's do. */
 function endsOnTime(note: Note): boolean {
@@ -246,6 +246,19 @@ class Lanes {
 	/** When the lane's first note-off after `tick` comes, if one does. */
 	endAfter(lane: number, tick: number): number | undefined {
 		return this.#ends.get(lane)?.find((end) => end > tick);
+	}
+
+	/** The first bend on a lane to a pitch, from `start` up to `end`, that no note has taken. */
+	first(lane: number, start: number, end: number, value: number): NoteBendEvent | undefined {
+		return this.#bends
+			.get(lane)
+			?.find(
+				(event) =>
+					event.tick >= start &&
+					event.tick < end &&
+					Math.abs(event.value - value) < 1 &&
+					!this.#taken.has(event)
+			);
 	}
 
 	/**
@@ -519,6 +532,14 @@ export function rewriteBends(
 				);
 				if (first) bendings.push({ channel: secondaryChannel, from: first.tick, to: ends });
 			}
+			const key = i === 0 ? on.noteKey : link.calculateRealValue(false, true);
+			if (movesBar(link.beat) && !link.hasBend && link.beat.whammyBarPoints![0].value !== 0) {
+				// The channel starts where the bar stands: the note's own bend must not add it again.
+				const off = (link.beat.whammyBarPoints![0].value / 2) * SEMITONE;
+				const lane = laneOf(secondaryChannel, key);
+				const own = lanes.first(lane, i === 0 ? on.tick : starts, ends, BEND_CENTRE + off);
+				if (own) own.value = BEND_CENTRE;
+			}
 			const kind = bendsOf(link);
 			let start: number;
 			let end: number;
@@ -535,7 +556,6 @@ export function rewriteBends(
 				end = ends;
 				channels = [...new Set([primaryChannel, secondaryChannel])];
 			}
-			const key = i === 0 ? on.noteKey : link.calculateRealValue(false, true);
 			const offset = (key - on.noteKey) * SEMITONE;
 			for (const channel of channels) {
 				const sounding = channel === on.channel && offset === 0;
