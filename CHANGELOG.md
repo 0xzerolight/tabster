@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-24
+
+Recorded sounds for every instrument, with effects, a jazz and a brush kit and paired-string guitars. The editor writes drum tracks, more techniques, endings, section and chord names and lyrics. The player gains a speed trainer, section jumps, library search and media keys; the library gains bulk edit and a backup download. A full audit of the app is behind most of the fixes.
+
 ### Added
 
 - **The sustain pedal plays.** Notes of a track with pedal marks ring on while the pedal is down, to where it is lifted or their key is struck again.
@@ -242,5 +246,6 @@ First public release. Tabster keeps a library of the owner's own tab files on th
 - **Deleted tab files and audio kept in `data/archive/`.** Named after the tab; empty the folder by hand.
 - **Docker image for amd64 and arm64 (`ghcr.io/0xzerolight/tabster`).** Runs as `PUID`/`PGID` and fixes the data folder's owner at start. No sign-in, so the compose file listens on `127.0.0.1` only; host names a DNS-rebinding page could use are refused.
 
-[Unreleased]: https://github.com/0xzerolight/tabster/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/0xzerolight/tabster/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/0xzerolight/tabster/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/0xzerolight/tabster/releases/tag/v1.0.0
