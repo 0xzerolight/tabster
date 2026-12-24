@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type Download, type Page } from '@playwright/test';
+import {
+	expect,
+	test,
+	type APIRequestContext,
+	type Download,
+	type Locator,
+	type Page
+} from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { KITS } from '../src/lib/player/banks.ts';
 import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
@@ -855,6 +862,57 @@ test('the tab view: tuning beside the strings, a rhythm row and the words under 
 	expect((await words.first().boundingBox())!.y).toBeGreaterThan(staves.y + staves.height);
 });
 
+test('stacks the verses of a song under the staff, clear of the next line, and in the chords view', async ({
+	page,
+	request
+}) => {
+	// Eight bars played twice, a verse each time; the file's first line of lyrics is empty.
+	const text = `\\title "Verses ${unique()}"
+\\track "Voice" { instrument acousticguitarsteel } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+\\lyrics ""
+\\lyrics "${'one two three four '.repeat(8)}"
+\\lyrics "${'un deux trois quatre '.repeat(8)}"
+\\ro ${':4 3.1 3.2 3.3 3.6 | '.repeat(7)} \\rc 2 :4 3.1 3.2 3.3 3.6 |`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'verses.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	await page.setViewportSize({ width: 900, height: 700 });
+	await open(page, ((await response.json()) as { id: number }).id);
+	const words = page.locator('.overlay .lyrics text');
+	await expect(words).toHaveCount(64);
+
+	const boxes = (texts: Locator) =>
+		texts.evaluateAll((all) =>
+			all.map((each) => {
+				const { x, y, right, bottom } = each.getBoundingClientRect();
+				return { x, y, right, bottom, text: each.textContent };
+			})
+		);
+	const sung = await boxes(words);
+	const first = sung.find((word) => word.text === 'one')!;
+	const second = sung.find((word) => word.text === 'un')!;
+	expect(second.y).toBeGreaterThan(first.y + 10);
+	// Two lines of words under each line of the notation, of which there are several.
+	const rows = new Set(sung.map((word) => word.y)).size;
+	expect(rows).toBeGreaterThanOrEqual(4);
+	expect(rows % 2).toBe(0);
+	// No word touches a number or letter of the notation.
+	const touching = (await boxes(notation(page).locator('text', { hasText: /\w/ }))).filter((mark) =>
+		sung.some(
+			(word) =>
+				mark.x < word.right && word.x < mark.right && mark.y < word.bottom && word.y < mark.bottom
+		)
+	);
+	expect(touching).toEqual([]);
+
+	await (await chordsMenu(page, 'Chords view')).click();
+	const bar = page.getByRole('region', { name: 'Chords view' }).locator('li[data-bar="1"]');
+	await expect(bar.locator('.lyrics')).toHaveText(['one two three four', 'un deux trois quatre']);
+});
+
 test('the cursor tints its bar over the staff lines and rings the beat; a loop covers the same lines', async ({
 	page,
 	request
@@ -1331,6 +1389,21 @@ test('prints through alphaTab’s print view', async ({ page, request }) => {
 	const [popup] = await Promise.all([page.waitForEvent('popup'), print.click()]);
 	await expect(popup).toHaveTitle(`${tab.title} - Traditional`);
 	await expect(popup.locator('.at-surface svg').first()).toBeAttached();
+	await popup.close();
+});
+
+test('a printed tab has its rests, which the page draws itself on screen', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const print = (await moreMenu(page)).getByRole('button', { name: 'Print' });
+	const [popup] = await Promise.all([page.waitForEvent('popup'), print.click()]);
+	// alphaTab's signs of a quarter rest (bars 1 and 5) and a whole one (bars 3 and 4).
+	const rests = (sheet: Page) => sheet.locator('.at-surface text', { hasText: /[\ue4e3\ue4e5]/ });
+	await expect(rests(popup)).toHaveCount(4);
+	await expect(rests(page)).toHaveCount(0);
 	await popup.close();
 });
 

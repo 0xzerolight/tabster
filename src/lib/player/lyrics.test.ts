@@ -1,7 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
-import { LYRICS, lyricStaff, placeLyrics, type LyricBar } from './lyrics';
+import { LYRICS, lyricLines, lyricStaff, placeLyrics, sungIn, type LyricBar } from './lyrics';
 
 const load = (name: 'saints' | 'ode-to-joy') =>
 	alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
@@ -18,6 +18,32 @@ describe('lyricStaff', () => {
 
 	it('is null for a song without words', () => {
 		expect(lyricStaff(load('ode-to-joy'), 0)).toBeNull();
+	});
+});
+
+describe('lyricLines and sungIn', () => {
+	// Guitar Pro's lyrics lines, each from a bar of its own: none, bar 1, bar 2.
+	const staff = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+		\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+		\\lyrics ""
+		\\lyrics "first verse"
+		\\lyrics 1 "sec ond"
+		:2 3.3 3.3 | :2 3.3 3.3 |
+	`).tracks[0].staves[0];
+
+	it('reads the lines that have words, whichever they are', () => {
+		expect(lyricLines(staff)).toEqual([1, 2]);
+		expect(lyricLines(load('ode-to-joy').tracks[0].staves[0])).toEqual([]);
+	});
+
+	it("reads one line's syllables in a bar and when each is sung", () => {
+		expect(sungIn(staff.bars[0], 1)).toEqual([
+			{ tick: 0, text: 'first' },
+			{ tick: 1920, text: 'verse' }
+		]);
+		expect(sungIn(staff.bars[0], 2)).toEqual([]);
+		expect(sungIn(staff.bars[1], 1)).toEqual([]);
+		expect(sungIn(staff.bars[1], 2).map((word) => word.text)).toEqual(['sec', 'ond']);
 	});
 });
 

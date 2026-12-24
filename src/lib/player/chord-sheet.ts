@@ -4,6 +4,7 @@
 
 import type * as alphaTab from '@coderline/alphatab';
 import { chordChanges, detectChords, storedChords, type ChordMark } from './chords';
+import { lyricLines, lyricStaff, sungIn } from './lyrics';
 
 /** Bars on a line of the sheet (a section always starts a new line). */
 export const BARS_PER_LINE = 4;
@@ -13,8 +14,11 @@ export interface SheetBar {
 	bar: number;
 	/** The chords that start in the bar, in order; empty while the last one goes on. */
 	chords: string[];
-	/** The bar's lyrics, its syllables joined by spaces. */
-	lyrics: string;
+	/**
+	 * The bar's lyrics, its syllables joined by spaces: one text for each verse
+	 * sung on the bar's line of the sheet, empty where that verse is silent.
+	 */
+	lyrics: string[];
 }
 
 export interface SheetLine {
@@ -31,20 +35,18 @@ export interface ChordSheet {
 	empty: boolean;
 }
 
-/** The first line of lyrics of each bar, from the first track that has lyrics. */
-function barLyrics(score: alphaTab.model.Score): string[] {
-	for (const track of score.tracks) {
-		for (const staff of track.staves) {
-			const lyrics = staff.bars.map((bar) =>
-				(bar.voices[0]?.beats ?? [])
-					.map((beat) => beat.lyrics?.[0]?.trim() ?? '')
-					.filter(Boolean)
-					.join(' ')
-			);
-			if (lyrics.some(Boolean)) return lyrics;
-		}
-	}
-	return [];
+/** Every verse in each bar, from the first track that has lyrics. */
+function barLyrics(score: alphaTab.model.Score): string[][] {
+	const staff = lyricStaff(score, 0);
+	if (!staff) return [];
+	const verses = lyricLines(staff);
+	return staff.bars.map((bar) =>
+		verses.map((verse) =>
+			sungIn(bar, verse)
+				.map((syllable) => syllable.text)
+				.join(' ')
+		)
+	);
 }
 
 export function chordSheet(score: alphaTab.model.Score): ChordSheet {
@@ -62,8 +64,13 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 		line.bars.push({
 			bar: masterBar.index,
 			chords: marks.filter((mark) => mark.bar === masterBar.index).map((mark) => mark.name),
-			lyrics: lyrics[masterBar.index] ?? ''
+			lyrics: lyrics[masterBar.index] ?? []
 		});
+	}
+	for (const { bars } of lines) {
+		const sung = (_: string, verse: number) => bars.some((bar) => bar.lyrics[verse]);
+		const kept = bars.map((bar) => bar.lyrics.filter(sung));
+		bars.forEach((bar, index) => (bar.lyrics = kept[index]));
 	}
 	return { lines, detected: stored.length === 0, empty: marks.length === 0 };
 }

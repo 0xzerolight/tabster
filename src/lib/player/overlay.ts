@@ -3,7 +3,7 @@
 // under each tab staff (rhythm.ts) and the song's words (lyrics.ts).
 
 import * as alphaTab from '@coderline/alphatab';
-import { LYRICS, placeLyrics, type LyricLine, type LyricWord } from './lyrics';
+import { LYRICS, lyricLines, placeLyrics, sungIn, type LyricLine, type LyricWord } from './lyrics';
 import { beamGroups, cutOff, RHYTHM, rhythmRow, type RhythmBar, type RhythmRow } from './rhythm';
 
 type Staff = alphaTab.model.Staff;
@@ -19,9 +19,10 @@ export const NO_OVERLAY: Overlay = { rhythm: null, lyrics: [] };
 /** A staff drawn as tablature alone gets the rhythm row: with the sheet shown, the notes carry it. */
 export const showsRhythmRow = (staff: Staff) => staff.showTablature && !staff.showStandardNotation;
 
-/** The room to leave under a staff for what is drawn there, at 100% zoom. */
-export function roomUnder(rhythm: boolean, lyrics: boolean): number {
-	return (rhythm ? RHYTHM.height : 0) + (lyrics ? LYRICS.height : 0);
+/** The room to leave under a staff for the rhythm row and so many lines of words, at 100% zoom. */
+export function roomUnder(rhythm: boolean, lyrics: number): number {
+	const words = lyrics ? LYRICS.height + (lyrics - 1) * LYRICS.line : 0;
+	return (rhythm ? RHYTHM.height : 0) + words;
 }
 
 /** The beats that carry the rhythm: the first voice's, without grace notes, in order. */
@@ -88,13 +89,16 @@ export function readOverlay(
 	const { scale } = options;
 	const rhythmBars: RhythmBar[] = [];
 	const lines: LyricLine[] = [];
+	const verses = options.lyrics ? lyricLines(options.lyrics) : [];
 	for (const system of lookup.staffSystems) {
-		const line: LyricLine = { y: 0, bars: [] };
 		const whole = system.bars[0]?.visualBounds;
 		if (!whole) continue;
 		// A line's bounds end under the room left below its lowest staff.
 		const lineBottom = whole.y + whole.h;
 		const roomTop = lineBottom - options.room * scale;
+		const sung = verses.map((_, row): LyricLine => {
+			return { y: lineBottom + (LYRICS.baseline + row * LYRICS.line) * scale, bars: [] };
+		});
 		for (const masterBar of system.bars) {
 			const lowest = masterBar.bars[masterBar.bars.length - 1];
 			for (const bar of masterBar.bars) {
@@ -140,22 +144,20 @@ export function readOverlay(
 			// The words follow the lowest staff's beats.
 			const source = options.lyrics?.bars[masterBar.index];
 			if (!lowest || !source) continue;
-			line.bars.push({
+			const place = {
 				left: lowest.visualBounds.x,
 				right: lowest.visualBounds.x + lowest.visualBounds.w,
 				duration: source.masterBar.calculateDuration(),
 				marks: mainBeats(lowest).map(({ beat, onNotesX }) => ({
 					tick: beat.playbackStart,
 					x: onNotesX
-				})),
-				words: (source.voices[0]?.beats ?? []).flatMap((beat) => {
-					const text = beat.lyrics?.[0]?.trim();
-					return text ? [{ tick: beat.playbackStart, text }] : [];
-				})
-			});
+				}))
+			};
+			verses.forEach((verse, row) =>
+				sung[row].bars.push({ ...place, words: sungIn(source, verse) })
+			);
 		}
-		line.y = lineBottom + LYRICS.baseline * scale;
-		lines.push(line);
+		lines.push(...sung);
 	}
 	return {
 		rhythm: rhythmBars.length ? rhythmRow(rhythmBars, scale, options.restBars) : null,

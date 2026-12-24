@@ -44,8 +44,8 @@ import {
 	type BarRange
 } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
-import { LYRICS, lyricStaff } from './lyrics';
-import { applyDynamics, applyNotation, nextNotation } from './notation';
+import { LYRICS, lyricLines, lyricStaff } from './lyrics';
+import { applyDynamics, applyNotation, nextNotation, printCopy } from './notation';
 import { NO_OVERLAY, readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay';
 import {
 	applyLettering,
@@ -970,8 +970,15 @@ export class TabPlayer {
 	 * alphaTab draws the title, the words and the tab's rhythm itself.
 	 */
 	print(): void {
-		if (this.status.phase !== 'ready') return;
-		this.api.print(undefined, {
+		const score = this.score;
+		if (!score || this.status.phase !== 'ready') return;
+		const copy = printCopy(score, this.api.settings);
+		// alphaTab prints the tracks its api shows: this one shows the copy's.
+		const api = Object.create(this.api, {
+			score: { value: copy },
+			tracks: { value: this.api.tracks.map((track) => copy.tracks[track.index]) }
+		}) as alphaTab.AlphaTabApi;
+		api.print(undefined, {
 			notation: {
 				rhythmMode: alphaTab.TabRhythmMode.Automatic,
 				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- alphaTab's settings, not state
@@ -1111,8 +1118,9 @@ export class TabPlayer {
 		applyDynamics(score, score.tracks[this.shown]);
 		const display = this.api.settings.display;
 		const rhythm = score.tracks[this.shown]?.staves.some(showsRhythmRow) ?? false;
-		const row = roomUnder(rhythm, false);
-		const words = roomUnder(false, lyricStaff(score, this.shown) !== null);
+		const row = roomUnder(rhythm, 0);
+		const sung = lyricStaff(score, this.shown);
+		const words = roomUnder(false, sung ? lyricLines(sung).length : 0);
 		this.#room = row;
 		const between = this.#linePadding.between + words;
 		if (display.notationStaffPaddingBottom === row && display.systemPaddingBottom === between) {

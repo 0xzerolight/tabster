@@ -1,29 +1,54 @@
 // The song's words under the staff, whichever track is shown. alphaTab draws
 // lyrics only on the track that carries them (usually the vocals), so its own
 // are switched off and the page draws these over the notation: each syllable
-// where its moment of the bar falls among the shown track's beats.
+// where its moment of the bar falls among the shown track's beats. A file may
+// have several lines of lyrics (Guitar Pro five, each from a bar of its own):
+// the verses are stacked, a line always at the same height, as alphaTab does.
 
 import type * as alphaTab from '@coderline/alphatab';
 
 type Staff = alphaTab.model.Staff;
+type Bar = alphaTab.model.Bar;
 type Score = alphaTab.model.Score;
 
 /**
- * The room the words take under the staff, their size, how far under the
- * room's top their baseline is and the least gap between two words, in pixels
- * at 100% zoom.
+ * The room one line of words takes under the staff and each further one, their
+ * size, how far under the room's top their baseline is and the least gap
+ * between two words, in pixels at 100% zoom.
  */
-export const LYRICS = { height: 20, size: 12, baseline: 14, gap: 4 } as const;
+export const LYRICS = { height: 20, line: 16, size: 12, baseline: 14, gap: 4 } as const;
 
-const hasLyrics = (staff: Staff) =>
-	staff.bars.some((bar) => bar.voices[0]?.beats.some((beat) => beat.lyrics?.some(Boolean)));
+/** A syllable and when in the bar it is sung. */
+export interface Syllable {
+	tick: number;
+	text: string;
+}
+
+/** The syllables of one line of the lyrics in a bar. */
+export function sungIn(bar: Bar, line: number): Syllable[] {
+	return (bar.voices[0]?.beats ?? []).flatMap((beat) => {
+		const text = beat.lyrics?.[line]?.trim();
+		return text ? [{ tick: beat.playbackStart, text }] : [];
+	});
+}
+
+/** The lines of a staff's lyrics that have words, by number, in order. */
+export function lyricLines(staff: Staff): number[] {
+	const lines = new Set<number>();
+	for (const bar of staff.bars) {
+		for (const beat of bar.voices[0]?.beats ?? []) {
+			beat.lyrics?.forEach((text, line) => text.trim() && lines.add(line));
+		}
+	}
+	return [...lines].sort((a, b) => a - b);
+}
 
 /** The staff whose words are shown: the shown track's, else the first track's that has any. */
 export function lyricStaff(score: Score, shown: number): Staff | null {
 	const own = score.tracks[shown]?.staves[0];
-	if (own && hasLyrics(own)) return own;
+	if (own && lyricLines(own).length) return own;
 	for (const track of score.tracks) {
-		for (const staff of track.staves) if (hasLyrics(staff)) return staff;
+		for (const staff of track.staves) if (lyricLines(staff).length) return staff;
 	}
 	return null;
 }
@@ -43,9 +68,10 @@ export interface LyricBar {
 	/** The shown track's beats: when each starts and where it is drawn. */
 	marks: TimeMark[];
 	/** The syllables sung in the bar and when. */
-	words: { tick: number; text: string }[];
+	words: Syllable[];
 }
 
+/** One line of the lyrics under one line of the notation. */
 export interface LyricLine {
 	/** The baseline of the words. */
 	y: number;

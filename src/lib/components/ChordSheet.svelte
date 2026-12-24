@@ -87,7 +87,7 @@
 						<span class="chords">
 							{#each bar.chords as name, at (at)}<b class="chord">{named(name)}</b>{/each}
 						</span>
-						<span class="lyrics">{bar.lyrics}</span>
+						{#each bar.lyrics as words, verse (verse)}<span class="lyrics">{words}</span>{/each}
 					</li>
 				{/each}
 			</ol>
@@ -180,6 +180,7 @@
 	}
 
 	.lyrics {
+		min-height: 1lh;
 		color: var(--text-2);
 		overflow-wrap: anywhere;
 	}

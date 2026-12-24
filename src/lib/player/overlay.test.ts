@@ -48,10 +48,12 @@ describe('showsRhythmRow and roomUnder', () => {
 	});
 
 	it('leaves room for the row, the words, both or neither', () => {
-		expect(roomUnder(false, false)).toBe(0);
-		expect(roomUnder(true, false)).toBe(RHYTHM.height);
-		expect(roomUnder(false, true)).toBe(LYRICS.height);
-		expect(roomUnder(true, true)).toBe(RHYTHM.height + LYRICS.height);
+		expect(roomUnder(false, 0)).toBe(0);
+		expect(roomUnder(true, 0)).toBe(RHYTHM.height);
+		expect(roomUnder(false, 1)).toBe(LYRICS.height);
+		expect(roomUnder(true, 1)).toBe(RHYTHM.height + LYRICS.height);
+		// Each further verse makes it a line taller.
+		expect(roomUnder(false, 3)).toBe(LYRICS.height + 2 * LYRICS.line);
 	});
 });
 
@@ -62,7 +64,7 @@ describe('readOverlay', () => {
 		const score = load();
 		applyNotation(score, 'tab');
 		const staff = score.tracks[0].staves[0];
-		const room = roomUnder(true, false);
+		const room = roomUnder(true, 0);
 		const overlay = readOverlay(lineOf(staff, 2, room), {
 			scale: 1,
 			room,
@@ -86,7 +88,7 @@ describe('readOverlay', () => {
 		const score = load();
 		applyNotation(score, 'score');
 		const staff = score.tracks[0].staves[0];
-		const room = roomUnder(false, false);
+		const room = roomUnder(false, 0);
 		const overlay = readOverlay(lineOf(staff, 1, room), {
 			scale: 1,
 			room,
@@ -102,7 +104,7 @@ describe('readOverlay', () => {
 		applyNotation(score, 'tab');
 		const lead = score.tracks[0].staves[0];
 		const rhythm = score.tracks[1].staves[0];
-		const room = roomUnder(true, false);
+		const room = roomUnder(true, 0);
 		const overlay = readOverlay(lineOf(rhythm, 1, room), {
 			scale: 1,
 			room,
@@ -125,7 +127,7 @@ describe('readOverlay', () => {
 		`);
 		applyNotation(score, 'tab');
 		const staff = score.tracks[0].staves[0];
-		const room = roomUnder(true, false);
+		const room = roomUnder(true, 0);
 		const row = readOverlay(lineOf(staff, 2, room), {
 			scale: 1,
 			room,
@@ -150,7 +152,7 @@ describe('readOverlay', () => {
 		);
 		applyNotation(score, 'tab');
 		const staff = score.tracks[0].staves[0];
-		const room = roomUnder(true, false);
+		const room = roomUnder(true, 0);
 		const line = lineOf(staff, at + 1, room);
 		line.staffSystems[0].bars.splice(0, at);
 		const { beams } = readOverlay(line, { scale: 1, room, lyrics: null, wordWidth }).rhythm!;
@@ -232,11 +234,43 @@ describe('readOverlay', () => {
 		expect(beamed(`${two} :16 ${notes(16)} |`)).toEqual([4, 4, 4, 4]);
 	});
 
+	it('stacks the verses, each line of lyrics at its own height', () => {
+		// Two verses under a repeated bar, the first line of the file empty; a third from bar 2.
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			\\lyrics ""
+			\\lyrics "one two"
+			\\lyrics "uno dos"
+			\\lyrics 1 "three four"
+			\\ro \\rc 2 :2 3.3 3.3 | :2 3.3 3.3 |
+		`);
+		applyNotation(score, 'tab');
+		const staff = score.tracks[0].staves[0];
+		const room = roomUnder(true, 0);
+		const { lyrics } = readOverlay(lineOf(staff, 2, room), {
+			scale: 2,
+			room,
+			lyrics: staff,
+			wordWidth
+		});
+		const at = (line: number) => 80 + room + 2 * (LYRICS.baseline + line * LYRICS.line);
+		expect(lyrics.map(({ y, text }) => [y, text])).toEqual([
+			[at(0), 'one'],
+			[at(0), 'two'],
+			[at(1), 'uno'],
+			[at(1), 'dos'],
+			[at(2), 'three'],
+			[at(2), 'four']
+		]);
+		// The verses sing the same notes: their words stand under each other.
+		expect(lyrics[2].x).toBe(lyrics[0].x);
+	});
+
 	it('has no words without a staff to take them from', () => {
 		const score = load();
 		applyNotation(score, 'tab');
 		const staff = score.tracks[0].staves[0];
-		const room = roomUnder(true, false);
+		const room = roomUnder(true, 0);
 		const overlay = readOverlay(lineOf(staff, 2, room), {
 			scale: 1,
 			room,

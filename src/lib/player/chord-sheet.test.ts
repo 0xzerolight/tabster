@@ -14,7 +14,7 @@ const lines = (sheet: ReturnType<typeof chordSheet>, capo = 0) =>
 			(line.section ? `${line.section}: ` : '') +
 			line.bars
 				.map((bar) =>
-					[...bar.chords.map((name) => transposeChord(name, -capo)), bar.lyrics]
+					[...bar.chords.map((name) => transposeChord(name, -capo)), ...bar.lyrics]
 						.filter(Boolean)
 						.join(' ')
 				)
@@ -45,6 +45,24 @@ describe('chordSheet', () => {
 		expect(lines(sheet)).toEqual([
 			'A | G ma zing | grace how | C sweet the',
 			'D7 sound that | G saved | '
+		]);
+	});
+
+	it('has every verse of a line, and only the verses sung there', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			\\lyrics "one two"
+			\\lyrics "uno dos tres"
+			\\lyrics 2 "last words"
+			:2 (3.3 5.4) 3.3 | :2 3.3 r | \\section "End" :2 3.3 3.3 |
+		`);
+		const words = chordSheet(score).lines.map((line) => line.bars.map((bar) => bar.lyrics));
+		expect(words).toEqual([
+			[
+				['one two', 'uno dos'],
+				['', 'tres']
+			],
+			[['last words']]
 		]);
 	});
 
