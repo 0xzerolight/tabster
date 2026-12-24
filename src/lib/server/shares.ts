@@ -86,6 +86,7 @@ export function sharedTab(library: Library, token: string): Tab | null {
 			createdAt: ''
 		},
 		revisionCount: 1,
+		lastRevisionNumber: revision.number,
 		createdAt: '',
 		updatedAt: '',
 		difficulty: null,

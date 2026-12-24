@@ -49,6 +49,7 @@ describe('share links', () => {
 			tracks: own.tracks,
 			revision: { ...own.revision, source: 'upload', note: '', createdAt: '' },
 			revisionCount: 1,
+			lastRevisionNumber: own.revision.number,
 			createdAt: '',
 			updatedAt: '',
 			difficulty: null,
