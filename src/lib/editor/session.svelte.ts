@@ -284,6 +284,13 @@ export class EditorSession {
 		return this.#saver.unsaved;
 	}
 
+	/** Sends waiting edits to the draft now; true once the server has every edit. */
+	async flush(): Promise<boolean> {
+		if (!this.unsaved) return true;
+		// Until the owner has chosen a version, sending would only ask again.
+		return this.conflict === null && (await this.#saver.flush());
+	}
+
 	destroy(): void {
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		this.#unsubscribe = [];

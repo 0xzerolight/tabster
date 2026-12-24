@@ -298,6 +298,93 @@ test('asks which version stays when the tab changed in another window', async ({
 	expect(JSON.parse(draft.headers()['x-draft'])).toMatchObject({ baseRevisionNumber: 1 });
 });
 
+test('a link saves the last edits first, and asks only when that fails', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	const asked: string[] = [];
+	let answer = false;
+	page.on('dialog', (dialog) => {
+		asked.push(dialog.message());
+		void (answer ? dialog.accept() : dialog.dismiss());
+	});
+	const { title } = (await (await request.get(`/api/tabs/${id}`)).json()) as { title: string };
+	const search = `/?q=${encodeURIComponent(title)}`;
+	/** Opens the tab from the library by its link, so Back stays inside the app too. */
+	const start = async () => {
+		await page.goto(search);
+		await page.getByRole('link', { name: title }).click();
+		await expect(player(page)).toHaveAttribute('data-status', 'ready');
+		await page.keyboard.press('e');
+		await expect(player(page)).toHaveAttribute('data-editor', 'on');
+		await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	};
+	const library = page.getByRole('link', { name: 'Library' });
+	const fretOf = async () => {
+		const draft = await request.get(`/api/tabs/${id}/draft`);
+		const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+			new Uint8Array(await draft.body())
+		);
+		return score.tracks[0].staves[0].bars[0].voices[0].beats[0].notes[0].fret;
+	};
+
+	await start();
+	await page.keyboard.press('7');
+	await expect(player(page)).toHaveAttribute('data-draft', 'pending');
+	await library.click();
+	await expect(page).toHaveURL(/\/$/);
+	expect(asked).toEqual([]);
+	expect(await fretOf()).toBe(7);
+
+	// Back, too.
+	await start();
+	await page.keyboard.press('8');
+	await expect(player(page)).toHaveAttribute('data-draft', 'pending');
+	await page.evaluate(() => history.back());
+	await expect(page).toHaveURL(/\?q=/);
+	expect(asked).toEqual([]);
+	expect(await fretOf()).toBe(8);
+
+	// A server that does not take them: stay, or leave without them.
+	await start();
+	await page.route('**/draft', (route) =>
+		route.request().method() === 'PUT' ? route.abort() : route.fallback()
+	);
+	await page.keyboard.press('9');
+	await library.click();
+	await expect.poll(() => asked).toEqual([expect.stringContaining('could not be saved')]);
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	answer = true;
+	await library.click();
+	await expect(page).toHaveURL(/\/$/);
+	expect(asked).toHaveLength(2);
+	expect(await fretOf()).toBe(8);
+});
+
+test('sends the last edits as soon as the page is hidden', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await page.keyboard.press('7');
+	await expect(player(page)).toHaveAttribute('data-draft', 'pending');
+	// Within the same turn: the autosave's own timer has no part in it.
+	const sent = await page.evaluate(async () => {
+		const requests: string[] = [];
+		const fetch = window.fetch.bind(window);
+		window.fetch = (input, init) => {
+			requests.push(`${init?.method} ${input as string}`);
+			return fetch(input, init);
+		};
+		Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+		document.dispatchEvent(new Event('visibilitychange'));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		return requests;
+	});
+	expect(sent).toEqual([`PUT /api/tabs/${id}/draft`]);
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+});
+
 test('saves the draft as the next revision', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

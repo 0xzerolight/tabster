@@ -12,7 +12,7 @@
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { beforeNavigate, invalidate, invalidateAll } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ResolvedPathname } from '$app/types';
@@ -312,11 +312,18 @@
 		// A save that failed goes out again when asked, and when the connection is back.
 		const retry = () => flush(false);
 		retrySaves = retry;
+		// The draft can be too long for a request that outlives the page, so it goes
+		// out as soon as the page is hidden: a phone closes it without asking.
+		const hide = () => {
+			if (document.visibilityState === 'hidden') void editor?.flush();
+		};
 		window.addEventListener('pagehide', leave);
 		window.addEventListener('online', retry);
+		document.addEventListener('visibilitychange', hide);
 		return () => {
 			window.removeEventListener('pagehide', leave);
 			window.removeEventListener('online', retry);
+			document.removeEventListener('visibilitychange', hide);
 			loading.abort();
 			flush();
 			editor?.destroy();
@@ -408,15 +415,43 @@
 		if (current && track !== undefined) untrack(() => current.setTrack(track));
 	});
 
-	// Edits not on the server yet would be lost: the browser asks before the
-	// page closes or reloads, and a link inside the app asks here.
+	// Edits not on the server yet would be lost, so they go there first: a link
+	// inside the app waits for that and asks only when it fails. The page cannot
+	// hold up closing or reloading, so there the browser asks.
+	/** Where the navigation held up goes on to; the last one asked for wins. */
+	let goOn: (() => void) | null = null;
 	beforeNavigate((navigation) => {
-		if (!session?.unsaved) return;
-		if (navigation.type === 'leave') navigation.cancel();
-		else if (!confirm('Some edits are not saved to the draft yet. Leave anyway?')) {
-			navigation.cancel();
+		const current = session;
+		if (!current?.unsaved || leaving) return;
+		navigation.cancel();
+		const waiting = goOn !== null;
+		if (navigation.type !== 'leave') {
+			const { url } = navigation.to!;
+			goOn = () => {
+				if (navigation.type === 'popstate') history.go(navigation.delta);
+				else if (navigation.willUnload) location.assign(url);
+				// eslint-disable-next-line svelte/no-navigation-without-resolve -- where the link went
+				else void goto(url);
+			};
 		}
+		if (!waiting) void saveAndGoOn(current);
 	});
+
+	/** The owner leaves without the edits that could not be saved. */
+	let leaving = false;
+
+	async function saveAndGoOn(current: EditorSession) {
+		const saved = await current.flush();
+		const go = goOn;
+		goOn = null;
+		// A version to choose first has its own question.
+		if (!go || session !== current || current.conflict) return;
+		if (!saved) {
+			if (!confirm('Some edits could not be saved to the draft. Leave anyway?')) return;
+			leaving = true;
+		}
+		go();
+	}
 
 	/** Print: the chords view's sheet while it is open, alphaTab's print view of the notation otherwise. */
 	function print(current: TabPlayer) {

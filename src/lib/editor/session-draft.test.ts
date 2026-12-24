@@ -273,6 +273,20 @@ describe('saving a revision', () => {
 	});
 });
 
+describe('leaving', () => {
+	it('sends waiting edits at once, and says whether the server has them', async () => {
+		const session = await openSession();
+		expect(await session.flush()).toBe(true);
+		expect(server.draft).toBe(false);
+		session.perform('insertBarAfter');
+		expect(await session.flush()).toBe(true);
+		expect(server.draft).toBe(true);
+		server.lose('PUT');
+		session.perform('insertBarAfter');
+		expect(await session.flush()).toBe(false);
+	});
+});
+
 describe('a tab that changed in another browser', () => {
 	const typed = async (session: EditorSession) => {
 		session.perform('insertBarAfter');
