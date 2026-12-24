@@ -43,6 +43,23 @@ export const MAX_BAR_INDEX = 99_999;
 /** The frets the chords view's capo can sit on; 0 is no capo. */
 export const CHORDS_CAPO_LIMITS = { min: 0, max: 11 } as const;
 
+/** "Speed up while looping" (trainer.ts): from one speed to another, a step after so many repeats. */
+export interface TrainerSettings {
+	/** Speeds and step in percent. */
+	start: number;
+	target: number;
+	step: number;
+	/** The repeats of the loop at each speed. */
+	every: number;
+}
+
+export const TRAINER_LIMITS = {
+	start: SPEED_LIMITS,
+	target: SPEED_LIMITS,
+	step: { min: 1, max: 50 },
+	every: { min: 1, max: 50 }
+} as const;
+
 /** One track's mixer channel; volume in percent. */
 export interface TrackMix {
 	volume: number;
@@ -102,6 +119,8 @@ export interface PlayerPreferences {
 	detectChords: boolean;
 	/** During playback, show another track of the same family while the shown one rests. */
 	autoSwitch: boolean;
+	/** The speed trainer's numbers; whether it is on is not remembered. */
+	trainer: TrainerSettings;
 }
 
 export const DEFAULT_TAB_STATE: TabState = {
@@ -120,7 +139,8 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
 	audioVolume: 100,
 	clickVolume: 100,
 	detectChords: false,
-	autoSwitch: false
+	autoSwitch: false,
+	trainer: { start: 60, target: 100, step: 5, every: 2 }
 };
 
 /** Checks one field's value; `describe` completes "<field> must be ...". */
@@ -160,6 +180,18 @@ const trackMix: Rule = {
 		flag.check(value.mute) &&
 		flag.check(value.solo),
 	describe: `{ volume, mute, solo }, the volume ${volume.describe}`
+};
+
+const trainer: Rule = {
+	check: (value) =>
+		isObject(value) &&
+		Object.keys(value).length === 4 &&
+		Object.entries(TRAINER_LIMITS).every(([name, { min, max }]) =>
+			whole(min, max).check(value[name])
+		),
+	describe: `{ start, target, step, every }, whole numbers: ${Object.entries(TRAINER_LIMITS)
+		.map(([name, { min, max }]) => `${name} from ${min} to ${max}`)
+		.join(', ')}`
 };
 
 const key: Rule = {
@@ -241,7 +273,8 @@ export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
 	audioVolume: volume,
 	clickVolume: volume,
 	detectChords: flag,
-	autoSwitch: flag
+	autoSwitch: flag,
+	trainer
 };
 
 /**

@@ -3,11 +3,17 @@
 	import Popover from '#lib/components/Popover.svelte';
 	import { keyLabel } from '#lib/player/keys.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
-	import { SPEED_LIMITS, speedForTempo } from '#lib/player/state.js';
+	import {
+		SPEED_LIMITS,
+		speedForTempo,
+		TRAINER_LIMITS,
+		type TrainerSettings
+	} from '#lib/player/state.js';
 
 	// Playback speed, 15% to 200%, pitch kept: by the percent, or as the tempo it
 	// makes. A YouTube video plays only its own rates, so its speeds replace the
-	// presets and the slider snaps to them.
+	// presets and the slider snaps to them. Below, the speed trainer: "Speed up
+	// while looping".
 
 	interface Props {
 		player: TabPlayer;
@@ -31,6 +37,29 @@
 			? Math.round((player.status.tempo * player.state.speed) / 100)
 			: null
 	);
+
+	const TRAINER_FIELDS: { name: keyof TrainerSettings; label: string; hint: string }[] = [
+		{ name: 'start', label: 'Start %', hint: 'The speed to start at' },
+		{ name: 'target', label: 'Target %', hint: 'The speed to reach' },
+		{ name: 'step', label: 'Step %', hint: 'How much faster each time' },
+		{ name: 'every', label: 'Repeats', hint: 'How often the bars repeat at each speed' }
+	];
+	let trainer = $derived(player.preferences.trainer);
+	/** Why the trainer cannot be turned on; null when it can. */
+	let untrainable = $derived(
+		snapped
+			? 'Not with a YouTube video, which plays its own speeds only.'
+			: !player.trainable
+				? 'Select the bars to repeat, with Loop on.'
+				: trainer.target <= trainer.start
+					? 'The target must be faster than the start.'
+					: null
+	);
+
+	function setTrainer(field: HTMLInputElement, name: keyof TrainerSettings) {
+		if (field.value.trim() !== '') player.setTrainer({ [name]: field.valueAsNumber });
+		field.value = String(player.preferences.trainer[name]);
+	}
 
 	/** The tempo typed, as the speed that makes it; the field then says what it became. */
 	function setTempo(field: HTMLInputElement) {
@@ -127,6 +156,40 @@
 	{#if snapped}
 		<p class="note">YouTube plays these speeds only.</p>
 	{/if}
+	<hr class="menu-rule" />
+	<label class="switch">
+		<input
+			type="checkbox"
+			checked={player.training !== null}
+			disabled={untrainable !== null && !player.training}
+			onchange={(event) => player.train(event.currentTarget.checked)}
+		/>
+		Speed up while looping
+	</label>
+	<div class="trainer">
+		{#each TRAINER_FIELDS as { name, label, hint } (name)}
+			<label class="field" title={hint}>
+				{label}
+				<input
+					type="number"
+					min={TRAINER_LIMITS[name].min}
+					max={TRAINER_LIMITS[name].max}
+					value={trainer[name]}
+					disabled={snapped}
+					onchange={(event) => setTrainer(event.currentTarget, name)}
+				/>
+			</label>
+		{/each}
+	</div>
+	<p class="note">
+		{#if !player.training}
+			{untrainable ?? 'Starts slow and speeds up as the bars repeat.'}
+		{:else if player.training.speed >= trainer.target}
+			At the target speed.
+		{:else}
+			At {player.training.speed}%: repeat {player.training.repeats + 1} of {trainer.every}.
+		{/if}
+	</p>
 </Popover>
 
 <style>
@@ -159,7 +222,7 @@
 		color: var(--text-2);
 	}
 
-	input[type='number'] {
+	.exact input {
 		width: 3.75rem;
 		color: var(--text);
 	}
@@ -178,6 +241,27 @@
 		min-height: 1.625rem;
 		padding: 0 0.5rem;
 		font-size: var(--size-s);
+	}
+
+	/* A panel too tall for the window scrolls; its line stays. */
+	hr {
+		flex: none;
+	}
+
+	.switch {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0 0.25rem;
+	}
+
+	.trainer {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.5rem;
+		/* What makes the panel's width: all of a narrow window's. */
+		width: min(19rem, calc(100vw - 2.25rem));
+		padding: 0 0.25rem;
 	}
 
 	.note {

@@ -969,6 +969,112 @@ test('sets the speed by the percent, by the tempo and down to 15%', async ({ pag
 	});
 });
 
+test('speeds up while looping: a step after so many repeats, up to the target', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	const trainer = dialog.getByRole('checkbox', { name: 'Speed up while looping' });
+	const field = (name: string) => dialog.getByRole('spinbutton', { name });
+	// Without bars to repeat there is nothing to train on.
+	await expect(trainer).toBeDisabled();
+	await expect(dialog.getByText('Select the bars to repeat')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-1');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+
+	await page.keyboard.press('s');
+	for (const [name, value] of [
+		['Start %', '150'],
+		['Target %', '190'],
+		['Step %', '25'],
+		['Repeats', '2']
+	]) {
+		await field(name).fill(value);
+		await field(name).press('Enter');
+	}
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await expect(player(page)).toHaveAttribute('data-speed', '150');
+	await page.keyboard.press('Escape');
+
+	// Every speed and repeat it went through, as "speed:repeats done at it".
+	await player(page).evaluate((element) => {
+		const seen: string[] = [];
+		(window as unknown as { seen: string[] }).seen = seen;
+		new MutationObserver(() =>
+			seen.push(`${element.getAttribute('data-trainer')} at ${element.getAttribute('data-speed')}`)
+		).observe(element, { attributes: true, attributeFilter: ['data-trainer'] });
+	});
+	const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-trainer', '190:0', { timeout: 20_000 });
+	expect(await seen()).toEqual(['150:1 at 150', '175:0 at 175', '175:1 at 175', '190:0 at 190']);
+	// It goes on there: the loop comes round, the speed stays.
+	const passes = () =>
+		player(page).evaluate(
+			(element) =>
+				new Promise<string>((resolve) => {
+					let last = Number(element.getAttribute('data-time'));
+					const observer = new MutationObserver(() => {
+						const time = Number(element.getAttribute('data-time'));
+						if (time < last - 200) {
+							observer.disconnect();
+							resolve(element.getAttribute('data-trainer') ?? '');
+						}
+						last = time;
+					});
+					observer.observe(element, { attributes: true, attributeFilter: ['data-time'] });
+				})
+		);
+	expect(await passes()).toBe('190:0');
+	expect(await passes()).toBe('190:0');
+	await expect(player(page)).toHaveAttribute('data-speed', '190');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+
+	// A speed chosen by hand, no loop and no bars each end it; the speed stays.
+	await page.keyboard.press('s');
+	await dialog.getByRole('button', { name: '50%', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await expect(trainer).not.toBeChecked();
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('l');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await expect(player(page)).toHaveAttribute('data-speed', '150');
+	await page.keyboard.press('l');
+	await page.keyboard.press('s');
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+
+	// The numbers are remembered, that it was on is not.
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('s');
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await page.keyboard.press('s');
+	await expect(trainer).not.toBeChecked();
+	await expect(field('Start %')).toHaveValue('150');
+	await expect(field('Target %')).toHaveValue('190');
+	await expect(field('Step %')).toHaveValue('25');
+	await expect(field('Repeats')).toHaveValue('2');
+});
+
 test('a click moves the cursor, a double-click plays from there, a drag loops bars', async ({
 	page,
 	request

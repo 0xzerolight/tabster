@@ -612,6 +612,41 @@ test('speed, loop and seeking work on audio', async ({ page, request }) => {
 		.toBe(40);
 });
 
+test('a recording speeds up while looping, also where it ends before the bars do', async ({
+	page,
+	request
+}) => {
+	// 5 seconds of the tab's 16: it ends in the middle of bar 3.
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Short', 5);
+	const trainer = { start: 150, target: 200, step: 25, every: 1 };
+	expect((await request.patch('/api/preferences/player', { data: { trainer } })).ok()).toBe(true);
+	for (const loop of [
+		{ start: 0, end: 0 },
+		{ start: 1, end: 2 }
+	]) {
+		await remember(request, tab.id, {
+			source: `audio:${audio.id}`,
+			speed: 100,
+			loop,
+			looping: true
+		});
+		await open(page, tab.id);
+		await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+		await expect(player(page)).toHaveAttribute('data-bar', String(loop.start));
+		await page.getByRole('button', { name: 'Speed 100%' }).click();
+		await page.getByRole('checkbox', { name: 'Speed up while looping' }).check();
+		await expect(player(page)).toHaveAttribute('data-media-rate', '1.5');
+		await page.keyboard.press('Escape');
+		await page.getByRole('button', { name: 'Play', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-trainer', '175:0', { timeout: 10_000 });
+		await expect(player(page)).toHaveAttribute('data-trainer', '200:0', { timeout: 10_000 });
+		await expect(player(page)).toHaveAttribute('data-media-rate', '2');
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	}
+});
+
 /** Records every bar the cursor is in from now on; read with `seenBars`. */
 async function watchBars(page: Page) {
 	await page.evaluate(() => {
@@ -1034,6 +1069,9 @@ test('plays against a YouTube video: loaded on demand, speeds snapped, cursor fo
 	await page.getByRole('button', { name: 'Speed 75%' }).click();
 	const speeds = page.getByRole('dialog', { name: 'Playback speed' });
 	await expect(speeds.getByText('YouTube plays these speeds only.')).toBeVisible();
+	// It cannot speed up by the percent.
+	await expect(speeds.getByRole('checkbox', { name: 'Speed up while looping' })).toBeDisabled();
+	await expect(speeds.getByText('Not with a YouTube video')).toBeVisible();
 	await expect(speeds.getByRole('group', { name: 'Preset speeds' }).getByRole('button')).toHaveText(
 		['25%', '50%', '75%', '100%', '125%', '150%', '175%', '200%']
 	);

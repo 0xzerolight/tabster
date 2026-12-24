@@ -586,6 +586,7 @@
 	data-track-sounds={player?.tracks.map((track) => track.sound ?? 'own').join(' ') ?? ''}
 	data-speed={player?.state.speed ?? startState.speed}
 	data-tempo={player?.status.tempo ?? 0}
+	data-trainer={player?.training ? `${player.training.speed}:${player.training.repeats}` : 'off'}
 	data-follow={(player?.followsScroll ?? true) ? 'on' : 'off'}
 	data-pitch={player?.state.pitch ?? startState.pitch}
 	data-notation={player?.state.notation ?? startState.notation}

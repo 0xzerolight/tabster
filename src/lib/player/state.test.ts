@@ -255,6 +255,35 @@ describe('trackPlaces', () => {
 	});
 });
 
+describe('the speed trainer’s numbers', () => {
+	it('are remembered together, each within its limits', () => {
+		const trainer = { start: 50, target: 110, step: 3, every: 4 };
+		expect(validatePatch(PREFERENCE_RULES, { trainer })).toEqual({ patch: { trainer } });
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { trainer }).trainer).toEqual(trainer);
+		for (const wrong of [
+			{ ...trainer, start: 14 },
+			{ ...trainer, target: 201 },
+			{ ...trainer, step: 0 },
+			{ ...trainer, every: 1.5 },
+			{ start: 50, target: 110, step: 3 },
+			null
+		]) {
+			expect(validatePatch(PREFERENCE_RULES, { trainer: wrong })).toEqual({
+				error:
+					'trainer must be { start, target, step, every }, whole numbers: ' +
+					'start from 15 to 200, target from 15 to 200, step from 1 to 50, every from 1 to 50.'
+			});
+		}
+		// A document saved before there was a trainer.
+		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { zoom: 150 }).trainer).toEqual({
+			start: 60,
+			target: 100,
+			step: 5,
+			every: 2
+		});
+	});
+});
+
 describe('speedForTempo', () => {
 	it('is the nearest whole percent of the tempo written', () => {
 		expect(speedForTempo(92, 120, 100)).toBe(77);
