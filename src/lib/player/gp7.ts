@@ -2,6 +2,7 @@
 // Guitar Pro download: written as the file had it, not as the view shows it.
 
 import * as alphaTab from '@coderline/alphatab';
+import { CHOSEN_TUNING, isFretted, isStandIn } from '#lib/tunings.js';
 import { withFileNotation } from './notation';
 
 type Score = alphaTab.model.Score;
@@ -9,9 +10,35 @@ type Score = alphaTab.model.Score;
 /** The score as a Guitar Pro 7 file, with the file's notation flags. */
 export function exportGp7(score: Score, settings: alphaTab.Settings): Uint8Array<ArrayBuffer> {
 	const bytes = withFileNotation(score, () =>
-		withPlayedSyncPoints(score, () => new alphaTab.exporter.Gp7Exporter().export(score, settings))
+		withPlayedSyncPoints(score, () =>
+			withChosenTunings(score, () => new alphaTab.exporter.Gp7Exporter().export(score, settings))
+		)
 	);
 	return new Uint8Array(bytes);
+}
+
+/**
+ * Runs `work` with a name on the tunings that would read as those of staves
+ * without strings (see `isFretted`), then puts the old names back. A change of
+ * instrument on a track's first beat becomes the track's own in the file, so a
+ * guitar can turn into another instrument there.
+ */
+function withChosenTunings<T>(score: Score, work: () => T): T {
+	const renamed = score.tracks.flatMap((track) => {
+		const opening = track.staves[0]?.bars[0]?.voices[0]?.beats[0]?.getAutomation(
+			alphaTab.model.AutomationType.Instrument
+		);
+		const program = opening?.value ?? track.playbackInfo.program;
+		return track.staves
+			.filter((staff) => isFretted(staff) && isStandIn(program, staff.tuning, staff.index))
+			.map(({ stringTuning }) => ({ stringTuning, name: stringTuning.name }));
+	});
+	for (const { stringTuning } of renamed) stringTuning.name = CHOSEN_TUNING;
+	try {
+		return work();
+	} finally {
+		for (const { stringTuning, name } of renamed) stringTuning.name = name;
+	}
 }
 
 /**

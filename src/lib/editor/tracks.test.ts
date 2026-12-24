@@ -4,7 +4,7 @@ import { fixtureText } from '#lib/server/testing.js';
 import { standardTuning } from '#lib/tunings.js';
 import type { Editor } from './editor';
 import { editableStaff, type Score } from './model';
-import { describeScore, describeStaff, editorFor, guitarTex, loadTex } from './testing';
+import { describeScore, describeStaff, editorFor, guitarTex, loadTex, reopened } from './testing';
 import {
 	blankScore,
 	checkTrackSpec,
@@ -145,6 +145,16 @@ describe('a tuning chosen for an instrument that is not a guitar or a bass', () 
 			expect(editableStaff(score.tracks[0])).not.toBeNull();
 		}
 		expect(editor.typeDigit(5, 0)).not.toBeNull();
+	});
+
+	it('keeps a guitar editable when its first bar changes to another instrument', () => {
+		// The save makes that the track's own instrument.
+		const editor = editorFor(guitarTex(':1 3.1 | 5.1'));
+		editor.setInstrumentChange(40);
+		const back = reopened(editor.score);
+		expect(back.tracks[0].playbackInfo.program).toBe(40);
+		expect(editableStaff(back.tracks[0])).not.toBeNull();
+		expect(editor.score.tracks[0].staves[0].tuningName).toBe('Guitar Standard Tuning');
 	});
 
 	it('leaves a piano without strings alone, before and after a save', () => {
