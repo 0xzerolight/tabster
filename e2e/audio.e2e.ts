@@ -65,10 +65,10 @@ interface Attached {
 	sync: { bar: number; occurrence: number; time: number }[];
 }
 
-async function attachFile(request: APIRequestContext, tabId: number, label: string) {
+async function attachFile(request: APIRequestContext, tabId: number, label: string, seconds = 30) {
 	const response = await request.post(`/api/tabs/${tabId}/audio`, {
 		multipart: {
-			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: wav(30) },
+			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: wav(seconds) },
 			label
 		}
 	});
@@ -498,6 +498,92 @@ test('speed, loop and seeking work on audio', async ({ page, request }) => {
 		.toBe(40);
 });
 
+/** Records every bar the cursor is in from now on; read with `seenBars`. */
+async function watchBars(page: Page) {
+	await page.evaluate(() => {
+		const element = document.querySelector('.player')!;
+		const seen: number[] = [];
+		(window as unknown as { seenBars: number[] }).seenBars = seen;
+		new MutationObserver(() => seen.push(Number(element.getAttribute('data-bar')))).observe(
+			element,
+			{ attributes: true, attributeFilter: ['data-bar'] }
+		);
+	});
+}
+
+const seenBars = (page: Page) =>
+	page.evaluate(() => (window as unknown as { seenBars: number[] }).seenBars);
+
+test('a recording shorter than the tab loops, and stops at the start, at its own end', async ({
+	page,
+	request
+}) => {
+	// 5 seconds of the tab's 16: it ends in the middle of bar 3.
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Short', 5);
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+
+	// Looping without a selection: from the recording's end to bar 1, still playing.
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await watchBars(page);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect
+		.poll(() => seenBars(page), { timeout: 20_000 })
+		.toEqual(expect.arrayContaining([1, 2, 0]));
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-bar', '1', { timeout: 10_000 });
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+
+	// Without the loop it stops there, back at the start.
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped', { timeout: 20_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	expect(await number(page, 'media-time')).toBe(0);
+	// Bars 1 and 2 of each pass, and part of bar 3; never past it.
+	expect(await seenBars(page)).toEqual([1, 2, 0, 1, 2, 0]);
+
+	// Bars 2 to 4 selected: from the recording's end to bar 2, not to bar 1.
+	await remember(request, tab.id, { loop: { start: 1, end: 3 }, looping: true });
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-selection', '2-4');
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	await watchBars(page);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(() => seenBars(page), { timeout: 20_000 }).toEqual([2, 1, 2]);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('in a playlist the next song starts when a recording ends before its tab', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const next = await upload(request, 'frere-jacques');
+	const audio = await attachFile(request, tab.id, 'Short', 1);
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	const created = await request.post('/api/playlists', { data: { name: `Short ${unique()}` } });
+	const { id: playlist } = (await created.json()) as { id: number };
+	for (const { id } of [tab, next]) {
+		const added = await request.post(`/api/playlists/${playlist}/tabs`, { data: { tabId: id } });
+		expect(added.status()).toBe(201);
+	}
+
+	await page.goto(`/tab/${tab.id}?playlist=${playlist}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(page).toHaveURL(new RegExp(`/tab/${next.id}\\?playlist=${playlist}$`), {
+		timeout: 15_000
+	});
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
+});
+
 test('a share link offers the attached audio, from the share link only', async ({
 	request,
 	browser
@@ -748,6 +834,42 @@ test('plays against a YouTube video: loaded on demand, speeds snapped, cursor fo
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await expect(page.getByRole('region', { name: 'Video' })).toBeHidden();
 	await expect(page.locator('iframe[title^="YouTube video"]')).toHaveCount(0);
+});
+
+test('a YouTube video shorter than the tab loops, and stops at the start, at its end', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const video = await attachYouTube(request, tab.id, 'tabsterTest', 'Playthrough');
+	await remember(request, tab.id, { source: `audio:${video.id}`, speed: 100, looping: true });
+	await fakeYouTube(page);
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${video.id}`);
+	/** The video is over where it is now, as YouTube reports it. */
+	const end = () =>
+		page.evaluate(() => {
+			const ENDED = 0;
+			const { fakeYouTube } = window as unknown as {
+				fakeYouTube: { base: number; now(): number; setState(state: number): void };
+			};
+			fakeYouTube.base = fakeYouTube.now();
+			fakeYouTube.setState(ENDED);
+		});
+
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-bar', '1', { timeout: 10_000 });
+	await end();
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-bar', '1', { timeout: 10_000 });
+
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await end();
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	expect(await number(page, 'media-time')).toBe(0);
 });
 
 test('a YouTube video that cannot play falls back to the synth with a message', async ({

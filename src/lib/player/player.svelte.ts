@@ -1364,6 +1364,9 @@ export class TabPlayer {
 				if (this.#media !== media) return;
 				if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
 			},
+			onended: () => {
+				if (this.#media === media) this.#mediaEnded(media);
+			},
 			onerror: (message) => {
 				if (this.#media !== media) return;
 				this.sourceNotice = `${message} The synth plays instead.`;
@@ -1379,6 +1382,25 @@ export class TabPlayer {
 		const media = this.#createMedia(key, events);
 		this.#media = media;
 		this.#mediaReady = false;
+	}
+
+	/**
+	 * Real audio over before the tab is ends the pass as the tab's own end does,
+	 * which alphaTab never reaches then: the loop comes round, or it stops at
+	 * the start and the page hears that the song ended.
+	 */
+	#mediaEnded(media: Media): void {
+		if (this.api.playerState !== alphaTab.synth.PlayerState.Playing) return;
+		if (this.looping) {
+			this.api.tickPosition = this.selection ? this.#rangeTicks(this.selection).startTick : 0;
+			// Selected bars that start past the audio's end have nothing to repeat.
+			if (this.status.mediaTime < media.duration) {
+				media.play();
+				return;
+			}
+		}
+		this.api.stop();
+		if (!this.looping && !this.selection) this.#options.onended?.();
 	}
 
 	#createMedia(key: SourceKey, events: MediaEvents): Media {
