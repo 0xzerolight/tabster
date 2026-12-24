@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { usPresses } from './key-testing';
 import {
 	bindingFor,
+	isScrollKey,
 	isTypingTarget,
 	keyLabel,
 	keyLabels,
@@ -173,6 +174,18 @@ describe('isTypingTarget', () => {
 		expect(isTypingTarget({ tagName: 'BUTTON' })).toBe(false);
 		expect(isTypingTarget(null)).toBe(false);
 		expect(isTypingTarget(undefined)).toBe(false);
+	});
+});
+
+describe('isScrollKey', () => {
+	it('knows the keys that scroll, but not in a field or with Ctrl', () => {
+		for (const key of ['PageUp', 'PageDown', 'Home', 'End']) {
+			expect(isScrollKey(press(key)), key).toBe(true);
+		}
+		expect(isScrollKey(press('ArrowDown'))).toBe(false);
+		// The next tab of the browser.
+		expect(isScrollKey(press('PageDown', { ctrlKey: true }))).toBe(false);
+		expect(isScrollKey(press('Home', { target: { tagName: 'INPUT', type: 'range' } }))).toBe(false);
 	});
 });
 

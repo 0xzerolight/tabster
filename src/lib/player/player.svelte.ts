@@ -524,9 +524,15 @@ export class TabPlayer {
 		const away = () => this.lookAway();
 		viewport.addEventListener('wheel', away, { passive: true });
 		viewport.addEventListener('touchmove', away, { passive: true });
+		// A press on the scrollbar is one on the viewport itself, not on what is in it.
+		const pressed = (event: PointerEvent) => {
+			if (event.target === viewport) this.lookAway();
+		};
+		viewport.addEventListener('pointerdown', pressed);
 		this.#unsubscribe.push(
 			() => viewport.removeEventListener('wheel', away),
-			() => viewport.removeEventListener('touchmove', away)
+			() => viewport.removeEventListener('touchmove', away),
+			() => viewport.removeEventListener('pointerdown', pressed)
 		);
 
 		this.source = initial;

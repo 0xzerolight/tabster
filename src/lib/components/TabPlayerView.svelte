@@ -38,6 +38,7 @@
 	import type { BarInfo } from '#lib/editor/structure.js';
 	import {
 		bindingFor,
+		isScrollKey,
 		keyLabel,
 		keyLabels,
 		PLAYER_ACTIONS,
@@ -516,6 +517,14 @@
 			event.preventDefault();
 			session.perform(edit.action, { value: edit.value, time: event.timeStamp });
 			return;
+		}
+		// Keys scroll what the focus is in, or what was clicked last: not from the dock.
+		const { target } = event;
+		if (
+			isScrollKey(event) &&
+			(target === document.body || (target instanceof Element && target.closest('.stage')))
+		) {
+			player.lookAway();
 		}
 		const binding = bindingFor(event);
 		if (!binding) return;

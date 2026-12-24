@@ -171,6 +171,17 @@ export function bindingFor(
 	return binding;
 }
 
+/** Whether a key press scrolls the page a screen up or down, or to one of its ends. */
+export function isScrollKey(press: KeyPress): boolean {
+	return (
+		['PageUp', 'PageDown', 'Home', 'End'].includes(press.key) &&
+		!press.altKey &&
+		!press.ctrlKey &&
+		!press.metaKey &&
+		!isTypingTarget(press.target)
+	);
+}
+
 /** The tooltip label of an action's key: "Space", "Shift+N". */
 export function keyLabel(action: PlayerAction, bindings: readonly KeyBinding[] = PLAYER_KEYS) {
 	return bindings.find((binding) => binding.action === action)?.label ?? '';

@@ -279,6 +279,49 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await page.keyboard.press('Space');
 });
 
+test('Page Down, End and the scrollbar stop the notation following the cursor too', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 640 });
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await zoomInSheet(page, '150');
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const restart = async () => {
+		await page.keyboard.press('Space');
+		await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+		await page.keyboard.press('Backspace');
+		await expect(player(page)).toHaveAttribute('data-time', '0');
+		await page.keyboard.press('Space');
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	};
+	// Keys scroll what was clicked last. Nothing plays yet: nothing to stop.
+	await notation(page).click({ position: { x: 60, y: 60 } });
+	await page.keyboard.press('PageDown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('PageDown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+	await expect.poll(scrollTop).toBeGreaterThan(100);
+
+	await restart();
+	await page.keyboard.press('End');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+
+	// Headless Chromium draws no scrollbars: a press on one reaches the page as
+	// a press on the viewport itself, never on the notation in it.
+	await restart();
+	await notation(page).dispatchEvent('pointerdown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await viewport.dispatchEvent('pointerdown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+	await page.keyboard.press('Space');
+});
+
 test('keeps the screen awake while the tab plays', async ({ page, request }) => {
 	// The browser's wake lock, replaced by one that writes down what it is asked.
 	await page.addInitScript(() => {
