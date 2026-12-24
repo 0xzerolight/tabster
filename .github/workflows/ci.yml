@@ -36,6 +36,14 @@ jobs:
       - name: Install Firefox and WebKit
         run: npx playwright install --with-deps firefox webkit
 
+      # A runner has no sound card, and Firefox's audio clock stands still
+      # without an output device: the player would say "playing" at 0:00 for
+      # ever. PulseAudio with no hardware offers a silent stand-in.
+      - name: Start a silent audio device
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+
       - name: Firefox and WebKit
         run: npm run test:e2e
         env:
