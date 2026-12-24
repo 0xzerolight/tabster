@@ -12,7 +12,16 @@
 import * as alphaTab from '@coderline/alphatab';
 import { TEMPO_LIMITS, validTimeSignature, type TimeSignature } from '#lib/music.js';
 import type { Caret } from './caret';
-import { clearDerived, emptyBeat, type Bar, type Score, type Settings, type Staff } from './model';
+import {
+	clearDerived,
+	emptyBeat,
+	lastChanges,
+	type Bar,
+	type Score,
+	type Settings,
+	type Staff,
+	type Track
+} from './model';
 
 export type MasterBar = alphaTab.model.MasterBar;
 
@@ -140,9 +149,9 @@ export function insertColumns(score: Score, at: number, columns: BarColumn[]): v
 }
 
 /**
- * The song's opening tempo lives on the first master bar. When another bar
- * becomes the first (one is inserted before it, or it is deleted), the
- * opening tempo moves to the new first bar, as the song still starts at it.
+ * The song's opening tempo lives on the first master bar. When a bar is
+ * inserted before it, the opening tempo moves to that one, as the song still
+ * starts at it.
  */
 function moveOpeningTempo(from: MasterBar, to: MasterBar): () => void {
 	const opening = from.tempoAutomations.filter((automation) => automation.ratioPosition === 0);
@@ -179,22 +188,97 @@ export function insertBarStep(score: Score, caret: Caret, where: 'before' | 'aft
 	};
 }
 
-/** Deletes the caret's bar in every track; false for the only bar. */
+/** A change as it is at the start of a bar. */
+function atBarStart(automation: alphaTab.model.Automation): alphaTab.model.Automation {
+	return Object.assign(new alphaTab.model.Automation(), automation, { ratioPosition: 0 });
+}
+
+/** Gives the last tempo set in a deleted bar to the next bar, unless that one starts with its own. */
+function handOverTempo(deleted: MasterBar, next: MasterBar): void {
+	const last = deleted.tempoAutomations.at(-1);
+	if (!last || next.tempoAutomations.some((each) => each.ratioPosition === 0)) return;
+	next.tempoAutomations = [atBarStart(last), ...next.tempoAutomations];
+}
+
+/**
+ * Gives a track's last instrument, volume and balance change in a deleted bar
+ * (its bar in each staff) to the next bar, unless that one starts with its own.
+ */
+function handOverChanges(track: Track, deleted: Bar[], next: number): void {
+	const firstBeats = track.staves.flatMap((staff) =>
+		staff.bars[next].voices.flatMap((voice) => voice.beats.slice(0, 1))
+	);
+	const own = new Set(firstBeats.flatMap((beat) => beat.automations.map(({ type }) => type)));
+	const changes = lastChanges(
+		deleted.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats))
+	).filter(({ type }) => !own.has(type));
+	firstBeats[0]?.automations.unshift(...changes.map(atBarStart));
+}
+
+const Pedal = alphaTab.model.SustainPedalMarkerType;
+
+/** Whether the piano pedal is down when a bar ends (alphaTab marks the bars it is held through). */
+const pedalDown = (bar: Bar | undefined) =>
+	(bar?.sustainPedals.at(-1)?.pedalType ?? Pedal.Up) !== Pedal.Up;
+
+/**
+ * Leaves the pedal down or up at the start of the next bar as a deleted bar
+ * left it: with the lift gone alphaTab would turn the next press into a hold,
+ * and with the press gone nothing would be held.
+ */
+function handOverPedal(before: Bar | undefined, deleted: Bar, next: Bar): void {
+	const down = pedalDown(deleted);
+	if (down === pedalDown(before)) return;
+	const [first, ...others] = next.sustainPedals;
+	if (down && first?.ratioPosition === 0) {
+		next.sustainPedals = others;
+		// Lifted where the next bar starts: the press went with its bar.
+		if (first.pedalType === Pedal.Up) return;
+	}
+	const mark = new alphaTab.model.SustainPedalMarker();
+	mark.pedalType = down ? Pedal.Down : Pedal.Up;
+	next.sustainPedals = [mark, ...next.sustainPedals];
+}
+
+/**
+ * Deletes the caret's bar in every track; false for the only bar. What the bar
+ * set for those after it (tempo, instrument, volume, balance, the pedal) goes
+ * to the bar that takes its place, so the rest of the song plays as before.
+ */
 export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 	if (score.masterBars.length <= 1) return false;
 	const at = caret.bar;
+	const staves = allStaves(score);
 	let removed: BarColumn[] = [];
-	let undoTempo = () => {};
+	let undoNext = () => {};
 	return {
 		apply() {
 			removed = removeColumns(score, at, 1);
-			if (at === 0) undoTempo = moveOpeningTempo(removed[0].master, score.masterBars[0]);
+			const next = score.masterBars[at];
+			undoNext = () => {};
+			if (!next) return;
+			const [column] = removed;
+			const tempos = next.tempoAutomations;
+			const pedals = staves.map((staff) => staff.bars[at].sustainPedals);
+			undoNext = () => {
+				next.tempoAutomations = tempos;
+				staves.forEach((staff, index) => (staff.bars[at].sustainPedals = pedals[index]));
+			};
+			handOverTempo(column.master, next);
+			for (const track of score.tracks) {
+				const deleted = column.bars.filter((_, index) => staves[index].track === track);
+				handOverChanges(track, deleted, at);
+			}
+			staves.forEach((staff, index) =>
+				handOverPedal(staff.bars[at - 1], column.bars[index], staff.bars[at])
+			);
 		},
 		revert() {
-			undoTempo();
+			undoNext();
 			insertColumns(score, at, removed);
 		},
-		touches: { staves: allStaves(score), first: at, last: at },
+		// The bar that takes its place gets the changes.
+		touches: { staves, first: at, last: at + 1 },
 		firstBar: Math.max(0, at - 1),
 		caret: { ...caret, bar: Math.min(at, score.masterBars.length - 2), beat: 0 }
 	};

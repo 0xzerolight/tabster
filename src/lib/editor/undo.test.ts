@@ -181,6 +181,83 @@ describe('undo of a bar change beside linked notes', () => {
 	});
 });
 
+describe('pedal marks around a deleted bar', () => {
+	const PEDALS = `\\track "Piano" { instrument acousticgrandpiano } \\staff { score }
+BARS
+\\track "Guitar" { instrument acousticguitarsteel } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+:1 3.1 | 5.1 | 7.1 | 8.1 | 9.1`;
+	const piano = (bars: string) =>
+		editorFor(
+			PEDALS.replace('BARS', () => bars),
+			1
+		);
+
+	/** The marks of each bar of the piano: D down, H held, U up, and where in the bar. */
+	const marks = (score: Score) =>
+		score.tracks[0].staves[0].bars.map((bar) =>
+			bar.sustainPedals.map((mark) => `${'DHU'[mark.pedalType]}${mark.ratioPosition}`).join(' ')
+		);
+
+	const LONG = String.raw`\spd 0 :1 C4 | C4 | \spu 0.5 C4 | \spd 0.25 \spu 0.75 C4 | \spd 0 \spu 1 C4`;
+
+	it('lifts the pedal at the next bar when the bar with the mark goes', () => {
+		const editor = piano(LONG);
+		const before = serialised(editor.score);
+		expect(marks(editor.score)).toEqual(['D0', 'H0', 'U0.5', 'D0.25 U0.75', 'D0 U1']);
+		at(editor, 2).deleteBar();
+		const after = ['D0', 'H0', 'U0 D0.25 U0.75', 'D0 U1'];
+		expect(marks(editor.score)).toEqual(after);
+		expect(marks(saved(editor.score))).toEqual(after);
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		expect(marks(editor.score)).toEqual(after);
+	});
+
+	it('lifts and presses it again where the next bar starts with a mark', () => {
+		const editor = piano(
+			String.raw`\spd 0 :1 C4 | \spu 1 C4 | \spd 0 C4 | \spu 0.5 C4 | \spd 0 \spu 1 C4`
+		);
+		const before = serialised(editor.score);
+		at(editor, 1).deleteBar();
+		expect(marks(editor.score)).toEqual(['D0', 'U0 D0', 'U0.5', 'D0 U1']);
+		expect(marks(saved(editor.score))).toEqual(marks(editor.score));
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+	});
+
+	it('presses it at the next bar when it went down in the deleted one', () => {
+		const editor = piano(LONG);
+		const before = serialised(editor.score);
+		editor.deleteBar();
+		expect(marks(editor.score)).toEqual(['D0', 'U0.5', 'D0.25 U0.75', 'D0 U1']);
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+
+		// Up right at the next bar: nothing of it is left.
+		const short = piano(String.raw`:1 C4 | \spd 0.5 C4 | \spu 0 \spd 0.5 C4 | \spu 1 C4 | C4`);
+		const whole = serialised(short.score);
+		at(short, 1).deleteBar();
+		expect(marks(short.score)).toEqual(['', 'D0.5', 'U1', '']);
+		short.undo();
+		expect(serialised(short.score)).toBe(whole);
+	});
+
+	it('leaves the marks alone when the pedal ends the bar as it began it', () => {
+		const editor = piano(LONG);
+		at(editor, 1).deleteBar();
+		expect(marks(editor.score)).toEqual(['D0', 'U0.5', 'D0.25 U0.75', 'D0 U1']);
+		at(editor, 2).deleteBar();
+		expect(marks(editor.score)).toEqual(['D0', 'U0.5', 'D0 U1']);
+		at(editor, 2).deleteBar();
+		expect(marks(editor.score)).toEqual(['D0', 'U0.5']);
+		editor.undo();
+		editor.undo();
+		editor.undo();
+		expect(marks(editor.score)).toEqual(['D0', 'H0', 'U0.5', 'D0.25 U0.75', 'D0 U1']);
+	});
+});
+
 describe('instrument, volume and balance changes stay with the bar', () => {
 	const TWO = `\\title "Two" \\tempo 120
 \\track "Bass" { instrument electricbassfinger } \\staff { tabs } \\tuning (G2 D2 A1 E1)
@@ -253,6 +330,54 @@ describe('instrument, volume and balance changes stay with the bar', () => {
 		at(last, 1, 0).setInstrumentChange(29);
 		at(last, 0, 1).run('deleteBeat');
 		expect(programs(last.score)).toEqual(['0:25', `${BAR}:29`]);
+	});
+
+	it('gives the changes of a deleted bar to the bar that takes its place', () => {
+		const editor = at(savedEditor(guitarTex(':1 3.1 | 5.1 | 7.1 | 8.1')), 1);
+		editor.setInstrumentChange(30);
+		const before = serialised(editor.score);
+		editor.typeDigit(9, 0);
+		editor.deleteBar();
+		for (const score of [editor.score, saved(editor.score)]) {
+			expect(instrumentChangeAt(score.tracks[0], 1)).toBe(30);
+			expect(programs(score)).toEqual(['0:25', `${BAR}:30`]);
+		}
+		const after = serialised(editor.score);
+		editor.undo();
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		editor.redo();
+		expect(serialised(editor.score)).toBe(after);
+		// A bar with a change of its own keeps that one.
+		at(editor, 2).setInstrumentChange(27);
+		at(editor, 1).deleteBar();
+		expect(programs(editor.score)).toEqual(['0:25', `${BAR}:27`]);
+	});
+
+	it('gives the last change in a deleted bar on, of each kind and in every track', () => {
+		const editor = at(editorFor(TWO), 0, 0, 1);
+		editor.setInstrumentChange(26);
+		editor.deleteBar();
+		const changes = (track: number) =>
+			editor.score.tracks[track].staves[0].bars[0].voices[0].beats[0].automations.map(
+				({ type, value }) => [type, value]
+			);
+		const { Instrument, Volume, Balance } = alphaTab.model.AutomationType;
+		expect(changes(0)).toEqual(
+			expect.arrayContaining([
+				[Instrument, 33],
+				[Volume, 9],
+				[Balance, 3]
+			])
+		);
+		expect(changes(1)).toEqual([[Instrument, 26]]);
+
+		const inside = editorFor(
+			guitarTex(':4 3.1 5.1{instrument 30} 7.1 8.1{instrument 26} | 5.1 7.1 r r')
+		);
+		inside.deleteBar();
+		expect(programs(inside.score).at(-1)).toBe('0:26');
 	});
 
 	it('gives a track a new instrument up to its first change', () => {

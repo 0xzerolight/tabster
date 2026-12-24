@@ -173,6 +173,21 @@ export function removeBeat(voice: Voice, beat: Beat): void {
 	voice.beats.forEach((each, position) => (each.index = position));
 }
 
+/**
+ * The last instrument, volume and balance change of each kind on some beats:
+ * the ones that go on after them.
+ */
+export function lastChanges(beats: Beat[]): alphaTab.model.Automation[] {
+	const last = new Map<alphaTab.model.AutomationType, alphaTab.model.Automation>();
+	for (const automation of beats.flatMap((beat) => beat.automations)) {
+		const other = last.get(automation.type);
+		if (!other || automation.ratioPosition >= other.ratioPosition) {
+			last.set(automation.type, automation);
+		}
+	}
+	return [...last.values()];
+}
+
 /** Gives every voice of the staff at least one beat, as the editor needs a place for the caret. */
 export function ensureBeats(staff: Staff): void {
 	for (const bar of staff.bars) {
@@ -202,10 +217,14 @@ export function refinish(staff: Staff, settings: Settings | null): void {
 	staff.finish(settings as Settings, new Map());
 }
 
-/** Clears what alphaTab derives from positions on every beat and note of the staff (see refinish). */
+/** Clears what alphaTab derives from positions on every beat, note and pedal mark of the staff (see refinish). */
 export function clearDerived(staff: Staff): void {
 	const live = new Set(notesOf(staff));
 	for (const bar of staff.bars) {
+		for (const mark of bar.sustainPedals) {
+			mark.previousPedalMarker = null;
+			mark.nextPedalMarker = null;
+		}
 		for (const voice of bar.voices) {
 			voice.beats.forEach((beat, index) => {
 				beat.index = index;
