@@ -76,8 +76,17 @@ export function midiOf(
 	sounds: SoundTable | null = SOUNDS,
 	trackSounds: TrackSounds = {}
 ): alphaTab.midi.MidiFile {
+	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, new alphaTab.Settings());
+	return midiOfScore(score, sounds, trackSounds);
+}
+
+/** The same for a score. */
+export function midiOfScore(
+	score: alphaTab.model.Score,
+	sounds: SoundTable | null = SOUNDS,
+	trackSounds: TrackSounds = {}
+): alphaTab.midi.MidiFile {
 	const settings = new alphaTab.Settings();
-	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
 	const midi = new alphaTab.midi.MidiFile();
 	const generator = new alphaTab.midi.MidiFileGenerator(
 		score,

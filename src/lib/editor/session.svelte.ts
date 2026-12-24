@@ -19,6 +19,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
+import { detectChords } from '#lib/player/chords.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
 import {
@@ -42,6 +43,7 @@ import {
 	type Beat,
 	type Duration
 } from './model';
+import { chordName, lyricsOf, wordsLeft, type LyricsText } from './names';
 import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
@@ -58,13 +60,16 @@ export interface CaretView {
 	tied: boolean;
 	duration: Duration;
 	dotted: boolean;
-	triplet: boolean;
+	/** The number of notes of the tuplet it is part of (3 for a triplet); 0 without one. */
+	tuplet: number;
 	rest: boolean;
 	/** Whether the caret's bar adds up (Guitar Pro marks the others). */
 	fill: BarFill;
 	/** The techniques on the caret's note and beat ("hammer", "slide:shift"...; see techniques.ts). */
 	techniques: string[];
-	/** The caret's bar: time signature, tempo and repeats. */
+	/** The name of the chord over the caret's beat; '' without one. */
+	chord: string;
+	/** The caret's bar: time signature, tempo, repeats, endings and feel. */
 	barInfo: BarInfo;
 }
 
@@ -95,11 +100,13 @@ export interface CaretRects {
 export const EDITOR_PANELS = [
 	'save',
 	'keys',
+	'tuplet',
 	'slide',
 	'bend',
 	'vibrato',
 	'harmonic',
 	'accent',
+	'techniques',
 	'bar',
 	'track'
 ] as const;
@@ -402,6 +409,35 @@ export class EditorSession {
 		}
 		if (change && change.firstBar !== null) this.error = null;
 		this.#apply(change);
+	}
+
+	// What the dialogs for names and words start with.
+
+	/** The chord "Detect chords" hears from the caret's beat on, while it is on; '' without one. */
+	detectedChord(): string {
+		const { staff, score, caret } = this.#editor ?? {};
+		if (!staff || !score || !caret || !this.#player.preferences.detectChords) return '';
+		const start = beatAt(staff, caret).playbackStart;
+		const heard = detectChords(score).find(
+			(mark) => mark.bar === caret.bar && mark.start === start
+		);
+		return heard?.name ?? '';
+	}
+
+	get barCount(): number {
+		return this.#editor?.score.masterBars.length ?? 0;
+	}
+
+	/** The lines of the caret's track's lyrics. */
+	lyrics(): LyricsText[] {
+		const staff = this.#editor?.staff;
+		return staff ? lyricsOf(staff) : [];
+	}
+
+	/** How many syllables of a line of lyrics would find no note. */
+	wordsLeft(line: LyricsText): number {
+		const staff = this.#editor?.staff;
+		return staff ? wordsLeft(staff, line) : 0;
 	}
 
 	/** Stores the draft as the tab's next revision, with an optional note. */
@@ -746,10 +782,11 @@ export class EditorSession {
 				tied: note?.isTieDestination ?? false,
 				duration: rhythm.duration,
 				dotted: rhythm.dots > 0,
-				triplet: rhythm.tupletNumerator > 1,
+				tuplet: Math.max(0, rhythm.tupletNumerator),
 				rest: !beat.isEmpty && beat.notes.length === 0,
 				fill: barFill(staff.bars[caret.bar]),
 				techniques: techniquesOf(beat, note),
+				chord: chordName(beat),
 				barInfo: barInfo(editor.score, caret.bar)
 			};
 		}

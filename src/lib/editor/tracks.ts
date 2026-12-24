@@ -25,6 +25,7 @@ import {
 import type { Caret } from './caret';
 import { editableStaff, type Beat, type Score, type Track } from './model';
 import { blankBar, type ScoreStep } from './structure';
+import { keepTrillFrets } from './techniques';
 
 export interface TrackSpec {
 	/** Blank: the instrument's name. */
@@ -361,19 +362,20 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 				// They would play the old instrument over the new one.
 				for (const automation of ownInstrumentAutomations(track)) automation.value = after.program;
 			}
-			restoreSettings(track, after);
-			if (shift === 0) return;
-			for (const bar of track.staves[0].bars) {
-				for (const voice of bar.voices) {
-					for (const beat of voice.beats) shiftStrings(beat, shift);
+			keepTrillFrets(track.staves[0], () => {
+				restoreSettings(track, after);
+				if (shift === 0) return;
+				for (const bar of track.staves[0].bars) {
+					for (const voice of bar.voices) {
+						for (const beat of voice.beats) shiftStrings(beat, shift);
+					}
 				}
-			}
+			});
 		},
 		revert: () => restoreSettings(track, before),
-		touches:
-			program || shift !== 0
-				? { staves: track.staves, first: 0, last: score.masterBars.length - 1 }
-				: undefined,
+		touches: sameSettings({ ...before, name: after.name }, after)
+			? undefined
+			: { staves: track.staves, first: 0, last: score.masterBars.length - 1 },
 		firstBar: 0,
 		caret: { ...caret, string: caret.string + shift },
 		tracks: true

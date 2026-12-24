@@ -9,8 +9,9 @@ import { isFretted, STAND_IN_TUNINGS, standardTuning } from '#lib/tunings.js';
 import { EDITOR_ACTIONS, performAction, type ActionInput, type EditorAction } from './actions';
 import { Editor } from './editor';
 import type { Score, Staff } from './model';
-import { barInfo } from './structure';
-import { HARMONICS, SLIDES, techniquesOf } from './techniques';
+import { chordName, lyricsOf } from './names';
+import { barInfo, TRIPLET_FEELS } from './structure';
+import { HARMONICS, SLIDES, techniquesOf, TREMOLOS, TRILLS } from './techniques';
 import { describeStaff, guitarTex, loadTex, reopened, saved, serialised } from './testing';
 import { instrumentChangeAt } from './tracks';
 
@@ -72,6 +73,25 @@ class Player {
 				return { value: this.#pick([60, 100, 200]) };
 			case 'repeatEnd':
 				return { value: this.#pick([0, 2, 3]) };
+			case 'tuplet':
+				return { value: this.#pick([3, 5, 6, 7]) };
+			case 'tripletFeel':
+				return { value: this.#pick(TRIPLET_FEELS).feel };
+			case 'endings':
+				return { variant: this.#pick([[], [1], [2], [1, 3]]) };
+			case 'section':
+				return { variant: this.#pick(['', 'Verse', 'Chorus']) };
+			case 'chordName':
+				return { variant: this.#pick(['', 'Am', 'C', 'G7/B']) };
+			case 'lyrics':
+				return {
+					variant: this.#pick(['', 'one two', 'hel-lo _ my+old friend'])
+						.split(' _ ')
+						.map((text) => ({
+							text,
+							startBar: this.#below(bars)
+						}))
+				};
 			case 'slide':
 				return { variant: this.#pick(SLIDES).kind };
 			case 'harmonic':
@@ -85,6 +105,13 @@ class Player {
 						{ shape: 'prebend', amount: 4 }
 					])
 				};
+			case 'tremolo':
+				return { variant: this.#pick(TREMOLOS) };
+			case 'pickStroke':
+			case 'strum':
+				return { variant: this.#pick(['down', 'up']) };
+			case 'trill':
+				return { variant: this.#pick(TRILLS) };
 			case 'timeSignature':
 				return { variant: { numerator: this.#pick([2, 3, 4, 7]), denominator: 4 } };
 			case 'copy':
@@ -138,7 +165,7 @@ const Pedal = alphaTab.model.SustainPedalMarkerType;
 /** The staff's notes: as tablature, or as pitches when it has no strings (a save gives it stand-in ones). */
 function notesOf(staff: Staff): string {
 	// An empty bar's placeholder comes back with another duration.
-	if (isFretted(staff)) return describeStaff(staff).replace(/\d+[dt]*:e/g, 'e');
+	if (isFretted(staff)) return describeStaff(staff).replace(/\d+[dt\d]*:e/g, 'e');
 	return staff.bars
 		.flatMap((bar) => bar.voices[0].beats)
 		.map((beat) => {
@@ -161,8 +188,12 @@ function song(score: Score): string[] {
 				track.staves.map((staff) => [
 					staff.capo,
 					notesOf(staff),
+					lyricsOf(staff),
 					staff.bars.map((bar) => [
-						bar.voices[0].beats.map((beat) => beat.notes.map((note) => techniquesOf(beat, note))),
+						bar.voices[0].beats.map((beat) => [
+							chordName(beat),
+							beat.notes.map((note) => techniquesOf(beat, note))
+						]),
 						bar.sustainPedals
 							.filter((mark) => mark.pedalType !== Pedal.Hold)
 							.map((mark) => [mark.pedalType, mark.ratioPosition])

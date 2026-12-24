@@ -33,7 +33,7 @@ import {
 	type Staff,
 	type Voice
 } from './model';
-import { naturalHarmonicValue, TECHNIQUE_COMMANDS } from './techniques';
+import { naturalHarmonicValue, setFretOf, TECHNIQUE_COMMANDS } from './techniques';
 
 /** What a command works on: the caret and the parts of the score under it. */
 export interface Target {
@@ -117,9 +117,12 @@ function fillEmpty({ beat, rhythm }: Target): void {
 	beat.isEmpty = false;
 }
 
+/** Whether a beat is a grace note, whose length alphaTab sets. */
+const isGrace = (beat: Beat) => beat.graceType !== alphaTab.model.GraceType.None;
+
 function setDuration(target: Target, duration: Duration): Outcome {
 	const { beat } = target;
-	if (!DURATIONS.includes(duration)) return false;
+	if (!DURATIONS.includes(duration) || isGrace(beat)) return false;
 	if (beat.duration === duration && !beat.isEmpty) return false;
 	fillEmpty(target);
 	beat.duration = duration;
@@ -138,6 +141,19 @@ const step = (target: Target, direction: 1 | -1) => {
 	return setDuration(target, stepDuration(duration, direction));
 };
 
+/** The tuplets the editor sets: how many notes are played in the time of how many. */
+export const TUPLETS: Record<number, number> = { 3: 2, 5: 4, 6: 4, 7: 4 };
+
+function setTuplet(target: Target, notes: number): Outcome {
+	const { beat } = target;
+	if (!(notes in TUPLETS) || isGrace(beat)) return false;
+	fillEmpty(target);
+	const same = beat.tupletNumerator === notes && beat.tupletDenominator === TUPLETS[notes];
+	beat.tupletNumerator = same ? -1 : notes;
+	beat.tupletDenominator = same ? -1 : TUPLETS[notes];
+	return {};
+}
+
 export const COMMANDS = {
 	/** Sets the fret on the caret's string, adding the note if there is none; a tied note is untied. */
 	setFret: {
@@ -147,7 +163,7 @@ export const COMMANDS = {
 			if (note) {
 				if (note.fret === fret && !note.isTieDestination) return false;
 				note.isTieDestination = false;
-				note.fret = fret;
+				setFretOf(note, fret);
 				// A natural harmonic is drawn and played at its node, which follows the fret.
 				if (note.harmonicType === alphaTab.model.HarmonicType.Natural) {
 					note.harmonicValue = naturalHarmonicValue(fret);
@@ -186,6 +202,7 @@ export const COMMANDS = {
 	dot: {
 		run(target) {
 			const { beat } = target;
+			if (isGrace(beat)) return false;
 			fillEmpty(target);
 			beat.dots = beat.dots > 0 ? 0 : 1;
 			return {};
@@ -230,20 +247,10 @@ export const COMMANDS = {
 	} satisfies Command,
 
 	/** Makes the beat part of a triplet (three in the time of two), or a plain beat again. */
-	triplet: {
-		run(target) {
-			const { beat } = target;
-			fillEmpty(target);
-			if (beat.hasTuplet) {
-				beat.tupletNumerator = -1;
-				beat.tupletDenominator = -1;
-			} else {
-				beat.tupletNumerator = 3;
-				beat.tupletDenominator = 2;
-			}
-			return {};
-		}
-	} satisfies Command,
+	triplet: { run: (target) => setTuplet(target, 3) } satisfies Command,
+
+	/** Makes the beat part of a tuplet of so many notes (TUPLETS), or a plain beat again. */
+	tuplet: { run: setTuplet } satisfies Command<number>,
 
 	/** Inserts a rest of the rhythm in use before the caret's beat; the caret moves onto it. */
 	insertBeat: {

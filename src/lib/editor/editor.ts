@@ -33,6 +33,7 @@ import {
 } from './model';
 import type { BarRange } from '#lib/player/loop.js';
 import { clearBarsStep, copyBars, pasteStep, type BarsClip } from './clipboard';
+import { chordStep, lyricsStep, sectionStep, type LyricsText } from './names';
 import { captureBars, putBars, redrawFrom, restoreBars, type BarsSnapshot } from './snapshot';
 import {
 	addTrackStep,
@@ -44,12 +45,14 @@ import {
 import type { TimeSignature } from '#lib/music.js';
 import {
 	deleteBarStep,
+	endingsStep,
 	insertBarStep,
 	refinishScore,
 	repeatEndStep,
 	repeatStartStep,
 	tempoStep,
 	timeSignatureStep,
+	tripletFeelStep,
 	type ScoreStep
 } from './structure';
 
@@ -330,7 +333,7 @@ export class Editor {
 	 * fails, or leaves a score alphaTab cannot finish, is taken back and its
 	 * error thrown: the score stays as it was.
 	 */
-	change(step: ScoreStep | false): Change | null {
+	change(step: ScoreStep | false | null): Change | null {
 		this.#forgetDigit();
 		if (!step) return null;
 		const caretBefore = this.caret;
@@ -376,6 +379,33 @@ export class Editor {
 	/** Ends a repeat at the caret's bar, played `count` times; 0 removes it. */
 	setRepeatEnd(count: number): Change | null {
 		return this.change(repeatEndStep(this.score, this.caret.bar, count));
+	}
+
+	/** Starts an ending at the caret's bar for these passes of its repeat; none: no ending. */
+	setEndings(passes: readonly number[]): Change | null {
+		return this.change(endingsStep(this.score, this.caret.bar, passes));
+	}
+
+	/** Sets the triplet feel from the caret's bar to the next change. */
+	setTripletFeel(feel: alphaTab.model.TripletFeel): Change | null {
+		return this.change(tripletFeelStep(this.score, this.caret.bar, feel));
+	}
+
+	/** Names the section that starts at the caret's bar; an empty name takes it off. */
+	setSection(name: string): Change | null {
+		return this.change(sectionStep(this.score, this.caret.bar, name));
+	}
+
+	/** Names the chord over the caret's beat; an empty name takes it off. */
+	setChord(name: string): Change | null {
+		const { staff } = this;
+		return this.change(staff && chordStep(staff, this.caret, name));
+	}
+
+	/** Sets the lines of the caret's track's lyrics. */
+	setLyrics(lines: readonly LyricsText[]): Change | null {
+		const { staff } = this;
+		return this.change(staff && lyricsStep(staff, lines));
 	}
 
 	/** The bars of the caret's staff in `range` (all bars of the score), or the caret's bar. */

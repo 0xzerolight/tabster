@@ -7,6 +7,7 @@
 // strings the target does not have are left out.
 
 import * as alphaTab from '@coderline/alphatab';
+import { adoptChord } from './names';
 import { captureBars, cloneBeat } from './snapshot';
 import { emptyBeat, lastChanges, type Bar, type Beat, type Score, type Staff } from './model';
 import {
@@ -19,17 +20,23 @@ import {
 import { shiftStrings } from './tracks';
 import type { Caret } from './caret';
 
-/** Copied bars: per bar, per voice, detached beats; and the strings of the staff they came from. */
+/** Copied bars: per bar, per voice, detached beats; and the open strings and chords of the staff they came from. */
 export interface BarsClip {
 	bars: Beat[][][];
-	strings: number;
+	open: number[];
+	/** The chords by the id the beats have. */
+	chords: ReadonlyMap<string, alphaTab.model.Chord>;
 }
+
+/** The pitch of each open string, the highest first, with the capo on. */
+const openStrings = (staff: Staff) => staff.tuning.map((pitch) => pitch + staff.capo);
 
 /** Copies bars `first` to `last` (inclusive) of the staff. */
 export function copyBars(staff: Staff, first: number, last: number): BarsClip {
 	return {
 		bars: captureBars(staff, first, last).bars,
-		strings: staff.tuning.length
+		open: openStrings(staff),
+		chords: new Map(staff.chords)
 	};
 }
 
@@ -66,13 +73,18 @@ export function clearBarsStep(staff: Staff, first: number, last: number): ScoreS
 }
 
 /**
- * A copied beat for a staff with `strings` strings, from one with `from`
- * (counted from the top), without instrument, volume and balance changes.
+ * A copied beat for a staff with the open strings `to`, from one with `from`,
+ * without instrument, volume and balance changes. A trill keeps its frets.
  */
-function fitBeat(beat: Beat, from: number, strings: number): Beat {
+function fitBeat(beat: Beat, from: readonly number[], to: readonly number[]): Beat {
 	const copy = cloneBeat(beat);
 	copy.automations = [];
-	shiftStrings(copy, strings - from);
+	shiftStrings(copy, to.length - from.length);
+	for (const note of copy.notes) {
+		if (!note.isTrill) continue;
+		const string = to.length - note.string;
+		note.trillValue += to[string] - from[string];
+	}
 	return copy;
 }
 
@@ -98,6 +110,7 @@ export function pasteStep(score: Score, staff: Staff, caret: Caret, clip: BarsCl
 	const added: BarColumn[] = Array.from({ length: missing }, () => blankColumn(score, like));
 	const existing = clip.bars.length - missing;
 	const voices = Math.max(...clip.bars.map((bar) => bar.length));
+	const chordsBefore = staff.chords;
 	const voicesBefore = staff.bars.map((bar) => bar.voices.length);
 	return {
 		apply() {
@@ -105,14 +118,21 @@ export function pasteStep(score: Score, staff: Staff, caret: Caret, clip: BarsCl
 			for (const bar of staff.bars) {
 				while (bar.voices.length < voices) bar.addVoice(emptyVoice());
 			}
+			const chords = new Map(chordsBefore);
+			const fit = (beat: Beat) => {
+				const copy = fitBeat(beat, clip.open, openStrings(staff));
+				const chord = clip.chords.get(copy.chordId ?? '');
+				copy.chordId = chord ? adoptChord(staff, chords, chord) : null;
+				return copy;
+			};
 			clip.bars.forEach((voices, offset) => {
-				const beats = voices.map((voice) =>
-					voice.map((beat) => fitBeat(beat, clip.strings, staff.tuning.length))
-				);
+				const beats = voices.map((voice) => voice.map(fit));
 				replaceBeats(staff.bars[first + offset], beats);
 			});
+			if (chords.size) staff.chords = chords;
 		},
 		revert() {
+			staff.chords = chordsBefore;
 			removeColumns(score, score.masterBars.length - missing, missing);
 			staff.bars.forEach((bar, index) => bar.voices.splice(voicesBefore[index]));
 		},

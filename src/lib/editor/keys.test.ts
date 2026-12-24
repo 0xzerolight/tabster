@@ -56,6 +56,7 @@ describe('editor keys', () => {
 			KeyO: 'ghostNote',
 			KeyI: 'letRing',
 			'Shift+Period': 'accent',
+			KeyG: 'graceNote',
 			'Ctrl+KeyC': 'copy',
 			'Ctrl+KeyX': 'cut',
 			'Ctrl+KeyV': 'paste',

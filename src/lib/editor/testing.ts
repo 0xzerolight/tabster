@@ -24,13 +24,14 @@ export function editorFor(tex: string, track = 0): Editor {
 }
 
 /**
- * A beat as text: duration (with "d" for a dot, "t" for a triplet), then its
+ * A beat as text: duration (with "d" for a dot, "t" for a triplet, "t5" for a quintuplet), then its
  * notes as alphaTex writes them (fret.string, string 1 the highest), "-" before
  * a tied note, or "r" for a rest and "e" for an empty beat: "4:3.1 5.2", "8d:r".
  */
 export function describeBeat(beat: Beat): string {
 	const count = beat.voice.bar.staff.tuning.length;
-	const length = `${beat.duration}${beat.dots ? 'd' : ''}${beat.hasTuplet ? 't' : ''}`;
+	const tuplet = beat.tupletNumerator === 3 ? 't' : `t${beat.tupletNumerator}`;
+	const length = `${beat.duration}${beat.dots ? 'd' : ''}${beat.hasTuplet ? tuplet : ''}`;
 	if (beat.isEmpty) return `${length}:e`;
 	if (beat.notes.length === 0) return `${length}:r`;
 	const notes = [...beat.notes]

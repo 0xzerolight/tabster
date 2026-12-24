@@ -5,14 +5,24 @@
 	import { placePanels } from '#lib/components/placement.js';
 	import { EDITOR_ACTIONS, type EditorAction } from '#lib/editor/actions.js';
 	import { editorKeyLabel } from '#lib/editor/keys.js';
+	import { TUPLETS } from '#lib/editor/commands.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
+	import { MAX_CHORD_NAME, MAX_SECTION_NAME } from '#lib/editor/names.js';
 	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
-	import { MAX_REPEAT_COUNT } from '#lib/editor/structure.js';
+	import { MAX_ENDING, MAX_REPEAT_COUNT, TRIPLET_FEELS } from '#lib/editor/structure.js';
 	import { DENOMINATORS, MAX_NUMERATOR, TEMPO_LIMITS } from '#lib/music.js';
-	import { BEND_AMOUNTS, BEND_SHAPES, HARMONICS, SLIDES } from '#lib/editor/techniques.js';
+	import {
+		BEND_AMOUNTS,
+		BEND_SHAPES,
+		HARMONICS,
+		SLIDES,
+		TREMOLOS,
+		TRILLS
+	} from '#lib/editor/techniques.js';
 	import { checkTrackSpec, type TrackSpec } from '#lib/editor/tracks.js';
 	import { GM_PROGRAMS } from '#lib/music.js';
 	import { standardTuning } from '#lib/tunings.js';
+	import LyricsDialog from './LyricsDialog.svelte';
 	import TrackFields from './TrackFields.svelte';
 
 	// The tab editor's bar, shown under the header while the editor is open:
@@ -45,12 +55,32 @@
 
 	let note = $state('');
 	let discarding = $state(false);
-	/** The bar dialog that is open: time signature, tempo or repeat end. */
-	let barDialog = $state<'time' | 'tempo' | 'repeat' | null>(null);
+	/** What a dialog of the Bar menu sets, and its title. */
+	const BAR_DIALOGS = {
+		time: 'Time signature',
+		tempo: 'Tempo',
+		repeat: 'Repeat end',
+		endings: 'Alternate ending',
+		feel: 'Triplet feel',
+		section: 'Section name',
+		chord: 'Chord name'
+	} as const;
+	type BarDialog = keyof typeof BAR_DIALOGS;
+
+	/** The bar dialog that is open. */
+	let barDialog = $state<BarDialog | null>(null);
 	let numerator = $state(4);
 	let denominator = $state(4);
 	let tempo = $state(120);
 	let repeatCount = $state(2);
+	/** The passes the ending is for. */
+	let endings = $state<number[]>([]);
+	let feel = $state(0);
+	/** The section's name, or the chord's. */
+	let name = $state('');
+	/** The chord "Detect chords" hears at the caret. */
+	let detected = $state('');
+	let lyricsShown = $state(false);
 	/** The track dialog that is open: add, settings, instrument change or delete. */
 	let trackDialog = $state<'add' | 'edit' | 'instrument' | 'delete' | null>(null);
 	let trackForm = $state<TrackSpec>({ name: '', instrument: 25, tuning: [], capo: 0 });
@@ -99,7 +129,7 @@
 	}
 
 	/** Opens a bar dialog from the Bar menu, filled in from the caret's bar. */
-	function openBarDialog(which: 'time' | 'tempo' | 'repeat') {
+	function openBarDialog(which: BarDialog) {
 		onclose();
 		const info = session.caret?.barInfo;
 		if (info) {
@@ -107,7 +137,11 @@
 			denominator = info.denominator;
 			tempo = Math.round(info.tempo);
 			repeatCount = info.repeatCount || 2;
+			endings = [...info.endings];
+			feel = info.feel;
 		}
+		detected = which === 'chord' ? session.detectedChord() : '';
+		name = which === 'section' ? (info?.section ?? '') : session.caret?.chord || detected;
 		barDialog = which;
 	}
 
@@ -119,6 +153,14 @@
 			session.perform('tempo', { value: tempo });
 		} else if (barDialog === 'repeat') {
 			session.perform('repeatEnd', { value: repeatCount });
+		} else if (barDialog === 'endings') {
+			session.perform('endings', { variant: $state.snapshot(endings) });
+		} else if (barDialog === 'feel') {
+			session.perform('tripletFeel', { value: feel });
+		} else if (barDialog === 'section') {
+			session.perform('section', { variant: name });
+		} else if (barDialog === 'chord') {
+			session.perform('chordName', { variant: name });
 		}
 		barDialog = null;
 	}
@@ -132,6 +174,66 @@
 		32: '32',
 		64: '64'
 	};
+
+	/** The techniques of the "Other" menu: a row each, a button per variant. */
+	const OTHERS: {
+		action: EditorAction;
+		label: string;
+		/** `name` is the technique's in techniques.ts, which marks the button when the caret has it. */
+		choices: { name: string; label: string; says: string; variant?: unknown }[];
+	}[] = [
+		{
+			action: 'graceNote',
+			label: 'Grace note',
+			choices: [{ name: 'grace', label: 'Before the beat', says: 'Grace note' }]
+		},
+		{
+			action: 'staccato',
+			label: 'Staccato',
+			choices: [{ name: 'staccato', label: 'Short', says: 'Staccato' }]
+		},
+		{
+			action: 'tremolo',
+			label: 'Tremolo picking',
+			choices: TREMOLOS.map((speed) => ({
+				name: `tremolo:${speed}`,
+				label: DURATION_SYMBOLS[speed],
+				says: `Tremolo picking, ${DURATION_NAMES[speed]} notes`,
+				variant: speed
+			}))
+		},
+		{
+			action: 'trill',
+			label: 'Trill',
+			choices: TRILLS.map((frets) => ({
+				name: `trill:${frets}`,
+				label: `+${frets}`,
+				says: `Trill, ${frets} ${frets === 1 ? 'fret' : 'frets'} up`,
+				variant: frets
+			}))
+		},
+		{
+			action: 'pickStroke',
+			label: 'Pick stroke',
+			choices: [
+				{ name: 'stroke:down', label: 'Down', says: 'Pick stroke down', variant: 'down' },
+				{ name: 'stroke:up', label: 'Up', says: 'Pick stroke up', variant: 'up' }
+			]
+		},
+		{
+			action: 'strum',
+			label: 'Strum',
+			choices: [
+				{ name: 'strum:down', label: 'Down', says: 'Strum down', variant: 'down' },
+				{ name: 'strum:up', label: 'Up', says: 'Strum up', variant: 'up' }
+			]
+		}
+	];
+
+	/** Those in the Tuplet menu: the triplet has a button of its own. */
+	const MORE_TUPLETS = Object.keys(TUPLETS)
+		.map(Number)
+		.filter((notes) => notes > 3);
 
 	const REPEAT_COUNTS = Array.from({ length: MAX_REPEAT_COUNT - 1 }, (_, index) => index + 2);
 
@@ -227,7 +329,7 @@
 				{onclose}
 				label="Bar"
 				kind="ghost"
-				hint="Bars: insert, delete, time signature, tempo, repeats"
+				hint="Bars: insert, delete, time signature, tempo, repeats, endings, triplet feel, section and chord names"
 			>
 				{#snippet button()}
 					Bar
@@ -287,6 +389,36 @@
 					>
 						Repeat end…
 					</button>
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.endings.length > 0}
+						onclick={() => openBarDialog('endings')}
+					>
+						Alternate ending…
+					</button>
+					<hr class="menu-rule" />
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.feel !== TRIPLET_FEELS[0].feel}
+						onclick={() => openBarDialog('feel')}
+					>
+						Triplet feel…
+					</button>
+					<hr class="menu-rule" />
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.section !== ''}
+						onclick={() => openBarDialog('section')}
+					>
+						Section name…
+					</button>
+					<button
+						type="button"
+						aria-pressed={caret.chord !== ''}
+						onclick={() => openBarDialog('chord')}
+					>
+						Chord name…
+					</button>
 				</div>
 			</Popover>
 		</div>
@@ -299,7 +431,7 @@
 			{onclose}
 			label="Track"
 			kind="ghost"
-			hint="Tracks: add one, its settings, an instrument change, delete it"
+			hint="Tracks: add one, its settings, an instrument change, its lyrics, delete it"
 		>
 			{#snippet button()}
 				Track
@@ -315,6 +447,16 @@
 					onclick={() => openTrackDialog('instrument')}
 				>
 					Instrument change…
+				</button>
+				<button
+					type="button"
+					disabled={!session.editable}
+					onclick={() => {
+						onclose();
+						lyricsShown = true;
+					}}
+				>
+					Lyrics…
 				</button>
 				<hr class="menu-rule" />
 				<button
@@ -357,6 +499,8 @@
 					{caret.barInfo.numerator}/{caret.barInfo.denominator} · {Math.round(caret.barInfo.tempo)} BPM
 					{#if caret.barInfo.repeatStart}· Repeat start{/if}
 					{#if caret.barInfo.repeatCount}· Repeat ×{caret.barInfo.repeatCount}{/if}
+					{#if caret.barInfo.endings.length}· Ending {caret.barInfo.endings.join(', ')}{/if}
+					{#if caret.barInfo.feel}· Triplet feel{/if}
 					{#if session.track?.instrumentChange != null}
 						· {GM_PROGRAMS[session.track.instrumentChange]} from here
 					{/if}
@@ -476,12 +620,40 @@
 					<button
 						type="button"
 						class="ghost"
-						aria-pressed={caret.triplet}
+						aria-pressed={caret.tuplet === 3}
 						title={hint('triplet')}
 						onclick={() => run('triplet')}
 					>
 						Triplet
 					</button>
+					<Popover
+						title="Tuplet"
+						open={panel === 'tuplet'}
+						ontoggle={() => ontoggle('tuplet')}
+						{onclose}
+						label="Tuplet"
+						kind="ghost"
+						hint="Tuplets: 5, 6 or 7 notes in the time of 4"
+					>
+						{#snippet button()}
+							<span class:on={caret.tuplet > 3}>Tuplet</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
+						<div class="menu">
+							{#each MORE_TUPLETS as notes (notes)}
+								<button
+									type="button"
+									aria-pressed={caret.tuplet === notes}
+									onclick={() => {
+										run('tuplet', notes);
+										onclose();
+									}}
+								>
+									{notes} in the time of {TUPLETS[notes]}
+								</button>
+							{/each}
+						</div>
+					</Popover>
 					<button
 						type="button"
 						class="ghost"
@@ -549,7 +721,7 @@
 							<span class:on={hasAny('bend:')}>Bend</span>
 							<Icon name="chevron-down" size={12} />
 						{/snippet}
-						<table class="bends">
+						<table class="variants">
 							<tbody>
 								{#each BEND_SHAPES as shape (shape.shape)}
 									<tr>
@@ -713,6 +885,44 @@
 							</button>
 						</div>
 					</Popover>
+					<Popover
+						title="Other techniques"
+						open={panel === 'techniques'}
+						ontoggle={() => ontoggle('techniques')}
+						{onclose}
+						label="Other techniques"
+						kind="ghost"
+						hint={`Grace note (${editorKeyLabel('graceNote')}), staccato, tremolo picking, trill, pick stroke, strum`}
+					>
+						{#snippet button()}
+							<span class:on={OTHERS.some(({ choices }) => choices.some(({ name }) => has(name)))}>
+								Other
+							</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
+						<table class="variants">
+							<tbody>
+								{#each OTHERS as row (row.action)}
+									<tr>
+										<th scope="row">{row.label}</th>
+										<td class="choices">
+											{#each row.choices as choice (choice.name)}
+												<button
+													type="button"
+													aria-label={choice.says}
+													aria-pressed={has(choice.name)}
+													title={hint(row.action, choice.says)}
+													onclick={() => choose(row.action, choice.variant)}
+												>
+													{choice.label}
+												</button>
+											{/each}
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</Popover>
 				</div>
 				<div class="group" role="group" aria-label="Beats">
 					<button
@@ -775,10 +985,7 @@
 </section>
 
 {#if barDialog}
-	<Dialog
-		title={barDialog === 'time' ? 'Time signature' : barDialog === 'tempo' ? 'Tempo' : 'Repeat end'}
-		onclose={() => (barDialog = null)}
-	>
+	<Dialog title={BAR_DIALOGS[barDialog]} onclose={() => (barDialog = null)}>
 		<form class="form" onsubmit={submitBar}>
 			{#if barDialog === 'time'}
 				<p class="hint">From bar {caret?.bar} to the next change of time signature.</p>
@@ -807,6 +1014,45 @@
 						bind:value={tempo}
 					/>
 				</label>
+			{:else if barDialog === 'endings'}
+				<p class="hint">
+					From bar {caret?.bar} to the next ending or the end of the repeat, the bars are played only
+					on the passes chosen here. Choose none to take the ending off.
+				</p>
+				<fieldset class="passes">
+					<legend>Played on pass</legend>
+					{#each { length: MAX_ENDING }, index (index)}
+						<label>
+							<input type="checkbox" value={index + 1} bind:group={endings} />
+							{index + 1}
+						</label>
+					{/each}
+				</fieldset>
+			{:else if barDialog === 'feel'}
+				<label class="field">
+					How short notes are played, from bar {caret?.bar} to the next change
+					<select bind:value={feel}>
+						{#each TRIPLET_FEELS as each (each.feel)}
+							<option value={each.feel}>{each.label}</option>
+						{/each}
+					</select>
+				</label>
+			{:else if barDialog === 'section'}
+				<label class="field">
+					Section that starts at bar {caret?.bar}
+					<input type="text" maxlength={MAX_SECTION_NAME} placeholder="Verse" bind:value={name} />
+				</label>
+				<p class="hint">Leave it empty for no section.</p>
+			{:else if barDialog === 'chord'}
+				<label class="field">
+					Chord at bar {caret?.bar}, beat {caret?.beat}
+					<input type="text" maxlength={MAX_CHORD_NAME} placeholder="Am7" bind:value={name} />
+				</label>
+				<p class="hint">
+					{#if detected && !caret?.chord}“{detected}” is what Detect chords hears here.{/if}
+					Leave it empty for no chord. Once a tab names a chord itself, the chords view shows its own
+					names only.
+				</p>
 			{:else}
 				<label class="field">
 					Times played, repeat ending at bar {caret?.bar}
@@ -824,6 +1070,10 @@
 			</div>
 		</form>
 	</Dialog>
+{/if}
+
+{#if lyricsShown}
+	<LyricsDialog {session} onclose={() => (lyricsShown = false)} />
 {/if}
 
 {#if trackDialog && session.track}
@@ -1047,26 +1297,51 @@
 		width: min(18rem, calc(100vw - 3rem));
 	}
 
-	.bends {
+	.variants {
 		width: auto;
 		margin-bottom: 0.25rem;
 	}
 
-	.bends th,
-	.bends td {
+	.variants th,
+	.variants td {
 		padding: 0.125rem;
 		border: 0;
 		white-space: nowrap;
 	}
 
-	.bends th {
+	.variants th {
 		padding-inline: 0.5rem 0.75rem;
 		color: var(--text-2);
 	}
 
-	.bends button {
+	.variants button {
 		min-width: 2.5rem;
 		padding-inline: 0.375rem;
+	}
+
+	.choices {
+		display: flex;
+		gap: 0.25rem;
+	}
+
+	.passes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1rem;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	.passes legend {
+		padding: 0;
+		margin-bottom: 0.375rem;
+	}
+
+	.passes label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
 	}
 
 	dl {

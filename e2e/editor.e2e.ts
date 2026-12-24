@@ -1,5 +1,5 @@
 import * as alphaTab from '@coderline/alphatab';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 // The tab editor against the production build. Each test uploads its own copy
@@ -82,6 +82,16 @@ async function playedFrom(page: Page, press: () => Promise<unknown>, attribute =
 	}, attribute);
 	await press();
 	return page.evaluate(() => (window as unknown as { began: Promise<number> }).began);
+}
+
+/** Saves the draft as revision 2, loads the page again and opens the editor. */
+async function saveAndReopen(page: Page, id: number) {
+	await editorBar(page).getByRole('button', { name: 'Save revision' }).click();
+	await page.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+	await open(page, id);
+	await enterEditor(page);
 }
 
 async function revisionOf(request: APIRequestContext, id: number) {
@@ -524,6 +534,49 @@ test('adds techniques with keys and from the menus, and undoes them', async ({ p
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
 });
 
+test('adds a grace note, a trill and strokes from the Other menu, kept in the saved revision', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const other = async (choice: string) => {
+		await editorBar(page).getByRole('button', { name: 'Other techniques' }).click();
+		const menu = page.getByRole('dialog', { name: 'Other techniques' });
+		await menu.getByRole('button', { name: choice, exact: true }).click();
+		await expect(menu).toHaveCount(0);
+	};
+	const techniques = (names: string) =>
+		expect(player(page)).toHaveAttribute('data-caret-techniques', names);
+
+	await redraw(page, () => other('Trill, 2 frets up'));
+	await techniques('trill:2');
+	// Drawn with the fret it goes to.
+	await expect(notation(page).locator('text', { hasText: /^\(2\)$/ })).toHaveCount(1);
+	await redraw(page, () => other('Pick stroke down'));
+	await redraw(page, () => other('Staccato'));
+	await techniques('stroke:down staccato trill:2');
+
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:2:1');
+	await redraw(page, () => other('Tremolo picking, 16th notes'));
+	await techniques('tremolo:16');
+
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:3:1');
+	await redraw(page, () => page.keyboard.press('g'));
+	await techniques('grace');
+	await expect(editorBar(page).getByText('Bar not full')).toBeVisible();
+
+	await saveAndReopen(page, id);
+	await techniques('stroke:down staccato trill:2');
+	await page.keyboard.press('ArrowRight');
+	await techniques('tremolo:16');
+	await page.keyboard.press('ArrowRight');
+	await techniques('grace');
+});
+
 test('inserts and deletes bars, and sets time signature, tempo and repeats', async ({
 	page,
 	request
@@ -580,6 +633,115 @@ test('inserts and deletes bars, and sets time signature, tempo and repeats', asy
 	await redraw(page, () => page.keyboard.press('Control+z'));
 	await expect(player(page)).toHaveAttribute('data-bar-count', '8');
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+});
+
+/** Applies a dialog of the Bar or Track menu, filled in by `fill`. */
+async function fromMenu(
+	page: Page,
+	menu: 'Bar' | 'Track',
+	item: string,
+	fill: (dialog: Locator) => Promise<unknown>
+) {
+	await editorBar(page).getByRole('button', { name: menu, exact: true }).click();
+	await page.getByRole('dialog', { name: menu }).getByRole('button', { name: item }).click();
+	const dialog = page.getByRole('dialog', { name: item.replace('…', '') });
+	await fill(dialog);
+	await redraw(page, () => dialog.getByRole('button', { name: 'Apply' }).click());
+}
+
+test('writes first and second endings, a triplet feel and a quintuplet, kept in the saved revision', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const barDialog = (item: string, fill: (dialog: Locator) => Promise<unknown>) =>
+		fromMenu(page, 'Bar', item, fill);
+	const drawnText = (text: RegExp) => notation(page).locator('text', { hasText: text });
+	const row = page.locator('.rhythm text');
+
+	// Five sixteenths' first note: the number stands under it.
+	await redraw(page, async () => {
+		await editorBar(page).getByRole('button', { name: 'Tuplet', exact: true }).click();
+		await page.getByRole('button', { name: '5 in the time of 4' }).click();
+	});
+	await expect(row.filter({ hasText: /^5$/ })).toHaveCount(1);
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(row.filter({ hasText: /^5$/ })).toHaveCount(0);
+
+	await barDialog('Triplet feel…', (dialog) =>
+		dialog.getByRole('combobox').selectOption({ label: 'Swung eighths (triplet feel)' })
+	);
+	await barDialog('Repeat end…', (dialog) => dialog.getByRole('combobox').selectOption('2'));
+	await barDialog('Alternate ending…', (dialog) =>
+		dialog.getByRole('checkbox', { name: '1' }).check()
+	);
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'end:2 ending:1');
+	for (let beat = 0; beat < 4; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '2:1:1');
+	await barDialog('Alternate ending…', (dialog) =>
+		dialog.getByRole('checkbox', { name: '2' }).check()
+	);
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'ending:2');
+	await expect(drawnText(/^1\. $/)).toHaveCount(1);
+	await expect(drawnText(/^2\. $/)).toHaveCount(1);
+
+	await saveAndReopen(page, id);
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'end:2 ending:1');
+	await expect(editorBar(page).getByText('Triplet feel')).toBeVisible();
+	await expect(drawnText(/^2\. $/)).toHaveCount(1);
+});
+
+test('names a section and a chord and writes lyrics, kept in the saved revision', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const drawnText = (text: string) => notation(page).getByText(text, { exact: true });
+	const words = page.locator('.lyrics text');
+
+	await fromMenu(page, 'Bar', 'Section name…', (dialog) =>
+		dialog.getByRole('textbox').fill('Theme & more')
+	);
+	await expect(drawnText('Theme & more')).toHaveCount(1);
+	await fromMenu(page, 'Bar', 'Chord name…', (dialog) => dialog.getByRole('textbox').fill('Cadd9'));
+	await expect(drawnText('Cadd9')).toHaveCount(1);
+	// The dialog starts with what is there; changed, it is another chord.
+	await fromMenu(page, 'Bar', 'Chord name…', async (dialog) => {
+		await expect(dialog.getByRole('textbox')).toHaveValue('Cadd9');
+		await dialog.getByRole('textbox').fill('C/G');
+	});
+	await expect(drawnText('Cadd9')).toHaveCount(0);
+
+	await fromMenu(page, 'Track', 'Lyrics…', async (dialog) => {
+		await dialog.getByRole('textbox', { name: 'Line 1' }).fill('Joy-ful _ sing');
+		await dialog.getByRole('button', { name: 'Add a line' }).click();
+		const second = dialog.getByRole('textbox', { name: 'Line 2' });
+		await second.fill('la '.repeat(500));
+		await expect(dialog.getByRole('status')).toContainText('no note left');
+		await second.fill('Glad-ly');
+		await expect(dialog.getByRole('status')).toHaveCount(0);
+		await dialog.getByRole('spinbutton', { name: 'Line 2 from bar' }).fill('2');
+	});
+	await expect(words).toHaveText(['Joy-', 'ful', 'sing', 'Glad-', 'ly']);
+
+	await saveAndReopen(page, id);
+	await expect(drawnText('Theme & more')).toHaveCount(1);
+	await expect(drawnText('C/G')).toHaveCount(1);
+	await expect(words).toHaveText(['Joy-', 'ful', 'sing', 'Glad-', 'ly']);
+
+	// The chords view reads them as well.
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	await page.getByRole('button', { name: 'Chords view' }).click();
+	const sheet = page.getByRole('region', { name: 'Chords view' });
+	await expect(sheet.getByRole('heading', { name: 'Theme & more' })).toBeVisible();
+	await expect(sheet.getByText('C/G', { exact: true }).first()).toBeVisible();
+	await expect(sheet.getByText('Joyful sing')).toBeVisible();
 });
 
 test('creates a new blank tab, types notes into it and saves a revision', async ({
