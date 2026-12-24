@@ -143,6 +143,50 @@ describe('readOverlay', () => {
 		expect(row.dots.startsWith('M245.3 ')).toBe(true);
 	});
 
+	/** How many notes each beam (or flag) of a bar joins, in the tab view. */
+	function beamed(tex: string, at = 0): number[] {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "Guitar" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)\n${tex}`
+		);
+		applyNotation(score, 'tab');
+		const staff = score.tracks[0].staves[0];
+		const room = roomUnder(true, false);
+		const line = lineOf(staff, at + 1, room);
+		line.staffSystems[0].bars.splice(0, at);
+		const { beams } = readOverlay(line, { scale: 1, room, lyrics: null, wordWidth }).rhythm!;
+		// The notes are 40 apart; every note has the lowest beam, and a lone one a short flag.
+		const drawn = [...beams.matchAll(/M([\d.]+) ([\d.]+)H([\d.]+)/g)].map((part) =>
+			part.slice(1).map(Number)
+		);
+		const lowest = Math.max(...drawn.map(([, y]) => y));
+		return drawn
+			.filter(([, y]) => y === lowest)
+			.map(([from, , to]) => Math.floor((to - from) / 40) + 1);
+	}
+	const notes = (count: number, more = '') => Array(count).fill(`3.3${more}`).join(' ');
+
+	it('beams the common metres by their beats', () => {
+		for (const beats of [2, 3, 4]) {
+			expect(beamed(`\\ts (${beats} 4) :8 ${notes(beats * 2)} |`)).toEqual(Array(beats).fill(2));
+			expect(beamed(`\\ts (${beats} 4) :16 ${notes(beats * 4)} |`)).toEqual(Array(beats).fill(4));
+		}
+		for (const beats of [2, 3, 4]) {
+			const metre = `\\ts (${beats * 3} 8)`;
+			expect(beamed(`${metre} :8 ${notes(beats * 3)} |`)).toEqual(Array(beats).fill(3));
+			expect(beamed(`${metre} :16 ${notes(beats * 6)} |`)).toEqual(Array(beats).fill(6));
+		}
+		expect(beamed(`:8 ${notes(12, '{tu 3}')} |`)).toEqual([3, 3, 3, 3]);
+	});
+
+	it('keeps the note after an uneven tuplet out of its beam', () => {
+		expect(beamed(`:16 ${notes(7, '{tu 7}')} ${notes(4)} :2 3.3 |`)).toEqual([7, 4]);
+		// alphaTab cuts every note to whole ticks, so each tuplet of the bar starts earlier still.
+		expect(beamed(`:16 ${notes(28, '{tu 7}')} |`)).toEqual([7, 7, 7, 7]);
+		expect(beamed(`:32 ${notes(52, '{tu 13 8}')} |`)).toEqual([13, 13, 13, 13]);
+		// One that starts between two beats and ends on one.
+		expect(beamed(`:8 3.3 :32 ${notes(7, '{tu 7}')} :16 ${notes(4)} :2 3.3 |`)).toEqual([8, 4]);
+	});
+
 	it('has no words without a staff to take them from', () => {
 		const score = load();
 		applyNotation(score, 'tab');

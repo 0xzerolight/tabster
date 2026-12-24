@@ -4,7 +4,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { LYRICS, placeLyrics, type LyricLine, type LyricWord } from './lyrics';
-import { beamGroup, RHYTHM, rhythmRow, type RhythmBar, type RhythmRow } from './rhythm';
+import { beamGroup, cutOff, RHYTHM, rhythmRow, type RhythmBar, type RhythmRow } from './rhythm';
 
 type Staff = alphaTab.model.Staff;
 type Beat = alphaTab.model.Beat;
@@ -80,12 +80,22 @@ export function readOverlay(
 					if (!tuplets.includes(beat.tupletGroup)) tuplets.push(beat.tupletGroup);
 					return tuplets.indexOf(beat.tupletGroup);
 				};
+				// What alphaTab cut off the tuplets so far, so a beat counts from where it is written.
+				let cut = 0;
+				const writtenStart = (beat: Beat) => {
+					const start = Math.round(beat.playbackStart + cut);
+					// A length read from a MusicXML file is used as it is.
+					if (beat.hasTuplet && beat.overrideDisplayDuration === undefined) {
+						cut += cutOff(beat.duration, beat.dots, beat.tupletNumerator, beat.tupletDenominator);
+					}
+					return start;
+				};
 				rhythmBars.push({
 					bottom: bar === lowest ? roomTop : bar.visualBounds.y + bar.visualBounds.h,
 					group: beamGroup(signature.timeSignatureNumerator, signature.timeSignatureDenominator),
 					beats: mainBeats(bar).map(({ beat, onNotesX }) => ({
 						x: onNotesX,
-						start: beat.playbackStart,
+						start: writtenStart(beat),
 						duration: beat.duration,
 						dots: beat.dots,
 						rest: isRest(beat),

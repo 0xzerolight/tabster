@@ -9,7 +9,7 @@
 export interface RhythmBeat {
 	/** Where its stem goes, in the notation's pixels. */
 	x: number;
-	/** Its start in the bar, in ticks. */
+	/** Its start in the bar as written, in ticks. */
 	start: number;
 	/** The note value as a divisor: 1 whole, 2 half, 4 quarter, 8 eighth… */
 	duration: number;
@@ -202,6 +202,22 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 }
 
 const QUARTER = 960;
+
+/**
+ * The part of a tick alphaTab cuts off each note of a tuplet: its lengths are
+ * whole ticks, so seven sixteenths in the time of four end a tick before the
+ * beat does.
+ */
+export function cutOff(
+	duration: number,
+	dots: number,
+	numerator: number,
+	denominator: number
+): number {
+	const plain = ((QUARTER * 4) / duration) * (2 - 0.5 ** dots);
+	const ticks = (plain * denominator) / numerator;
+	return ticks - Math.floor(ticks);
+}
 
 /** The ticks beamed together in a time signature: a dotted quarter in 6/8, 9/8, 12/8, a quarter otherwise. */
 export function beamGroup(numerator: number, denominator: number): number {

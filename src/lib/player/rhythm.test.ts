@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { beamCount, beamGroup, RHYTHM, rhythmRow, type RhythmBar, type RhythmBeat } from './rhythm';
+import {
+	beamCount,
+	beamGroup,
+	cutOff,
+	RHYTHM,
+	rhythmRow,
+	type RhythmBar,
+	type RhythmBeat
+} from './rhythm';
 
 const beat = (x: number, start: number, duration: number, more: Partial<RhythmBeat> = {}) => ({
 	x,
@@ -27,6 +35,17 @@ describe('beamCount and beamGroup', () => {
 		expect(beamGroup(3, 4)).toBe(960);
 		expect(beamGroup(3, 8)).toBe(960);
 		for (const numerator of [6, 9, 12]) expect(beamGroup(numerator, 8)).toBe(1440);
+	});
+});
+
+describe('cutOff', () => {
+	it('is what whole ticks lose of a tuplet’s note, nothing where it divides evenly', () => {
+		expect(cutOff(8, 0, 3, 2)).toBe(0);
+		expect(cutOff(16, 0, 5, 4)).toBe(0);
+		expect(cutOff(16, 1, 3, 2)).toBe(0);
+		// 960 / 7 is 137 and a seventh; dotted, 1440 / 7 is 205 and five sevenths.
+		expect(cutOff(16, 0, 7, 4)).toBeCloseTo(1 / 7);
+		expect(cutOff(16, 1, 7, 4)).toBeCloseTo(5 / 7);
 	});
 });
 
