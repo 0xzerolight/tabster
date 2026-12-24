@@ -64,14 +64,23 @@ export function caretLeft(staff: Staff, caret: Caret): Caret {
  * beat of a bar with time left in it, 'append' (Guitar Pro moves on to the
  * free space there; the editor adds a rest of the rhythm in use); from the last
  * beat of a full bar, or one with less time left than any rest takes, the first beat of
- * the next bar. It stays at the end of the score.
+ * the next bar. After the last bar, 'addBar' (Guitar Pro adds one there), but
+ * only when it has notes: the caret stays in an empty bar or one of rests.
  */
-export function caretRight(staff: Staff, caret: Caret, rhythm: Rhythm): Caret | 'append' {
-	const beats = staff.bars[caret.bar].voices[0].beats;
+export function caretRight(
+	staff: Staff,
+	caret: Caret,
+	rhythm: Rhythm
+): Caret | 'append' | 'addBar' {
+	const bar = staff.bars[caret.bar];
+	const beats = bar.voices[0].beats;
 	if (caret.beat < beats.length - 1) return { ...caret, beat: caret.beat + 1 };
-	const rest = rhythmThatFits(staff.bars[caret.bar], rhythm);
+	const rest = rhythmThatFits(bar, rhythm);
 	if (rest !== null && !beats.every((beat) => beat.isEmpty)) return 'append';
-	if (caret.bar === staff.bars.length - 1) return caret;
+	if (caret.bar === staff.bars.length - 1) {
+		const notes = bar.voices.some((voice) => voice.beats.some((beat) => beat.notes.length > 0));
+		return notes ? 'addBar' : caret;
+	}
 	return { ...caret, bar: caret.bar + 1, beat: 0 };
 }
 

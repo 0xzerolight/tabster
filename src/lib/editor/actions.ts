@@ -115,7 +115,7 @@ export const EDITOR_ACTIONS = {
 	redo: { label: 'Redo', run: (editor) => editor.redo() },
 	left: { label: 'Previous beat', run: (editor) => editor.move('left') },
 	right: {
-		label: 'Next beat (adds a rest in a bar with time left)',
+		label: 'Next beat (adds a rest in a bar with time left, and a bar at the end)',
 		run: (editor) => editor.move('right')
 	},
 	up: { label: 'String above', run: (editor) => editor.move('up') },

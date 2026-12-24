@@ -274,12 +274,15 @@ export class Editor {
 		return change;
 	}
 
-	/** Moves the caret; Right from the end of a bar with time left adds a rest there. */
+	/**
+	 * Moves the caret; Right from the end of a bar with time left adds a rest
+	 * there, and from the end of a full last bar with notes a bar in every track.
+	 */
 	move(direction: Direction): EditorChange | null {
 		this.#forgetDigit();
 		const staff = this.staff;
 		if (!staff) return null;
-		let next: Caret | 'append';
+		let next: Caret | 'append' | 'addBar';
 		switch (direction) {
 			case 'left':
 				next = caretLeft(staff, this.caret);
@@ -295,6 +298,7 @@ export class Editor {
 				break;
 		}
 		if (next === 'append') return this.#run('appendBeat', undefined, false);
+		if (next === 'addBar') return this.insertBar('after');
 		if (sameCaret(next, this.caret)) return null;
 		this.caret = next;
 		return { caret: next, firstBar: null };

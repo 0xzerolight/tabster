@@ -370,12 +370,33 @@ describe('caret movement', () => {
 		expect(editor.move('down')).toBeNull();
 	});
 
-	it('stays at the ends of the score', () => {
+	it('stays at the start of the score', () => {
 		const editor = at(twoBars(), 0, 0);
 		expect(editor.move('left')).toBeNull();
-		at(editor, 1, 3);
+		expect(editor.caret).toMatchObject({ bar: 0, beat: 0 });
+	});
+
+	it('adds a bar in every track: right from the end of a full last bar with notes', () => {
+		const tex = `${guitarTex('\\ts 3 4 :4 0.1 1.1 | 0.1 1.1 3.1')}
+\\track "Second" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) :4 0.6 r r | 0.6 r r`;
+		const editor = at(editorFor(tex), 1, 1, 2);
+		expect(editor.move('right')).toMatchObject({ firstBar: null });
+		expect(editor.move('right')).toMatchObject({ caret: { bar: 2, beat: 0, string: 5 } });
+		expect(describeScore(editor.score)).toMatch(/\| 4:0\.1, 4:1\.1, 4:3\.1 \| 1:e$/);
+		expect(describeScore(editor.score, 1)).toMatch(/\| 1:e$/);
+		expect(editor.score.masterBars[2].timeSignatureNumerator).toBe(3);
+		// Not another one after the empty bar, nor after one of rests.
 		expect(editor.move('right')).toBeNull();
-		expect(editor.caret).toMatchObject({ bar: 1, beat: 3 });
+		editor.run('rest');
+		for (let press = 0; press < 3; press++) editor.move('right');
+		expect(editor.score.masterBars).toHaveLength(3);
+		expect(editor.move('right')).toBeNull();
+		while (editor.score.masterBars.length > 2) expect(editor.undo()).not.toBeNull();
+		expect(editor.history.canUndo).toBe(false);
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 2 });
+		editor.redo();
+		expect(editor.score.masterBars).toHaveLength(3);
+		expect(editor.caret).toMatchObject({ bar: 2, beat: 0 });
 	});
 
 	it('fills a bar with time left: right from its last beat adds a rest', () => {
