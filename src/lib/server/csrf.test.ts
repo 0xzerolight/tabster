@@ -18,6 +18,23 @@ describe('isCrossSiteRequest', () => {
 		);
 	});
 
+	it('lets a submission through whose origin is the Host header, whatever the URL says', () => {
+		// adapter-node builds the URL from ORIGIN; the page was opened by the LAN address.
+		const built = new URL('https://tabs.example.com/api/tabs');
+		const headers = { host: '192.168.1.20:3000', origin: 'http://192.168.1.20:3000' };
+		expect(isCrossSiteRequest(new Request(built, { method: 'DELETE', headers }), built)).toBe(
+			false
+		);
+		const shouted = { host: 'Tabster.LAN:3000', origin: 'http://tabster.lan:3000' };
+		expect(
+			isCrossSiteRequest(new Request(built, { method: 'DELETE', headers: shouted }), built)
+		).toBe(false);
+		const evil = { host: '192.168.1.20:3000', origin: 'https://evil.example' };
+		expect(isCrossSiteRequest(new Request(built, { method: 'DELETE', headers: evil }), built)).toBe(
+			true
+		);
+	});
+
 	it('refuses submissions from another host, a null origin or another port', () => {
 		const form = { 'content-type': 'multipart/form-data; boundary=x' };
 		for (const origin of ['https://evil.example', 'null', 'http://192.168.1.20:4000']) {

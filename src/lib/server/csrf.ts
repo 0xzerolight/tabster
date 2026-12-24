@@ -49,6 +49,11 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * a type that needs no preflight (or none), and an Origin from another host.
  * Requests without an Origin come from scripts, not from a browser on another
  * site (browsers send it with every cross-site submission), so they pass.
+ *
+ * The page's own host is the Host header, which the hook has vetted with
+ * `isAllowedHost`, or the URL's: with ORIGIN set, adapter-node builds the URL
+ * from it for every request, also for a page opened by the LAN address, and a
+ * proxy may rewrite Host.
  */
 export function isCrossSiteRequest(request: Request, url: URL): boolean {
 	if (!MUTATING.has(request.method)) return false;
@@ -58,7 +63,8 @@ export function isCrossSiteRequest(request: Request, url: URL): boolean {
 	const origin = request.headers.get('origin');
 	if (origin === null) return false;
 	try {
-		return new URL(origin).host !== url.host;
+		const host = new URL(origin).host;
+		return host !== url.host && host !== request.headers.get('host')?.toLowerCase();
 	} catch {
 		// "null" (sandboxed frames, file: pages) or garbage.
 		return true;

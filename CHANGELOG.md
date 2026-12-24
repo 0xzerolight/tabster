@@ -44,6 +44,7 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 
 ### Fixed
 
+- **With `ORIGIN` set, uploads, deletes and marks were refused from the LAN address.** A page opened by the server's IP address or `localhost` got 403 for them, because Tabster compared the page's address with `ORIGIN` alone; it now also accepts the address the page was opened by.
 - **Sync points drifted after bars were inserted or deleted.** When a draft is saved as a revision, or a revision is restored or deleted, each sync point of the tab's audio follows its bar into the new current revision; a point on a deleted bar goes.
 - **The rhythm row missed triplets without a beam and the dots of dotted rests.** Triplets of quarter and half notes get their 3, a triplet with a rest in it one 3 instead of two, and a dotted rest its dot.
 - **A failed save of the player's settings was silent, and the change was lost.** The player says so with a Try again button, and sends the change again with the next one and when the connection is back.
