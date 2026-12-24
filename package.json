@@ -3,6 +3,7 @@
 	"version": "1.0.0",
 	"description": "Self-hosted guitar tab library, player and editor",
 	"license": "AGPL-3.0-or-later",
+	"repository": "https://github.com/0xzerolight/tabster",
 	"private": true,
 	"type": "module",
 	"engines": {

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { tick } from '#lib/bulk.js';
+	import BulkBar from '#lib/components/BulkBar.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
 	import { defaultDirection, NO_FILTERS, searchString, type ListQuery } from '#lib/query.js';
@@ -15,11 +17,34 @@
 		ondelete: (item: LibraryItem) => void;
 		/** "Add to playlist" on a row. */
 		onplaylist: (item: LibraryItem) => void;
-		/** After a favourite or learned mark was saved. */
+		/** After a favourite or learned mark was saved, or the selected tabs were changed. */
 		onmarked: () => unknown;
 	}
 
 	let { items, query, onedit, ondelete, onplaylist, onmarked }: Props = $props();
+
+	/** The listing shown: another search, filter, order or page starts with nothing selected. */
+	let address = $derived(searchString(query));
+	let selected = $derived.by<number[]>(() => {
+		void address;
+		return [];
+	});
+	/** The selected tabs, in the table's order; one that left the listing is no longer one of them. */
+	let chosen = $derived(items.filter((item) => selected.includes(item.id)));
+	/** The row ticked last, where a range (Shift+click) starts. */
+	let last: number | null = null;
+
+	function select(event: MouseEvent & { currentTarget: HTMLInputElement }, id: number) {
+		const shown = items.map((item) => item.id);
+		const from = event.shiftKey ? last : null;
+		selected = tick(selected, shown, id, event.currentTarget.checked, from);
+		last = id;
+	}
+
+	function selectAll(on: boolean) {
+		selected = on ? items.map((item) => item.id) : [];
+		last = null;
+	}
 
 	const columns: { sort: LibrarySort; label: string; wide: boolean }[] = [
 		{ sort: 'title', label: 'Title', wide: false },
@@ -84,22 +109,40 @@
 	</a>
 {/snippet}
 
-<label class="sort">
-	Sort
-	<select
-		value={`${query.sort}:${query.dir}`}
-		onchange={(event) => sortBy(event.currentTarget.value)}
-	>
-		{#each SORTS as option (option.value)}
-			<option value={option.value}>{option.label}</option>
-		{/each}
-	</select>
-</label>
+{#snippet all()}
+	<label class="pick">
+		<input
+			type="checkbox"
+			aria-label="Select all shown"
+			title="Select all shown"
+			autocomplete="off"
+			checked={chosen.length === items.length}
+			indeterminate={chosen.length > 0 && chosen.length < items.length}
+			onchange={(event) => selectAll(event.currentTarget.checked)}
+		/>
+	</label>
+{/snippet}
+
+<div class="sort">
+	{@render all()}
+	<label>
+		Sort
+		<select
+			value={`${query.sort}:${query.dir}`}
+			onchange={(event) => sortBy(event.currentTarget.value)}
+		>
+			{#each SORTS as option (option.value)}
+				<option value={option.value}>{option.label}</option>
+			{/each}
+		</select>
+	</label>
+</div>
 
 <div class="scroller">
 	<table class="rows">
 		<thead>
 			<tr>
+				<th class="select">{@render all()}</th>
 				<th class="star"><span class="visually-hidden">Favourite</span></th>
 				{#each columns as column (column.sort)}
 					{@render header(column.sort, column.label, column.wide)}
@@ -113,7 +156,22 @@
 		</thead>
 		<tbody>
 			{#each items as item (item.id)}
-				<tr>
+				<tr class:selected={selected.includes(item.id)}>
+					<td class="select">
+						<label class="pick">
+							<!-- Shift+click takes a range of rows, not the text between them. -->
+							<input
+								type="checkbox"
+								aria-label="Select {item.title}"
+								autocomplete="off"
+								checked={selected.includes(item.id)}
+								onmousedown={(event) => {
+									if (event.shiftKey) event.preventDefault();
+								}}
+								onclick={(event) => select(event, item.id)}
+							/>
+						</label>
+					</td>
 					<td class="star">
 						<MarkToggle
 							tabId={item.id}
@@ -132,7 +190,7 @@
 					<td class="wide">
 						{#if item.artist}{@render artistLink(item.artist, 'artist')}{/if}
 					</td>
-					<td class="wide">{item.tuning ?? '–'}</td>
+					<td class="wide tuning">{item.tuning ?? '–'}</td>
 					<td class="wide">{item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : '–'}</td>
 					<td class="wide added">
 						<LocalTime value={item.createdAt} />
@@ -188,6 +246,8 @@
 	</table>
 </div>
 
+<BulkBar items={chosen} {address} onclear={() => selectAll(false)} onchanged={onmarked} />
+
 <style>
 	.scroller {
 		overflow-x: auto;
@@ -205,6 +265,40 @@
 	th[aria-sort]:not([aria-sort='none']) a {
 		color: var(--text);
 		text-decoration: none;
+	}
+
+	.select {
+		width: 2.25rem;
+		padding: 0 0 0 0.5rem;
+	}
+
+	/* The checkbox and the room around it. */
+	.pick {
+		position: relative;
+		display: grid;
+		place-items: center;
+		width: 1.75rem;
+		height: var(--control);
+		cursor: pointer;
+	}
+
+	.pick input {
+		position: relative;
+		z-index: 1;
+		width: 1rem;
+		height: 1rem;
+		margin: 0;
+		cursor: inherit;
+	}
+
+	:is(.selected, .selected:hover) {
+		background: var(--accent-soft);
+	}
+
+	/* A row reached with Tab stays clear of the selection bar at the window's edge. */
+	tbody :is(a, input),
+	tbody :global(button) {
+		scroll-margin-bottom: 4rem;
 	}
 
 	.star {
@@ -238,8 +332,12 @@
 		text-decoration: none;
 	}
 
+	.tuning,
 	.added {
 		white-space: nowrap;
+	}
+
+	.added {
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -276,6 +374,35 @@
 		font-size: var(--size-s);
 	}
 
+	.sort > .pick {
+		display: none;
+	}
+
+	.sort label:not(.pick) {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+
+	/* A finger's room over and under the row's buttons, which look no larger. */
+	@media (pointer: coarse) {
+		.pick::after,
+		.star :global(button::after),
+		.actions :global(button::after) {
+			content: '';
+			position: absolute;
+			/* From inside the button's border, across half the gap to the next one. */
+			inset: calc(-0.25rem - 1px) -2px;
+		}
+
+		.star :global(button),
+		.actions :global(button) {
+			position: relative;
+		}
+	}
+
 	@media (max-width: 900px) {
 		.sort {
 			display: flex;
@@ -293,8 +420,21 @@
 
 	/* A phone: a list, each tab's title and artist between its star and its buttons. */
 	@media (max-width: 640px) {
+		.scroller {
+			container-type: inline-size;
+		}
+
+		.sort {
+			padding-left: 0.25rem;
+		}
+
+		.sort > .pick {
+			display: grid;
+		}
+
 		.sort select {
 			flex: 1;
+			min-width: 0;
 		}
 
 		thead {
@@ -318,8 +458,14 @@
 			border: 0;
 		}
 
+		.select {
+			width: auto;
+			padding: 0;
+		}
+
 		.star {
 			width: auto;
+			padding: 0;
 		}
 
 		.title {
@@ -332,6 +478,19 @@
 		.actions {
 			width: auto;
 			padding: 0;
+		}
+	}
+
+	/* Less than about 8rem beside the buttons for the title (large text, a very
+	   narrow phone): the buttons go under it. */
+	@container (max-width: 22rem) {
+		tr {
+			flex-wrap: wrap;
+			row-gap: 0.25rem;
+		}
+
+		.actions {
+			flex-basis: 100%;
 		}
 	}
 </style>

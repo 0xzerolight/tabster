@@ -3,6 +3,7 @@ import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { alphaTab } from '@coderline/alphatab-vite';
+import about from './package.json' with { type: 'json' };
 
 /**
  * Puts Tabster's effects (src/lib/player/effects/hook.ts) into the worker
@@ -43,6 +44,11 @@ function synthEffects(): Plugin {
 }
 
 export default defineConfig({
+	// What the About dialog says (src/app.d.ts).
+	define: {
+		__TABSTER_VERSION__: JSON.stringify(about.version),
+		__TABSTER_SOURCE__: JSON.stringify(about.repository)
+	},
 	plugins: [
 		sveltekit({
 			compilerOptions: {

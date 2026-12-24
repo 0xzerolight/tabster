@@ -6,6 +6,7 @@
 	import { page } from '$app/state';
 	import { setAppearance } from '#lib/appearance.svelte.js';
 	import favicon from '#lib/assets/favicon.svg';
+	import AboutDialog from '#lib/components/AboutDialog.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
@@ -32,6 +33,7 @@
 			?.setAttribute('content', getComputedStyle(root).getPropertyValue('--surface').trim());
 	});
 	let appearanceOpen = $state(false);
+	let aboutOpen = $state(false);
 
 	// A page reached within the app fetched only its data: the service worker
 	// stores the page itself too, so it opens offline after a reload.
@@ -121,6 +123,21 @@
 						<Icon name={appearance.shade === 'dark' ? 'moon' : 'sun'} />
 					{/snippet}
 					<AppearanceControls />
+					<hr class="menu-rule" />
+					<ul class="menu">
+						<li>
+							<button
+								type="button"
+								onclick={() => {
+									appearanceOpen = false;
+									aboutOpen = true;
+								}}
+							>
+								<Icon name="info" />
+								About Tabster…
+							</button>
+						</li>
+					</ul>
 				</Popover>
 			</div>
 		</header>
@@ -136,6 +153,10 @@
 		{@render children()}
 	</main>
 </div>
+
+{#if aboutOpen}
+	<AboutDialog onclose={() => (aboutOpen = false)} />
+{/if}
 
 <style>
 	/* Exactly the window's height: a page can fill it (the player) or scroll inside it (`.page`).

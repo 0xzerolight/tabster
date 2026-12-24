@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,27 @@ async function searchFor(page: Page, text: string) {
 	await expect(page).toHaveURL(
 		new RegExp(`[?&]q=${encodeURIComponent(text).replace(/%20/g, '\\+')}`)
 	);
+}
+
+/** Tabs named "First …", "Second …" with the token, made through the API; their ids in that order. */
+async function seed(request: APIRequestContext, token: string, names: string[]) {
+	const ids: number[] = [];
+	for (const name of names) {
+		const response = await request.post('/api/tabs', {
+			multipart: {
+				file: {
+					name: 'tab.alphatex',
+					mimeType: 'text/plain',
+					buffer: Buffer.from(
+						fixture('ode-to-joy').replace(/\\title "[^"]*"/, `\\title "${name} ${token}"`)
+					)
+				}
+			}
+		});
+		expect(response.status()).toBe(201);
+		ids.push(((await response.json()) as { id: number }).id);
+	}
+	return ids;
 }
 
 test('uploads files through the page, lists them and searches them', async ({ page }) => {
@@ -87,6 +108,34 @@ test('Escape closes the Add tabs and Appearance menus, back on their buttons', a
 			await expect(button).toBeFocused();
 		}
 	}
+});
+
+test('About Tabster, in the Appearance menu, names the version, the source and the credits', async ({
+	page,
+	request
+}) => {
+	const { version } = JSON.parse(
+		readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+	) as { version: string };
+	await page.goto('/my');
+	const about = page.getByRole('dialog', { name: 'About Tabster' });
+	await expect(async () => {
+		await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+		await page.getByRole('button', { name: 'About Tabster' }).click({ timeout: 1000 });
+	}).toPass();
+	await expect(about).toContainText(`Version ${version}.`);
+	await expect(about.getByRole('link', { name: 'Source code' })).toHaveAttribute(
+		'href',
+		'https://github.com/0xzerolight/tabster'
+	);
+	for (const name of ['alphaTab', 'LAME', 'Inter', 'Bravura']) {
+		await expect(about.getByRole('link', { name })).toBeVisible();
+	}
+	const credits = await about.getByRole('link', { name: 'The sounds' }).getAttribute('href');
+	const sounds = await request.get(new URL(credits!, page.url()).href);
+	expect(await sounds.text()).toContain("Tabster's sounds");
+	await page.keyboard.press('Escape');
+	await expect(about).toHaveCount(0);
 });
 
 test('sorts the table by title', async ({ page }) => {
@@ -203,6 +252,206 @@ test('edits a title', async ({ page }) => {
 
 	await page.reload();
 	await expect(rows(page)).toContainText('Lady Greensleeves');
+});
+
+test('selects rows, a range with Shift, all of them; another search clears it', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['A', 'B', 'C', 'D']);
+	await page.goto(`/?q=${token}&sort=title`);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	const box = (name: string) => page.getByRole('checkbox', { name: `Select ${name} ${token}` });
+	const all = page.getByRole('checkbox', { name: 'Select all shown' });
+
+	await expect(async () => {
+		await box('A').check();
+		await expect(bar).toContainText('1 selected', { timeout: 1000 });
+	}).toPass();
+	await box('C').click({ modifiers: ['Shift'] });
+	await expect(bar).toContainText('3 selected');
+	await expect(box('B')).toBeChecked();
+	await expect(box('D')).not.toBeChecked();
+	expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
+	expect(await all.evaluate((input: HTMLInputElement) => input.indeterminate)).toBe(true);
+
+	await box('B').press('Space');
+	await expect(bar).toContainText('2 selected');
+	await all.click();
+	await expect(bar).toContainText('4 selected');
+	await bar.getByRole('button', { name: 'Clear the selection' }).click();
+	await expect(bar).toHaveCount(0);
+	await expect(all).not.toBeChecked();
+
+	await all.click();
+	await expect(bar).toContainText('4 selected');
+	await searchFor(page, `${token} A`);
+	await expect(rows(page)).toHaveCount(1);
+	await expect(bar).toHaveCount(0);
+	await expect(box('A')).not.toBeChecked();
+});
+
+test('sets the artist and the difficulty of several tabs, naming the ones that failed', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const [first, second, third] = await seed(request, token, ['First', 'Second', 'Third']);
+	await request.patch(`/api/tabs/${first}`, { data: { artist: 'Betthoven', album: 'Ninth' } });
+	await page.goto(`/?q=${token}&sort=title`);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	await expect(async () => {
+		await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+		await expect(bar).toContainText('3 selected', { timeout: 1000 });
+	}).toPass();
+
+	// Only the field that was changed is sent.
+	await bar.getByRole('button', { name: 'Set artist/album' }).click();
+	const details = page.getByRole('dialog', { name: 'Set artist and album' });
+	await expect(details.getByRole('button', { name: 'Save' })).toBeDisabled();
+	await expect(details.getByLabel('Artist')).toHaveAttribute('placeholder', 'Several artists');
+	await details.getByLabel('Artist').fill(`Beethoven ${token}`);
+	await details.getByRole('button', { name: 'Save' }).click();
+	await expect(details).toHaveCount(0);
+	await expect(bar).toContainText('3 tabs changed.');
+	for (const row of await rows(page).all()) await expect(row).toContainText(`Beethoven ${token}`);
+	expect(await (await request.get(`/api/tabs/${first}`)).json()).toMatchObject({ album: 'Ninth' });
+
+	// One of them is gone meanwhile: the others are changed, it is named.
+	expect((await request.delete(`/api/tabs/${second}`)).status()).toBe(204);
+	await expect(bar).toContainText('3 selected');
+	await bar.getByRole('button', { name: 'Set difficulty' }).click();
+	const difficulty = page.getByRole('dialog', { name: 'Set difficulty' });
+	await difficulty.getByLabel('Difficulty').selectOption('advanced');
+	await difficulty.getByRole('button', { name: 'Save' }).click();
+	await expect(bar).toContainText('2 tabs changed, 1 failed:');
+	await expect(bar.getByRole('listitem')).toHaveText([`“Second ${token}”: No tab with this id.`]);
+	await expect(bar).toContainText('2 selected');
+	await expect(rows(page).filter({ hasText: 'Advanced' })).toHaveCount(2);
+	expect(await (await request.get(`/api/tabs/${third}`)).json()).toMatchObject({
+		difficulty: 'advanced'
+	});
+});
+
+test('adds several tabs to a playlist and deletes several after asking', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ids = await seed(request, token, ['First', 'Second', 'Third']);
+	await request.post('/api/playlists', { data: { name: `Other ${token}` } });
+	await page.goto(`/?q=${token}&sort=title`);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	for (const name of ['First', 'Third']) {
+		const box = page.getByRole('checkbox', { name: `Select ${name} ${token}` });
+		await expect(async () => {
+			await box.check();
+			await expect(bar).toContainText(name === 'First' ? '1 selected' : '2 selected', {
+				timeout: 1000
+			});
+		}).toPass();
+	}
+
+	const add = page.getByRole('dialog', { name: 'Add to playlist' });
+	await bar.getByRole('button', { name: 'Add to playlist' }).click();
+	await add.getByRole('combobox').selectOption('new');
+	await add.getByRole('textbox').fill(`Set ${token}`);
+	await add.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(bar).toContainText(`2 tabs added to “Set ${token}”.`);
+	const playlists = (await (await request.get('/api/playlists')).json()) as {
+		id: number;
+		name: string;
+	}[];
+	const { id } = playlists.find(({ name }) => name === `Set ${token}`)!;
+	const held = (await (await request.get(`/api/playlists/${id}`)).json()) as {
+		items: { id: number }[];
+	};
+	expect(held.items.map((item) => item.id)).toEqual([ids[0], ids[2]]);
+
+	// The bar counts while the requests go out one after another.
+	await page.route(/\/api\/tabs\/\d+$/, async (route) => {
+		await expect(bar).toContainText('Deleting: ');
+		await expect(bar.getByRole('button', { name: 'Delete' })).toBeDisabled();
+		await route.continue();
+	});
+	await bar.getByRole('button', { name: 'Delete' }).click();
+	const ask = page.getByRole('dialog', { name: 'Delete tabs?' });
+	await expect(ask).toContainText('2 tabs and all their revisions');
+	await ask.getByRole('button', { name: 'Cancel' }).click();
+	await expect(rows(page)).toHaveCount(3);
+	await bar.getByRole('button', { name: 'Delete' }).click();
+	await ask.getByRole('button', { name: 'Delete 2 tabs' }).click();
+	await expect(bar).toContainText('2 tabs deleted.');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(`Second ${token}`);
+	await expect(bar).not.toContainText('selected');
+	await bar.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(bar).toHaveCount(0);
+});
+
+test('a tuning stays on one line beside a long title', async ({ page, request }) => {
+	const token = unique();
+	await seed(request, token, ['A very long title '.repeat(12)]);
+	await page.goto(`/?q=${token}`);
+	const tuning = rows(page).getByText('E Standard', { exact: true });
+	const lines = await tuning.evaluate((cell) => {
+		const range = document.createRange();
+		range.selectNodeContents(cell);
+		return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
+	});
+	expect(lines).toBe(1);
+});
+
+test.describe('a library row on a phone', () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	test('its buttons go under the title when the text is large', async ({ page, request }) => {
+		const token = unique();
+		await seed(request, token, ['Riff']);
+		await page.goto(`/?q=${token}`);
+		const box = async (name: string) => {
+			const found = await rows(page).getByRole('button', { name }).boundingBox();
+			return found!;
+		};
+		const title = async () => (await rows(page).locator('td.title').boundingBox())!;
+		expect((await box('Delete')).y).toBeLessThan((await title()).y + (await title()).height);
+
+		// The phone's text size setting, which app.html lets scale the root's.
+		for (const [scale, rem] of [
+			['160%', 25.6],
+			['200%', 32]
+		] as const) {
+			await page.addStyleTag({ content: `html { font-size: ${scale} !important; }` });
+			await expect
+				.poll(async () => (await box('Delete')).y - (await title()).y - (await title()).height)
+				.toBeGreaterThanOrEqual(0);
+			expect((await title()).width).toBeGreaterThan(7 * rem);
+			expect((await box('Favourite')).y).toBeLessThan((await title()).y + (await title()).height);
+			expect(
+				await page.evaluate(
+					() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+				)
+			).toBe(0);
+		}
+	});
+
+	test('its buttons take a finger just over and under them', async ({ page, request }) => {
+		const token = unique();
+		await seed(request, token, ['Riff']);
+		await page.goto(`/?q=${token}`);
+		const buttons = rows(page).getByRole('button');
+		await expect(buttons).toHaveCount(5);
+		for (const button of await buttons.all()) {
+			// A hit test: a tap through Playwright would be moved to the nearest button.
+			const found = await button.evaluate((element) => {
+				const { x, y, width, height, bottom } = element.getBoundingClientRect();
+				const hit = (at: number) => element.contains(document.elementFromPoint(x + width / 2, at));
+				return { height, over: hit(y - 3), under: hit(bottom + 3) };
+			});
+			expect(found).toEqual({ height: 36, over: true, under: true });
+		}
+	});
 });
 
 test('deletes a tab after confirming, keeping its file in the archive', async ({ page }) => {
