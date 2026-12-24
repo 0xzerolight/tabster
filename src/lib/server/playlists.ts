@@ -68,7 +68,7 @@ export function listPlaylists(library: Library, tabId?: number): Playlist[] {
 			? ''
 			: `, EXISTS (SELECT 1 FROM playlist_tabs e WHERE e.playlist_id = p.id AND e.tab_id = @tabId) AS has_tab`;
 	const rows = library.db
-		.prepare(`${selectPlaylists(hasTab)} ORDER BY p.name COLLATE NOCASE, p.id`)
+		.prepare(`${selectPlaylists(hasTab)} ORDER BY plain_text(p.name), p.id`)
 		.all(tabId === undefined ? {} : { tabId }) as PlaylistRow[];
 	return rows.map(toPlaylist);
 }
