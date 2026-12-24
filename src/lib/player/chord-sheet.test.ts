@@ -26,12 +26,47 @@ const lines = (sheet: ReturnType<typeof chordSheet>, capo = 0) =>
 describe('chordSheet', () => {
 	it('lays out the detected chords with sections and lyrics', () => {
 		const sheet = chordSheet(load('saints'));
-		expect(sheet.detected).toBe(true);
-		expect(sheet.empty).toBe(false);
+		expect(sheet).toMatchObject({ named: false, detected: true, empty: false });
 		expect(lines(sheet)).toEqual([
 			'Verse: G Oh when the | saints',
 			'Break: C | D7',
 			'Verse: G go march ing | Bm in | Em Oh when D7 the saints | G go'
+		]);
+	});
+
+	/** The saints fixture with chord names written on the first beat of some bars (from 1). */
+	const named = (names: Record<number, string>) => {
+		const score = load('saints');
+		const [staff] = score.tracks[0].staves;
+		for (const [bar, name] of Object.entries(names)) {
+			const chord = new alphaTab.model.Chord();
+			chord.name = name;
+			staff.addChord(name, chord);
+			staff.bars[Number(bar) - 1].voices[0].beats[0].chordId = name;
+		}
+		return score;
+	};
+
+	it('fills up the chords a file names with the detected ones', () => {
+		const score = named({ 1: 'G' });
+		const sheet = chordSheet(score);
+		expect(sheet).toMatchObject({ named: true, detected: true, empty: false });
+		expect(lines(sheet)).toEqual(lines(chordSheet(load('saints'))));
+		expect(sheetDiagrams(sheet, 0, chordShapes(score)).map(({ name }) => name)).toEqual([
+			'G',
+			'C',
+			'D7',
+			'Bm',
+			'Em'
+		]);
+	});
+
+	it('keeps a name of the file where it stands, and for the section that starts under it', () => {
+		// Written on the bar before the section "Break", and in the middle of the last one.
+		expect(lines(chordSheet(named({ 2: 'Cadd9', 6: 'Bm7' })))).toEqual([
+			'Verse: G Oh when the | Cadd9 saints',
+			'Break: Cadd9 | D7',
+			'Verse: G go march ing | Bm7 in | Em Oh when D7 the saints | G go'
 		]);
 	});
 
@@ -111,7 +146,7 @@ ${bars}`)
 
 	it('uses the chord names in the file when it has any, four bars a line', () => {
 		const sheet = chordSheet(load('amazing-grace'));
-		expect(sheet.detected).toBe(false);
+		expect(sheet).toMatchObject({ named: true, detected: false });
 		expect(lines(sheet)).toEqual([
 			'A | G ma zing | grace how | C sweet the',
 			'D7 sound that | G saved | '

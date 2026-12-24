@@ -1080,8 +1080,7 @@
 				</label>
 				<p class="hint">
 					{#if detected && !caret?.chord}“{detected}” is what Detect chords hears here.{/if}
-					Leave it empty for no chord. Once a tab names a chord itself, the chords view shows its own
-					names only.
+					Leave it empty for no chord.
 				</p>
 			{:else}
 				<label class="field">

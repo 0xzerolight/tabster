@@ -118,8 +118,11 @@ describe('chord names', () => {
 		const own = trackChords(editor.score.tracks[0]);
 		expect(suggestedChords(detected, own).map(({ name }) => name)).toEqual(['Am']);
 		const sheet = chordSheet(editor.score);
-		expect(sheet.detected).toBe(false);
-		expect(sheet.lines[0].bars[0].pieces[0].chord?.name).toBe('E(open)');
+		expect(sheet).toMatchObject({ named: true, detected: true });
+		expect(sheet.lines[0].bars.map(({ pieces }) => pieces[0].chord?.name)).toEqual([
+			'E(open)',
+			'Am'
+		]);
 	});
 
 	it('go along when bars are pasted into another track', () => {

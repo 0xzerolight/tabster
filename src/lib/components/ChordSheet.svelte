@@ -75,8 +75,14 @@
 		<button type="button" class="back-to-tab" onclick={onclose}>Back to the tab</button>
 		{#if capo > 0}<p class="note">Chord shapes with a capo on fret {capo}</p>{/if}
 	</header>
-	{#if sheet?.detected && !sheet.empty}
-		<p class="muted note">Detected from the notes: the file names no chords.</p>
+	{#if sheet?.detected}
+		<p class="muted note">
+			{#if sheet.named}
+				The file names some of the chords; the others are detected from the notes.
+			{:else}
+				Detected from the notes: the file names no chords.
+			{/if}
+		</p>
 	{/if}
 	{#if sheet?.empty}
 		<p class="muted">No chords: no two notes sound together anywhere in this song.</p>

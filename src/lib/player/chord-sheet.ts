@@ -1,12 +1,19 @@
 // The chords view: a song's chords in order, bars grouped into lines, with
 // the section names and lyrics the file has. The chords are the file's own
-// names when it has any, detected from the notes otherwise (chords.ts). The
-// bars come once each, as in the tab, with its repeats, endings and jumps
+// names, and those detected from the notes where it writes none (chords.ts).
+// The bars come once each, as in the tab, with its repeats, endings and jumps
 // marked on them.
 
 import * as alphaTab from '@coderline/alphatab';
 import type { ChordShape } from './chord-shapes';
-import { chordChanges, chordKeys, detectChords, storedChords, transposeChord } from './chords';
+import {
+	chordChanges,
+	chordKeys,
+	detectChords,
+	mergeChords,
+	storedChords,
+	transposeChord
+} from './chords';
 import { lyricLines, lyricStaff, sungIn, type Syllable } from './lyrics';
 
 /** Bars on a line of the sheet (a section always starts a new line). */
@@ -57,7 +64,9 @@ export interface SheetLine {
 
 export interface ChordSheet {
 	lines: SheetLine[];
-	/** Whether the chords were detected (the file names none). */
+	/** Whether the file names chords itself. */
+	named: boolean;
+	/** Whether any of the chords shown was detected. */
 	detected: boolean;
 	/** Whether the song has any chord at all. */
 	empty: boolean;
@@ -161,25 +170,24 @@ function barPieces(
 
 export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	const stored = storedChords(score);
-	const sounding = stored.length ? stored : detectChords(score);
-	const changes = new Set(chordChanges(sounding));
+	const sounding = mergeChords(detectChords(score), stored);
+	const changes = chordChanges(sounding);
 	const keys = chordKeys(score, sounding);
 	const lyrics = barLyrics(score);
 
 	/** The chords to name in a bar, and when they start. */
 	const barChords = (bar: number, startsSection: boolean) => {
-		const own = sounding.filter((mark) => mark.bar === bar);
-		const named = own
-			.filter((mark) => changes.has(mark))
+		const named = changes
+			.filter((mark) => mark.bar === bar)
 			.map(({ start, name }) => ({ start, chord: { name, key: keys[bar] } }));
 		if (!startsSection || named[0]?.start === 0) return named;
 		// A section starts with the chord that still sounds, for a reader who starts
 		// there. A file writes a chord's name where it begins; detection names every
 		// bar the chord sounds in.
-		const going =
-			own.find((mark) => mark.start === 0) ??
-			(stored.length ? stored.findLast((mark) => mark.bar < bar) : undefined);
-		if (going) named.unshift({ start: 0, chord: { name: going.name, key: keys[bar] } });
+		const going = changes.findLast((mark) => mark.bar < bar);
+		const sounds = sounding.some((mark) => mark.bar === bar && mark.start === 0);
+		if (going && (sounds || !going.detected))
+			named.unshift({ start: 0, chord: { name: going.name, key: keys[bar] } });
 		return named;
 	};
 
@@ -208,7 +216,12 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 			}))
 		};
 	});
-	return { lines, detected: stored.length === 0, empty: sounding.length === 0 };
+	return {
+		lines,
+		named: stored.length > 0,
+		detected: changes.some((mark) => mark.detected),
+		empty: sounding.length === 0
+	};
 }
 
 /** The name of the shape a chord is played as above a capo on a fret (0: none). */

@@ -924,6 +924,9 @@ test('names a section and a chord and writes lyrics, kept in the saved revision'
 	const sheet = page.getByRole('region', { name: 'Chords view' });
 	await expect(sheet.getByRole('heading', { name: 'Theme & more' })).toBeVisible();
 	await expect(sheet.getByText('C/G', { exact: true }).first()).toBeVisible();
+	// The bars without a name of their own keep the detected ones.
+	await expect(sheet).toContainText('the others are detected from the notes');
+	expect(await sheet.locator('.chord').count()).toBeGreaterThan(1);
 	await expect(sheet.getByText('Joyful sing')).toBeVisible();
 });
 
