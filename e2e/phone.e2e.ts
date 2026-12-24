@@ -232,6 +232,22 @@ for (const { name, viewport } of sizes) {
 			await expect(page.locator('.selection > div')).toHaveCount(0);
 		});
 
+		test('the audio dialog fits with audio attached', async ({ page, request }) => {
+			const tab = await upload(request, 'saints');
+			const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+				data: { youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', label: 'Demo' }
+			});
+			expect(attached.status()).toBe(201);
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			await page.getByRole('button', { name: /^Audio source: / }).tap();
+			await page.getByRole('button', { name: 'Attach or manage audio…' }).tap();
+			const dialog = page.getByRole('dialog', { name: 'Audio', exact: true });
+			await expect(dialog.getByRole('button', { name: 'Remove Demo' })).toBeVisible();
+			expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+		});
+
 		test('the editor: its tools scroll sideways, a fret pad stands in for the keys', async ({
 			page,
 			request
