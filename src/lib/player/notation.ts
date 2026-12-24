@@ -136,6 +136,23 @@ export function withFileNotation<T>(score: Score, work: () => T): T {
 	}
 }
 
+/**
+ * A copy of the score to print. Nothing is drawn over the paper, so alphaTab
+ * draws the rests on the tab staff itself, and resting bars are joined where
+ * the file joins them. A copy, because alphaTab's print view takes the score
+ * only once its fonts are ready: the score on screen keeps the view's
+ * stylesheet meanwhile.
+ */
+export function printCopy(score: Score, settings: alphaTab.Settings): Score {
+	const { JsonConverter } = alphaTab.model;
+	const copy = JsonConverter.jsObjectToScore(JsonConverter.scoreToJsObject(score), settings);
+	const file = fileLayout.get(score) ?? layoutOf(score.stylesheet);
+	copy.stylesheet.tabConfig.rests = { ...file.tabConfig.rests, isVisible: true };
+	copy.stylesheet.perTrackMultiBarRest = file.perTrackMultiBarRest;
+	copy.stylesheet.multiTrackMultiBarRest = file.multiTrackMultiBarRest;
+	return copy;
+}
+
 /** The view after Shift+N: Tab and Sheet swap; Both goes to Tab. */
 export function nextNotation(notation: Notation): Notation {
 	return notation === 'tab' ? 'score' : 'tab';

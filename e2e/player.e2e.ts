@@ -1330,6 +1330,21 @@ test('prints through alphaTab’s print view', async ({ page, request }) => {
 	await popup.close();
 });
 
+test('a printed tab has its rests, which the page draws itself on screen', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const print = (await moreMenu(page)).getByRole('button', { name: 'Print' });
+	const [popup] = await Promise.all([page.waitForEvent('popup'), print.click()]);
+	// alphaTab's signs of a quarter rest (bars 1 and 5) and a whole one (bars 3 and 4).
+	const rests = (sheet: Page) => sheet.locator('.at-surface text', { hasText: /[\ue4e3\ue4e5]/ });
+	await expect(rests(popup)).toHaveCount(4);
+	await expect(rests(page)).toHaveCount(0);
+	await popup.close();
+});
+
 test('downloads Guitar Pro, MIDI, WAV and the original file', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

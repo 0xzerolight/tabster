@@ -5,6 +5,7 @@ import {
 	applyDynamics,
 	applyNotation,
 	nextNotation,
+	printCopy,
 	viewFlags,
 	withFileNotation
 } from './notation';
@@ -175,6 +176,35 @@ describe('the view’s stylesheet', () => {
 		expect(during.multiTrackMultiBarRest).toBe(true);
 		expect(score.stylesheet.perTrackMultiBarRest).toBeNull();
 		expect(score.stylesheet.multiTrackMultiBarRest).toBe(false);
+	});
+});
+
+describe('printCopy', () => {
+	/** The rest signs drawn: a whole bar's (U+E4E3) and a quarter's (U+E4E5). */
+	const rests = (svg: string) => svg.match(/&#(58595|58597);/g)?.length ?? 0;
+
+	it('has the rests that the page draws itself on screen, and leaves the view alone', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('saints'));
+		applyNotation(score, 'tab');
+		const viewed = score.stylesheet.tabConfig;
+		const copy = printCopy(score, new alphaTab.Settings());
+		// Bars 1 and 5 start with a quarter rest, bars 3 and 4 are rests.
+		expect(rests(render(copy).svg)).toBe(4);
+		expect(copy.stylesheet.tabConfig.barNumber).toBe(alphaTab.model.BarNumberDisplay.AllBars);
+		expect(score.stylesheet.tabConfig).toBe(viewed);
+		expect(rests(render(score).svg)).toBe(0);
+	});
+
+	it('has a rest once with both staves shown: on the sheet', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('saints'));
+		applyNotation(score, 'both');
+		expect(rests(render(printCopy(score, new alphaTab.Settings())).svg)).toBe(4);
+	});
+
+	it("joins resting bars where the file's own setting does", () => {
+		const score = resting();
+		applyNotation(score, 'tab');
+		expect(render(printCopy(score, new alphaTab.Settings())).bars).toEqual([0, 1, 4]);
 	});
 });
 
