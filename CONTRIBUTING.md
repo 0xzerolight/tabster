@@ -62,14 +62,16 @@ npx playwright test e2e/smoke.e2e.ts     # one browser test (run `npm run build`
 
 ## Sounds
 
-Tabster plays tabs with its own SoundFont, `static/sounds/tabster-<hash>.sf3`, built from free sound banks by the scripts in `scripts/sounds/`. The SoundFont is committed; rebuild it only when you change the recipe (`scripts/sounds/tabster.json`) or its sources (`sources.json`).
+Tabster plays tabs with its own SoundFont, built from free sound banks by the scripts in `scripts/sounds/`. It is split into files in `static/sounds/`: `tabster-<hash>.sf3`, which every tab needs, and packs (`keys`, `orchestra`, `synths`, `jazz` and `brush`, each `<pack>-<hash>.sf3`), which the player loads only for a tab that uses their sounds. They are committed; rebuild them only when you change the recipe (`scripts/sounds/tabster.json`) or its sources (`sources.json`).
 
 ```bash
-node scripts/sounds/run.js build    # needs 7z, tar and ffmpeg; downloads the sources to .sounds-cache/
+# Once, before the first build: the sources kept as folders on GitHub.
+node scripts/sounds/run.js fetch vsco2 vcsl meatbass swirly virtuosity
+node scripts/sounds/run.js build    # needs 7z, tar and ffmpeg; downloads the other sources
 node scripts/sounds/run.js check    # measured facts about the built SoundFont
 ```
 
-The build also writes `src/lib/player/sound-set.ts` and `static/sounds/CREDITS.txt`; never edit those by hand. A new source needs a licence that lets Tabster redistribute it, and a line in `CREDITS.txt` through `sources.json`. [ARCHITECTURE.md](ARCHITECTURE.md#sound) explains how the sounds are played.
+Both downloads go to `.sounds-cache/`. The build also writes `src/lib/player/sound-set.ts` and `static/sounds/CREDITS.txt`; never edit those by hand. A new source needs a licence that lets Tabster redistribute it, and a line in `CREDITS.txt` through `sources.json`. [ARCHITECTURE.md](ARCHITECTURE.md#sound) explains how the sounds are played.
 
 ## Screenshots
 
