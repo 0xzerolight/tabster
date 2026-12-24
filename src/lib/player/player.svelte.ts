@@ -619,7 +619,7 @@ export class TabPlayer {
 
 	/** Left/Right: the cursor to the previous or next beat of the shown track. */
 	moveCursor(direction: -1 | 1): void {
-		const found = this.api.tickCache?.findBeat(this.#trackLookup, this.api.tickPosition);
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
 		if (!found) return;
 		const target =
 			direction > 0 ? (found.nextBeat?.beat ?? found.beat.nextBeat) : found.beat.previousBeat;
@@ -629,7 +629,7 @@ export class TabPlayer {
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
 	moveLine(direction: -1 | 1): void {
 		const lookup = this.api.boundsLookup;
-		const found = this.api.tickCache?.findBeat(this.#trackLookup, this.api.tickPosition);
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
 		if (!lookup || !found) return;
 		const bar = found.beat.voice.bar.index;
 		const bounds =
@@ -646,7 +646,7 @@ export class TabPlayer {
 		if (!target) return;
 		const beat =
 			lookup.findMasterBarByIndex(target.bar)?.findBeatAtPos(target.x) ??
-			this.score?.tracks[this.state.track]?.staves[0]?.bars[target.bar]?.voices[0]?.beats[0];
+			this.score?.tracks[this.shown]?.staves[0]?.bars[target.bar]?.voices[0]?.beats[0];
 		if (!beat) return;
 		this.seekToBeat(beat);
 		this.#reveal(lookup.findMasterBarByIndex(target.bar)?.staffSystemBounds?.realBounds);

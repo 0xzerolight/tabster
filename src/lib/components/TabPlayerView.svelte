@@ -417,7 +417,7 @@
 	);
 
 	function run(action: PlayerAction, current: TabPlayer) {
-		const track = current.state.track;
+		const track = current.shown;
 		switch (action) {
 			case 'playPause':
 				return current.playPause();
