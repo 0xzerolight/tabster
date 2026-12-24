@@ -331,6 +331,28 @@
 
 {#snippet structure()}
 	{#if caret && session.editable}
+		<div class="group" role="group" aria-label="Beats">
+			<button
+				type="button"
+				class="ghost"
+				aria-label="Insert beat"
+				title={hint('insertBeat')}
+				onclick={() => run('insertBeat')}
+			>
+				<Icon name="plus" size={14} />
+				Beat
+			</button>
+			<button
+				type="button"
+				class="ghost"
+				aria-label="Delete beat"
+				title={hint('deleteBeat')}
+				onclick={() => run('deleteBeat')}
+			>
+				<Icon name="minus" size={14} />
+				Beat
+			</button>
+		</div>
 		<div class="group" role="group" aria-label="Bars">
 			<Popover
 				title="Bar"
@@ -942,28 +964,6 @@
 						</table>
 					</Popover>
 				</fieldset>
-				<div class="group" role="group" aria-label="Beats">
-					<button
-						type="button"
-						class="ghost"
-						aria-label="Insert beat"
-						title={hint('insertBeat')}
-						onclick={() => run('insertBeat')}
-					>
-						<Icon name="plus" size={14} />
-						Beat
-					</button>
-					<button
-						type="button"
-						class="ghost"
-						aria-label="Delete beat"
-						title={hint('deleteBeat')}
-						onclick={() => run('deleteBeat')}
-					>
-						<Icon name="minus" size={14} />
-						Beat
-					</button>
-				</div>
 			{/if}
 			{#if compact}{@render structure()}{/if}
 		</div>

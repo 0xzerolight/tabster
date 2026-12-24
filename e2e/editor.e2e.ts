@@ -864,6 +864,41 @@ test('Space plays after a dialog filled in with Tab and Enter', async ({ page, r
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
+test('the toolbar takes two rows on a laptop', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const beats = editorBar(page).getByRole('group', { name: 'Beats' });
+	/** The buttons of each row: a new row starts under everything of the one before. */
+	const rows = () =>
+		editorBar(page).evaluate((toolbar) => {
+			const boxes = [...toolbar.querySelectorAll('button')]
+				.map((button) => ({ button, box: button.getBoundingClientRect() }))
+				.filter(({ box }) => box.height > 0)
+				.sort((a, b) => a.box.top - b.box.top);
+			const found: { bottom: number; names: string[] }[] = [];
+			for (const { button, box } of boxes) {
+				if (!found.length || box.top >= found.at(-1)!.bottom) {
+					found.push({ bottom: box.bottom, names: [] });
+				}
+				const row = found.at(-1)!;
+				row.bottom = Math.max(row.bottom, box.bottom);
+				row.names.push(button.getAttribute('aria-label') ?? button.textContent.trim());
+			}
+			return found.map(({ names }) => names);
+		});
+	for (const width of [1366, 1280]) {
+		await page.setViewportSize({ width, height: 720 });
+		await expect.poll(async () => (await rows()).length).toBe(2);
+		expect((await rows())[0]).toEqual(
+			expect.arrayContaining(['Insert beat', 'Delete beat', 'Bar', 'Track'])
+		);
+	}
+	await redraw(page, () => beats.getByRole('button', { name: 'Insert beat' }).click());
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await expect.poll(async () => (await rows()).length).toBe(2);
+});
+
 test('writes first and second endings, a triplet feel and a quintuplet, kept in the saved revision', async ({
 	page,
 	request
