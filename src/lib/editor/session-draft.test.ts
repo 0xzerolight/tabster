@@ -11,7 +11,7 @@ import { guitarTex, loadTex } from './testing';
 // stand-in that only holds a score.
 
 const revision = (number: number, source: Revision['source']) =>
-	({ id: number, tabId: 1, number, source, format: 'gp' }) as Revision;
+	({ id: number, tabId: 1, number, source, format: source === 'edit' ? 'gp' : 'gp5' }) as Revision;
 
 /** A server with one tab: its draft, and the revisions made from it. */
 function fakeServer() {
@@ -224,6 +224,32 @@ describe('saving a revision', () => {
 		expect(session.hasDraft).toBe(false);
 		expect(session.draftState).toBe('none');
 		expect(session.source).toBe('revision');
+	});
+
+	it('closes on the revision whose answer was lost, in its own format', async () => {
+		const onchange = vi.fn();
+		const session = await openSession(onchange);
+		session.perform('insertBarAfter');
+		server.lose('POST', 'answer');
+		expect(await session.saveRevision()).toBe(false);
+		server.lose(null);
+		await session.close();
+		expect(session.loaded).toHaveBeenLastCalledWith(expect.anything(), 'gp');
+		expect(session.revision.number).toBe(2);
+		expect(session.hasDraft).toBe(false);
+		expect(session.draftState).toBe('none');
+		expect(onchange).toHaveBeenCalledOnce();
+	});
+
+	it('closes on the revision there was when the lost request never arrived', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		server.lose('POST');
+		expect(await session.saveRevision()).toBe(false);
+		server.lose(null);
+		await session.close();
+		expect(session.loaded).toHaveBeenLastCalledWith(expect.anything(), 'gp5');
+		expect(session.hasDraft).toBe(true);
 	});
 
 	it('does not take a revision another browser saved for its own', async () => {

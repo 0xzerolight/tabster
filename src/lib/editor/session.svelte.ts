@@ -637,6 +637,9 @@ export class EditorSession {
 	async #loadRevision(): Promise<void> {
 		this.loading = true;
 		try {
+			// The save that got no answer may have made the revision that is loaded here.
+			const saved = this.#unanswered ? await this.#savedBefore() : null;
+			if (saved) await this.#saved(saved);
 			const file = await fetchOk(resolve('/api/tabs/[id]/file', { id: this.#tabId }));
 			this.#player.load(await bytesOf(file), this.revision.format);
 			this.source = 'revision';
