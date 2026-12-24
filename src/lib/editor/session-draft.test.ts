@@ -106,7 +106,12 @@ function fakeServer() {
 	};
 }
 
-async function openSession(onchange = () => {}) {
+/** An uploaded file whose volume changes no save of the editor keeps. */
+const FADING = guitarTex('3.1{volume 4} | 5.1');
+
+/** `file` is what the player reads from an uploaded revision; its score stays as it is without one. */
+async function openSession(onchange = () => {}, file?: string) {
+	const { stored } = server;
 	const event = { on: () => () => {} };
 	const player = {
 		score: loadTex(guitarTex('3.1 | 5.1')),
@@ -122,7 +127,9 @@ async function openSession(onchange = () => {}) {
 			updateSettings() {},
 			render() {}
 		} as unknown as alphaTab.AlphaTabApi,
-		load: vi.fn(),
+		load: vi.fn((_bytes: unknown, format: string) => {
+			if (file) player.score = loadTex(format === 'gp' ? guitarTex('3.1 | 5.1') : file);
+		}),
 		refresh() {},
 		seekToBeat() {},
 		useSynthOnly() {},
@@ -133,7 +140,13 @@ async function openSession(onchange = () => {}) {
 		tabId: 1,
 		revision: revision(1, 'upload'),
 		lastRevisionNumber: 1,
-		draft: null,
+		draft: stored && {
+			tabId: 1,
+			size: 1,
+			baseRevisionId: stored.base,
+			baseRevisionNumber: stored.base,
+			updatedAt: String(stored.at)
+		},
 		onchange
 	});
 	await session.enter();
@@ -271,6 +284,48 @@ describe('saving a revision', () => {
 		expect(await session.saveRevision()).toBe(false);
 		expect(session.error).toMatch(/could not be saved/);
 		expect(session.revision.number).toBe(1);
+	});
+});
+
+describe('changes that no save keeps, loaded into the open editor', () => {
+	const asks = (session: EditorSession) => {
+		expect(session.open).toBe(false);
+		expect(session.caret).toBeNull();
+		expect(session.losing).toEqual(['1 volume change inside a track is lost.']);
+		expect(session).toMatchObject({ hasDraft: false, source: 'revision', busy: false });
+	};
+
+	it('asks when discarding the draft brings them back', async () => {
+		server.draftElsewhere();
+		const session = await openSession(undefined, FADING);
+		expect(session).toMatchObject({ open: true, losing: null, source: 'draft' });
+		expect(await session.discardDraft()).toBe(true);
+		asks(session);
+		session.perform('insertBarAfter');
+		expect(session.unsaved).toBe(false);
+
+		await session.enter(true);
+		expect(session).toMatchObject({ open: true, losing: null });
+		session.perform('insertBarAfter');
+		expect(session.hasDraft).toBe(true);
+	});
+
+	it('asks when the revision of another browser has them', async () => {
+		const session = await openSession(undefined, FADING);
+		server.reviseElsewhere('upload');
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.conflict).toMatchObject({ revision: { number: 2 } });
+		await session.takeTheirs();
+		asks(session);
+		expect(session.revision.number).toBe(2);
+	});
+
+	it('stays open on a revision that loses nothing', async () => {
+		const session = await openSession(undefined, guitarTex('7.1 | 8.1'));
+		session.perform('insertBarAfter');
+		expect(await session.discardDraft()).toBe(true);
+		expect(session).toMatchObject({ open: true, losing: null, source: 'revision' });
 	});
 });
 

@@ -213,7 +213,8 @@ export class EditorSession {
 	asking = $state(false);
 	/**
 	 * Set when opening found changes in the tab that no save of the editor keeps,
-	 * a sentence for each kind: the owner edits it anyway (`enter(true)`) or not.
+	 * or the open editor was given such a revision and closed, a sentence for each
+	 * kind: the owner edits it anyway (`enter(true)`) or not.
 	 */
 	losing = $state.raw<string[] | null>(null);
 	/**
@@ -371,8 +372,7 @@ export class EditorSession {
 				await this.#loadDraft();
 			} catch (error) {
 				this.error = `The draft could not be loaded: ${(error as Error).message}.`;
-				this.#player.useSynthOnly(false);
-				this.#player.holdTrack(false);
+				this.#release();
 				return;
 			} finally {
 				this.loading = false;
@@ -407,14 +407,24 @@ export class EditorSession {
 				return;
 			}
 		}
-		this.open = false;
-		this.#editor = null;
-		this.#holdScroll();
-		this.#update();
+		this.#shut();
 		const { score } = this.#player;
 		const lost = score !== null && lostInWords(lostOnSave(score)).length > 0;
 		if (this.source === 'draft' || (lost && this.revision.source === 'edit'))
 			await this.#loadRevision();
+		this.#release();
+	}
+
+	/** The page has no open editor any more; the player still plays as for one, until `#release`. */
+	#shut(): void {
+		this.open = false;
+		this.#editor = null;
+		this.#holdScroll();
+		this.#update();
+	}
+
+	/** Gives the player back the audio and the auto-switch that `enter` took from it. */
+	#release(): void {
 		this.#player.useSynthOnly(false);
 		this.#player.holdTrack(false);
 	}
@@ -552,7 +562,11 @@ export class EditorSession {
 		if (await this.discardDraft()) await this.enter();
 	}
 
-	/** Drops the draft and goes back to the saved revision. */
+	/**
+	 * Drops the draft and goes back to the saved revision. The open editor stays
+	 * open on it, unless it has changes that saving loses: those are asked about
+	 * first, as when the editor opens.
+	 */
 	async discardDraft(): Promise<boolean> {
 		if (!this.hasDraft || this.busy) return false;
 		this.busy = true;
@@ -580,6 +594,15 @@ export class EditorSession {
 			this.hasDraft = false;
 			this.#onchange();
 			await this.#loadRevision();
+			const { score } = this.#player;
+			const loaded = this.open && this.source === 'revision' && score;
+			const lost = loaded ? lostInWords(lostOnSave(loaded)) : [];
+			if (lost.length) {
+				this.#shut();
+				this.#release();
+				this.losing = lost;
+				return true;
+			}
 			if (this.open) this.#attach();
 			this.#update();
 			return true;

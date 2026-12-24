@@ -332,7 +332,8 @@ test('a draft made from another revision asks before it opens', async ({ page, r
 	expect((await revisionOf(request, id)).number).toBe(2);
 });
 
-test('warns before a tab with changes that no save keeps is edited', async ({ page, request }) => {
+/** A tab with changes that no save of the editor keeps. */
+async function uploadFading(request: APIRequestContext): Promise<number> {
 	const tex = `\\title "Fading ${unique()}" \\tempo 120
 \\track "Guitar" { instrument acousticguitarsteel } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
 :4 3.1 5.1 7.1{volume 4} 5.1 | 3.1{volume 12} r 5.1{instrument 30} r`;
@@ -342,13 +343,18 @@ test('warns before a tab with changes that no save keeps is edited', async ({ pa
 		}
 	});
 	expect(response.status()).toBe(201);
-	const { id } = (await response.json()) as { id: number };
+	return ((await response.json()) as { id: number }).id;
+}
+
+const keepsNot = (page: Page) =>
+	page.getByRole('dialog', { name: 'This tab has changes the editor cannot keep' });
+
+test('warns before a tab with changes that no save keeps is edited', async ({ page, request }) => {
+	const id = await uploadFading(request);
 	await open(page, id);
 
 	// E asks first; Cancel leaves the editor closed and the tab as it is.
-	const question = page.getByRole('dialog', {
-		name: 'This tab has changes the editor cannot keep'
-	});
+	const question = keepsNot(page);
 	await page.keyboard.press('e');
 	await expect(question.getByRole('listitem')).toHaveText([
 		'2 volume changes inside tracks are lost.',
@@ -377,6 +383,40 @@ test('warns before a tab with changes that no save keeps is edited', async ({ pa
 	await open(page, id);
 	await enterEditor(page);
 	await expect(question).toHaveCount(0);
+});
+
+test('warns of them too when discarding the draft brings them back', async ({ page, request }) => {
+	const id = await uploadFading(request);
+	const question = keepsNot(page);
+	await open(page, id);
+	await page.keyboard.press('e');
+	await redraw(page, () => question.getByRole('button', { name: 'Edit anyway' }).click());
+	await redraw(page, () => page.keyboard.press('9'));
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	// The draft has nothing left to lose, so it opens unasked.
+	await open(page, id);
+	await enterEditor(page);
+	await expect(question).toHaveCount(0);
+	await expect(fret(page, 9)).toHaveCount(1);
+
+	await editorBar(page).getByRole('button', { name: 'Discard draft' }).click();
+	const confirm = page.getByRole('dialog', { name: 'Discard the draft?' });
+	await redraw(page, () => confirm.getByRole('button', { name: 'Discard' }).click());
+	await expect(question).toContainText('2 volume changes inside tracks are lost.');
+	await expect(confirm).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await question.getByRole('button', { name: 'Cancel' }).click();
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+	await expect(fret(page, 9)).toHaveCount(0);
+
+	await page.keyboard.press('e');
+	await redraw(page, () => question.getByRole('button', { name: 'Edit anyway' }).click());
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await redraw(page, () => page.keyboard.press('9'));
+	await expect(fret(page, 9)).toHaveCount(1);
 });
 
 test('asks which version stays when the tab changed in another window', async ({
