@@ -7,7 +7,7 @@ import type { Mp3Request, Mp3Response } from './mp3';
 import { exportGp7 } from './gp7';
 import type { TabPlayer } from './player.svelte';
 import type { SynthChunk, SynthMix, SynthRequest, SynthResponse } from './synth-export';
-import { encodeWav } from './wav';
+import { toPcm16, wavHeader } from './wav';
 
 export type ExportFormat = 'gp' | 'midi' | 'wav' | 'mp3';
 
@@ -18,8 +18,8 @@ export interface ExportInfo {
 	type: string;
 	/** Whether the synthesizer must be ready (its SoundFont is used). */
 	needsAudio: boolean;
-	/** Makes the file; `progress` gets 0 to 1 for slow formats. */
-	build: (player: TabPlayer, progress: (done: number) => void) => Promise<Uint8Array<ArrayBuffer>>;
+	/** Makes the file, in parts that follow each other; `progress` gets 0 to 1 for slow formats. */
+	build: (player: TabPlayer, progress: (done: number) => void) => Promise<BlobPart[]>;
 }
 
 /** The sample rate of WAV and MP3 downloads. */
@@ -34,9 +34,9 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		build: (player) => {
 			const score = requireScore(player);
 			// The file keeps its own sync points, not an attached source's.
-			return Promise.resolve(
+			return Promise.resolve([
 				player.withFileSyncPoints(() => exportGp7(score, player.api.settings))
-			);
+			]);
 		}
 	},
 	midi: {
@@ -53,7 +53,7 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 				player.api.settings,
 				handler
 			).generate();
-			return Promise.resolve(new Uint8Array(midi.toBinary()));
+			return Promise.resolve([new Uint8Array(midi.toBinary())]);
 		}
 	},
 	wav: {
@@ -62,12 +62,15 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		type: 'audio/wav',
 		needsAudio: true,
 		build: async (player, progress) => {
-			const chunks: Float32Array[] = [];
+			// Each chunk is made 16-bit as it comes: a long song's floats are never all held.
+			const chunks: Uint8Array<ArrayBuffer>[] = [];
+			let samples = 0;
 			for await (const chunk of synthAudio(player)) {
-				chunks.push(chunk.samples);
+				chunks.push(toPcm16(chunk.samples));
+				samples += chunk.samples.length;
 				progress(done(chunk));
 			}
-			return encodeWav(chunks, { sampleRate: WAV_SAMPLE_RATE, channels: 2 });
+			return [wavHeader(samples, { sampleRate: WAV_SAMPLE_RATE, channels: 2 }), ...chunks];
 		}
 	},
 	mp3: {
@@ -80,7 +83,7 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 			const encoder = new Mp3Job(WAV_SAMPLE_RATE, progress);
 			try {
 				for await (const chunk of synthAudio(player)) encoder.add(chunk.samples, done(chunk));
-				return await encoder.finish();
+				return [await encoder.finish()];
 			} finally {
 				encoder.close();
 			}
@@ -237,9 +240,9 @@ class SynthJob {
 	}
 }
 
-/** Hands bytes to the browser as a download. */
-export function saveFile(bytes: Uint8Array<ArrayBuffer>, filename: string, type: string): void {
-	const url = URL.createObjectURL(new Blob([bytes], { type }));
+/** Hands a file, in parts, to the browser as a download. */
+export function saveFile(parts: BlobPart[], filename: string, type: string): void {
+	const url = URL.createObjectURL(new Blob(parts, { type }));
 	const link = document.createElement('a');
 	link.href = url;
 	link.download = filename;

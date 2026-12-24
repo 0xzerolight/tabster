@@ -17,7 +17,10 @@ export function toInt16(sample: number): number {
 }
 
 /** The 44-byte RIFF/WAVE header for 16-bit PCM holding `sampleCount` samples (all channels). */
-export function wavHeader(sampleCount: number, { sampleRate, channels }: WavFormat): Uint8Array {
+export function wavHeader(
+	sampleCount: number,
+	{ sampleRate, channels }: WavFormat
+): Uint8Array<ArrayBuffer> {
 	const dataBytes = sampleCount * BYTES_PER_SAMPLE;
 	const header = new DataView(new ArrayBuffer(WAV_HEADER_BYTES));
 	const ascii = (offset: number, text: string) => {
@@ -41,6 +44,15 @@ export function wavHeader(sampleCount: number, { sampleRate, channels }: WavForm
 	return new Uint8Array(header.buffer);
 }
 
+/** Float samples as the bytes of 16-bit PCM. */
+export function toPcm16(samples: Float32Array): Uint8Array<ArrayBuffer> {
+	const data = new DataView(new ArrayBuffer(samples.length * BYTES_PER_SAMPLE));
+	for (let index = 0; index < samples.length; index++) {
+		data.setInt16(index * BYTES_PER_SAMPLE, toInt16(samples[index]), true);
+	}
+	return new Uint8Array(data.buffer);
+}
+
 /** A whole WAV file from chunks of interleaved float samples. */
 export function encodeWav(
 	chunks: readonly Float32Array[],
@@ -49,13 +61,10 @@ export function encodeWav(
 	const sampleCount = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
 	const bytes = new Uint8Array(WAV_HEADER_BYTES + sampleCount * BYTES_PER_SAMPLE);
 	bytes.set(wavHeader(sampleCount, format), 0);
-	const data = new DataView(bytes.buffer, WAV_HEADER_BYTES);
-	let offset = 0;
+	let offset = WAV_HEADER_BYTES;
 	for (const chunk of chunks) {
-		for (const sample of chunk) {
-			data.setInt16(offset, toInt16(sample), true);
-			offset += BYTES_PER_SAMPLE;
-		}
+		bytes.set(toPcm16(chunk), offset);
+		offset += chunk.length * BYTES_PER_SAMPLE;
 	}
 	return bytes;
 }

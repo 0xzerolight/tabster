@@ -30,10 +30,10 @@
 		busy = { format, progress: 0 };
 		failure = null;
 		try {
-			const bytes = await info.build(player, (progress) => {
+			const parts = await info.build(player, (progress) => {
 				if (busy) busy.progress = progress;
 			});
-			saveFile(bytes, downloadName(title, artist, info.extension), info.type);
+			saveFile(parts, downloadName(title, artist, info.extension), info.type);
 		} catch (error) {
 			failure = `The ${info.label} file could not be made: ${(error as Error).message}`;
 		} finally {
