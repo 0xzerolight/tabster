@@ -500,6 +500,38 @@ describe('the instruments beyond guitars', () => {
 		for (const program of [25, 16, 18]) expect(apart(program)).toBeLessThan(0.001);
 	});
 
+	it('sound on every key, also beyond the notes that were recorded', () => {
+		const { synthesizer } = exporter(keys(73, ':1 C3 |'), true);
+		const { presets } = synthesizer as {
+			presets: {
+				name: string;
+				bank: number;
+				regions: { loKey: number; hiKey: number; loVel: number; hiVel: number }[];
+			}[];
+		};
+		const silent = presets.flatMap(({ name, bank, regions }) => {
+			// A drum kit's keys are its drums: it has none for some.
+			if (bank === 128) return [];
+			const answered = new Set<number>();
+			for (const { loKey, hiKey, loVel, hiVel } of regions) {
+				for (let key = loKey; key <= hiKey; key++)
+					for (let velocity = Math.max(1, loVel); velocity <= hiVel; velocity++)
+						answered.add(key * 128 + velocity);
+			}
+			return answered.size === 128 * 127 ? [] : [`${bank} ${name}`];
+		});
+		expect(presets.length).toBeGreaterThan(128);
+		expect(silent).toEqual([]);
+		// A flute's lowest recording is a B3, a glockenspiel's a C5.
+		for (const [program, note] of [
+			[73, 'C3'],
+			[9, 'C4'],
+			[33, 'C6']
+		] as const) {
+			expect(peak(rendered(exporter(keys(program, `:1 ${note} |`), true)))).toBeGreaterThan(0.01);
+		}
+	});
+
 	it('send strings to a hall, which rings on longer than the room', () => {
 		const tail = (tab: string) =>
 			(rendered(exporter(tab)).length - rendered(exporter(tab, true)).length) / 2 / SAMPLE_RATE;

@@ -43,11 +43,14 @@ interface Preset {
 	regions: Region[] | null;
 }
 
-/** A sample as a preset plays it: where it starts and ends in its frames, the velocities it answers up to, its filter. */
+/** A sample as a preset plays it: where it starts and ends in its frames, the keys and velocities it answers, its filter. */
 interface Region {
 	offset: number;
 	end: number;
 	sampleRate: number;
+	loKey: number;
+	hiKey: number;
+	loVel: number;
 	hiVel: number;
 	initialFilterFc: number;
 	modEnvToFilterFc: number;
@@ -429,8 +432,9 @@ function patchSynth(proto: Synth): void {
 	const loadPresets = proto.loadPresets;
 	proto.loadPresets = function (this: Synth, ...args) {
 		loadPresets.apply(this, args);
-		// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
 		for (const preset of this.presets ?? []) {
+			if (preset.bank !== PERCUSSION_BANK) coverKeys(preset.regions ?? []);
+			// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
 			if (preset.bank < BANKS.legato || preset.bank >= BANKS.legato + MAX_TAKES) continue;
 			for (const region of preset.regions ?? []) {
 				region.offset = Math.min(Math.round(LEGATO_SKIP * region.sampleRate), region.end);
@@ -455,6 +459,25 @@ function patchSynth(proto: Synth): void {
 		soften(this, preset, velocity);
 		if (rung > 0 && velocity > 0) older(this, preset, rung);
 	};
+}
+
+/**
+ * Lets an instrument's lowest and highest recordings, those of each layer of
+ * its samples, play every key beyond them too. Its recordings end where the
+ * real one's range does, or sooner, and a tab may go further (a low voice's
+ * line written for a flute): alphaTab plays nothing for a key no recording
+ * answers.
+ */
+function coverKeys(regions: readonly Region[]): void {
+	const inLayerOf = (a: Region, b: Region) => a.loVel <= b.hiVel && b.loVel <= a.hiVel;
+	const lowest = regions.filter(
+		(region) => !regions.some((other) => other.loKey < region.loKey && inLayerOf(region, other))
+	);
+	const highest = regions.filter(
+		(region) => !regions.some((other) => other.hiKey > region.hiKey && inLayerOf(region, other))
+	);
+	for (const region of lowest) region.loKey = 0;
+	for (const region of highest) region.hiKey = 127;
 }
 
 /**
