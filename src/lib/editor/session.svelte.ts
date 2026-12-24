@@ -396,6 +396,8 @@ export class EditorSession {
 		if (!this.hasDraft || this.busy) return false;
 		this.busy = true;
 		this.error = null;
+		const waiting = this.#saver.unsaved;
+		let discarded = false;
 		try {
 			// Waiting edits are dropped; until the server confirms, the draft it has is still there.
 			await this.#saver.settle('saved');
@@ -406,6 +408,7 @@ export class EditorSession {
 				this.error = `The draft could not be discarded: ${await failure(response)}`;
 				return false;
 			}
+			discarded = true;
 			await this.#saver.settle('none');
 			this.hasDraft = false;
 			await this.#loadRevision();
@@ -416,6 +419,8 @@ export class EditorSession {
 			this.error = `The draft could not be discarded: ${(error as Error).message}.`;
 			return false;
 		} finally {
+			// The dropped edits are still in the player: they wait to be saved again.
+			if (waiting && !discarded) this.#saver.changed();
 			this.busy = false;
 		}
 	}
