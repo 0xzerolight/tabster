@@ -162,7 +162,7 @@ export async function importFile(
 export const NEW_TAB_NOTE = 'New tab';
 
 /**
- * Creates a tab from scratch: one fretted track with a few empty bars, stored
+ * Creates a tab from scratch: one track, fretted or drums, with a few empty bars, stored
  * as a Guitar Pro 7 file in its first revision (source "edit": the editor
  * made it). Returns the tab.
  */

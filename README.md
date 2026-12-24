@@ -62,9 +62,9 @@ Every setting is optional. Put them in a `.env` file beside `compose.yml`; [.env
 
 | Variable             | Default | What it does                                                                                                                           |
 | -------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `ORIGIN`             | none    | The public address, e.g. `https://tabs.example.com`, when Tabster is opened by a public host name.                                     |
+| `ORIGIN`             | none    | The address Tabster is opened at behind a reverse proxy, e.g. `https://tabs.example.com`.                                              |
 | `TABSTER_IMPORT_DIR` | none    | A folder Library -> Add tabs -> Import a server folder copies tabs from. Mount it in `compose.yml` first (a commented line shows how). |
-| `BODY_SIZE_LIMIT`    | `50M`   | The largest file you can upload.                                                                                                       |
+| `BODY_SIZE_LIMIT`    | `50M`   | The largest file you can upload, tab or audio (`200M`, `1G`). A reverse proxy's own limit must allow as much.                          |
 | `PUID` / `PGID`      | `1000`  | The user and group Tabster runs as, which own `./data`.                                                                                |
 
 </details>
@@ -76,7 +76,11 @@ Every setting is optional. Put them in a `.env` file beside `compose.yml`; [.env
 docker compose pull && docker compose up -d
 ```
 
-The database updates itself when Tabster starts. To back up, stop Tabster (`docker compose stop`) and copy the `data` folder. Tab files and audio you delete are moved to `data/archive/`; empty it by hand.
+The database updates itself when Tabster starts, after saving a copy of it as `data/tabster.before-migration-NNN.db` (only the latest is kept). To go back to the version you had: stop Tabster, delete `tabster.db`, `tabster.db-wal` and `tabster.db-shm`, rename the copy to `tabster.db`, and start the older version (its tag in `compose.yml`). Changes made since the update are not in the copy, and tabs, revisions and audio you deleted since then are listed again but do not open: their files are in `data/archive/`.
+
+To back up, use Appearance -> Download backup: one `.tar` file with the database and every tab file and recording, made while Tabster runs. It leaves out `data/archive/` and the import folder. To restore, unpack it into an empty `data` folder (`tar xf tabster-backup-2026-12-24.tar -C data`) and start Tabster.
+
+Tab files and audio you delete are moved to `data/archive/`; empty it by hand.
 
 </details>
 
@@ -102,14 +106,14 @@ It listens on port 3000 (`PORT`) and keeps the library in `./data` (`TABSTER_DAT
 - **Library** - every tab, with search, sorting and filters by instrument, tuning, difficulty, favourites and learned. Upload files or a folder, drop them on the page, import a folder on the server, or start a blank tab.
 - **My tabs** - favourites, playlists, history, learned tabs, and tabs created or edited in Tabster.
 - **Player** - tab, sheet music or both, every track, a mixer and the practice tools below.
-- **Editor** - edit guitar and bass tracks in place: notes, durations, techniques, bars, time signatures, tempo, repeats and tracks. Drafts save as you go; saving makes a new revision.
+- **Editor** - edit guitar, bass and drum tracks in place: notes, durations, techniques, bars, time signatures, tempo, repeats and endings, section and chord names, lyrics and tracks. Drafts save as you go; saving makes a new revision.
 - **Revisions** - every upload and save, compared bar by bar; restore, download or delete any of them.
 - **Tuner** - by string, for the tab's own tuning, or chromatic, through the microphone.
 - **Shared tab** - a read-only player for one tab, at a link you hand out (More -> Share).
 
 ## Other Features
 
-- Practice tools: loop bars, speed 25-200% without changing pitch, count-in, metronome, transpose up to an octave either way, and mute or solo any track.
+- Practice tools: loop bars, speed 15-200% without changing pitch (25-200% with a recording), a speed trainer that speeds a loop up by itself, jumps to sections, count-in, metronome, transpose up to an octave either way, and mute or solo any track.
 - Play along with a recording - attach audio files or YouTube links to a tab and sync them to its bars.
 - Recorded guitars, basses and drums with palm mutes, dead notes, harmonics, hammer-ons, strummed chords and an amp for electric guitars.
 - Chord names detected above the tab, and a printable chords view with capo.

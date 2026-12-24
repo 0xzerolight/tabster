@@ -16,7 +16,7 @@ browser                                      server (one Node process)
                                              └──────────────────────────────────┘
 ```
 
-One process, one database file and the files beside it, all under the data directory (`TABSTER_DATA_DIR`, `./data` by default). The server stores and serves files; reading, drawing, playing, editing and exporting tabs happen in the browser, through [alphaTab](https://www.alphatab.net/). The server runs alphaTab too, but only to check and describe a file before storing it.
+One process, one database file and the files beside it, all under the data directory (`TABSTER_DATA_DIR`, `./data` by default). The server stores and serves files; reading, drawing, playing, editing and exporting tabs happen in the browser, through [alphaTab](https://www.alphatab.net/). The server runs alphaTab too, in a worker thread, but only to check and describe a file before storing it.
 
 SvelteKit 3 has no `svelte.config.js`: its options live in the `sveltekit({...})` call in `vite.config.ts`, beside the alphaTab Vite plugin and Tabster's own plugin for the synthesizer worker.
 
@@ -46,14 +46,16 @@ A **tab** has **revisions**; a revision is one file, stored once under its conte
 | Thing                                                                            | Where                                            |
 | -------------------------------------------------------------------------------- | ------------------------------------------------ |
 | Tabs, revisions, metadata, marks (favourite, learned, difficulty)                | `server/tabs.ts`, `revisions.ts`, `marks.ts`     |
-| One editor draft per tab (a GP7 file)                                            | `server/drafts.ts`                               |
+| One editor draft per tab (a GP7 file), with the editor session that wrote it     | `server/drafts.ts`                               |
 | Audio attached to a tab: a file (a blob) or a YouTube link, with its sync points | `server/audio.ts`                                |
 | History, playlists, share links                                                  | `server/history.ts`, `playlists.ts`, `shares.ts` |
 | Per-tab player state and the preferences (player, tuner, appearance)             | `server/player-state.ts`, JSON documents         |
 | Files by hash                                                                    | `server/blobs.ts`                                |
 
-- **Uploads are untrusted.** `server/score.ts` stores a file only after alphaTab has parsed it, and reads title, artist, tracks and tunings from the result. Names on disk are hashes, never the uploaded name.
-- **Migrations** are numbered SQL files in `server/migrations/`, run by `server/db.ts` when the library opens. A schema change is a new file.
+- **Uploads are untrusted.** A file is stored only after alphaTab has parsed it; `server/score.ts` reads title, artist, tracks and tunings from the result. The parsing runs in one worker thread with a memory and a time limit (`server/score-thread.ts`), so a file built to exhaust either is refused and the server goes on. A write that needs something the thread has not worked out yet rolls back, waits for it and runs again (`server/file-facts.ts`), so every check happens inside the writing transaction. Names on disk are hashes, never the uploaded name.
+- **Migrations** are numbered SQL files in `server/migrations/`, run by `server/db.ts` when the library opens: all pending ones in one transaction, after a copy of an existing database is written beside it (`tabster.before-migration-NNN.db`). A schema change is a new file. `db.ts` also gives SQLite the functions some migrations and the search call (`plain_text`, `nfc`, `name_tuning`, `respell_tuning`).
+- **Search** matches each word anywhere in title, artist or album, both sides reduced to plain letters (`server/tabs.ts`); there is no full-text index.
+- **Backup.** `GET /api/backup` streams a `.tar` of a consistent copy of the database and every blob (`server/backup.ts`, `tar.ts`). At start, `server/leftovers.ts` removes half-written files; it never moves or deletes a stored file.
 - **Archive.** Deleting a tab, a revision or an audio file copies every blob nothing refers to any more into `archive/<Artist - Title (tab N)>/`, inside the same transaction; a failed copy rolls the deletion back. Drafts are not archived. The owner empties the folder by hand.
 - **Player state** is a JSON document per tab and per preference set, so a new remembered field needs no migration: add it with its default and validation rule in `player/state.ts`.
 
@@ -63,6 +65,7 @@ A **tab** has **revisions**; a revision is one file, stored once under its conte
 - **Host and cross-site checks** (`hooks.server.ts`, `server/csrf.ts`) replace SvelteKit's own, which refused every form over plain `http`. A request whose `Host` is not an IP address, `localhost`, a one-label name, a `.local`/`.lan`/`.home.arpa`/`.internal`/`.test` name or `ORIGIN`'s host name gets a 403, so a page using DNS rebinding cannot reach the library.
 - **Folder import** (`server/folder-import.ts`) copies tab files from `TABSTER_IMPORT_DIR` as one in-memory job that the browser polls.
 - **Share links** (`/s/[token]`) open a read-only player for one tab and serve only its file and audio; they use no `/api/` endpoint.
+- **Framing.** Every answer of the server code carries `Content-Security-Policy: frame-ancestors 'self'`, and the upload limit is `BODY_SIZE_LIMIT`, read once in `hooks.server.ts` and handed to the pages.
 - **`/healthz`** answers when the server and its database do; the Docker image's health check calls it.
 
 ## Player
@@ -98,19 +101,21 @@ alphaTab's synthesizer runs in its own worker. `player/effects/hook.ts` patches 
 The editor edits the loaded score in place; `player.refresh()` then redraws from the first changed bar and reloads the sound.
 
 - **Core** (`editor/`, no DOM): `editor.ts` holds the caret and runs commands (`commands.ts`, `actions.ts`, keys in `keys.ts`). Undo keeps copies of the bars around a change (`snapshot.ts`); whole-score changes (bars, time signature, tempo, repeats, tracks) are steps with apply and revert (`structure.ts`, `tracks.ts`). `clipboard.ts` copies and pastes bars.
-- **Session** (`session.svelte.ts`): opens and closes the editor, autosaves the draft as you edit (`draft.ts`), and saves it as the next revision or discards it.
-- **Limits:** fretted tracks only, on their first staff and first voice. Drums cannot be edited yet.
+- **Session** (`session.svelte.ts`): opens and closes the editor, autosaves the draft as you edit (`draft.ts`; the file is written in a worker, `draft-file.ts` and `draft.worker.ts`), and saves it as the next revision or discards it. Each session has a writer id: a draft another session wrote is not overwritten, the server answers 409 and the editor asks which version stays. Before it opens on a tab whose file holds what a GP7 save drops (`lost.ts`), it asks.
+- **Sound while editing.** An edit redraws at once; the song's MIDI is made again when typing pauses or when something needs it (`player/postponed.ts`, `player.renewMidi()`).
+- **Drums** (`drums.ts`): the caret moves over the kit's pieces and a hit is added or removed; only the commands named in `ON_DRUMS` work on a drum track.
+- **Limits:** the first staff and first voice of a track.
 
 `editor/compare.ts` powers the revisions screen: it round-trips both revisions through GP7 and lines up their bars to find the changed ones.
 
 ## Offline and phones
 
-- **Service worker** (`src/service-worker/index.ts`): caches the app, the pages and data the owner opened, the media, and the sounds across versions (the first file at install, a pack once a tab needed it). Its rules are pure functions in `offline/strategy.ts`; a deletion through the app drops the matching offline copies. Service workers and the microphone need HTTPS or `localhost`; `offline/connection.svelte.ts` says so when they are missing.
+- **Service worker** (`src/service-worker/index.ts`): caches the app, the pages and data the owner opened, the media, and the sounds across versions (each file once a tab needed it). Its rules are pure functions in `offline/strategy.ts`: the network is asked first and given four seconds where a copy exists; a page shown from a copy that turns out to be old loads itself again, unless the editor is open; a draft and the backup are never answered from a copy; a deletion through the app, or the server's own "not found", drops the matching offline copies. Service workers and the microphone need HTTPS or `localhost`; `offline/connection.svelte.ts` says so when they are missing.
 - **Phone layout:** below 640 pixels wide or 500 high, the player and editor switch to a compact layout with a sheet for the other controls.
 
 ## Tuner
 
-`tuner/pitch.ts` detects the pitch of microphone frames (YIN). `notes.ts` finds the nearest note or string and smooths the reading, and `settings.ts` holds the modes and tunings, saved as the tuner preferences.
+`tuner/pitch.ts` detects the pitch of microphone frames (YIN). `notes.ts` finds the nearest note or string and smooths the reading, `tone.ts` plays a string's note, and `settings.ts` holds the modes and tunings, saved as the tuner preferences.
 
 ## Tests
 

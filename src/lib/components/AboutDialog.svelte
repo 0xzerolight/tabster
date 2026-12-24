@@ -34,6 +34,12 @@
 			href: 'https://github.com/steinbergmedia/bravura',
 			what: 'the music font',
 			licence: 'OFL-1.1'
+		},
+		{
+			name: 'Lucide',
+			href: 'https://lucide.dev',
+			what: 'the icons',
+			licence: 'ISC'
 		}
 	];
 </script>
