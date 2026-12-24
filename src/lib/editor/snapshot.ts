@@ -40,6 +40,8 @@ const NOTE_LINKS = new Set([
 	'hammerPullDestination',
 	'slurOrigin',
 	'slurDestination',
+	// Set again where a slur is linked; alone it breaks standard notation.
+	'isSlurDestination',
 	'slideTarget',
 	'slideOrigin',
 	'tieOrigin',
