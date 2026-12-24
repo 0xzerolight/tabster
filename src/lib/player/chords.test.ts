@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import {
 	chordChanges,
+	chordKeys,
 	detectChords,
 	nameChord,
 	storedChords,
@@ -31,6 +32,25 @@ const named = (marks: ChordMark[], score: alphaTab.model.Score) =>
 	});
 
 const detect = (score: alphaTab.model.Score) => named(detectChords(score), score);
+
+/** The notes of a chord as alphaTex reads them, the bass an octave below. */
+function midiNotes(name: string): string[] {
+	const [, root, suffix, bass] = /^([A-G][#b]?)([^/]*)(?:\/(.*))?$/.exec(name)!;
+	const steps: Record<string, number[]> = {
+		'': [0, 4, 7],
+		m: [0, 3, 7],
+		dim: [0, 3, 6],
+		'5': [0, 7],
+		'7': [0, 4, 7, 10]
+	};
+	const letters: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+	const pitch = (note: string) =>
+		letters[note[0]] + (note[1] === '#' ? 1 : note[1] === 'b' ? -1 : 0);
+	const notes = steps[suffix].map((step) => 60 + pitch(root) + step);
+	if (bass) notes.unshift(48 + pitch(bass));
+	const flats = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+	return notes.map((midi) => `${flats[midi % 12]}${Math.floor(midi / 12) - 1}`);
+}
 
 const OPEN = {
 	E: '(0.6 2.5 2.4 1.3 0.2 0.1)',
@@ -137,6 +157,30 @@ ${bass} |`);
 		expect(detect(guitar(`:4 ${OPEN.G} ${OPEN.G} ${OPEN.G} :8 ${OPEN.G} 0.6 |`))).toEqual(['1:G']);
 	});
 
+	it('is not renamed by one passing eighth note in the bass in compound time', () => {
+		/** C on the guitar and in the bass, a dotted quarter to a beat, and the bass's last beat. */
+		const compound = (metre: string, beats: number, last: string) =>
+			detect(
+				load(`\\ts (${metre})
+\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:4 ${`${OPEN.C}{d} `.repeat(beats)} |
+\\track "Bass" { instrument electricbassfinger }
+\\staff { tabs }
+\\tuning (G2 D2 A1 E1)
+:4 ${'3.3{d} '.repeat(beats - 1)} ${last} |`)
+			);
+		// E1, a note of the chord, then F1, which is not.
+		for (const passing of [':8 3.3 3.3 0.4', ':8 3.3 3.3 1.4']) {
+			expect(compound('6 8', 2, passing)).toEqual(['1:C']);
+			expect(compound('9 8', 3, passing)).toEqual(['1:C']);
+			expect(compound('12 8', 4, passing)).toEqual(['1:C']);
+		}
+		// Two thirds of the beat are no passing note.
+		expect(compound('6 8', 2, ':8 3.3 :4 0.4')).toEqual(['1:C', '1.5:C/E']);
+	});
+
 	it('ignores drums and keeps whole bars of odd metres whole', () => {
 		const score = load(`\\ts (3 4)
 \\track "Guitar" { instrument acousticguitarsteel }
@@ -148,6 +192,50 @@ ${bass} |`);
 \\articulation defaults
 :4 KickHit SnareHit SnareHit |`);
 		expect(detect(score)).toEqual(['1:Am']);
+	});
+
+	it.each([
+		// In the key: as the key spells it. A major chord from outside a sharp key: its usual flat name.
+		['E', ['E', 'G#m', 'C#m', 'B', 'D']],
+		['B', ['D#m', 'F#', 'A#dim']],
+		['D', ['D', 'Bb', 'C', 'F#m', 'Bb5', 'A#dim']],
+		['G', ['G', 'Bb', 'Eb', 'F', 'D#m', 'Eb/Bb']],
+		['F', ['F', 'Bb', 'Eb', 'Gm', 'Dbm', 'A7/C#']],
+		['Ab', ['Ab', 'Db', 'Bbm', 'Gb']],
+		['Gb', ['Gb', 'Cb', 'Ebm']],
+		// No signature: the key the chords themselves fit.
+		['C', ['C', 'Am', 'F', 'G', 'Bb', 'E/G#']],
+		['C', ['E', 'G#m', 'C#m', 'B']],
+		['C', ['Ab', 'Db', 'Eb', 'Fm', 'Bbm']],
+		['C', ['G', 'D', 'Em', 'Bb', 'C']]
+	])('spells the chords of a song with the key signature of %s: %j', (key, names) => {
+		const bars = names.map((name) => `:1 (${midiNotes(name).join(' ')}) |`).join(' ');
+		const score = load(`\\track "Piano" { instrument acousticgrandpiano }
+\\staff { score }
+\\ks ${key}
+${bars}`);
+		expect(detectChords(score).map((mark) => mark.name)).toEqual(names);
+	});
+
+	it('spells each bar by its own key signature, on whichever track has it', () => {
+		const chord = '(Ab3 B3 Eb4)';
+		const score = load(`\\track "Drums" { instrument percussion }
+\\staff { score }
+\\articulation defaults
+:1 KickHit | :1 KickHit |
+\\track "Piano" { instrument acousticgrandpiano }
+\\staff { score }
+\\ks E :1 ${chord} | \\ks Gb :1 ${chord} |`);
+		expect(detect(score)).toEqual(['1:G#m', '2:Abm']);
+	});
+
+	it('undoes the transposition of an instrument written in a key of its own', () => {
+		// An alto saxophone's part: written in C sharp minor (E), a major sixth above the sound (G).
+		const score = guitar(':1 (3.6 2.5 0.4 0.3 0.2 3.1) | :1 (4.6 6.5 6.4 4.3 4.2 4.1) |');
+		const [staff] = score.tracks[0].staves;
+		for (const bar of staff.bars) bar.keySignature = 4;
+		staff.displayTranspositionPitch = -9;
+		expect(chordKeys(score, [])).toEqual([1, 1]);
 	});
 
 	it('suggests the changes of a song across its tracks', () => {
@@ -276,9 +364,24 @@ describe('transposeChord', () => {
 		expect(transposeChord('G', 2)).toBe('A');
 	});
 
+	it('spells the moved chords in the moved key', () => {
+		const moved = (names: string[], semitones: number, key: number) =>
+			names.map((name) => transposeChord(name, semitones, key));
+		// E major with a capo on 1, 2, 3 and 4: played in Eb, D, Db and C.
+		const names = ['E', 'G#m', 'C#m', 'B/D#', 'D'];
+		expect(moved(names, -1, 4)).toEqual(['Eb', 'Gm', 'Cm', 'Bb/D', 'Db']);
+		expect(moved(names, -2, 4)).toEqual(['D', 'F#m', 'Bm', 'A/C#', 'C']);
+		expect(moved(names, -3, 4)).toEqual(['Db', 'Fm', 'Bbm', 'Ab/C', 'B']);
+		expect(moved(names, -4, 4)).toEqual(['C', 'Em', 'Am', 'G/B', 'Bb']);
+		// F major played in E, D and C; a Bb borrowed in D keeps its name.
+		expect(moved(['F', 'Gm', 'Bb', 'A7/C#'], -1, -1)).toEqual(['E', 'F#m', 'A', 'G#7/B#']);
+		expect(moved(['F', 'Db', 'Bbm'], -3, -1)).toEqual(['D', 'Bb', 'Gm']);
+	});
+
 	it('leaves names that are no chords, and whole octaves, as they are', () => {
 		expect(transposeChord('N.C.', -2)).toBe('N.C.');
 		expect(transposeChord('Intro', -3)).toBe('Intro');
 		expect(transposeChord('Am', -12)).toBe('Am');
+		expect(transposeChord('Abm', 0, 4)).toBe('Abm');
 	});
 });

@@ -1,24 +1,26 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
-import { chordSheet } from './chord-sheet';
-import { transposeChord } from './chords';
+import { chordSheet, playedName, sheetDiagrams, type SheetBar } from './chord-sheet';
+import { chordShapes } from './chord-shapes';
 
 const load = (name: 'saints' | 'amazing-grace') =>
 	alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
 
-/** Each line as "Section: | chords lyrics | ...". */
+/** A bar's chords and words in order, two verses as "one/uno". */
+const pieces = (bar: SheetBar, capo = 0) =>
+	bar.pieces.map(({ chord, words }) =>
+		[chord ? playedName(chord, capo) : '', words.join('/')]
+			.filter((part) => part.replace('/', ''))
+			.join(' ')
+	);
+
+/** Each line as "Section: | chords and words | ...". */
 const lines = (sheet: ReturnType<typeof chordSheet>, capo = 0) =>
 	sheet.lines.map(
 		(line) =>
 			(line.section ? `${line.section}: ` : '') +
-			line.bars
-				.map((bar) =>
-					[...bar.chords.map((name) => transposeChord(name, -capo)), ...bar.lyrics]
-						.filter(Boolean)
-						.join(' ')
-				)
-				.join(' | ')
+			line.bars.map((bar) => pieces(bar, capo).filter(Boolean).join(' ')).join(' | ')
 	);
 
 describe('chordSheet', () => {
@@ -29,14 +31,82 @@ describe('chordSheet', () => {
 		expect(lines(sheet)).toEqual([
 			'Verse: G Oh when the | saints',
 			'Break: C | D7',
-			'Verse: G go march ing | Bm in | Em D7 Oh when the saints | G go'
+			'Verse: G go march ing | Bm in | Em Oh when D7 the saints | G go'
 		]);
 	});
 
 	it('re-names the chords for a capo', () => {
 		expect(lines(chordSheet(load('saints')), 2)[2]).toBe(
-			'Verse: F go march ing | Am in | Dm C7 Oh when the saints | F go'
+			'Verse: F go march ing | Am in | Dm Oh when C7 the saints | F go'
 		);
+	});
+
+	it('spells the chords for a capo in the key they move to', () => {
+		// E, G#m, C#m and B by their key signature, then without one.
+		for (const signature of ['\\ks E', '']) {
+			const sheet = chordSheet(
+				alphaTab.importer.ScoreLoader
+					.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) ${signature}
+:1 (0.6 2.5 2.4 1.3 0.2 0.1) | :1 (4.6 6.5 6.4 4.3 4.2 4.1) |
+:1 (4.5 6.4 6.3 5.2 4.1) | :1 (2.5 4.4 4.3 4.2 2.1) |`)
+			);
+			expect(lines(sheet)).toEqual(['E | G#m | C#m | B']);
+			expect(lines(sheet, 1)).toEqual(['Eb | Gm | Cm | Bb']);
+			expect(lines(sheet, 2)).toEqual(['D | F#m | Bm | A']);
+		}
+	});
+
+	it('starts every section with the chord that still sounds', () => {
+		const G = '(3.6 2.5 0.4 0.3 0.2 3.1)';
+		const C = '(3.5 2.4 0.3 1.2 0.1)';
+		const song = (bars: string) =>
+			lines(
+				chordSheet(
+					alphaTab.importer.ScoreLoader
+						.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+${bars}`)
+				)
+			);
+		// Detected: G goes on into the chorus, and nothing sounds where the coda starts.
+		expect(
+			song(`:1 ${G} | :1 ${G} | \\section "Chorus" :1 ${G} | :2 ${G} ${C} |
+\\section "Coda" :1 r | :1 ${C} |`)
+		).toEqual(['G | ', 'Chorus: G | C', 'Coda:  | C']);
+		// Named in the file, where the change is written once; the chorus's C comes halfway.
+		expect(
+			song(`:1 ${G}{ch "G"} | \\section "Chorus" :2 ${G} ${C}{ch "C"} |
+\\section "Coda" :1 ${C} | :1 ${G}{ch "G"} |`)
+		).toEqual(['G', 'Chorus: G C', 'Coda: C | G']);
+	});
+
+	it('marks repeats with their count, endings and jumps on the bars', () => {
+		const sheet = chordSheet(
+			alphaTab.importer.ScoreLoader
+				.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+\\jump Segno \\ro :1 (3.6 2.5 0.4 0.3 0.2 3.1) | \\ae (1 2) :1 3.1 | \\ae (1 2) \\rc 3 :1 3.1 |
+\\ae 3 \\jump DaCoda :1 3.1 | \\jump DalSegnoAlCoda :1 3.1 | \\jump Coda \\jump Fine :1 3.1 |`)
+		);
+		const marks = sheet.lines
+			.flatMap((line) => line.bars)
+			.map(({ repeatStart, plays, ending, signs, jumps }) => ({
+				...(repeatStart && { repeatStart }),
+				...(plays && { plays }),
+				...(ending && { ending }),
+				...(signs.length && { signs }),
+				...(jumps.length && { jumps })
+			}));
+		expect(marks).toEqual([
+			{ repeatStart: true, signs: ['Segno'] },
+			// An ending over two bars is named on its first.
+			{ ending: '1. 2.' },
+			{ plays: 3 },
+			{ ending: '3.', jumps: ['To Coda'] },
+			{ jumps: ['D.S. al Coda'] },
+			{ signs: ['Coda'], jumps: ['Fine'] }
+		]);
 	});
 
 	it('uses the chord names in the file when it has any, four bars a line', () => {
@@ -56,14 +126,55 @@ describe('chordSheet', () => {
 			\\lyrics 2 "last words"
 			:2 (3.3 5.4) 3.3 | :2 3.3 r | \\section "End" :2 3.3 3.3 |
 		`);
-		const words = chordSheet(score).lines.map((line) => line.bars.map((bar) => bar.lyrics));
+		const words = chordSheet(score).lines.map((line) => line.bars.map((bar) => bar.pieces));
 		expect(words).toEqual([
-			[
-				['one two', 'uno dos'],
-				['', 'tres']
-			],
-			[['last words']]
+			[[{ chord: null, words: ['one two', 'uno dos'] }], [{ chord: null, words: ['', 'tres'] }]],
+			[[{ chord: null, words: ['last words'] }]]
 		]);
+	});
+
+	it('sets each chord over the syllable at its beat and joins the split ones', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			\\lyrics "Hal-le-lu-jah praise a-ma-zing grace glo- - ry now"
+			\\lyrics "" 
+			\\lyrics "un deux trois quatre cinq six"
+			:4 3.1{ch "G"} 3.1 3.1 3.1 | 3.1 3.1 3.1{ch "C"} 3.1 |
+			:8 3.1 r{ch "D"} 3.1 3.1 3.1 r r r |
+			:2 r 3.1 |
+		`);
+		const [line] = chordSheet(score).lines;
+		expect(line.sung).toBe(true);
+		expect(line.bars.map((bar) => pieces(bar))).toEqual([
+			// A whole word in the bar, and the hyphen where a chord or a bar line splits one.
+			['G Hallelujah/un deux trois quatre'],
+			['praise a-/cinq six', 'C mazing/'],
+			// The chord starts on a rest: before the words, not over them.
+			['grace/', 'D', 'glory/'],
+			['now/']
+		]);
+	});
+
+	it('keeps a line without words as bars of chords', () => {
+		const [verse, rest] = chordSheet(load('saints')).lines;
+		expect([verse.sung, rest.sung]).toEqual([true, false]);
+		expect(rest.bars.map((bar) => bar.pieces)).toEqual([
+			[{ chord: { name: 'C', key: 1 }, words: [] }],
+			[{ chord: { name: 'D7', key: 1 }, words: [] }]
+		]);
+	});
+
+	it('has a diagram for each of the song’s chords once, for the capo too', () => {
+		const score = load('saints');
+		const diagrams = (capo: number) =>
+			sheetDiagrams(chordSheet(score), capo, chordShapes(score)).map(
+				({ name, shape }) =>
+					`${name} ${shape.frets.map((fret) => (fret < 0 ? 'x' : fret)).join('')}`
+			);
+		expect(diagrams(0)).toEqual(['G 320003', 'C x32010', 'D7 xx0212', 'Bm x24432', 'Em 022000']);
+		expect(diagrams(2)).toEqual(['F 133211', 'Bb x13331', 'C7 x32310', 'Am x02210', 'Dm xx0231']);
+		// A chord without a shape has none.
+		expect(sheetDiagrams(chordSheet(score), 0, () => null)).toEqual([]);
 	});
 
 	it('says when a song has no chords', () => {

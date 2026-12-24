@@ -485,6 +485,7 @@
 				if (!current.onSynth) return;
 				return current.setMetronome(!current.preferences.metronome);
 			case 'notation':
+				chordsView = false;
 				return current.toggleNotation();
 			case 'zoomIn':
 				return zoom(current, 1);
@@ -826,7 +827,12 @@
 			{/if}
 		</div>
 		{#if chordsView && player}
-			<ChordSheet {player} title={tab.title} artist={tab.artist} />
+			<ChordSheet
+				{player}
+				title={tab.title}
+				artist={tab.artist}
+				onclose={() => (chordsView = false)}
+			/>
 		{/if}
 		<div
 			class="video"
@@ -1025,7 +1031,11 @@
 				title={notation === 'both'
 					? 'Tab and sheet'
 					: `${NOTATION_LABELS[notation]} (${keyLabel('notation')})`}
-				onclick={() => current.setNotation(notation)}
+				onclick={() => {
+					// The chords view would hide what was chosen.
+					chordsView = false;
+					current.setNotation(notation);
+				}}
 			>
 				{NOTATION_LABELS[notation]}
 			</button>
