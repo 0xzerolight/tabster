@@ -277,6 +277,41 @@ test('the last chord’s echo dies away before the song is over, the cursor on i
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
 });
 
+test('a source chosen during the last echo plays the song from its start', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: {
+			label: 'Recording',
+			file: { name: 'recording.wav', mimeType: 'audio/wav', buffer: silence(16) }
+		}
+	});
+	expect(attached.status()).toBe(201);
+	const { id } = (await attached.json()) as { id: number };
+	await page.goto(`/tab/${tab.id}?bar=8`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '7');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.getByRole('button', { name: /^Audio source: / }).click();
+	await expect(player(page)).toHaveAttribute('data-time', '16000');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page
+		.getByRole('dialog', { name: 'Audio source' })
+		.getByRole('button', { name: /^Recording/ })
+		.click();
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${id}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(() => number(page, 'media-time')).toBeGreaterThan(500);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+});
+
 test('scrolls the notation to keep the playing line in view', async ({ page, request }) => {
 	await page.setViewportSize({ width: 480, height: 640 });
 	const tab = await upload(request, 'ode-to-joy');

@@ -1604,7 +1604,12 @@ export class TabPlayer {
 		this.renewMidi();
 		if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
 		// Switched again before the source chosen last was ready: that cursor still waits.
-		this.#resumeTick ??= this.#cursorTick();
+		if (this.#resumeTick === null) {
+			const tick = this.#cursorTick();
+			const start = this.selection ? this.#rangeTicks(this.selection).startTick : 0;
+			// At its end, waiting for its echo, the song is over: the next play starts it again.
+			this.#resumeTick = tick < this.api.endTick ? tick : start;
+		}
 		this.#closeMedia();
 		this.source = target;
 		const score = this.score;
