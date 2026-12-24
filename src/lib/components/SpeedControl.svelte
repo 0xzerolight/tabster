@@ -3,10 +3,11 @@
 	import Popover from '#lib/components/Popover.svelte';
 	import { keyLabel } from '#lib/player/keys.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
-	import { SPEED_LIMITS } from '#lib/player/state.js';
+	import { SPEED_LIMITS, speedForTempo } from '#lib/player/state.js';
 
-	// Playback speed, 25% to 200%, pitch kept. A YouTube video plays only its
-	// own rates, so its speeds replace the presets and the slider snaps to them.
+	// Playback speed, 15% to 200%, pitch kept: by the percent, or as the tempo it
+	// makes. A YouTube video plays only its own rates, so its speeds replace the
+	// presets and the slider snaps to them.
 
 	interface Props {
 		player: TabPlayer;
@@ -31,6 +32,14 @@
 			: null
 	);
 
+	/** The tempo typed, as the speed that makes it; the field then says what it became. */
+	function setTempo(field: HTMLInputElement) {
+		if (field.value.trim() !== '' && field.valueAsNumber >= 0) {
+			player.setSpeed(speedForTempo(field.valueAsNumber, player.status.tempo, player.state.speed));
+		}
+		field.value = String(bpm);
+	}
+
 	function focus(node: HTMLElement) {
 		node.focus();
 	}
@@ -50,24 +59,60 @@
 		<span class="dock-label" aria-hidden="true">Speed</span>
 		<span class="dock-value" aria-hidden="true">{player.state.speed}%</span>
 	{/snippet}
-	<div class="slider">
-		<span>
-			Speed
-			<output>
-				{player.state.speed}%{#if bpm !== null}<span class="bpm">= {bpm} BPM</span>{/if}
-			</output>
-		</span>
-		<input
-			type="range"
-			aria-label="Speed"
-			min={snapped ? presets[0] : SPEED_LIMITS.min}
-			max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
-			step={snapped ? 25 : 5}
-			value={player.state.speed}
-			oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
-			use:focus
-		/>
+	<div class="exact">
+		<div class="percent" role="group" aria-label="Speed">
+			{#if !snapped}
+				<button
+					type="button"
+					class="icon"
+					aria-label="1% slower"
+					title="1% slower"
+					disabled={player.state.speed <= SPEED_LIMITS.min}
+					onclick={() => player.setSpeed(player.state.speed - 1)}
+				>
+					<Icon name="minus" />
+				</button>
+			{/if}
+			<output>{player.state.speed}%</output>
+			{#if !snapped}
+				<button
+					type="button"
+					class="icon"
+					aria-label="1% faster"
+					title="1% faster"
+					disabled={player.state.speed >= SPEED_LIMITS.max}
+					onclick={() => player.setSpeed(player.state.speed + 1)}
+				>
+					<Icon name="plus" />
+				</button>
+			{/if}
+		</div>
+		{#if bpm !== null}
+			<label>
+				Tempo (BPM)
+				<input
+					type="number"
+					min="1"
+					step="1"
+					value={bpm}
+					title="The tempo at the cursor, at this speed"
+					onchange={(event) => setTempo(event.currentTarget)}
+				/>
+			</label>
+		{/if}
 	</div>
+	<input
+		class="slider"
+		type="range"
+		aria-label="Speed"
+		aria-valuetext={`${player.state.speed}%`}
+		min={snapped ? presets[0] : SPEED_LIMITS.min}
+		max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
+		step={snapped ? 25 : 5}
+		value={player.state.speed}
+		oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
+		use:focus
+	/>
 	<div class="presets" role="group" aria-label="Preset speeds">
 		{#each presets as preset (preset)}
 			<button
@@ -85,28 +130,42 @@
 </Popover>
 
 <style>
-	.slider {
+	.exact {
 		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.375rem 0.75rem;
 		padding: 0.25rem 0.25rem 0;
 	}
 
-	.slider > span {
+	.percent {
 		display: flex;
-		justify-content: space-between;
-		color: var(--text-2);
+		align-items: center;
+		gap: 0.25rem;
 	}
 
-	.bpm {
-		margin-left: 0.375rem;
-		color: var(--text-2);
-		font-weight: 400;
-	}
-
-	.slider output {
-		color: var(--text);
+	output {
+		min-width: 3.25rem;
+		font-size: var(--size-l);
 		font-weight: 600;
+		text-align: center;
+	}
+
+	.exact label {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--text-2);
+	}
+
+	input[type='number'] {
+		width: 3.75rem;
+		color: var(--text);
+	}
+
+	.slider {
+		margin: 0 0.25rem;
 	}
 
 	.presets {

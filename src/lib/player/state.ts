@@ -30,7 +30,7 @@ export const SOUND_CHOICES: readonly SoundChoice[] = ['auto', 'own', ...TRACK_SO
 export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
 export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
 
-export const SPEED_LIMITS = { min: 25, max: 200 } as const;
+export const SPEED_LIMITS = { min: 15, max: 200 } as const;
 export const PITCH_LIMITS = { min: -12, max: 12 } as const;
 export const ZOOM_LIMITS = { min: 50, max: 200 } as const;
 export const VOLUME_LIMITS = { min: 0, max: 100 } as const;
@@ -287,4 +287,16 @@ export function readState<T extends object>(rules: Rules<T>, defaults: T, stored
 /** A number clamped to whole values within the limits. */
 export function clampWhole(value: number, limits: { min: number; max: number }): number {
 	return Math.min(limits.max, Math.max(limits.min, Math.round(value)));
+}
+
+/**
+ * The speed that plays a song written at `tempo` nearest to `bpm`. Fast songs
+ * move by more than one beat a minute with each percent: a beat more or less
+ * than what plays now is then a percent more or less, or nothing would change.
+ */
+export function speedForTempo(bpm: number, tempo: number, speed: number): number {
+	const nearest = Math.round((bpm / tempo) * 100);
+	const shown = Math.round((tempo * speed) / 100);
+	const wanted = nearest === speed ? speed + Math.sign(bpm - shown) : nearest;
+	return clampWhole(wanted, SPEED_LIMITS);
 }

@@ -920,12 +920,53 @@ test('changes the playback speed', async ({ page, request }) => {
 	await expect(dialog.getByRole('slider', { name: 'Speed' })).toHaveValue('50');
 	// The tab is written at 120: half of it is what plays.
 	await expect(player(page)).toHaveAttribute('data-tempo', '120');
-	await expect(dialog.getByText('= 60 BPM')).toBeVisible();
+	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
+	await expect(tempo).toHaveValue('60');
 
 	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
 	await expect(player(page)).toHaveAttribute('data-speed', '200');
 	await expect(player(page)).toHaveAttribute('data-end-time', '8000');
-	await expect(dialog.getByText('= 240 BPM')).toBeVisible();
+	await expect(tempo).toHaveValue('240');
+});
+
+test('sets the speed by the percent, by the tempo and down to 15%', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
+	await expect(tempo).toHaveValue('120');
+
+	await dialog.getByRole('button', { name: '1% slower' }).click();
+	await expect(player(page)).toHaveAttribute('data-speed', '99');
+	await dialog.getByRole('button', { name: '1% faster' }).click();
+	await dialog.getByRole('button', { name: '1% faster' }).click();
+	await expect(player(page)).toHaveAttribute('data-speed', '101');
+
+	// 92 of the 120 written is 76.7%, played at the nearest whole percent.
+	await tempo.fill('92');
+	await tempo.press('Enter');
+	await expect(player(page)).toHaveAttribute('data-speed', '77');
+	await expect(tempo).toHaveValue('92');
+
+	// Slower than the slowest speed is the slowest, and the field says so each time.
+	for (const wish of ['10', '3']) {
+		await tempo.fill(wish);
+		await tempo.press('Enter');
+		await expect(player(page)).toHaveAttribute('data-speed', '15');
+		await expect(tempo).toHaveValue('18');
+	}
+	await expect(dialog.getByRole('button', { name: '1% slower' })).toBeDisabled();
+	await expect(player(page)).toHaveAttribute('data-end-time', '106667');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toMatchObject({
+		speed: 15
+	});
 });
 
 test('a click moves the cursor, a double-click plays from there, a drag loops bars', async ({

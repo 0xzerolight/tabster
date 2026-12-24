@@ -5,6 +5,7 @@ import {
 	DEFAULT_TAB_STATE,
 	PREFERENCE_RULES,
 	readState,
+	speedForTempo,
 	TAB_STATE_RULES,
 	trackKey,
 	trackPlaces,
@@ -24,16 +25,16 @@ describe('validatePatch', () => {
 	});
 
 	it('takes the limits themselves', () => {
-		expect(validatePatch(TAB_STATE_RULES, { speed: 25, pitch: 12 })).toHaveProperty('patch');
+		expect(validatePatch(TAB_STATE_RULES, { speed: 15, pitch: 12 })).toHaveProperty('patch');
 		expect(validatePatch(TAB_STATE_RULES, { speed: 200, pitch: -12 })).toHaveProperty('patch');
 		expect(validatePatch(PREFERENCE_RULES, { masterVolume: 0, zoom: 50 })).toHaveProperty('patch');
 	});
 
 	it.each([
-		[{ speed: 24 }, 'speed must be a whole number from 25 to 200.'],
-		[{ speed: 201 }, 'speed must be a whole number from 25 to 200.'],
-		[{ speed: 62.5 }, 'speed must be a whole number from 25 to 200.'],
-		[{ speed: '100' }, 'speed must be a whole number from 25 to 200.'],
+		[{ speed: 14 }, 'speed must be a whole number from 15 to 200.'],
+		[{ speed: 201 }, 'speed must be a whole number from 15 to 200.'],
+		[{ speed: 62.5 }, 'speed must be a whole number from 15 to 200.'],
+		[{ speed: '100' }, 'speed must be a whole number from 15 to 200.'],
 		[{ pitch: 13 }, 'pitch must be a whole number from -12 to 12.'],
 		[{ track: -1 }, 'track must be a whole number from 0 to 999.'],
 		[{ notation: 'sheet' }, 'notation must be one of "tab", "score", "both".']
@@ -251,5 +252,27 @@ describe('trackPlaces', () => {
 
 	it('gives tracks of one name and instrument their entries in order, each once', () => {
 		expect(trackPlaces([guitar, bass, guitar], [guitar, guitar, guitar])).toEqual([0, 2, -1]);
+	});
+});
+
+describe('speedForTempo', () => {
+	it('is the nearest whole percent of the tempo written', () => {
+		expect(speedForTempo(92, 120, 100)).toBe(77);
+		expect(speedForTempo(120, 120, 77)).toBe(100);
+		expect(speedForTempo(60, 92.5, 100)).toBe(65);
+	});
+
+	it('stays within the speeds there are', () => {
+		expect(speedForTempo(1, 120, 100)).toBe(15);
+		expect(speedForTempo(999, 120, 100)).toBe(200);
+	});
+
+	it('goes a percent up or down where a beat a minute is less than that', () => {
+		// 1% of 280 is 2.8: one up from 280 is 281, which is nearest to 100% again.
+		expect(speedForTempo(281, 280, 100)).toBe(101);
+		expect(speedForTempo(279, 280, 100)).toBe(99);
+		expect(speedForTempo(280, 280, 100)).toBe(100);
+		// What the field shows is rounded: 77% of 120 is 92.4.
+		expect(speedForTempo(92, 120, 77)).toBe(77);
 	});
 });

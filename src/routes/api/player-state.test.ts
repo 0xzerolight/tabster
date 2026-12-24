@@ -101,7 +101,7 @@ describe('GET/PATCH /api/tabs/[id]/state', () => {
 		const response = await tabState(id, patch({ speed: 10 }));
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({
-			message: 'speed must be a whole number from 25 to 200.'
+			message: 'speed must be a whole number from 15 to 200.'
 		});
 		expect((await tabState(id, patch('{nope'))).status).toBe(400);
 		expect((await tabState(id, patch({ speed: 50 }, 'text/plain'))).status).toBe(415);
