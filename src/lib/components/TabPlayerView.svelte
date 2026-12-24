@@ -531,10 +531,6 @@
 		if (binding.action === 'playPause' && tabbed && event.target instanceof HTMLButtonElement) {
 			return;
 		}
-		// Escape with focus inside a panel returns focus to the page.
-		if (binding.action === 'close' && panel && document.activeElement instanceof HTMLElement) {
-			document.activeElement.blur();
-		}
 		event.preventDefault();
 		run(binding.action, player);
 	}
