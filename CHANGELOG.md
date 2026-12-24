@@ -50,6 +50,66 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **The rhythm row missed triplets without a beam and the dots of dotted rests.** Triplets of quarter and half notes get their 3, a triplet with a rest in it one 3 instead of two, and a dotted rest its dot.
 - **A failed save of the player's settings was silent, and the change was lost.** The player says so with a Try again button, and sends the change again with the next one and when the connection is back.
 - **A track whose file names a sound bank was silent.** Some Guitar Pro files pick a variation of an instrument (a 12-string guitar, a mandolin) by its bank, which Tabster's sounds do not have: the track now plays its instrument.
+- **A capo turned chord names written with ♯ or ♭ into nonsense.** F♯m with a capo on fret 2 now shows as Em in the chords view, and Detect chords no longer suggests a chord the file already names that way.
+- **One short passing note in the bass renamed the chord.** Detect chords now keeps C as C when the bass steps to another note for an eighth, and still shows C/E when the bass stays on the E.
+- **Leaving the tuner while the browser asked for the microphone left it on.** The microphone is now switched off as soon as it opens if you have left the page.
+- **The tuner flashed a wrong note when a string rang an octave high for a moment.** It now keeps the note it shows until several readings in a row agree on a new one.
+- **The tuner called a low A on a bass in tune when it was flat, and did not hear lower notes.** It now reads them correctly, down to the low G# of a 10-string guitar.
+- **A five-string bass with a high C was called "A Standard".** It is now called E Standard.
+- **In the tab view, a septuplet's beam took in the first note of the next beat.** Septuplets and other uneven tuplets (9, 11 or 13 notes) are now beamed on their own, through the whole bar.
+- **In the tab view, a pickup bar's notes were beamed as if the bar began on its first beat.** They are now joined towards the beat they lead into, as in the Sheet view.
+- **In the tab view, 3/8, 5/8, 7/8 and the sixteenth metres were beamed in quarters.** They are now beamed in their own groups (7/8 as 4+3, 5/8 as 3+2, 6/16 as 3+3), and a grouping set in the file, such as 2+2+3, is followed.
+- **Notes below or above an instrument's recorded range were silent.** A low vocal line written for a flute, an oboe or a trumpet lost its lowest notes. Every note now sounds, played from the nearest recording.
+- **In a chord on a clean or acoustic guitar, one string could be cut off while another rang on.** Each string now rings until it is played again, a rest or the end of the bar, whatever order the tab lists them in.
+- **Playing a song again started with the echo, and sometimes the bent pitch, left over from the last play.** Every play now starts clean and sounds the same as the first.
+- **Bars marked "repeat the previous bar" lost their palm mutes, dead notes, hammer-ons and slides.** They now play exactly like the bar, or the two bars, they repeat, piano pedal included.
+- **A slap on dead strings played the open strings as a short clear chord.** It now plays the muted thud on instruments that have that sound.
+- **When discarding a draft failed, the editor said "Draft saved" although the latest edits had been dropped.** Those edits now wait to be saved again, and the editor says so.
+- **An error message from the editor stayed after the problem was over, even with the editor closed.** It now goes when the next try or the next edit works.
+- **When the connection dropped while a revision was being saved, trying again always failed, although the revision was stored.** Trying again now finds the stored revision and carries on from it.
+- **Comparing revisions after a track was deleted or added marked every later track as changed.** Each track is now compared with itself, and a deleted track is listed last.
+- **After the newest revision was deleted, the Save button named the wrong number for the next one.** It now shows the number the revision will really get.
+- **Updating Tabster wiped the offline copies of the tabs opened before.** Every tab opened on a device stays available offline after an update.
+- **Behind a reverse proxy, a stopped server showed the proxy's "Bad Gateway" page instead of the tab stored on the device.** The stored copy opens, with the offline notice, just as without a network.
+- **With the browser's storage full, instrument sounds failed to load although they had been downloaded, and the loading percentage stood still during a download.** Sounds reach the player as they arrive, whether or not a copy can be stored.
+- **A recording replaced from another device kept playing its old version offline.** The stored copy is replaced the next time the recording plays online.
+- **A setting changed while the server was down was not saved when the server came back.** It is sent again by itself within a few seconds.
+- **A missing tab or a wrong address showed two bare lines of text with no way back.** Error pages now say what is wrong in plain words and have a button back to the library. A share link that no longer works says so, without leading its visitor to your library.
+- **On a phone, the Audio dialog was cut off at the right once audio was attached.** Its fields and buttons now fit the screen.
+- **On a tablet, a phone on its side or a narrow window, the library could only be sorted by title.** The Sort menu now shows wherever the other columns do not fit.
+- **Escape did not close the Add tabs and Appearance menus.** It now closes any open menu and returns to the button that opened it.
+- **Dates and times were shown in UTC.** The library, the history and the revisions list now use your browser's time zone.
+- **On a phone, the note about HTTPS pushed the theme button onto a second line.** The note now has its own line and the button stays at the top right.
+- **Undoing a note edit and then a track, instrument, cut or paste change could put notes on the wrong string.** The tab could then no longer be saved, or was saved with wrong notes. Undo and redo now bring back exactly what was there, whatever the order of the edits.
+- **Undoing Delete bar, Insert bar or Cut lost ties, hammer-ons, slides and slurs next to it.** They come back with the bar.
+- **Pasting a track's first bar into another track changed that track's instrument, and cutting or deleting the first beat of a bar removed its instrument change.** Pasted bars now play with the target track's instrument, and an instrument change stays when its notes go.
+- **After a bar was inserted before bar 1, a new track instrument played for one bar only.** It now plays up to the track's next instrument change.
+- **Pasting bars with slurs broke the Sheet and Both views.** The bars are pasted without the slur and the notation draws.
+- **Bars were missing from tabs saved with multi-bar rests.** Every resting bar is now drawn by itself, so its words and chords show, and the loop and the editor's caret can be seen in it. Downloads keep the file's own setting.
+- **A printed tab had no rests.** Rests are now printed on the tab staff, so the bars add up on paper.
+- **Only the first line of a song's lyrics was shown.** Every verse in the file now stands under the staff, one below the other, and in the chords view.
+- **On a Dvorak keyboard the dot key closed the editor instead of dotting the note, and on a French one the comma muted the track.** A symbol key now does what the symbol says, whatever the keyboard layout.
+- **On a French (AZERTY) keyboard the number row could not type frets.** It now does, with Shift for every digit. Without Shift it also works, except on 6 and 8: their symbols `-` and `_` still make the note longer.
+- **A track added to a song with eight or more melodic tracks shared its sound, volume and mute with another track.** Each added track now has its own.
+- **The Right arrow got stuck at the end of a bar with a little time left.** When no rest fits in what is left, it now goes on to the next bar.
+- **Correct bars with septuplets, nonuplets or breves were marked as not full or too full.** They now count as full.
+- **A new tab or recording could take over the number of a deleted one.** Another device still showing the deleted tab could then save its settings or draft into the new one. Numbers are now never used twice.
+- **A share link sent more than the shared page shows.** The page's data also held your revision note, difficulty, favourite and learned marks, and dates. These are no longer sent.
+- **A tab with a very long name could fail to open or download.** This happened when the name was cut in the middle of an emoji or a rare character. Names are now cut between characters.
+- **Some uploaded Guitar Pro files could not be saved as a new revision once synced audio was attached.** The file held a sync point on a repeat that never plays. Saving, restoring and comparing revisions of such files now works.
+- **A folder import that stopped on an error lost its list of refused files.** The list is now shown, and the message names the file the import stopped at.
+- **Names starting with an accented letter were sorted after Z.** Ärzte now comes under A, Édith Piaf under E and Øystein under O.
+- **After a whammy-bar dive, later bent notes on the track played out of tune.** Each note after a dive now starts at its own pitch, in playback and in WAV and MP3 downloads.
+- **A whammy-bar dive on the note a slide leads into was not heard.** The note now slides to its pitch and dives from there; a vibrato made with the bar is heard there too.
+- **A note that started with the whammy bar already pushed or pulled was moved twice as far as written.** A dive that returns on the next or tied note now comes back to the right pitch, and a note that starts with the bar down starts where the tab says.
+- **A recording shorter than its tab stopped for good at its end.** With Loop on it now starts again from the first selected bar or the beginning, and in a playlist the next song starts.
+- **With automatic track switching on, M, Alt+M and the arrow keys acted on the hidden track.** They now mute, solo and step through the track that is shown.
+- **A tab whose file could not be loaded said "Loading sounds… 100%" for ever.** Only the error shows now, and it stays when the window is resized or the phone is turned.
+- **Every edit in the tab editor, and every new sound for a track, sent playback back to bar 1.** Play now starts from the caret after an edit, and a track's new sound leaves the cursor where it was, with bars selected or a recording playing too.
+- **Undoing an edit on another track left you typing into a track you could not see.** Undo and redo now show the track they change, with the caret on it.
+- **Making the loop longer or shorter with Shift+Right or Shift+Left threw playback back to its first bar.** It now carries on from where it is, unless the loop ends before that point.
+- **A tab you left before its file had arrived was still loaded in the background.** Leaving now stops the download, so it no longer slows down the tab opened next.
+- **A setting changed just before opening the next song of a playlist was undone there.** The metronome, zoom, volumes and other player settings now carry over at once.
 
 ## [1.0.0] - 2026-12-18
 
