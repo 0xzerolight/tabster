@@ -71,8 +71,10 @@ const OVER_BASS_COST = 1.25;
 const DROPPED_COST = 10;
 /** How many notes may be left out as passing notes. */
 const MAX_DROPPED = 2;
-/** A low note sounding for no more than this share of a stretch may be a passing note. */
+/** A low note sounding for no more than this share of a stretch may be a passing note (`passingTime`). */
 const PASSING_SHARE = 0.25;
+/** alphaTab's MIDI ticks per quarter note. */
+const QUARTER = 960;
 
 const pitchClass = (midi: number) => ((midi % 12) + 12) % 12;
 
@@ -212,18 +214,30 @@ function covered(notes: readonly Placed[], from: number, to: number): number {
 }
 
 /**
- * The bass of a stretch: its lowest pitch, but for passing notes. Those are
- * brief, come after the stretch has begun and lie within an octave of a higher
- * note that is not brief or was there first. Where every note is brief (an
- * arpeggio), or the rest is far above, a late low note is the bass.
+ * How long a passing note may sound in a stretch: a share of it, and in
+ * compound time (6/8, 9/8, 12/8) an eighth note, the third of a beat, even
+ * where the stretch is that one beat.
  */
-function bassPitch(notes: readonly Placed[], from: number, to: number): number {
+function passingTime(masterBar: alphaTab.model.MasterBar, length: number): number {
+	const { timeSignatureNumerator: beats, timeSignatureDenominator: unit } = masterBar;
+	const compound = unit >= 8 && beats > 3 && beats % 3 === 0;
+	return Math.max(length * PASSING_SHARE, compound ? (QUARTER * 4) / unit : 0);
+}
+
+/**
+ * The bass of a stretch: its lowest pitch, but for passing notes. Those are
+ * brief (no more than `passing` ticks), come after the stretch has begun and
+ * lie within an octave of a higher note that is not brief or was there first.
+ * Where every note is brief (an arpeggio), or the rest is far above, a late low
+ * note is the bass.
+ */
+function bassPitch(notes: readonly Placed[], from: number, to: number, passing: number): number {
 	const pitches = [...new Set(notes.map((note) => note.pitch))].sort((a, b) => a - b);
 	const lasting = new Set<number>();
 	const leading = new Set<number>();
 	for (const pitch of pitches) {
 		const same = notes.filter((note) => note.pitch === pitch);
-		if (covered(same, from, to) > (to - from) * PASSING_SHARE) lasting.add(pitch);
+		if (covered(same, from, to) > passing) lasting.add(pitch);
 		if (same.some((note) => note.start <= from)) leading.add(pitch);
 	}
 	const [lowest] = pitches;
@@ -232,7 +246,12 @@ function bassPitch(notes: readonly Placed[], from: number, to: number): number {
 	return bass - lowest <= 12 ? bass : lowest;
 }
 
-function nameStretch(notes: readonly Placed[], from: number, to: number): string | null {
+function nameStretch(
+	notes: readonly Placed[],
+	from: number,
+	to: number,
+	passing: number
+): string | null {
 	const sounding = notes.filter((note) => note.start < to && note.end > from);
 	if (!sounding.length) return null;
 	return nameChord(
@@ -240,7 +259,7 @@ function nameStretch(notes: readonly Placed[], from: number, to: number): string
 			pitch: note.pitch,
 			weight: Math.min(to, note.end) - Math.max(from, note.start)
 		})),
-		bassPitch(sounding, from, to)
+		bassPitch(sounding, from, to, passing)
 	);
 }
 
@@ -254,11 +273,13 @@ export function detectChords(score: Score): ChordMark[] {
 		const masterBar = score.masterBars[bar];
 		const length = masterBar.calculateDuration();
 		if (!notes.length || length <= 0) return;
-		const whole = nameStretch(notes, 0, length);
+		const name = (from: number, to: number) =>
+			nameStretch(notes, from, to, passingTime(masterBar, to - from));
+		const whole = name(0, length);
 		if (masterBar.timeSignatureNumerator % 2 === 0) {
 			const half = length / 2;
-			const first = nameStretch(notes, 0, half);
-			const second = nameStretch(notes, half, length);
+			const first = name(0, half);
+			const second = name(half, length);
 			if (first && second && first !== second) {
 				marks.push({ bar, start: 0, name: first }, { bar, start: half, name: second });
 				return;

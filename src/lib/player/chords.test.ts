@@ -137,6 +137,30 @@ ${bass} |`);
 		expect(detect(guitar(`:4 ${OPEN.G} ${OPEN.G} ${OPEN.G} :8 ${OPEN.G} 0.6 |`))).toEqual(['1:G']);
 	});
 
+	it('is not renamed by one passing eighth note in the bass in compound time', () => {
+		/** C on the guitar and in the bass, a dotted quarter to a beat, and the bass's last beat. */
+		const compound = (metre: string, beats: number, last: string) =>
+			detect(
+				load(`\\ts (${metre})
+\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:4 ${`${OPEN.C}{d} `.repeat(beats)} |
+\\track "Bass" { instrument electricbassfinger }
+\\staff { tabs }
+\\tuning (G2 D2 A1 E1)
+:4 ${'3.3{d} '.repeat(beats - 1)} ${last} |`)
+			);
+		// E1, a note of the chord, then F1, which is not.
+		for (const passing of [':8 3.3 3.3 0.4', ':8 3.3 3.3 1.4']) {
+			expect(compound('6 8', 2, passing)).toEqual(['1:C']);
+			expect(compound('9 8', 3, passing)).toEqual(['1:C']);
+			expect(compound('12 8', 4, passing)).toEqual(['1:C']);
+		}
+		// Two thirds of the beat are no passing note.
+		expect(compound('6 8', 2, ':8 3.3 :4 0.4')).toEqual(['1:C', '1.5:C/E']);
+	});
+
 	it('ignores drums and keeps whole bars of odd metres whole', () => {
 		const score = load(`\\ts (3 4)
 \\track "Guitar" { instrument acousticguitarsteel }
