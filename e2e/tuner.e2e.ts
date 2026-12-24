@@ -117,6 +117,38 @@ test('names the note the microphone hears, its string and how far off it is', as
 	await expect(tuner(page)).toHaveAttribute('data-note', '');
 });
 
+test('lets the microphone go when the page is left while the browser asks for it', async ({
+	page
+}) => {
+	// The permission prompt stays open until the test answers it.
+	await page.addInitScript(() => {
+		const devices = navigator.mediaDevices;
+		const ask = devices.getUserMedia.bind(devices);
+		const asked = window as unknown as { allow?: () => void; track?: MediaStreamTrack };
+		devices.getUserMedia = async (constraints) => {
+			await new Promise<void>((allow) => (asked.allow = allow));
+			const stream = await ask(constraints);
+			asked.track = stream.getAudioTracks()[0];
+			return stream;
+		};
+	});
+	await page.goto('/tuner');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-state', 'starting');
+	await page
+		.getByRole('navigation', { name: 'Main' })
+		.getByRole('link', { name: 'Library' })
+		.click();
+	await expect(tuner(page)).toHaveCount(0);
+
+	await page.evaluate(() => (window as unknown as { allow: () => void }).allow());
+	await expect
+		.poll(() =>
+			page.evaluate(() => (window as unknown as { track?: MediaStreamTrack }).track?.readyState)
+		)
+		.toBe('ended');
+});
+
 test('opens from the player on the shown track’s tuning', async ({ page, request }) => {
 	const text = readFileSync(
 		new URL('./fixtures/scarborough-fair.alphatex', import.meta.url),
