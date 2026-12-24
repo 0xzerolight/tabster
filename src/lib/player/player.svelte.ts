@@ -57,6 +57,7 @@ import {
 } from './paper';
 import { channelsOf, KIT_SOUNDS, type TrackSound } from './banks';
 import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
+import { Postponed } from './postponed';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
 import { SOUNDFONT, SOUNDS } from './sound-set';
@@ -101,11 +102,20 @@ export const FONT_DIRECTORY = '/font/';
 /** The room around the notation, sideways and above and below: it runs nearly edge to edge. */
 const NOTATION_PADDING = [20, 16];
 
+/**
+ * How long typing in the editor must pause before the edited song's MIDI is
+ * made (about 0.1 s of work for a long song, several times that on a phone):
+ * longer than the time between two keys of steady typing.
+ */
+const MIDI_PAUSE = 300;
+
 export interface PlayerStatus {
 	/** The notation: loading (file or first render), ready, or failed. */
 	phase: 'loading' | 'ready' | 'error';
 	/** The synthesizer: loading (SoundFont, MIDI), ready to play, or failed. */
 	audio: 'loading' | 'ready' | 'error';
+	/** The song's MIDI: as the score is, or waiting for typing in the editor to pause (`renewMidi`). */
+	midi: 'current' | 'waiting';
 	/** SoundFont download progress: 1 once it is over, and only the decoding is left. */
 	soundFont: number;
 	/** What went wrong, for the page to show; null when nothing has. */
@@ -243,6 +253,7 @@ export class TabPlayer {
 	status = $state<PlayerStatus>({
 		phase: 'loading',
 		audio: 'loading',
+		midi: 'current',
 		soundFont: 0,
 		error: null,
 		soundsError: null,
@@ -332,6 +343,10 @@ export class TabPlayer {
 	 * reports the first of those bars, or the start.
 	 */
 	#putBackTick: number | null = null;
+	/** An edited song's MIDI, made once typing pauses (`renewMidi`), */
+	#edited = new Postponed(() => this.#reloadMidi(), MIDI_PAUSE);
+	/** and the beat the cursor goes to then: the one asked for last (the editor's caret). */
+	#waitingBeat: Beat | null = null;
 	/** The bars, in ticks, that alphaTab was told to play since it was last handed MIDI (`#applyRange`). */
 	#toldRange: { startTick: number; endTick: number } | null = null;
 	/** The colours alphaTab draws with. */
@@ -516,6 +531,7 @@ export class TabPlayer {
 		// A drag released outside the notation never reaches beatMouseUp.
 		const release = () => this.#dragEnd(null);
 		const doubleClick = () => {
+			this.renewMidi();
 			if (this.status.audio === 'ready') this.api.play();
 		};
 		window.addEventListener('mouseup', release);
@@ -598,6 +614,10 @@ export class TabPlayer {
 			this.fail('alphaTab could not read this file.');
 			return;
 		}
+		// Another song: the MIDI of the edits before it is not needed any more.
+		this.#edited.cancel();
+		this.#waitingBeat = null;
+		this.status.midi = 'current';
 		this.#fileSync = score.exportFlatSyncPoints();
 		const builtin = score.backingTrack?.rawAudioFile ?? null;
 		if ((builtin === null) !== (this.#builtinAudio === null)) {
@@ -628,7 +648,9 @@ export class TabPlayer {
 	/**
 	 * Redraws after the score was changed in place and regenerates the audio;
 	 * the mixer, pitch and selection are applied again once the audio is ready,
-	 * and the cursor stays where it is.
+	 * and the cursor stays where it is. While the editor is open (`holdTrack`)
+	 * the audio waits until typing pauses or something needs it (`renewMidi`);
+	 * an edit during playback stops it at once.
 	 * `hints` lets alphaTab redraw only from the first changed bar. After tracks
 	 * were added, removed or changed, or a track that is not shown was, `track`
 	 * is the one to show: the whole score is drawn again and each track keeps
@@ -637,6 +659,7 @@ export class TabPlayer {
 	refresh(hints?: alphaTab.rendering.RenderHints, track?: number): void {
 		const score = this.score;
 		if (!score) return;
+		this.#waitingBeat = null;
 		const shown = this.api.tracks[0] ?? null;
 		this.#readScore(score);
 		if (track !== undefined && score.tracks[track] && track !== this.state.track) {
@@ -652,11 +675,25 @@ export class TabPlayer {
 		this.#leaveRoom(score);
 		if (track !== undefined || target !== shown) this.api.renderTracks([target]);
 		else this.api.render(hints);
-		this.#reloadMidi();
+		if (this.#holdTrack && this.status.playback !== 'playing' && !this.starting) {
+			this.status.midi = 'waiting';
+			this.#edited.ask();
+		} else this.#reloadMidi();
+	}
+
+	/**
+	 * Makes the MIDI of the song as edited now, if it still waits for typing to
+	 * pause; says whether it did. Whatever plays, seeks, loops or exports calls
+	 * this first: until then alphaTab's player and its ticks are of the song
+	 * before the last edits.
+	 */
+	renewMidi(): boolean {
+		return this.#edited.now();
 	}
 
 	destroy(): void {
 		this.#destroyed = true;
+		this.#edited.cancel();
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		this.#unsubscribe = [];
 		this.#closeMedia();
@@ -670,39 +707,53 @@ export class TabPlayer {
 	 * once they are; asked again until then, it does not.
 	 */
 	playPause(): void {
+		// An edited song stands still, so with its MIDI only now made this is Play.
+		const edited = this.renewMidi();
 		const { audio, phase } = this.status;
 		if (this.starting) {
 			this.starting = false;
 			// Already told to play, the synthesizer may be about to.
 			if (audio === 'ready') this.api.pause();
-		} else if (audio === 'ready') {
+		} else if (audio === 'ready' && !edited) {
 			this.api.playPause();
-		} else if (audio === 'loading' && phase !== 'error') {
+		} else if (audio !== 'error' && phase !== 'error') {
 			this.starting = true;
 			// Safari lets a page sound only from within a key press or a click: this one.
 			this.api.player?.output.activate();
+			this.#start();
 		}
 	}
 
 	/** Starts what was asked for, once the notation and the sounds are there. */
 	#start(): void {
-		if (this.starting && this.status.phase === 'ready' && this.status.audio === 'ready')
-			this.api.play();
+		if (!this.starting || this.status.phase !== 'ready') return;
+		this.renewMidi();
+		if (this.status.audio === 'ready') this.api.play();
 	}
 
 	/** Backspace: to the start of the selection, or of the song. */
 	toLoopStart(): void {
+		this.renewMidi();
 		this.#seekTick(this.selection ? this.#rangeTicks(this.selection).startTick : 0);
 	}
 
-	/** Moves the cursor to a beat's start. */
+	/**
+	 * Moves the cursor to a beat's start; after an edit, once the MIDI is made,
+	 * which then waits for the caret to come to rest as well.
+	 */
 	seekToBeat(beat: Beat): void {
+		if (this.status.midi === 'waiting') {
+			this.#waitingBeat = beat;
+			this.#edited.ask();
+			return;
+		}
 		const tick = this.api.tickCache?.getBeatStart(beat);
 		if (tick !== undefined) this.#seekTick(tick);
 	}
 
 	/** Left/Right: the cursor to the previous or next beat of the shown track. */
 	moveCursor(direction: -1 | 1): void {
+		this.renewMidi();
 		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
 		if (!found) return;
 		const target =
@@ -712,6 +763,7 @@ export class TabPlayer {
 
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
 	moveLine(direction: -1 | 1): void {
+		this.renewMidi();
 		const lookup = this.api.boundsLookup;
 		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
 		if (!lookup || !found) return;
@@ -784,6 +836,7 @@ export class TabPlayer {
 	 */
 	holdTrack(on: boolean): void {
 		if (on === this.#holdTrack) return;
+		if (!on) this.renewMidi();
 		this.#holdTrack = on;
 		const score = this.score;
 		if (score) {
@@ -1090,6 +1143,7 @@ export class TabPlayer {
 	 * to the first. A new selection turns looping on, as a drag on Songsterr does.
 	 */
 	select(range: BarRange | null): void {
+		this.renewMidi();
 		const changed = !sameRange(range, this.selection);
 		this.selection = range;
 		this.#applyRange();
@@ -1102,6 +1156,7 @@ export class TabPlayer {
 	}
 
 	setLooping(on: boolean): void {
+		this.renewMidi();
 		this.looping = on;
 		this.api.isLooping = on;
 		this.#saveLoop();
@@ -1118,6 +1173,7 @@ export class TabPlayer {
 
 	/** Shift+Right/Left: the selection's right edge, one bar at a time. */
 	moveLoopEnd(delta: number): void {
+		this.renewMidi();
 		const range = moveLoopEnd(this.selection, this.status.bar, delta, this.status.barCount);
 		if (!range || sameRange(range, this.selection)) return;
 		const fresh = this.selection === null;
@@ -1290,11 +1346,20 @@ export class TabPlayer {
 	/**
 	 * Generates the MIDI of the loaded score again. alphaTab stops and goes to
 	 * the start with new MIDI; once it has it (what it is asked after comes
-	 * after), the cursor goes back to where it was.
+	 * after), the cursor goes back to where it was, or to the beat asked for
+	 * while the MIDI waited.
 	 */
 	#reloadMidi(): void {
-		const tick = this.#resumeTick ?? this.#cursorTick();
+		this.#edited.cancel();
+		const beat = this.#waitingBeat;
+		this.#waitingBeat = null;
+		const before = this.#resumeTick ?? this.#cursorTick();
 		this.api.loadMidiForScore();
+		this.status.midi = 'current';
+		// alphaTab looks for its cursor from the beat it was on, which may be one of
+		// the song before the edits (it looked there after the last redraw).
+		(this.api as unknown as { _currentBeat: unknown })._currentBeat = null;
+		const tick = (beat && this.api.tickCache?.getBeatStart(beat)) ?? before;
 		this.#applyRange();
 		if (this.status.audio !== 'ready') this.#resumeTick = tick;
 		this.#seekTick(tick);
@@ -1452,6 +1517,7 @@ export class TabPlayer {
 		if (this.#destroyed) return;
 		const target = this.#targetSource();
 		if (target === this.source) return;
+		this.renewMidi();
 		if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
 		// Switched again before the source chosen last was ready: that cursor still waits.
 		this.#resumeTick ??= this.#cursorTick();
@@ -1837,6 +1903,7 @@ export class TabPlayer {
 		const drag = this.#drag;
 		this.#drag = null;
 		if (!drag) return;
+		this.renewMidi();
 		if (drag.range) {
 			this.select(drag.range);
 			return;

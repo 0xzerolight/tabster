@@ -616,6 +616,7 @@
 	class={['player', compact.current && 'compact']}
 	data-status={player?.status.phase ?? 'loading'}
 	data-audio={player?.status.audio ?? 'loading'}
+	data-midi={player?.status.midi ?? 'current'}
 	data-playback={player?.status.playback ?? 'stopped'}
 	data-time={player?.status.time ?? 0}
 	data-end-time={player?.status.endTime ?? 0}

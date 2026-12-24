@@ -21,6 +21,7 @@ export class FileExport {
 		this.#abort = abort;
 		this.running = { format, progress: 0 };
 		this.failure = null;
+		player.renewMidi();
 		try {
 			const parts = await info.build(
 				player,

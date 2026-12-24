@@ -182,6 +182,72 @@ test('plays an edit from the caret, with bars selected too', async ({ page, requ
 	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBeGreaterThanOrEqual(9490);
 });
 
+test('plays what was typed just before Play, from the caret', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	// Bar 8 is the last one, and full: 16 s in all.
+	await expect(fret(page, 1)).toHaveCount(10);
+	await fret(page, 1).last().click();
+	await expect(player(page)).toHaveAttribute('data-caret', '8:3:2');
+	await expect(player(page)).toHaveAttribute('data-bar', '7');
+	await expect(player(page)).toHaveAttribute('data-end-time', '16000');
+
+	// On to a new bar, a note and Play, all at once: nothing has paused yet.
+	const press = () =>
+		player(page).evaluate((element) => {
+			const keys = [
+				['ArrowRight', 'ArrowRight'],
+				['7', 'Digit7'],
+				[' ', 'Space']
+			];
+			for (const [key, code] of keys) {
+				const init = { key, code, bubbles: true, cancelable: true };
+				element.dispatchEvent(new KeyboardEvent('keydown', init));
+			}
+		});
+	expect(await playedFrom(page, press, 'data-bar')).toBe(8);
+	await expect(player(page)).toHaveAttribute('data-end-time', '18000');
+	await expect(player(page)).toHaveAttribute('data-midi', 'current');
+	await expect(fret(page, 7)).toHaveCount(1);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', /paused|stopped/);
+
+	// Without Play the song's sound waits for a pause in the typing, and the
+	// cursor (unseen under the caret) then goes to the caret's new beat.
+	const waited = player(page).evaluate(
+		(element) =>
+			new Promise<(string | null)[]>((resolve) => {
+				const seen: (string | null)[] = [];
+				const observer = new MutationObserver(() => {
+					seen.push(element.getAttribute('data-midi'));
+					if (seen.length === 2) resolve(seen);
+				});
+				observer.observe(element, { attributes: true, attributeFilter: ['data-midi'] });
+			})
+	);
+	await fret(page, 3).first().click();
+	await expect(player(page)).toHaveAttribute('data-caret', '1:4:1');
+	await page.keyboard.press('Control+Insert');
+	await page.keyboard.press('9');
+	expect(await waited).toEqual(['waiting', 'current']);
+	await expect(player(page)).toHaveAttribute('data-time', '1500');
+	const centre = async () => {
+		const caret = page.locator('.caret-beat');
+		const x = await page
+			.locator('.cursor-pill')
+			.evaluate((pill) =>
+				Number(/translate\(([-\d.]+)px/.exec((pill as HTMLElement).style.transform)?.[1])
+			);
+		const [left, width] = await caret.evaluate((element) => [
+			parseFloat((element as HTMLElement).style.left),
+			parseFloat((element as HTMLElement).style.width)
+		]);
+		return Math.abs(x - (left + width / 2));
+	};
+	await expect.poll(centre).toBeLessThan(8);
+});
+
 test('undo shows the track it changes', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

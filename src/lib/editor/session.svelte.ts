@@ -4,10 +4,11 @@
 // keeps the draft: autosaved while editing, saved as a revision or discarded.
 //
 // A change is applied by `player.refresh` with the first changed bar as a
-// render hint (alphaTab redraws from that bar's line) and a MIDI reload, so
-// playback plays the edited notes at once. The scroll position stays: while
-// the editor is open and nothing plays, alphaTab's scrolling to the cursor
-// after each render is switched off.
+// render hint (alphaTab redraws from that bar's line). The player makes the
+// MIDI once typing pauses, or as soon as it is needed, so what plays is always
+// the song as edited. The scroll position stays: while the editor is open and
+// nothing plays, alphaTab's scrolling to the cursor after each render is
+// switched off.
 //
 // The tab may change in another window or browser meanwhile. Every save says
 // what this editor takes the tab to be, and the server refuses one made over
