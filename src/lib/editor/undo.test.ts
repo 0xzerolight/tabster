@@ -5,57 +5,26 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { exportGp7 } from '#lib/player/gp7.js';
 import { fixtureText } from '#lib/server/testing.js';
 import { standardTuning } from '#lib/tunings.js';
 import { performAction, type ActionInput, type EditorAction } from './actions';
 import { Editor } from './editor';
 import type { Score } from './model';
-import { describeScore, editorFor, guitarTex, loadTex } from './testing';
+import {
+	describeScore,
+	editorFor,
+	guitarTex,
+	loadTex,
+	reopened,
+	saved,
+	serialised
+} from './testing';
 import { instrumentChangeAt, trackSpecOf } from './tracks';
 
 const settings = new alphaTab.Settings();
 
-/**
- * Reads a score beside one being edited. alphaTab numbers beats and notes from 0
- * again for every score it reads, and its Guitar Pro writer goes by those
- * numbers: without putting the counters back, the next edit would reuse some.
- */
-function beside<T>(read: () => T): T {
-	const { Note, Beat, Voice, Bar } = alphaTab.model as unknown as Record<
-		string,
-		Record<string, number>
-	>;
-	const ids = [
-		Note.globalNoteId,
-		Beat._globalBeatId,
-		Voice._globalVoiceId,
-		Bar._globalBarId
-	] as const;
-	try {
-		return read();
-	} finally {
-		[Note.globalNoteId, Beat._globalBeatId, Voice._globalVoiceId, Bar._globalBarId] = ids;
-	}
-}
-
-/** The score saved as the draft is (which throws when a note is on no string) and opened again. */
-const reopened = (score: Score) =>
-	alphaTab.importer.ScoreLoader.loadScoreFromBytes(exportGp7(score, settings), settings);
-
-/** What the edited score is when it is opened again. */
-const saved = (score: Score) => beside(() => reopened(score));
-
 /** An editor on a tab that was saved once, as most are when they are edited. */
 const savedEditor = (tex: string) => new Editor(reopened(loadTex(tex)), settings, 0);
-
-/** The score as alphaTab serialises it, without the ids of the objects. */
-function serialised(score: Score): string {
-	return JSON.stringify(
-		JSON.parse(alphaTab.model.JsonConverter.scoreToJson(score)),
-		(key, value: unknown) => (key === 'id' || key.endsWith('noteid') ? undefined : value)
-	);
-}
 
 function at(editor: Editor, bar: number, beat = 0, track = editor.caret.track): Editor {
 	if (track !== editor.caret.track) editor.setTrack(track);
@@ -328,6 +297,18 @@ describe('instrument, volume and balance changes stay with the bar', () => {
 		editor.run('insertBeat');
 		expect(describeScore(editor.score)).toBe('1:3.1 | 1:r | 1:7.1');
 		expect(instrumentChangeAt(editor.score.tracks[0], 1)).toBe(30);
+	});
+
+	it('keeps a change at the start of its bar when a beat is inserted there', () => {
+		const editor = at(savedEditor(guitarTex(':4 3.1 5.1 r r | 5.1 7.1 r r')), 1);
+		editor.setInstrumentChange(30);
+		editor.run('insertBeat');
+		for (const score of [editor.score, saved(editor.score)]) {
+			expect(instrumentChangeAt(score.tracks[0], 1)).toBe(30);
+			expect(programs(score)).toEqual(['0:25', `${BAR}:30`]);
+		}
+		editor.undo();
+		expect(programs(editor.score)).toEqual(['0:25', `${BAR}:30`]);
 	});
 
 	it('gives a change in the middle of a bar to the beat that plays next', () => {

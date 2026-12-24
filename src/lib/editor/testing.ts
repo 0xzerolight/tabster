@@ -2,6 +2,7 @@
 // description of a bar's first voice to compare against.
 
 import * as alphaTab from '@coderline/alphatab';
+import { exportGp7 } from '#lib/player/gp7.js';
 import { Editor } from './editor';
 import type { Beat, Score, Staff } from './model';
 
@@ -45,4 +46,44 @@ export function describeStaff(staff: Staff): string {
 
 export function describeScore(score: Score, track = 0): string {
 	return describeStaff(score.tracks[track].staves[0]);
+}
+
+/**
+ * Reads a score beside one being edited. alphaTab numbers beats and notes from 0
+ * again for every score it reads, and its Guitar Pro writer goes by those
+ * numbers: without putting the counters back, the next edit would reuse some.
+ */
+function beside<T>(read: () => T): T {
+	const { Note, Beat, Voice, Bar } = alphaTab.model as unknown as Record<
+		string,
+		Record<string, number>
+	>;
+	const ids = [
+		Note.globalNoteId,
+		Beat._globalBeatId,
+		Voice._globalVoiceId,
+		Bar._globalBarId
+	] as const;
+	try {
+		return read();
+	} finally {
+		[Note.globalNoteId, Beat._globalBeatId, Voice._globalVoiceId, Bar._globalBarId] = ids;
+	}
+}
+
+/** The score saved as the draft is (which throws when a note is on no string) and opened again. */
+export function reopened(score: Score): Score {
+	const settings = new alphaTab.Settings();
+	return alphaTab.importer.ScoreLoader.loadScoreFromBytes(exportGp7(score, settings), settings);
+}
+
+/** What the edited score is when it is opened again. */
+export const saved = (score: Score) => beside(() => reopened(score));
+
+/** The score as alphaTab serialises it, without the ids of the objects. */
+export function serialised(score: Score): string {
+	return JSON.stringify(
+		JSON.parse(alphaTab.model.JsonConverter.scoreToJson(score)),
+		(key, value: unknown) => (key === 'id' || key.endsWith('noteid') ? undefined : value)
+	);
 }

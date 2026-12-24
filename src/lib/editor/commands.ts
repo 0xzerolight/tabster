@@ -250,10 +250,12 @@ export const COMMANDS = {
 		run({ voice, beat, caret, rhythm }) {
 			const rest = restBeat(rhythm);
 			insertBeat(voice, caret.beat, rest);
-			if (beat.isEmpty) {
-				removeBeat(voice, beat);
+			// What changes at the start of the bar still does.
+			if (caret.beat === 0 || beat.isEmpty) {
 				handOverChanges(beat, rest);
+				beat.automations = [];
 			}
+			if (beat.isEmpty) removeBeat(voice, beat);
 			return { caret };
 		}
 	} satisfies Command,
