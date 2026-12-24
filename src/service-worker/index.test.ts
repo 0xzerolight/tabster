@@ -202,3 +202,35 @@ describe('sounds and build files', () => {
 		expect(await worker.text(pack)).toBe(`server: ${pack}`);
 	});
 });
+
+describe('behind a proxy whose Tabster is stopped', () => {
+	const down = () => new Response('Bad Gateway', { status: 502 });
+
+	it('pages and data come from their stored copies, and every page is told', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		network = down;
+		expect(await worker.text('/tab/1')).toBe('server: /tab/1');
+		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+		// A page opened since then has not heard yet; the proxy's own answer is no sign of life.
+		expect(await worker.text('/tab/2')).toBe('Bad Gateway');
+		expect(notices).toEqual([
+			{ type: 'reachable', value: false },
+			{ type: 'reachable', value: false }
+		]);
+		network = (url) => new Response(`server: ${url.pathname}`);
+		await worker.text('/tab/1');
+		await worker.text('/tab/1');
+		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }]);
+	});
+
+	it('an attached recording plays from its stored copy', async () => {
+		const worker = await running('1');
+		const audio = '/api/tabs/1/audio/5/file';
+		await worker.text(audio);
+		network = down;
+		expect(await worker.text(audio, { headers: { range: 'bytes=0-5' } })).toBe('server');
+		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+		expect(await worker.text('/api/tabs/1/audio/6/file')).toBe('Bad Gateway');
+	});
+});

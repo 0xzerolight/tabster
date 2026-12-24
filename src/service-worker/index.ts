@@ -27,6 +27,7 @@ import {
 	strategyFor,
 	type Removal
 } from '#lib/offline/strategy.js';
+import { unreachable } from '#lib/offline/unreachable.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
 import { SOUND_FILES } from '#lib/player/sound-files.js';
 import { SOUNDFONT } from '#lib/player/sound-set.js';
@@ -125,12 +126,12 @@ async function fromNetwork(request: Request, url: URL): Promise<Response> {
 	const key = cacheKey(url);
 	const cache = await caches.open(storeFor(url));
 	try {
-		const { response, from } = await networkFirst({
+		const { response, reachable } = await networkFirst({
 			fetch: () => fetch(request),
 			read: () => cache.match(key),
 			write: (response) => cache.put(key, response)
 		});
-		notify(from === 'network');
+		notify(reachable);
 		return response;
 	} catch {
 		notify(false);
@@ -147,15 +148,15 @@ async function fromNetwork(request: Request, url: URL): Promise<Response> {
 const storing = new Set<string>();
 
 /**
- * Attached audio: the network (with the browser's Range requests) while it
- * answers, and the first time a file plays a full copy is stored in the
+ * Attached audio: the network (with the browser's Range requests) while the
+ * server answers, and the first time a file plays a full copy is stored in the
  * background; offline, Range requests are answered from that copy.
  */
 async function media(event: FetchEvent, url: URL): Promise<Response> {
 	const key = cacheKey(url);
 	const cache = await caches.open(MEDIA);
-	try {
-		const response = await fetch(event.request);
+	const response = await fetch(event.request).catch(() => null);
+	if (response && !unreachable(response.status)) {
 		notify(true);
 		if (response.ok && !storing.has(key) && !(await cache.match(key))) {
 			storing.add(key);
@@ -167,16 +168,15 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 			);
 		}
 		return response;
-	} catch {
-		notify(false);
-		const stored = await cache.match(key);
-		if (!stored) return Response.error();
-		return rangeResponse(
-			await stored.blob(),
-			event.request.headers.get('range'),
-			stored.headers.get('content-type') ?? 'application/octet-stream'
-		);
 	}
+	notify(false);
+	const stored = await cache.match(key);
+	if (!stored) return response ?? Response.error();
+	return rangeResponse(
+		await stored.blob(),
+		event.request.headers.get('range'),
+		stored.headers.get('content-type') ?? 'application/octet-stream'
+	);
 }
 
 /**
@@ -238,11 +238,15 @@ async function keep(urls: string[]): Promise<void> {
 	}
 }
 
-/** Whether the server answered, told to the pages when it changes. */
+/** Whether the server answered last. */
 let reachable = true;
 
+/**
+ * Tells the pages whether the server answered: that it does once, when it does
+ * again; that it does not every time, for a page opened since the last time.
+ */
 function notify(answered: boolean): void {
-	if (answered === reachable) return;
+	if (answered && reachable) return;
 	reachable = answered;
 	const notice: ServiceWorkerNotice = { type: 'reachable', value: answered };
 	void self.clients

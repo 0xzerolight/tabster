@@ -11,7 +11,8 @@
 //   install unless already there, a pack the first time a song needs it.
 // - Pages and data (the HTML, SvelteKit's `__data.json`, GETs under `/api/`,
 //   a tab's file): the network first, so a reachable server is never shown
-//   stale; the copy from the last visit only when the network fails.
+//   stale; the copy from the last visit only when the network fails or a proxy
+//   answers for a stopped server.
 // - Attached audio files: the network first; a full copy is stored the first
 //   time one plays, and offline the browser's Range requests are answered
 //   from that copy.
@@ -20,6 +21,7 @@
 //   attached audio or a share drops the stored copies it made stale.
 
 import { SOUND_FILES } from '#lib/player/sound-files.js';
+import { unreachable } from './unreachable';
 
 export type Strategy = 'immutable' | 'static' | 'sounds' | 'network' | 'media' | 'pass';
 
@@ -111,24 +113,31 @@ export interface NetworkFirst {
 
 /**
  * The network's answer, stored when it is a good one; the stored copy only
- * when the network fails (an error from a reachable server is passed on as
- * it is). `from` says which it was; with neither, the network's error is thrown.
+ * when the network fails or a proxy answers for a stopped server (an error
+ * from Tabster itself is passed on as it is). `from` says which it was,
+ * `reachable` whether Tabster answered; with no copy the proxy's answer is
+ * passed on, and the network's error thrown.
  */
 export async function networkFirst(
 	io: NetworkFirst
-): Promise<{ response: Response; from: 'network' | 'cache' }> {
+): Promise<{ response: Response; from: 'network' | 'cache'; reachable: boolean }> {
 	let response: Response;
 	try {
 		response = await io.fetch();
 	} catch (error) {
 		const stored = await io.read();
-		if (stored) return { response: stored, from: 'cache' };
+		if (stored) return { response: stored, from: 'cache', reachable: false };
 		throw error;
+	}
+	if (unreachable(response.status)) {
+		const stored = await io.read();
+		if (stored) return { response: stored, from: 'cache', reachable: false };
+		return { response, from: 'network', reachable: false };
 	}
 	if (response.status === 200 && response.type !== 'opaque') {
 		await io.write(response.clone()).catch(() => {});
 	}
-	return { response, from: 'network' };
+	return { response, from: 'network', reachable: true };
 }
 
 /**

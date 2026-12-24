@@ -175,7 +175,7 @@ describe('networkFirst', () => {
 			...cache,
 			fetch: () => Promise.resolve(new Response('gone', { status: 404 }))
 		});
-		expect(result.from).toBe('network');
+		expect(result).toMatchObject({ from: 'network', reachable: true });
 		expect(result.response.status).toBe(404);
 		expect(cache.writes).toEqual([]);
 	});
@@ -189,6 +189,23 @@ describe('networkFirst', () => {
 		expect(result.from).toBe('cache');
 		expect(await result.response.text()).toBe('old');
 	});
+
+	it.each([502, 503, 504])(
+		'takes a proxy’s %i, sent while Tabster is stopped, for a failed network',
+		async (status) => {
+			const fetch = () => Promise.resolve(new Response('Bad Gateway', { status }));
+			const cache = store(new Response('old'));
+			const stored = await networkFirst({ ...cache, fetch });
+			expect(stored).toMatchObject({ from: 'cache', reachable: false });
+			expect(await stored.response.text()).toBe('old');
+			expect(cache.writes).toEqual([]);
+
+			// With nothing stored, the proxy's answer is all there is.
+			const passed = await networkFirst({ ...store(), fetch });
+			expect(passed).toMatchObject({ from: 'network', reachable: false });
+			expect(passed.response.status).toBe(status);
+		}
+	);
 
 	it('fails as the network did when nothing is stored', async () => {
 		await expect(

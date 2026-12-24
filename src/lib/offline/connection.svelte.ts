@@ -4,6 +4,7 @@
 // installing) exist only in a secure context: HTTPS or localhost.
 
 import type { ServiceWorkerNotice, ServiceWorkerRequest } from './messages';
+import { unreachable } from './unreachable';
 
 /** Chromium's install prompt (not in TypeScript's DOM types). */
 interface InstallPrompt extends Event {
@@ -52,7 +53,7 @@ class Connection {
 		const retry = setInterval(() => {
 			if (!this.network || this.server) return;
 			fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(
-				() => (this.server = true),
+				(response) => (this.server = !unreachable(response.status)),
 				() => {}
 			);
 		}, RETRY);
