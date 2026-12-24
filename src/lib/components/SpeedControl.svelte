@@ -69,6 +69,12 @@
 		field.value = String(bpm);
 	}
 
+	/** Keeps the field at the tempo there is now, but not under someone typing in it. */
+	function showTempo(field: HTMLInputElement) {
+		const tempo = String(bpm);
+		if (field !== document.activeElement) field.value = tempo;
+	}
+
 	function focus(node: HTMLElement) {
 		node.focus();
 	}
@@ -123,9 +129,10 @@
 					type="number"
 					min="1"
 					step="1"
-					value={bpm}
 					title="The tempo at the cursor, at this speed"
 					onchange={(event) => setTempo(event.currentTarget)}
+					onblur={(event) => (event.currentTarget.value = String(bpm))}
+					{@attach showTempo}
 				/>
 			</label>
 		{/if}

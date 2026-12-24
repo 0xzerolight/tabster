@@ -1075,6 +1075,49 @@ test('sets the speed by the percent, by the tempo and down to 15%', async ({ pag
 	});
 });
 
+test('leaves the tempo field alone while it is typed in, whatever the song’s tempo does', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy', (text) =>
+		text.replace('3.1 | 3.1', '3.1 | \\tempo 90 3.1')
+	);
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
+	await expect(tempo).toHaveValue('120');
+	// The slider has the focus, and leaves Space to the player.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await tempo.press('ControlOrMeta+a');
+	await tempo.press('1');
+	await expect(player(page)).toHaveAttribute('data-tempo', '90');
+	await expect(tempo).toHaveValue('1');
+	await page.keyboard.type('35');
+	await page.keyboard.press('Enter');
+	await expect(player(page)).toHaveAttribute('data-speed', '150');
+	await expect(tempo).toHaveValue('135');
+
+	// Left alone, it follows the song again.
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await page.keyboard.press('Backspace');
+	await expect(player(page)).toHaveAttribute('data-tempo', '120');
+	await page.keyboard.press('s');
+	await expect(tempo).toHaveValue('180');
+	// Also when the tempo changed while it had the focus.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await tempo.focus();
+	await expect(player(page)).toHaveAttribute('data-tempo', '90');
+	await expect(tempo).toHaveValue('180');
+	await dialog.getByRole('slider', { name: 'Speed' }).focus();
+	await expect(tempo).toHaveValue('135');
+	await page.keyboard.press('Space');
+});
+
 test('speeds up while looping: a step after so many repeats, up to the target', async ({
 	page,
 	request
