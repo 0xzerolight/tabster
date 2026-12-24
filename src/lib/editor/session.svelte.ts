@@ -216,7 +216,8 @@ export class EditorSession {
 	asking = $state(false);
 	/**
 	 * Set when opening found changes in the tab that no save of the editor keeps,
-	 * a sentence for each kind: the owner edits it anyway (`enter(true)`) or not.
+	 * or the open editor was given such a revision and closed, a sentence for each
+	 * kind: the owner edits it anyway (`enter(true)`) or not.
 	 */
 	losing = $state.raw<string[] | null>(null);
 	/**
@@ -333,6 +334,7 @@ export class EditorSession {
 		// Until the owner has chosen a version, sending would only ask again.
 		if (this.conflict) return false;
 		this.#going = going;
+		if (going) this.#file.hurry();
 		try {
 			return await this.#saver.flush();
 		} finally {
@@ -567,7 +569,11 @@ export class EditorSession {
 		if (await this.discardDraft()) await this.enter();
 	}
 
-	/** Drops the draft and goes back to the saved revision. */
+	/**
+	 * Drops the draft and goes back to the saved revision. The open editor stays
+	 * open on it, unless it has changes that saving loses: those are asked about
+	 * first, as when the editor opens.
+	 */
 	async discardDraft(): Promise<boolean> {
 		if (!this.hasDraft || this.busy) return false;
 		this.busy = true;
@@ -599,6 +605,15 @@ export class EditorSession {
 				this.#shut();
 				this.#release();
 				this.error = OTHER_FILE;
+				return true;
+			}
+			const { score } = this.#player;
+			const loaded = this.open && this.source === 'revision' && score;
+			const lost = loaded ? lostInWords(lostOnSave(loaded)) : [];
+			if (lost.length) {
+				this.#shut();
+				this.#release();
+				this.losing = lost;
 				return true;
 			}
 			if (this.open) this.#attach();

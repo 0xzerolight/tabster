@@ -122,7 +122,16 @@ function fakeServer() {
 	};
 }
 
-async function openSession(onchange = () => {}, file = fileOf(1), draft: Draft | null = null) {
+/** An uploaded file whose volume changes no save of the editor keeps. */
+const FADING = guitarTex('3.1{volume 4} | 5.1');
+
+/** `score` is what the player reads from an uploaded revision; its score stays as it is without one. */
+async function openSession(
+	onchange = () => {},
+	file = fileOf(1),
+	draft: Draft | null = null,
+	score?: string
+) {
 	const event = { on: () => () => {} };
 	const player = {
 		score: loadTex(guitarTex('3.1 | 5.1')),
@@ -138,7 +147,9 @@ async function openSession(onchange = () => {}, file = fileOf(1), draft: Draft |
 			updateSettings() {},
 			render() {}
 		} as unknown as alphaTab.AlphaTabApi,
-		load: vi.fn(),
+		load: vi.fn((_bytes: unknown, format: string) => {
+			if (score) player.score = loadTex(format === 'gp' ? guitarTex('3.1 | 5.1') : score);
+		}),
 		refresh() {},
 		seekToBeat() {},
 		useSynthOnly() {},
@@ -165,6 +176,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
@@ -331,6 +343,48 @@ describe('an older copy of the tab’s file', () => {
 	});
 });
 
+describe('changes that no save keeps, loaded into the open editor', () => {
+	const asks = (session: EditorSession) => {
+		expect(session.open).toBe(false);
+		expect(session.caret).toBeNull();
+		expect(session.losing).toEqual(['1 volume change inside a track is lost.']);
+		expect(session).toMatchObject({ hasDraft: false, source: 'revision', busy: false });
+	};
+
+	it('asks when discarding the draft brings them back', async () => {
+		server.draftElsewhere();
+		const session = await openSession(undefined, undefined, server.details(), FADING);
+		expect(session).toMatchObject({ open: true, losing: null, source: 'draft' });
+		expect(await session.discardDraft()).toBe(true);
+		asks(session);
+		session.perform('insertBarAfter');
+		expect(session.unsaved).toBe(false);
+
+		await session.enter(true);
+		expect(session).toMatchObject({ open: true, losing: null });
+		session.perform('insertBarAfter');
+		expect(session.hasDraft).toBe(true);
+	});
+
+	it('asks when the revision of another browser has them', async () => {
+		const session = await openSession(undefined, undefined, server.details(), FADING);
+		server.reviseElsewhere('upload');
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.conflict).toMatchObject({ revision: { number: 2 } });
+		await session.takeTheirs();
+		asks(session);
+		expect(session.revision.number).toBe(2);
+	});
+
+	it('stays open on a revision that loses nothing', async () => {
+		const session = await openSession(undefined, undefined, null, guitarTex('7.1 | 8.1'));
+		session.perform('insertBarAfter');
+		expect(await session.discardDraft()).toBe(true);
+		expect(session).toMatchObject({ open: true, losing: null, source: 'revision' });
+	});
+});
+
 describe('leaving', () => {
 	it('sends waiting edits at once, and says whether the server has them', async () => {
 		const session = await openSession();
@@ -353,6 +407,33 @@ describe('a hidden page', () => {
 		expect(await session.flush(true)).toBe(true);
 		silent.mockRestore();
 		expect(server.draft).toBe(true);
+	});
+
+	it('does not wait for a worker that was asked already, and sends the last edit too', async () => {
+		FakeDraftWorker.reset();
+		const session = await openSession();
+		const silent = vi.spyOn(FakeDraftWorker.prototype, 'postMessage').mockReturnValue();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(silent).toHaveBeenCalledOnce();
+		expect(server.draft).toBe(false);
+		session.perform('insertBarAfter');
+
+		const send = vi.spyOn(globalThis, 'fetch');
+		const flushed = session.flush(true);
+		// Within the same turn, before the server answers anything.
+		for (let step = 0; step < 10 && !send.mock.calls.length; step++) await Promise.resolve();
+		const body = send.mock.calls[0]?.[1]?.body as Uint8Array;
+		expect(alphaTab.importer.ScoreLoader.loadScoreFromBytes(body).masterBars).toHaveLength(4);
+		expect(await flushed).toBe(true);
+		expect(FakeDraftWorker.made.map(({ terminated }) => terminated)).toEqual([true]);
+
+		// The page came back: the next draft is written in a new worker.
+		silent.mockRestore();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.draftState).toBe('saved');
+		expect(FakeDraftWorker.made.map(({ answered }) => answered)).toEqual([0, 1]);
 	});
 });
 
