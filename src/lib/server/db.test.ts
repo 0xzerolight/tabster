@@ -23,7 +23,11 @@ const ROWS: Record<number, string> = {
 			(5, 3, 4, 'cc', 1, 'gp', 'edit', 120, 4, 'x');
 		UPDATE tabs SET current_revision_id = CASE id WHEN 3 THEN 5 ELSE 2 END;
 		INSERT INTO tracks VALUES (3, 0, 'Guitar', 25, 0, 6, 'E2 A2 D3 G3 B3 E4', 'E Standard', 0),
-			(7, 0, 'Drums', 0, 1, 0, '', NULL, 0);`,
+			(7, 0, 'Drums', 0, 1, 0, '', NULL, 0),
+			(7, 1, 'Bass, high C', 33, 0, 5, 'E1 A1 D2 G2 C3', 'A Standard', 0),
+			(7, 2, 'Lead', 30, 0, 6, 'Db2 Ab2 Db3 Gb3 Bb3 Eb4', 'Drop C#', 0),
+			(7, 3, 'Rhythm', 30, 0, 6, 'Db2 Ab2 Db3 Gb3 Ab3 Db4', 'DbAbDbGbAbDb', 0),
+			(7, 4, 'Odd', 30, 0, 6, 'E2 A2 D3 G3 Db4 Eb4', NULL, 0);`,
 	2: `INSERT INTO tab_states VALUES (3, '{"speed":0.5,"source":"synth"}', 'x'),
 			(7, '{"speed":1,"source":"audio:12"}', 'x');
 		INSERT INTO preferences VALUES ('player', '{"volume":0.5}', 'x');`,
@@ -120,7 +124,12 @@ describe('migrations', () => {
 				).map((table) => [table, database.prepare(`SELECT * FROM ${table}`).all() as object[]])
 			);
 		/** The rows a migration rewrites on purpose. */
-		const rewritten: Record<number, string[]> = { 4: ['tabs'], 10: ['tab_states'], 13: ['tabs'] };
+		const rewritten: Record<number, string[]> = {
+			4: ['tabs'],
+			10: ['tab_states'],
+			13: ['tabs'],
+			16: ['tracks']
+		};
 		for (const { version, name } of MIGRATIONS) {
 			const before = contents(db);
 			migrate(db, MIGRATIONS.slice(0, version));
@@ -163,6 +172,15 @@ describe('migrations', () => {
 		]);
 		// 15: the index on titles, which no query reads.
 		expect(all("SELECT name FROM sqlite_schema WHERE name = 'tabs_by_title'")).toEqual([]);
+		// 16: tunings named and spelt as a file imported now has them.
+		expect(all('SELECT name, tuning, tuning_name FROM tracks ORDER BY tab_id, position')).toEqual([
+			['Guitar', 'E2 A2 D3 G3 B3 E4', 'E Standard'],
+			['Drums', '', null],
+			['Bass, high C', 'E1 A1 D2 G2 C3', 'E Standard'],
+			['Lead', 'C#2 G#2 C#3 F#3 A#3 D#4', 'Drop C#'],
+			['Rhythm', 'C#2 G#2 C#3 F#3 G#3 C#4', 'C#G#C#F#G#C#'],
+			['Odd', 'E2 A2 D3 G3 C#4 Eb4', null]
+		]);
 	});
 
 	it('rolls back a failing migration together with its version bump', () => {

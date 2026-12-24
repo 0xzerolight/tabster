@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { noteNumber, tuningName, tuningNoteName } from '#lib/music.js';
 import { replaceFile } from './blobs';
 
 export type Db = Database.Database;
@@ -141,6 +142,9 @@ export function plainText(text: string): string {
 		.replace(/[øłđðþæœßς]/g, (letter) => PLAIN_LETTERS[letter]);
 }
 
+/** The strings of a tuning as `tracks.tuning` has them ("E2 A2 D3 G3 B3 E4"), as MIDI notes. */
+const stringsOf = (tuning: string) => tuning.split(' ').map(noteNumber);
+
 /** Opens (creating if needed) the SQLite file, with the functions queries and migrations use. */
 export function connect(file: string): Db {
 	const db = new Database(file);
@@ -153,6 +157,11 @@ export function connect(file: string): Db {
 		const pure = { deterministic: true, directOnly: true };
 		db.function('plain_text', pure, plainText);
 		db.function('nfc', pure, (text: string) => text.normalize('NFC'));
+		db.function('name_tuning', pure, (tuning: string) => tuningName(stringsOf(tuning)));
+		db.function('respell_tuning', pure, (tuning: string) => {
+			const strings = stringsOf(tuning);
+			return strings.map(tuningNoteName(strings)).join(' ');
+		});
 	} catch (error) {
 		db.close();
 		throw error;
