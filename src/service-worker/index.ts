@@ -26,6 +26,7 @@ import {
 	olderCaches,
 	outdated,
 	pageDataUrl,
+	pageOf,
 	PATIENCE,
 	precacheList,
 	rangeResponse,
@@ -247,12 +248,13 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 			limit
 		});
 		const { late } = answer;
-		if (late && request.mode === 'navigate') {
+		const page = pageOf(url);
+		if (late && page) {
 			const copy = answer.response.clone();
 			event.waitUntil(
 				late.then(async (response) => {
 					if (response && (await outdated(copy, response, await cache.match(key)))) {
-						await tellOutdated(event.resultingClientId, key);
+						await tellOutdated(event.resultingClientId || event.clientId, cacheKey(page));
 					}
 				})
 			);

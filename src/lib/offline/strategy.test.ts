@@ -11,6 +11,7 @@ import {
 	onlySearched,
 	outdated,
 	pageDataUrl,
+	pageOf,
 	parseRange,
 	precacheList,
 	rangeResponse,
@@ -124,6 +125,16 @@ describe('pageDataUrl', () => {
 		]) {
 			expect(pageDataUrl(at(path)), path).toBeNull();
 		}
+	});
+});
+
+describe('pageOf', () => {
+	it('is the page a data request is for, and a page itself', () => {
+		for (const path of ['/', '/?q=ode', '/tab/12', '/tab/12?playlist=3']) {
+			expect(pageOf(pageDataUrl(at(path))!)?.href, path).toBe(at(path).href);
+			expect(pageOf(at(path))?.href, path).toBe(at(path).href);
+		}
+		expect(pageOf(at('/api/tabs/12/file'))).toBeNull();
 	});
 });
 
@@ -300,6 +311,18 @@ describe('outdated', () => {
 		expect(await outdated(page('old'), page('new'), page('old'))).toBe(false);
 		expect(await outdated(page('old'), page('new'), undefined)).toBe(false);
 		expect(await outdated(page('old'), page('failed', 500), page('old'))).toBe(false);
+	});
+
+	it('compares the parts of a page’s data that both answers hold', async () => {
+		const data = (...nodes: unknown[]) => Response.json({ type: 'data', nodes });
+		const node = (value: unknown) => ({ type: 'data', data: [value], uses: {} });
+		const skip = { type: 'skip' };
+		const compare = (copy: Response, now: Response) => outdated(copy, now.clone(), now);
+		expect(await compare(data(node(1), node(2)), data(skip, node(3)))).toBe(true);
+		expect(await compare(data(node(1), node(2)), data(skip, node(2)))).toBe(false);
+		expect(await compare(data(skip, null, node(2)), data(node(1), null, node(2)))).toBe(false);
+		// A tab that is no longer there: its data comes as a good answer that holds the error.
+		expect(await compare(data(node(1), node(2)), data(skip, { type: 'error' }))).toBe(true);
 	});
 });
 

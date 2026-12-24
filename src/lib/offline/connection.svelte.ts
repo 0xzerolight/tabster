@@ -32,6 +32,8 @@ class Connection {
 	insecureNote = $state(false);
 	/** The tab editor is open: the page stays as it is. */
 	editing = false;
+	/** The page last heard of as opened from an old copy. */
+	#outdated = '';
 
 	get online(): boolean {
 		return this.network && this.server;
@@ -69,9 +71,9 @@ class Connection {
 			const onmessage = (event: MessageEvent<ServiceWorkerNotice>) => {
 				const notice = event.data;
 				if (notice?.type === 'reachable') this.server = notice.value;
-				// The page shows an old copy, and the server has a newer one.
-				if (notice?.type === 'outdated' && !this.editing && notice.page === here()) {
-					location.reload();
+				if (notice?.type === 'outdated') {
+					this.#outdated = notice.page;
+					this.renew();
 				}
 			};
 			workers.addEventListener('message', onmessage);
@@ -112,6 +114,15 @@ class Connection {
 		return () => cleanups.forEach((cleanup) => cleanup());
 	}
 
+	/**
+	 * Loads the page again where it shows an old copy and the server has answered
+	 * with another. Called on every move within the app too: the answer can
+	 * come before the page shows.
+	 */
+	renew(): void {
+		if (!this.editing && this.#outdated === cacheKey(new URL(location.href))) location.reload();
+	}
+
 	/** Hides the plain-http note for good in this browser. */
 	dismissInsecureNote(): void {
 		this.insecureNote = false;
@@ -140,9 +151,6 @@ function storage<T>(step: () => T): T | null {
 		return null;
 	}
 }
-
-/** The page's address, as the worker writes it. */
-const here = () => cacheKey(new URL(location.href));
 
 /** The app's own files among fetched resources. */
 function ownFiles(entries: PerformanceEntryList): string[] {

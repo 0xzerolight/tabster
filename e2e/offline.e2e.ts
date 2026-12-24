@@ -389,6 +389,50 @@ test('a page opened from its copy on a slow network loads itself again when the 
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
 });
 
+test('a tab opened within the app from old data loads itself again, so its sync points are the newest', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	const tab = await upload(request);
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: { file: { name: 'take.wav', mimeType: 'audio/wav', buffer: wav(30) }, label: 'Take' }
+	});
+	const audio = `/api/tabs/${tab.id}/audio/${((await attached.json()) as { id: number }).id}`;
+	/** Another device moves where bar 1 starts. */
+	const sync = async (time: number) => {
+		const data = { sync: [{ bar: 0, occurrence: 0, time }] };
+		expect((await request.patch(audio, { data })).status()).toBe(200);
+	};
+	await sync(100);
+	const source = audio.replace(/.*\//, 'audio:');
+	await request.patch(`/api/tabs/${tab.id}/state`, { data: { source } });
+	const [search, data] = [
+		`/?q=${encodeURIComponent(tab.title)}`,
+		`/tab/${tab.id}/__data.json`
+	] as const;
+	await using proxy = await startProxy(baseURL!);
+	const link = page.getByRole('link', { name: tab.title });
+	await page.goto(proxy.origin + search);
+	await expect.poll(() => stored(page, [search]), { timeout: 20_000 }).toBe(true);
+	await link.click();
+	await ready(page);
+	await expect.poll(() => stored(page, [data]), { timeout: 20_000 }).toBe(true);
+	await page.goto(proxy.origin + search);
+
+	await sync(5000);
+	proxy.slow = data;
+	await link.click();
+	await ready(page);
+	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
+	proxy.answer();
+	await expect(page.locator('html[data-first]')).toHaveCount(0);
+	await ready(page);
+	await page.getByRole('button', { name: 'Sync', exact: true }).click();
+	const start = page.getByRole('spinbutton', { name: 'Bar 1 starts at (seconds)' });
+	await expect(start).toHaveValue('5.000');
+});
+
 test('an update of the app keeps the tabs opened before it for offline use', async ({
 	page,
 	context,

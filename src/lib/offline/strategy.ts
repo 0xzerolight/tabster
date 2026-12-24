@@ -104,6 +104,13 @@ export function pageDataUrl(url: URL): URL | null {
 	return data;
 }
 
+/** The page a request is for: the page itself or its data; null for anything else. */
+export function pageOf(url: URL): URL | null {
+	const page = new URL(url);
+	page.pathname = url.pathname.replace(/\/__data\.json$/, '') || '/';
+	return pageDataUrl(page) && page;
+}
+
 /**
  * Whether moving from one page to another only searched, filtered or sorted the
  * library: not worth another copy of the page, whose data the move stored.
@@ -189,10 +196,11 @@ export async function networkFirst(io: NetworkFirst): Promise<Answer> {
 }
 
 /**
- * Whether a page opened from its stored `copy` is out of date, now that the
- * server's `late` answer came: the page is gone, or what is `stored` for it
- * since reads differently. An answer that was not stored (an error, a full
- * disk) does not count: loading the page again could bring the same copy.
+ * Whether a page opened from a stored `copy` (of itself or of its data) is out
+ * of date, now that the server's `late` answer came: the page is gone, or what
+ * is `stored` for it since reads differently. An answer that was not stored (an
+ * error, a full disk) does not count: loading the page again could bring the
+ * same copy.
  */
 export async function outdated(
 	copy: Response,
@@ -200,7 +208,25 @@ export async function outdated(
 	stored: Response | undefined
 ): Promise<boolean> {
 	if (gone(late)) return true;
-	return stored !== undefined && (await stored.text()) !== (await copy.text());
+	if (!stored) return false;
+	const [was, now] = [await copy.text(), await stored.text()];
+	const json = stored.headers.get('content-type')?.startsWith('application/json');
+	return json ? otherData(was, now) : was !== now;
+}
+
+/** A page's data as SvelteKit sends it: a part for each layout and the page, `skip` for one not asked for. */
+interface PageData {
+	nodes?: ({ type: string; data?: unknown } | null)[];
+}
+
+/** Whether a part that both answers hold differs. */
+function otherData(was: string, now: string): boolean {
+	const [old, fresh] = [was, now].map((text) => (JSON.parse(text) as PageData).nodes ?? []);
+	return old.some((node, index) => {
+		const other = fresh[index];
+		if (!node || !other || node.type === 'skip' || other.type === 'skip') return false;
+		return node.type !== other.type || JSON.stringify(node.data) !== JSON.stringify(other.data);
+	});
 }
 
 /**

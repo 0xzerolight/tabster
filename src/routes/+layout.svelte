@@ -40,6 +40,7 @@
 	// A page reached within the app fetched only its data: the service worker
 	// stores the page itself too, so it opens offline after a reload.
 	afterNavigate(({ type, from }) => {
+		connection.renew();
 		if (type !== 'enter' && !onlySearched(from?.url, page.url)) keep([location.href]);
 	});
 
