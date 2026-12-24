@@ -372,14 +372,51 @@ export function chordKeys(score: Score, marks: readonly ChordMark[]): number[] {
 	return signatures.map((key) => key || fitting);
 }
 
+/** A mark of a song whose own chord names the detected ones fill up. */
+export interface MergedMark extends ChordMark {
+	/** Detected, not written in the file. */
+	detected: boolean;
+}
+
+/** The names written in the file, and the detected ones of the bars where it writes none, in order. */
+export function mergeChords(
+	detected: readonly ChordMark[],
+	own: readonly ChordMark[]
+): MergedMark[] {
+	const ownBars = new Set(own.map((mark) => mark.bar));
+	return [
+		...own.map((mark) => ({ ...mark, detected: false })),
+		...detected
+			.filter((mark) => !ownBars.has(mark.bar))
+			.map((mark) => ({ ...mark, detected: true }))
+	].sort((a, b) => a.bar - b.bar || a.start - b.start);
+}
+
+/** Whether two names have the same root, and are both minor or both not. */
+function sameHarmony(one: string, other: string): boolean {
+	const [a, b] = [parseChord(one), parseChord(other)];
+	return !!a && !!b && a.root === b.root && MINOR.test(a.suffix) === MINOR.test(b.suffix);
+}
+
 /**
  * The marks where the chord changes: the first, a different name, and the
- * same name again after bars without a chord.
+ * same name again after bars without a chord. A detected chord changes one
+ * the file names only where it means another: detection spells differently
+ * (G#m for Abm) and may miss a note (G#m for G#m7).
  */
-export function chordChanges(marks: readonly ChordMark[]): ChordMark[] {
+export function chordChanges<Mark extends ChordMark & Partial<MergedMark>>(
+	marks: readonly Mark[]
+): Mark[] {
+	/** The change that still stands. */
+	let standing: Mark | undefined;
 	return marks.filter((mark, index) => {
-		const previous = marks[index - 1];
-		return !previous || previous.name !== mark.name || previous.bar < mark.bar - 1;
+		const same =
+			standing !== undefined &&
+			marks[index - 1].bar >= mark.bar - 1 &&
+			(standing.name === mark.name ||
+				(mark.detected && standing.detected === false && sameHarmony(standing.name, mark.name)));
+		if (!same) standing = mark;
+		return !same;
 	});
 }
 
@@ -392,15 +429,9 @@ export function suggestedChords(
 	detected: readonly ChordMark[],
 	own: readonly ChordMark[]
 ): ChordMark[] {
-	const ownBars = new Set(own.map((mark) => mark.bar));
-	const merged = [
-		...own.map((mark) => ({ mark, suggested: false })),
-		...detected.filter((mark) => !ownBars.has(mark.bar)).map((mark) => ({ mark, suggested: true }))
-	].sort((a, b) => a.mark.bar - b.mark.bar || a.mark.start - b.mark.start);
-	const changes = new Set(chordChanges(merged.map((entry) => entry.mark)));
-	return merged
-		.filter((entry) => entry.suggested && changes.has(entry.mark))
-		.map((entry) => entry.mark);
+	return chordChanges(mergeChords(detected, own))
+		.filter((mark) => mark.detected)
+		.map(({ bar, start, name }) => ({ bar, start, name }));
 }
 
 /**
