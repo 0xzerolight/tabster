@@ -1,8 +1,10 @@
 // The chords view: a song's chords in order, bars grouped into lines, with
 // the section names and lyrics the file has. The chords are the file's own
-// names when it has any, detected from the notes otherwise (chords.ts).
+// names when it has any, detected from the notes otherwise (chords.ts). The
+// bars come once each, as in the tab, with its repeats, endings and jumps
+// marked on them.
 
-import type * as alphaTab from '@coderline/alphatab';
+import * as alphaTab from '@coderline/alphatab';
 import { chordChanges, chordKeys, detectChords, storedChords } from './chords';
 import { lyricLines, lyricStaff, sungIn } from './lyrics';
 
@@ -28,6 +30,16 @@ export interface SheetBar {
 	 * sung on the bar's line of the sheet, empty where that verse is silent.
 	 */
 	lyrics: string[];
+	/** Whether a repeat starts here. */
+	repeatStart: boolean;
+	/** How often a repeat that ends here is played; 0 when none does. */
+	plays: number;
+	/** The passes an ending that starts here is for ("1. 2."); empty when none does. */
+	ending: string;
+	/** What the bar's start is marked as, for jumps to it ("Segno", "Coda"). */
+	signs: string[];
+	/** Where to go, or to stop, at the bar's end ("D.S. al Coda", "Fine"). */
+	jumps: string[];
 }
 
 export interface SheetLine {
@@ -42,6 +54,55 @@ export interface ChordSheet {
 	detected: boolean;
 	/** Whether the song has any chord at all. */
 	empty: boolean;
+}
+
+const { Direction } = alphaTab.model;
+
+/** The marks jumps go to, and the jumps, in the words alphaTab writes over the staff. */
+const SIGNS: readonly [alphaTab.model.Direction, string][] = [
+	[Direction.TargetSegno, 'Segno'],
+	[Direction.TargetSegnoSegno, 'Double Segno'],
+	[Direction.TargetCoda, 'Coda'],
+	[Direction.TargetDoubleCoda, 'Double Coda']
+];
+const JUMPS: readonly [alphaTab.model.Direction, string][] = [
+	[Direction.JumpDaCoda, 'To Coda'],
+	[Direction.JumpDaDoubleCoda, 'To Double Coda'],
+	[Direction.JumpDaCapo, 'D.C.'],
+	[Direction.JumpDaCapoAlCoda, 'D.C. al Coda'],
+	[Direction.JumpDaCapoAlDoubleCoda, 'D.C. al Double Coda'],
+	[Direction.JumpDaCapoAlFine, 'D.C. al Fine'],
+	[Direction.JumpDalSegno, 'D.S.'],
+	[Direction.JumpDalSegnoAlCoda, 'D.S. al Coda'],
+	[Direction.JumpDalSegnoAlDoubleCoda, 'D.S. al Double Coda'],
+	[Direction.JumpDalSegnoAlFine, 'D.S. al Fine'],
+	[Direction.JumpDalSegnoSegno, 'D.S.S.'],
+	[Direction.JumpDalSegnoSegnoAlCoda, 'D.S.S. al Coda'],
+	[Direction.JumpDalSegnoSegnoAlDoubleCoda, 'D.S.S. al Double Coda'],
+	[Direction.JumpDalSegnoSegnoAlFine, 'D.S.S. al Fine'],
+	[Direction.TargetFine, 'Fine']
+];
+
+type BarMarks = Pick<SheetBar, 'repeatStart' | 'plays' | 'ending' | 'signs' | 'jumps'>;
+
+/** The bar's repeats, endings and jumps. An ending over several bars is named on its first. */
+function barMarks(bar: alphaTab.model.MasterBar): BarMarks {
+	const endings = bar.alternateEndings;
+	const passes = Array.from({ length: 32 }, (_, pass) => pass).filter(
+		(pass) => endings & (1 << pass)
+	);
+	const words = (of: typeof SIGNS) =>
+		of.filter(([direction]) => bar.directions?.has(direction)).map(([, word]) => word);
+	return {
+		repeatStart: bar.isRepeatStart,
+		plays: bar.repeatCount,
+		ending:
+			endings === bar.previousMasterBar?.alternateEndings
+				? ''
+				: passes.map((pass) => `${pass + 1}.`).join(' '),
+		signs: words(SIGNS),
+		jumps: words(JUMPS)
+	};
 }
 
 /** Every verse in each bar, from the first track that has lyrics. */
@@ -87,7 +148,8 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 		line.bars.push({
 			bar,
 			chords: marks.map((mark) => ({ name: mark.name, key: keys[bar] })),
-			lyrics: lyrics[bar] ?? []
+			lyrics: lyrics[bar] ?? [],
+			...barMarks(masterBar)
 		});
 	}
 	for (const { bars } of lines) {

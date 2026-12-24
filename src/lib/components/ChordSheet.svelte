@@ -77,6 +77,7 @@
 		<p class="muted">No chords: no two notes sound together anywhere in this song.</p>
 	{:else if sheet}
 		{#each sheet.lines as line, index (index)}
+			{@const marked = line.bars.some((bar) => bar.ending || bar.signs.length || bar.jumps.length)}
 			{#if line.section}<h3>{line.section}</h3>{/if}
 			<ol class="line">
 				{#each line.bars as bar (bar.bar)}
@@ -84,10 +85,31 @@
 						class:playing={player.status.playback !== 'stopped' && player.status.bar === bar.bar}
 						data-bar={bar.bar + 1}
 					>
-						<span class="chords">
-							{#each bar.chords as chord, at (at)}<b class="chord">{named(chord)}</b>{/each}
+						{#if marked}
+							<span class="marks">
+								<span>{[bar.ending, ...bar.signs].filter(Boolean).join(' ')}</span>
+								<span class="jumps">{bar.jumps.join(' ')}</span>
+							</span>
+						{/if}
+						<span class="body">
+							{#if bar.repeatStart}
+								<span class="repeat start">
+									<span class="visually-hidden">Repeat from here</span>
+								</span>
+							{/if}
+							<span class="sung">
+								<span class="chords">
+									{#each bar.chords as chord, at (at)}<b class="chord">{named(chord)}</b>{/each}
+								</span>
+								{#each bar.lyrics as words, verse (verse)}<span class="lyrics">{words}</span>{/each}
+							</span>
+							{#if bar.plays}
+								<span class="repeat end">
+									<span class="visually-hidden">Repeat, played {bar.plays} times</span>
+									<span class="plays" aria-hidden="true">×{bar.plays}</span>
+								</span>
+							{/if}
 						</span>
-						{#each bar.lyrics as words, verse (verse)}<span class="lyrics">{words}</span>{/each}
 					</li>
 				{/each}
 			</ol>
@@ -167,6 +189,73 @@
 		background: var(--tab-cursor-bar);
 	}
 
+	/* Endings and signs at the bar's start, jumps at its end, above the chords. */
+	.marks {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.5rem;
+		min-height: 1lh;
+		color: var(--text-2);
+		font-size: var(--size-s);
+		font-weight: 600;
+	}
+
+	.jumps {
+		text-align: right;
+	}
+
+	.body {
+		display: flex;
+		flex: 1;
+		gap: 0.5rem;
+	}
+
+	.sung {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 0.125rem;
+		min-width: 0;
+	}
+
+	/* A repeat sign: a thick line with two dots inside, on the bar's line. */
+	.repeat {
+		display: flex;
+		gap: 0.25rem;
+		font-size: var(--size-l);
+		font-weight: 650;
+	}
+
+	.repeat.start {
+		margin-left: -0.625rem;
+		border-left: 3px solid;
+	}
+
+	.repeat.start::after,
+	.repeat.end::after {
+		content: ':';
+		font-weight: 800;
+	}
+
+	.repeat.start::after {
+		margin-left: 0.1875rem;
+	}
+
+	.repeat.end {
+		margin-right: -0.625rem;
+		border-right: 3px solid;
+	}
+
+	.repeat.end::after {
+		margin-right: 0.1875rem;
+	}
+
+	.plays {
+		color: var(--text-2);
+		font-size: var(--size-s);
+		line-height: calc(var(--size-l) * 1.45);
+	}
+
 	.chords {
 		display: flex;
 		flex-wrap: wrap;
@@ -230,6 +319,8 @@
 
 		h3,
 		.lyrics,
+		.marks,
+		.plays,
 		.muted {
 			color: var(--print-ink);
 		}

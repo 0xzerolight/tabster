@@ -79,6 +79,34 @@ ${bars}`)
 		).toEqual(['G', 'Chorus: G C', 'Coda: C | G']);
 	});
 
+	it('marks repeats with their count, endings and jumps on the bars', () => {
+		const sheet = chordSheet(
+			alphaTab.importer.ScoreLoader
+				.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+\\jump Segno \\ro :1 (3.6 2.5 0.4 0.3 0.2 3.1) | \\ae (1 2) :1 3.1 | \\ae (1 2) \\rc 3 :1 3.1 |
+\\ae 3 \\jump DaCoda :1 3.1 | \\jump DalSegnoAlCoda :1 3.1 | \\jump Coda \\jump Fine :1 3.1 |`)
+		);
+		const marks = sheet.lines
+			.flatMap((line) => line.bars)
+			.map(({ repeatStart, plays, ending, signs, jumps }) => ({
+				...(repeatStart && { repeatStart }),
+				...(plays && { plays }),
+				...(ending && { ending }),
+				...(signs.length && { signs }),
+				...(jumps.length && { jumps })
+			}));
+		expect(marks).toEqual([
+			{ repeatStart: true, signs: ['Segno'] },
+			// An ending over two bars is named on its first.
+			{ ending: '1. 2.' },
+			{ plays: 3 },
+			{ ending: '3.', jumps: ['To Coda'] },
+			{ jumps: ['D.S. al Coda'] },
+			{ signs: ['Coda'], jumps: ['Fine'] }
+		]);
+	});
+
 	it('uses the chord names in the file when it has any, four bars a line', () => {
 		const sheet = chordSheet(load('amazing-grace'));
 		expect(sheet.detected).toBe(false);
