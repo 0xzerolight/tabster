@@ -27,6 +27,24 @@ describe('narrowEmptyBars', () => {
 		expect(overrides(score, 1).every((override) => override === undefined)).toBe(true);
 	});
 
+	it('keeps room for the words sung in a bar the shown track rests through', () => {
+		// The rhythm guitar rests through bar 1 ("Oh when the") and bar 3, which has no words.
+		const score = load();
+		for (const bar of [0, 2]) {
+			const [beat] = beatsOf(score, 1, bar);
+			for (const note of [...beat.notes]) beat.removeNote(note);
+			beatsOf(score, 1, bar).splice(1);
+		}
+		score.finish(new alphaTab.Settings());
+		narrowEmptyBars(score, (text) => text.length * 10);
+		const [sung, , silent] = overrides(score, 1);
+		expect(sung).toBeGreaterThan(EMPTY_BAR_TICKS * 10);
+		expect(silent).toBe(EMPTY_BAR_TICKS);
+		// Without the words (print, two revisions compared) it is as narrow as the other.
+		narrowEmptyBars(score);
+		expect(overrides(score, 1)[0]).toBe(EMPTY_BAR_TICKS);
+	});
+
 	it('leaves playback alone: the rests keep their length', () => {
 		const score = load();
 		const before = beatsOf(score, 0, 2).map((beat) => beat.playbackDuration);

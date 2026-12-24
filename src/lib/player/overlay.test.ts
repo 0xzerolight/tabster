@@ -1,10 +1,12 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
+import { narrowEmptyBars } from './empty-bars';
 import { LYRICS } from './lyrics';
 import { applyNotation } from './notation';
 import { readOverlay, roomUnder, showsRhythmRow } from './overlay';
-import { RHYTHM } from './rhythm';
+import { RHYTHM, type RhythmRow } from './rhythm';
+import { drawn, wordWidth } from './testing';
 
 type Lookup = alphaTab.rendering.BoundsLookup;
 type Staff = alphaTab.model.Staff;
@@ -57,9 +59,172 @@ describe('showsRhythmRow and roomUnder', () => {
 	});
 });
 
-describe('readOverlay', () => {
-	const wordWidth = (text: string) => text.length * 6;
+describe('readOverlay over what alphaTab draws', () => {
+	const QUARTER_REST = '\uE4E5';
 
+	/** The tab view of a guitar track, drawn by alphaTab. */
+	function tabView(tex: string) {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "Guitar" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)\n${tex}`
+		);
+		applyNotation(score, 'tab');
+		narrowEmptyBars(score);
+		const { lookup, overlay } = drawn(score);
+		/** Where the notes and rests that start at a tick of a bar are drawn. */
+		const at = (bar: number, tick: number) =>
+			lookup
+				.findMasterBarByIndex(bar)!
+				.bars[0].beats.find(({ beat }) => beat.playbackStart === tick)!.onNotesX;
+		return { row: overlay.rhythm!, at };
+	}
+	const stems = (row: RhythmRow) =>
+		[...row.stems.matchAll(/M([\d.]+) [\d.]+v([\d.]+)/g)].map((part) => Number(part[1]));
+	/** The lowest beam's lines: the first and the last note each joins (a lone flag ends in the air). */
+	function beams(row: RhythmRow): [number, number][] {
+		const lines = [...row.beams.matchAll(/M([\d.]+) ([\d.]+)H([\d.]+)/g)].map((part) =>
+			part.slice(1).map(Number)
+		);
+		const lowest = Math.max(...lines.map(([, y]) => y));
+		return lines.filter(([, y]) => y === lowest).map(([from, , to]) => [from, to]);
+	}
+	const near = (xs: number[]) => xs.map((x): unknown => expect.closeTo(x, 1));
+	const every = (step: number, count: number) => Array.from({ length: count }, (_, i) => i * step);
+	const notes = (count: number, more = '') => Array(count).fill(`3.3${more}`).join(' ');
+
+	it('merges two voices into one row, each start with its shortest note', () => {
+		// Quarters over a bass in eighths; a held chord over a bass in quarters.
+		const { row, at } = tabView(`
+			\\voice :4 0.1 1.1 3.1 0.1 | :1 0.1 |
+			\\voice :8 ${Array(8).fill('0.6').join(' ')} | :4 0.6 2.5 0.6 2.5 |
+		`);
+		const eighths = every(480, 8).map((tick) => at(0, tick));
+		expect(stems(row)).toEqual(near([...eighths, ...every(960, 4).map((tick) => at(1, tick))]));
+		expect(beams(row).flat()).toEqual(near(eighths));
+		expect(row.rests).toEqual([]);
+	});
+
+	it('follows the second voice through a bar the first one rests in', () => {
+		const { row, at } = tabView(`
+			\\voice :1 r | :1 3.3 |
+			\\voice :8 0.6 2.5 0.4 2.5 0.6 2.5 0.4 2.5 | :1 r |
+		`);
+		const eighths = every(480, 8).map((tick) => at(0, tick));
+		// The bar is as wide as its notes need, not a resting bar's.
+		expect(eighths[7] - eighths[0]).toBeGreaterThan(150);
+		expect(stems(row)).toEqual(near(eighths));
+		expect(beams(row).flat()).toEqual(near(eighths));
+		expect(row.rests).toEqual([]);
+	});
+
+	it('shows a rest only where no voice sounds', () => {
+		// The melody rests on beats 2 and 4; the bass holds a half note, then rests with it.
+		const { row, at } = tabView(`
+			\\voice :4 0.1 r 0.1 r |
+			\\voice :2 0.6 :4 0.6 r |
+		`);
+		expect(stems(row)).toEqual(near([at(0, 0), at(0, 1920)]));
+		expect(row.rests.map(({ x, text }) => [x, text])).toEqual([
+			[expect.closeTo(at(0, 2880), 1), QUARTER_REST]
+		]);
+	});
+
+	it('numbers a tuplet once, however the voices share it', () => {
+		// Triplets in both voices on beat 1; over a plain eighth pair on beat 2.
+		const { row, at } = tabView(`
+			\\voice :4 0.1{tu 3} :8 0.1{tu 3} :8 0.1 0.1 :2 0.1 |
+			\\voice :8 0.6{tu 3} 0.6{tu 3} 0.6{tu 3} 0.6{tu 3} 0.6{tu 3} 0.6{tu 3} :2 0.6 |
+		`);
+		expect(row.tuplets.map(({ x, text }) => [x, text])).toEqual([
+			[expect.closeTo((at(0, 0) + at(0, 640)) / 2, 1), '3'],
+			[expect.closeTo((at(0, 960) + at(0, 1600)) / 2, 1), '3']
+		]);
+	});
+
+	it('meets the other voice again after a septuplet, which alphaTab ends a tick early', () => {
+		const { row, at } = tabView(`
+			\\voice :16 ${notes(7, '{tu 7}')} :4 3.3 :2 3.3 |
+			\\voice :4 0.6 0.6 :2 0.6 |
+		`);
+		expect(stems(row)).toHaveLength(9);
+		expect(beams(row)).toEqual([near([at(0, 0), at(0, 822)])]);
+		expect(row.tuplets.map(({ text }) => text)).toEqual(['7']);
+	});
+
+	it('beams a pickup bar and an odd metre by their beats', () => {
+		const pickup = tabView(`\\ac :8 ${notes(3)} | :1 3.3 |`);
+		// The first of three eighths leads in alone.
+		const [flag, pair] = beams(pickup.row);
+		expect(flag[0]).toBeCloseTo(pickup.at(0, 0), 0);
+		expect(pair).toEqual(near([pickup.at(0, 480), pickup.at(0, 960)]));
+
+		const { row, at } = tabView(`\\ts (7 8) :8 ${notes(7)} |`);
+		expect(beams(row)).toEqual([near([at(0, 0), at(0, 1440)]), near([at(0, 1920), at(0, 2880)])]);
+	});
+
+	it('draws nothing under bars of rest, each of which keeps a place of its own', () => {
+		const { row, at } = tabView(`:4 ${notes(4)} | :1 r | :1 r | :4 r ${notes(3)} |`);
+		expect(at(2, 0)).toBeGreaterThan(at(1, 0));
+		expect(stems(row)).toEqual(
+			near([...every(960, 4).map((tick) => at(0, tick)), at(3, 960), at(3, 1920), at(3, 2880)])
+		);
+		expect(row.rests.map(({ x, text }) => [x, text])).toEqual([
+			[expect.closeTo(at(3, 0), 1), QUARTER_REST]
+		]);
+	});
+});
+
+describe('the words under what alphaTab draws', () => {
+	const STAFF = '\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)';
+	const SONG = 'I walk a lone ly road the on ly one that I have ev er known'.split(' ');
+	/** Sixteen sung bars of eight syllables, two verses. */
+	const sung = (lyric: (at: number) => string) =>
+		Array.from({ length: 16 }, (_, bar) => {
+			const notes = Array.from({ length: 8 }, (_, at) => `3.3 {lyrics 1 "${lyric(bar * 8 + at)}"}`);
+			return `:8 ${notes.join(' ')} |`;
+		}).join('\n');
+
+	/** The words under a guitar beside that voice, and the bar each one stands under. */
+	function under(guitar: string, width?: number) {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "Guitar" ${STAFF}\n${guitar}\n\\track "Voice" ${STAFF}\n${sung((at) => SONG[at % SONG.length])}`
+		);
+		applyNotation(score, 'tab');
+		narrowEmptyBars(score, wordWidth);
+		const { lookup, overlay } = drawn(score, { width });
+		const lines = lookup.staffSystems.map(({ bars }) => {
+			const { x, w } = bars[bars.length - 1].visualBounds;
+			return { bottom: bars[0].visualBounds.y + bars[0].visualBounds.h, right: x + w, bars };
+		});
+		return overlay.lyrics.map((word) => {
+			const line = lines.findLast(({ bottom }) => word.y > bottom)!;
+			const end = word.x + wordWidth(word.text);
+			const holds = line.bars.find(({ visualBounds: { x, w } }) => word.x >= x && end <= x + w);
+			return { text: word.text, over: Math.max(0, end - line.right), bar: holds?.index };
+		});
+	}
+
+	it('gives the bars a track rests through room for the words sung in them', () => {
+		const words = under(Array(16).fill(':1 r |').join('\n'));
+		expect(words.map(({ text }) => text)).toEqual(Array(8).fill(SONG).flat());
+		// Every word stands under the bar it is sung in.
+		expect(words.map(({ bar }) => bar)).toEqual(words.map((_, at) => Math.floor(at / 8)));
+	});
+
+	it('gives them the room on a phone, and when the rest is written in parts', () => {
+		const words = under(Array(16).fill(':2 r :4 r r |').join('\n'), 390);
+		expect(words.map(({ bar }) => bar)).toEqual(words.map((_, at) => Math.floor(at / 8)));
+	});
+
+	it('keeps the words of the bars after them on the line', () => {
+		const bars = Array(4)
+			.fill(':1 r |')
+			.concat(Array(12).fill(':8 3.3 3.3 3.3 3.3 3.3 3.3 3.3 3.3 |'));
+		const words = under(bars.join('\n'));
+		expect(words.filter(({ over }) => over > 0)).toEqual([]);
+	});
+});
+
+describe('readOverlay', () => {
 	it('draws the row under a tab staff and the words under the row', () => {
 		const score = load();
 		applyNotation(score, 'tab');

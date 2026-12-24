@@ -1,7 +1,15 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
-import { LYRICS, lyricLines, lyricStaff, placeLyrics, sungIn, type LyricBar } from './lyrics';
+import {
+	LYRICS,
+	lyricLines,
+	lyricStaff,
+	placeLyrics,
+	roomForWords,
+	sungIn,
+	type LyricBar
+} from './lyrics';
 
 const load = (name: 'saints' | 'ode-to-joy') =>
 	alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
@@ -44,6 +52,41 @@ describe('lyricLines and sungIn', () => {
 		expect(sungIn(staff.bars[0], 2)).toEqual([]);
 		expect(sungIn(staff.bars[1], 1)).toEqual([]);
 		expect(sungIn(staff.bars[1], 2).map((word) => word.text)).toEqual(['sec', 'ond']);
+	});
+});
+
+describe('roomForWords', () => {
+	/** The room for a bar of a voice, ten pixels a letter. */
+	const room = (notes: string, bar = 0) => {
+		const staff = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)\n${notes}`
+		).tracks[0].staves[0];
+		return roomForWords(staff.bars[bar], lyricLines(staff), (text) => text.length * 10);
+	};
+
+	it('is none for a bar without words', () => {
+		expect(room(':1 3.3 | :1 3.3 { lyrics "oh" } |')).toBe(0);
+	});
+
+	it('holds the words of a bar side by side', () => {
+		const word = '3.3 { lyrics "word" }';
+		expect(room(`:4 ${word} ${word} ${word} ${word} |`)).toBe(4 * (40 + LYRICS.gap));
+	});
+
+	it('is wide enough for a word sung late in the bar to end in it', () => {
+		// A half of "saints" and the gap in the bar's last eighth.
+		expect(room(':1 3.3 | :2 r :4 r :8 r 3.3 { lyrics "saints" } |', 1)).toBe(
+			8 * (30 + LYRICS.gap)
+		);
+		// One on the last sixteenth takes no more: it may hang over the bar line.
+		expect(room(':1 3.3 | :2 r :4 r :8 r :16 r 3.3 { lyrics "saints" } |', 1)).toBe(
+			8 * (30 + LYRICS.gap)
+		);
+	});
+
+	it('is that of the line that needs the most', () => {
+		const two = `:1 3.3 { lyrics 0 "a" lyrics 1 "longer" } |`;
+		expect(room(two)).toBe(60 + LYRICS.gap);
 	});
 });
 
@@ -100,6 +143,34 @@ describe('placeLyrics', () => {
 			1
 		);
 		expect(word.x).toBe(200 - 10);
+	});
+
+	it('moves the last words of a line back from its right edge', () => {
+		const late = bar({
+			marks: [
+				{ tick: 0, x: 120 },
+				{ tick: 1920, x: 250 },
+				{ tick: 2880, x: 280 }
+			],
+			words: [
+				{ tick: 0, text: 'go' },
+				{ tick: 1920, text: 'march' },
+				{ tick: 2880, text: 'ing' }
+			]
+		});
+		// The last word ends at the edge, 300, and the one before it makes way.
+		expect(placeLyrics([{ y: 0, bars: [late] }], width, 1).map((word) => word.x)).toEqual([
+			110,
+			270 - LYRICS.gap - 50,
+			270
+		]);
+		// Only the line's edge counts: words may stand under the next bar.
+		const next = bar({ left: 300, right: 400 });
+		expect(placeLyrics([{ y: 0, bars: [late, next] }], width, 1).map((word) => word.x)).toEqual([
+			110,
+			225,
+			275 + LYRICS.gap
+		]);
 	});
 
 	it('pushes a word right of the one before it, and starts each line afresh', () => {
