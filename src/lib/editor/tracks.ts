@@ -21,7 +21,7 @@ import {
 	TUNING_RANGE
 } from '#lib/tunings.js';
 import type { Caret } from './caret';
-import { editableStaff, type Beat, type Note, type Score, type Track } from './model';
+import { editableStaff, type Beat, type Score, type Track } from './model';
 import { blankBar, type ScoreStep } from './structure';
 
 export interface TrackSpec {
@@ -281,6 +281,41 @@ const sameSettings = (a: TrackSettings, b: TrackSettings) =>
 	a.tuning.tunings.every((note, index) => note === b.tuning.tunings[index]);
 
 /**
+ * Moves a beat's notes `shift` strings up, for a staff with that many more
+ * strings than theirs (fewer: negative): alphaTab numbers strings from the
+ * lowest, so each keeps its string counted from the top. Notes left without a
+ * string are deleted.
+ */
+export function shiftStrings(beat: Beat, shift: number): void {
+	for (const note of [...beat.notes]) {
+		if (note.string + shift < 1) beat.removeNote(note);
+		else note.string += shift;
+	}
+}
+
+/**
+ * The instrument automations that only repeat the track's own program: those
+ * before the first real change. alphaTab puts one on the song's first beat, and
+ * that beat may since have moved to a later bar.
+ */
+function ownInstrumentAutomations(track: Track): alphaTab.model.Automation[] {
+	const inOrder = track.staves
+		.flatMap((staff) => staff.bars)
+		.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats))
+		.flatMap((beat) =>
+			beat.automations.filter(isInstrumentChange).map((automation) => ({
+				automation,
+				bar: beat.voice.bar.index,
+				start: beat.playbackStart
+			}))
+		)
+		.sort((a, b) => a.bar - b.bar || a.start - b.start)
+		.map(({ automation }) => automation);
+	const change = inOrder.findIndex(({ value }) => value !== track.playbackInfo.program);
+	return change < 0 ? inOrder : inOrder.slice(0, change);
+}
+
+/**
  * Changes a track's name, instrument, tuning and capo. Frets stay as they are
  * (the pitch follows the new tuning). With more or fewer strings the notes
  * keep their string counted from the top, as Guitar Pro does: a seventh
@@ -311,44 +346,26 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 
 	// Strings counted from the top stay: alphaTab numbers them from the bottom.
 	const shift = fretted ? after.tuning.tunings.length - before.tuning.tunings.length : 0;
-	const moved: { note: Note; from: number; to: number }[] = [];
-	const removed: { beat: Beat; note: Note; position: number }[] = [];
-	if (shift !== 0) {
-		for (const bar of track.staves[0].bars) {
-			for (const voice of bar.voices) {
-				for (const beat of voice.beats) {
-					beat.notes.forEach((note, position) => {
-						const to = note.string + shift;
-						if (to < 1) removed.push({ beat, note, position });
-						else moved.push({ note, from: note.string, to });
-					});
-				}
-			}
-		}
-	}
-	// A file may start the track with an instrument automation of its own
-	// program; it would play the old instrument over the new one.
-	const opening =
-		after.program !== before.program
-			? (track.staves[0].bars[0]?.voices[0]?.beats[0]?.automations.find(
-					(automation) => isInstrumentChange(automation) && automation.value === before.program
-				) ?? null)
-			: null;
+	const program = after.program !== before.program;
 	return {
 		apply() {
+			if (program) {
+				// They would play the old instrument over the new one.
+				for (const automation of ownInstrumentAutomations(track)) automation.value = after.program;
+			}
 			restoreSettings(track, after);
-			if (opening) opening.value = after.program;
-			for (const { note, to } of moved) note.string = to;
-			for (const { beat, note } of [...removed].reverse()) {
-				beat.notes.splice(beat.notes.indexOf(note), 1);
+			if (shift === 0) return;
+			for (const bar of track.staves[0].bars) {
+				for (const voice of bar.voices) {
+					for (const beat of voice.beats) shiftStrings(beat, shift);
+				}
 			}
 		},
-		revert() {
-			restoreSettings(track, before);
-			if (opening) opening.value = before.program;
-			for (const { note, from } of moved) note.string = from;
-			for (const { beat, note, position } of removed) beat.notes.splice(position, 0, note);
-		},
+		revert: () => restoreSettings(track, before),
+		touches:
+			program || shift !== 0
+				? { staves: track.staves, first: 0, last: score.masterBars.length - 1 }
+				: undefined,
 		firstBar: 0,
 		caret: { ...caret, string: caret.string + shift },
 		tracks: true
@@ -388,34 +405,28 @@ export function instrumentChangeStep(
 	program: number | null
 ): ScoreStep | false {
 	const track = score.tracks[caret.track];
-	const beat = track?.staves[0]?.bars[caret.bar]?.voices[0]?.beats[0];
-	if (!track || !beat) return false;
-	const existing = beat.automations.find(isInstrumentChange) ?? null;
+	const staff = track?.staves[0];
+	if (!staff?.bars[caret.bar]?.voices[0]?.beats[0]) return false;
 	const current = instrumentChangeAt(track, caret.bar);
 	if (program === current || (current === null && program === programBefore(track, caret.bar))) {
 		return false;
 	}
-	if (program === null) {
-		if (!existing) return false;
-		const position = beat.automations.indexOf(existing);
-		return {
-			apply: () => void beat.automations.splice(position, 1),
-			revert: () => void beat.automations.splice(position, 0, existing),
-			firstBar: caret.bar
-		};
-	}
-	if (existing) {
-		const old = existing.value;
-		return {
-			apply: () => void (existing.value = program),
-			revert: () => void (existing.value = old),
-			firstBar: caret.bar
-		};
-	}
-	const automation = alphaTab.model.Automation.buildInstrumentAutomation(false, 0, program);
 	return {
-		apply: () => void beat.automations.push(automation),
-		revert: () => void beat.automations.splice(beat.automations.indexOf(automation), 1),
+		apply() {
+			const [beat] = staff.bars[caret.bar].voices[0].beats;
+			const own = beat.automations.find(isInstrumentChange);
+			if (program === null) {
+				beat.automations = beat.automations.filter((automation) => automation !== own);
+			} else if (own) {
+				own.value = program;
+			} else {
+				beat.automations.push(
+					alphaTab.model.Automation.buildInstrumentAutomation(false, 0, program)
+				);
+			}
+		},
+		revert: () => {},
+		touches: { staves: [staff], first: caret.bar, last: caret.bar },
 		firstBar: caret.bar
 	};
 }

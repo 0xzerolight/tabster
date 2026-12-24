@@ -2,9 +2,12 @@
 // of every track), time signatures, tempo, repeats and tracks. Unlike the
 // commands of commands.ts, which change the beats of one staff and are undone
 // from copies of the bars around the caret, each of these makes a `ScoreStep`
-// that can apply and revert itself: the objects it takes out of the score are
-// kept and put back, so undo restores them exactly. `Editor.change` applies a
-// step, finishes the whole score (`refinishScore`) and records it.
+// that can apply and revert itself: the tracks and bars it takes out of the
+// score are kept and put back. It never keeps a beat or a note: undoing another
+// edit replaces those objects, so `apply` looks them up by position each time,
+// and names the bars it touches (`touches`), whose beats undo puts back from
+// copies. `Editor.change` makes the copies, applies the step, finishes the whole
+// score (`refinishScore`) and records it.
 
 import * as alphaTab from '@coderline/alphatab';
 import { TEMPO_LIMITS, validTimeSignature, type TimeSignature } from '#lib/music.js';
@@ -13,10 +16,28 @@ import { clearDerived, emptyBeat, type Bar, type Score, type Settings, type Staf
 
 export type MasterBar = alphaTab.model.MasterBar;
 
+/**
+ * Bars `first` to `last` of some staves, numbered as before the step; `last` is
+ * `first - 1` for the place between two bars.
+ */
+export interface TouchedBars {
+	staves: Staff[];
+	first: number;
+	last: number;
+}
+
 /** A reversible change to the score, applied once by the editor and then by redo. */
 export interface ScoreStep {
 	apply(): void;
+	/** Takes back everything but what happened to beats and notes (see `touches`). */
 	revert(): void;
+	/**
+	 * The bars whose beats or notes it changes, takes away or puts further apart.
+	 * Undo puts their beats back from copies, with those of the bars around them:
+	 * finishing the score drops the ties, hammer-ons and slides there that lost
+	 * their other end. Left out when no beat is affected.
+	 */
+	touches?: TouchedBars;
 	/** The first bar to redraw from. */
 	firstBar: number;
 	/** Where the caret goes after the change (unchanged when left out). */
@@ -152,6 +173,7 @@ export function insertBarStep(score: Score, caret: Caret, where: 'before' | 'aft
 			undoTempo();
 			removeColumns(score, at, 1);
 		},
+		touches: { staves: allStaves(score), first: at, last: at - 1 },
 		firstBar: Math.max(0, at - 1),
 		caret: { ...caret, bar: at, beat: 0 }
 	};
@@ -172,6 +194,7 @@ export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 			undoTempo();
 			insertColumns(score, at, removed);
 		},
+		touches: { staves: allStaves(score), first: at, last: at },
 		firstBar: Math.max(0, at - 1),
 		caret: { ...caret, bar: Math.min(at, score.masterBars.length - 2), beat: 0 }
 	};

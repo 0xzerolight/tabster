@@ -87,6 +87,20 @@ export function tieOriginFor(beat: Beat, string: number): Note | null {
 	return null;
 }
 
+/**
+ * Gives the instrument, volume and balance changes of a beat that goes to the
+ * one that plays next: they go on until the next change, not only on that beat.
+ * A change of the same kind there replaces them.
+ */
+function handOverChanges(from: Beat, to: Beat | null): void {
+	if (!to) return;
+	const own = new Set(to.automations.map((automation) => automation.type));
+	const handed = from.automations.filter((automation) => !own.has(automation.type));
+	// In the next bar the change is at the start, not where it was in its own bar.
+	if (to.voice.bar !== from.voice.bar) for (const each of handed) each.ratioPosition = 0;
+	to.automations.unshift(...handed);
+}
+
 function setDuration({ beat }: Target, duration: Duration): Outcome {
 	if (!DURATIONS.includes(duration)) return false;
 	if (beat.duration === duration && !beat.isEmpty) return false;
@@ -211,7 +225,10 @@ export const COMMANDS = {
 			const rest = restBeat(beat.isEmpty ? Duration.Quarter : beat.duration);
 			if (!beat.isEmpty) rest.dots = beat.dots;
 			insertBeat(voice, caret.beat, rest);
-			if (beat.isEmpty) removeBeat(voice, beat);
+			if (beat.isEmpty) {
+				removeBeat(voice, beat);
+				handOverChanges(beat, rest);
+			}
 			return { caret };
 		}
 	} satisfies Command,
@@ -221,7 +238,13 @@ export const COMMANDS = {
 		run({ voice, beat, caret }) {
 			if (voice.beats.length === 1 && beat.isEmpty) return false;
 			removeBeat(voice, beat);
-			if (voice.beats.length === 0) voice.addBeat(emptyBeat());
+			if (voice.beats.length === 0) {
+				const empty = emptyBeat();
+				voice.addBeat(empty);
+				handOverChanges(beat, empty);
+			} else {
+				handOverChanges(beat, beat.nextBeat);
+			}
 			return { caret: { ...caret, beat: Math.min(caret.beat, voice.beats.length - 1) } };
 		}
 	} satisfies Command,
