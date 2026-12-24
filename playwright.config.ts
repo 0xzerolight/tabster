@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const port = 4173;
+// Another port for a second copy of the suite running beside this one (a git worktree).
+const port = Number(process.env.TABSTER_E2E_PORT ?? 4173);
 
 // The browser tests run against the production build (`node build`), never the
 // dev server: alphaTab's worker, audio worklet, font and SoundFont paths are
