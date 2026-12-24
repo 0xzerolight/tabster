@@ -202,6 +202,17 @@ function handOverTempo(deleted: MasterBar, next: MasterBar): void {
 }
 
 /**
+ * Lets an ending that started at a deleted bar start at the next one, which
+ * belongs to it, unless the repeat ended with the deleted bar or another ending
+ * or repeat starts at the next.
+ */
+function handOverEnding(before: MasterBar | undefined, deleted: MasterBar, next: MasterBar): void {
+	const starts = deleted.alternateEndings !== (before?.alternateEndings ?? 0);
+	if (!starts || deleted.isRepeatEnd || next.isRepeatStart || next.alternateEndings) return;
+	next.alternateEndings = deleted.alternateEndings;
+}
+
+/**
  * Gives a track's last instrument, volume and balance change in a deleted bar
  * (its bar in each staff) to the next bar, unless that one starts with its own.
  */
@@ -243,8 +254,9 @@ function handOverPedal(before: Bar | undefined, deleted: Bar, next: Bar): void {
 
 /**
  * Deletes the caret's bar in every track; false for the only bar. What the bar
- * set for those after it (tempo, instrument, volume, balance, the pedal) goes
- * to the bar that takes its place, so the rest of the song plays as before.
+ * set for those after it (tempo, instrument, volume, balance, the pedal, the
+ * ending or section it started) goes to the bar that takes its place, so the
+ * rest of the song plays as before.
  */
 export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 	if (score.masterBars.length <= 1) return false;
@@ -259,13 +271,15 @@ export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 			undoNext = () => {};
 			if (!next) return;
 			const [column] = removed;
-			const tempos = next.tempoAutomations;
+			const { tempoAutomations, alternateEndings, section } = next;
 			const pedals = staves.map((staff) => staff.bars[at].sustainPedals);
 			undoNext = () => {
-				next.tempoAutomations = tempos;
+				Object.assign(next, { tempoAutomations, alternateEndings, section });
 				staves.forEach((staff, index) => (staff.bars[at].sustainPedals = pedals[index]));
 			};
 			handOverTempo(column.master, next);
+			handOverEnding(score.masterBars[at - 1], column.master, next);
+			next.section ??= column.master.section;
 			for (const track of score.tracks) {
 				const deleted = column.bars.filter((_, index) => staves[index].track === track);
 				handOverChanges(track, deleted, at);

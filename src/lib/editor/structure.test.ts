@@ -5,7 +5,7 @@ import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
 import { barFill, type Score } from './model';
 import { barInfo, tempoAt, TRIPLET_FEELS } from './structure';
-import { describeScore, describeStaff, editorFor, guitarTex } from './testing';
+import { describeScore, describeStaff, editorFor, guitarTex, serialised } from './testing';
 
 const { TripletFeel } = alphaTab.model;
 
@@ -128,6 +128,22 @@ describe('insert and delete bars', () => {
 		at(several, 1).setTempo(70);
 		several.deleteBar();
 		expect(tempoAt(several.score, 0)).toBe(200);
+	});
+
+	it('keeps the name of a section whose first bar is deleted, unless another starts there', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | 1.1 | 3.1 | 5.1')), 1);
+		editor.setSection('Chorus');
+		at(editor, 3).setSection('Verse');
+		const before = serialised(editor.score);
+		const sections = () =>
+			editor.score.masterBars.map((_, bar) => barInfo(editor.score, bar).section);
+		at(editor, 1).deleteBar();
+		expect(sections()).toEqual(['', 'Chorus', 'Verse']);
+		at(editor, 1).deleteBar();
+		expect(sections()).toEqual(['', 'Verse']);
+		editor.undo();
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
 	});
 
 	it('mixes with note edits in one undo history', () => {
@@ -278,6 +294,44 @@ describe('alternate endings', () => {
 		expect(editor.setEndings([9])).toBeNull();
 		editor.setEndings([]);
 		expect(barInfo(editor.score, 2).endings).toEqual([]);
+	});
+
+	it('starts at the next bar when its first bar is deleted', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | 1.1 | 3.1 | 5.1 | 7.1 | 8.1')), 0);
+		editor.toggleRepeatStart();
+		at(editor, 3).setRepeatEnd(2);
+		at(editor, 2).setEndings([1]);
+		at(editor, 4).setEndings([2]);
+		expect(order(editor.score)).toBe('0 1 3 5 0 1 7 8');
+		const before = serialised(editor.score);
+		at(editor, 2).deleteBar();
+		expect(barInfo(editor.score, 2)).toMatchObject({ endings: [1], repeatCount: 2 });
+		for (const score of [editor.score, roundTrip(editor.score)])
+			expect(order(score)).toBe('0 1 5 0 1 7 8');
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		expect(order(editor.score)).toBe('0 1 5 0 1 7 8');
+		editor.undo();
+
+		// Another ending starts at the next bar already, or this one went with the repeat's end.
+		at(editor, 3).setEndings([1, 2]);
+		at(editor, 2).deleteBar();
+		expect(barInfo(editor.score, 2).endings).toEqual([1, 2]);
+		at(editor, 3).setEndings([]);
+		at(editor, 2).deleteBar();
+		expect(barInfo(editor.score, 2).endings).toEqual([]);
+	});
+
+	it('does not run on into a repeat that starts at the next bar', () => {
+		const editor = repeated(2);
+		at(editor, 2).setEndings([1]);
+		at(editor, 3).setEndings([2]);
+		at(editor, 4).toggleRepeatStart();
+		editor.setRepeatEnd(2);
+		expect(order(editor.score)).toBe('0 1 3 0 1 5 7 7');
+		at(editor, 3).deleteBar();
+		expect(order(editor.score)).toBe('0 1 3 0 1 7 7');
 	});
 });
 
