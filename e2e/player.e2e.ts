@@ -71,6 +71,25 @@ const attribute = async (page: Page, name: string) =>
 const number = async (page: Page, name: string) => Number(await attribute(page, name));
 const notation = (page: Page) => page.locator('.alphatab .at-surface');
 
+/** A mono 8-bit WAV of silence. */
+function silence(seconds: number, sampleRate = 8000): Buffer {
+	const samples = seconds * sampleRate;
+	const header = Buffer.alloc(44);
+	header.write('RIFF', 0);
+	header.writeUInt32LE(36 + samples, 4);
+	header.write('WAVEfmt ', 8);
+	header.writeUInt32LE(16, 16);
+	header.writeUInt16LE(1, 20);
+	header.writeUInt16LE(1, 22);
+	header.writeUInt32LE(sampleRate, 24);
+	header.writeUInt32LE(sampleRate, 28);
+	header.writeUInt16LE(1, 32);
+	header.writeUInt16LE(8, 34);
+	header.write('data', 36);
+	header.writeUInt32LE(samples, 40);
+	return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+}
+
 /** Waits for the next finished render after `action`. */
 async function redraw(page: Page, action: () => Promise<unknown>) {
 	const before = await number(page, 'render-count');
@@ -736,6 +755,118 @@ test('a new sound for a track keeps the cursor where it is', async ({ page, requ
 	await choose('Standard kit');
 	expect(await playedFrom(page, () => playPause('Play'))).toBeGreaterThanOrEqual(paused - 5);
 	await playPause('Pause');
+});
+
+test('a new sound for a track while it plays: the song goes on from the same place', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const first = await barBox(page);
+	await page.mouse.click(first.x + first.width * 1.5, first.y + first.height / 2);
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	await page.getByRole('button', { name: /^Track:/ }).click();
+	const kit = page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('combobox', { name: 'Sound of Drums' });
+	await page.getByRole('button', { name: 'Play', exact: true }).focus();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(2500);
+	// A kit whose file has yet to be fetched, then one the synthesizer has.
+	for (const label of ['Brush kit', 'Standard kit']) {
+		const before = await number(page, 'time');
+		const began = await playedFrom(page, () => kit.selectOption({ label }));
+		expect(began).toBeGreaterThanOrEqual(before - 5);
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
+	}
+	// Another sound before the first is there, as arrow keys on the list choose them.
+	const before = await number(page, 'time');
+	const began = await playedFrom(page, () =>
+		kit.evaluate(async (element) => {
+			const list = element as HTMLSelectElement;
+			const view = list.closest('.player')!;
+			const pick = (label: string) => {
+				list.value = [...list.options].find((option) => option.label === label)!.value;
+				list.dispatchEvent(new Event('change', { bubbles: true }));
+			};
+			pick('Brush kit');
+			await new Promise<void>((resolve) => {
+				const observer = new MutationObserver(() => {
+					if (view.getAttribute('data-playback') !== 'stopped') return;
+					observer.disconnect();
+					resolve();
+				});
+				observer.observe(view, { attributes: true });
+			});
+			pick('As written');
+		})
+	);
+	expect(began).toBeGreaterThanOrEqual(before - 5);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', /own$/);
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
+	// It plays once: Pause pauses it.
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('a new sound for a track leaves a recording playing', async ({ page, request }) => {
+	// Every pause and jump of the page's audio element.
+	await page.addInitScript(() => {
+		const breaks: string[] = [];
+		(window as unknown as { breaks: string[] }).breaks = breaks;
+		const pause = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'pause')!;
+		HTMLMediaElement.prototype.pause = function () {
+			breaks.push('pause');
+			(pause.value as () => void).call(this);
+		};
+		const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+		Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+			...time,
+			set(value: number) {
+				breaks.push(`seek ${value}`);
+				time.set!.call(this, value);
+			}
+		});
+	});
+	const tab = await upload(request, 'ode-to-joy');
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: {
+			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: silence(30) },
+			label: 'Take'
+		}
+	});
+	expect(attached.status()).toBe(201);
+	const { id } = (await attached.json()) as { id: number };
+	const source = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { source: `audio:${id}` }
+	});
+	expect(source.status()).toBe(200);
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${id}`);
+	await page.getByRole('button', { name: /^Track:/ }).click();
+	const kit = page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('combobox', { name: 'Sound of Drums' });
+	await page.getByRole('button', { name: 'Play', exact: true }).focus();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(1000);
+	const breaks = () => page.evaluate(() => (window as unknown as { breaks: string[] }).breaks);
+	const before = await breaks();
+	const time = await number(page, 'time');
+	await kit.selectOption({ label: 'Brush kit' });
+	await expect(player(page)).toHaveAttribute('data-track-sounds', /brush/);
+	// The cursor goes on with it.
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(time + 500);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	expect(await breaks()).toEqual(before);
+	const [cursor, media] = [await number(page, 'time'), await number(page, 'media-time')];
+	expect(Math.abs(cursor - media)).toBeLessThan(250);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('changes the playback speed', async ({ page, request }) => {

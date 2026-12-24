@@ -320,15 +320,16 @@ export class TabPlayer {
 	/** Those files, the one every song loads first. */
 	#soundFiles: string[] = [SOUNDFONT];
 	#ticker: ReturnType<typeof setInterval> | null = null;
-	/** Set while alphaTab must not move the playing media (sync points changing mid-play). */
+	/** Set while alphaTab must leave the playing media alone (new sync points or MIDI mid-play). */
 	#holdMedia = false;
 	/** The source that failed to play; the synth stands in until another is chosen. */
 	#failed: SourceKey | null = null;
 	/** The cursor to restore once a new source is ready. */
 	#resumeTick: number | null = null;
 	/**
-	 * The cursor put back after alphaTab was told other bars (`moveLoopEnd`).
-	 * Until alphaTab says it is there, it reports the first of those bars.
+	 * The cursor put back after alphaTab was told other bars (`moveLoopEnd`) or
+	 * given new MIDI (`#reloadMidi`). Until alphaTab says it is there, it
+	 * reports the first of those bars, or the start.
 	 */
 	#putBackTick: number | null = null;
 	/** The bars, in ticks, that alphaTab was told to play since it was last handed MIDI (`#applyRange`). */
@@ -479,10 +480,11 @@ export class TabPlayer {
 			if (!this.looping && !this.selection) this.#options.onended?.();
 		});
 		on(api.playerPositionChanged, (event) => {
-			// Any news but the jump to the first selected bar: the cursor has been put back.
-			const first = this.#toldRange?.startTick;
-			const jump = event.isSeek && first !== undefined && Math.abs(event.currentTick - first) <= 1;
-			if (!jump) this.#putBackTick = null;
+			// Any news but the jump to the first selected bar or, with new MIDI, to the
+			// start: the cursor has been put back.
+			const jumps = [0, this.#toldRange?.startTick ?? 0];
+			if (!event.isSeek || !jumps.some((tick) => Math.abs(event.currentTick - tick) <= 1))
+				this.#putBackTick = null;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
 			this.status.bar = this.#barAt(event.currentTick);
@@ -561,14 +563,27 @@ export class TabPlayer {
 		return Object.fromEntries(this.tracks.map((track) => [track.index, track.sound]));
 	}
 
-	/** Tells a track what to sound like; the song's MIDI is made again. */
+	/**
+	 * Tells a track what to sound like; the song's MIDI is made again. That
+	 * stops alphaTab: a song that played goes on from the same place, once the
+	 * new sound is there. A recording, where it cannot be heard, plays on.
+	 */
 	setTrackSound(index: number, choice: SoundChoice): void {
 		const track = this.tracks[index];
 		if (!track || track.choice === choice) return;
 		this.state.sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
 		this.#saveTracks();
 		if (this.score) this.#readScore(this.score);
-		this.#reloadMidi();
+		const playing = this.status.playback === 'playing';
+		if (playing) this.starting = true;
+		this.#holdMedia = playing;
+		try {
+			this.#reloadMidi();
+			this.#start();
+		} finally {
+			this.#holdMedia = false;
+		}
+		if (playing && this.#media) this.#externalOutput()?.updatePosition(this.#media.time);
 	}
 
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
@@ -1159,7 +1174,8 @@ export class TabPlayer {
 		const chosen = this.state.track;
 		let target = chosen;
 		if (this.preferences.autoSwitch && !this.#holdTrack) {
-			if (this.status.playback === 'paused') return;
+			// Stopped for new MIDI (a track's new sound), it is about to go on.
+			if (this.status.playback === 'paused' || this.starting) return;
 			if (this.status.playback === 'playing') {
 				this.#plan ??= planSwitches(trackActivity(score), chosen);
 				target = this.#plan[this.status.bar] ?? chosen;
@@ -1272,6 +1288,7 @@ export class TabPlayer {
 		this.#applyRange();
 		if (this.status.audio !== 'ready') this.#resumeTick = tick;
 		this.#seekTick(tick);
+		this.#putBackTick = tick;
 	}
 
 	/**
@@ -1381,7 +1398,9 @@ export class TabPlayer {
 	/** Speed, clicks and volume, applied once the player (and real audio) is ready. */
 	#applyPlayback(): void {
 		const synth = this.onSynth;
-		this.api.playbackSpeed = this.state.speed / 100;
+		// Told its speed, the synthesizer seeks, which cuts off a song going on with new MIDI.
+		const speed = this.state.speed / 100;
+		if (!synth || this.api.playbackSpeed !== speed) this.api.playbackSpeed = speed;
 		this.api.masterVolume =
 			(synth ? this.preferences.masterVolume : this.preferences.audioVolume) / 100;
 		this.#applyClicks();
@@ -1601,11 +1620,11 @@ export class TabPlayer {
 				status.mediaTime = Math.round(Math.max(0, time));
 			},
 			play: () => {
-				media.play();
+				if (!hold()) media.play();
 				this.#startTicker(media);
 			},
 			pause: () => {
-				media.pause();
+				if (!hold()) media.pause();
 				this.#stopTicker();
 			}
 		};
