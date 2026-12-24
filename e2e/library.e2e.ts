@@ -338,6 +338,28 @@ test('selects rows, a range with Shift, all of them; another search clears it', 
 	await expect(box('Air')).not.toBeChecked();
 });
 
+test('a range with Shift starts at a row ticked in the order shown', async ({ page, request }) => {
+	const token = unique();
+	await seed(request, token, ['Air', 'B', 'C', 'D']);
+	await page.goto(`/?q=${token}&sort=title`);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	const box = (name: string) => page.getByRole('checkbox', { name: `Select ${name} ${token}` });
+
+	await expect(async () => {
+		await box('B').check();
+		await expect(bar).toContainText('1 selected', { timeout: 1000 });
+	}).toPass();
+	await page.getByRole('columnheader', { name: 'Title' }).getByRole('link').click();
+	await expect(rows(page).first()).toContainText(`D ${token}`);
+	await expect(bar).toHaveCount(0);
+	// Another order cleared the selection, and with it the row a range starts at.
+	await box('D').click({ modifiers: ['Shift'] });
+	await expect(bar).toContainText('1 selected');
+	await expect(box('C')).not.toBeChecked();
+	await box('B').click({ modifiers: ['Shift'] });
+	await expect(bar).toContainText('3 selected');
+});
+
 test('sets the artist and the difficulty of several tabs, naming the ones that failed', async ({
 	page,
 	request
