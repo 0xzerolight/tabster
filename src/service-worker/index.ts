@@ -21,6 +21,7 @@ import {
 	offlinePage,
 	olderCaches,
 	pageDataUrl,
+	PATIENCE,
 	precacheList,
 	rangeResponse,
 	removalFor,
@@ -30,9 +31,9 @@ import {
 	sharePath,
 	staleAfter,
 	strategyFor,
+	type Answer,
 	type Removal
 } from '#lib/offline/strategy.js';
-import { unreachable } from '#lib/offline/unreachable.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
 import { SOUND_FILES } from '#lib/player/sound-files.js';
 import { SOUNDFONT } from '#lib/player/sound-set.js';
@@ -191,19 +192,31 @@ async function olderCopy(url: URL): Promise<Response | undefined> {
 	return undefined;
 }
 
+/** The time the network has to answer where a stored copy could. */
+const limit = () => new Promise<void>((resolve) => setTimeout(resolve, PATIENCE));
+
+/** Tells the pages whether Tabster answered, now or after a stored copy did. */
+function heard(event: FetchEvent, { reachable, late }: Answer): void {
+	notify(reachable);
+	if (late) event.waitUntil(late.then((response) => response && notify(true)));
+}
+
 async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 	const request = event.request;
 	const key = cacheKey(url);
 	const cache = await caches.open(storeFor(url));
 	try {
-		const { response, reachable } = await networkFirst({
+		const answer = await networkFirst({
 			fetch: () => fetch(request),
 			read: async () => (await cache.match(key)) ?? (await olderCopy(url)),
-			write: (response) => cache.put(key, response)
+			write: (response) => cache.put(key, response),
+			limit
 		});
-		notify(reachable);
-		if (reachable && response.ok) event.waitUntil((renewing ??= renewPages().then(dropOlder)));
-		return response;
+		heard(event, answer);
+		if (answer.reachable && answer.response.ok) {
+			event.waitUntil((renewing ??= renewPages().then(dropOlder)));
+		}
+		return answer.response;
 	} catch {
 		notify(false);
 		if (request.mode === 'navigate') {
@@ -227,11 +240,21 @@ const storing = new Set<string>();
 async function media(event: FetchEvent, url: URL): Promise<Response> {
 	const key = cacheKey(url);
 	const cache = await caches.open(MEDIA);
-	const response = await fetch(event.request).catch(() => null);
-	if (response && !unreachable(response.status)) {
-		notify(true);
+	const read = async () => {
 		const stored = await cache.match(key);
-		if (response.ok && !storing.has(key) && (!stored || replaced(stored, response))) {
+		if (!stored) return undefined;
+		return rangeResponse(
+			await stored.blob(),
+			event.request.headers.get('range'),
+			stored.headers.get('content-type') ?? 'application/octet-stream'
+		);
+	};
+	try {
+		const answer = await networkFirst({ fetch: () => fetch(event.request), read, limit });
+		heard(event, answer);
+		const { response, reachable } = answer;
+		const stored = reachable ? await cache.match(key) : undefined;
+		if (reachable && response.ok && !storing.has(key) && (!stored || replaced(stored, response))) {
 			storing.add(key);
 			// Never to be played again, even where the new file cannot be stored.
 			if (stored) await cache.delete(key);
@@ -243,15 +266,10 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 			);
 		}
 		return response;
+	} catch {
+		notify(false);
+		return Response.error();
 	}
-	notify(false);
-	const stored = await cache.match(key);
-	if (!stored) return response ?? Response.error();
-	return rangeResponse(
-		await stored.blob(),
-		event.request.headers.get('range'),
-		stored.headers.get('content-type') ?? 'application/octet-stream'
-	);
 }
 
 /**

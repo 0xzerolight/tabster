@@ -147,10 +147,12 @@ describe('precacheList', () => {
 });
 
 describe('networkFirst', () => {
+	/** A store, on a clock that stands still. */
 	function store(initial?: Response) {
 		let stored = initial;
 		const writes: number[] = [];
 		return {
+			limit: () => new Promise<void>(() => {}),
 			read: () => Promise.resolve(stored?.clone()),
 			write: async (response: Response) => {
 				writes.push(response.status);
@@ -210,6 +212,51 @@ describe('networkFirst', () => {
 			expect(passed.response.status).toBe(status);
 		}
 	);
+
+	describe('once the network has had its time', () => {
+		const limit = () => Promise.resolve();
+		/** A network that answers when told to. */
+		function slow() {
+			let answer!: (response: Response) => void;
+			let fail!: (error: Error) => void;
+			const answered = new Promise<Response>((resolve, reject) => {
+				answer = resolve;
+				fail = reject;
+			});
+			return { fetch: () => answered, answer, fail };
+		}
+
+		it('answers with the stored copy; a late answer still renews it', async () => {
+			const cache = store(new Response('old'));
+			const network = slow();
+			const result = await networkFirst({ ...cache, limit, fetch: network.fetch });
+			expect(result).toMatchObject({ from: 'cache', reachable: false });
+			expect(await result.response.text()).toBe('old');
+			network.answer(new Response('new'));
+			expect((await result.late)?.status).toBe(200);
+			expect(await cache.stored()!.text()).toBe('new');
+		});
+
+		it('takes no late answer from a proxy or a network that failed', async () => {
+			const cache = store(new Response('old'));
+			const [proxy, broken] = [slow(), slow()];
+			const first = await networkFirst({ ...cache, limit, fetch: proxy.fetch });
+			proxy.answer(new Response('Gateway Timeout', { status: 504 }));
+			expect(await first.late).toBeNull();
+			const second = await networkFirst({ ...cache, limit, fetch: broken.fetch });
+			broken.fail(new TypeError('Failed to fetch'));
+			expect(await second.late).toBeNull();
+			expect(cache.writes).toEqual([]);
+		});
+
+		it('goes on waiting when nothing is stored', async () => {
+			const network = slow();
+			const result = networkFirst({ ...store(), limit, fetch: network.fetch });
+			await new Promise((resolve) => setTimeout(resolve));
+			network.answer(new Response('new'));
+			expect(await (await result).response.text()).toBe('new');
+		});
+	});
 
 	it('fails as the network did when nothing is stored', async () => {
 		await expect(

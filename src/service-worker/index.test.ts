@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PACKS } from '#lib/player/sound-set.js';
 
 // The worker itself, run in Node against a stand-in for the browser's Cache
@@ -232,6 +232,59 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		expect(await worker.text(audio, { headers: { range: 'bytes=0-5' } })).toBe('server');
 		expect(notices).toEqual([{ type: 'reachable', value: false }]);
 		expect(await worker.text('/api/tabs/1/audio/6/file')).toBe('Bad Gateway');
+	});
+});
+
+describe('where the server’s network drops what is sent to it', () => {
+	beforeEach(() => void vi.useFakeTimers());
+	afterEach(() => void vi.useRealTimers());
+	const LONG = 60_000;
+
+	/** The network answers only when told to. */
+	function hold() {
+		let answer!: (response: Response) => void;
+		network = () => new Promise<Response>((resolve) => (answer = resolve));
+		return (text: string) => answer(new Response(text));
+	}
+
+	it('a stored page opens after about four seconds; a late answer renews it', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		const answerLate = hold();
+		const { answer, done } = worker.request('/tab/1');
+		const opened = vi.fn();
+		void answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(await (await answer).text()).toBe('server: /tab/1');
+		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+
+		answerLate('newer');
+		await done();
+		expect(notices.slice(1)).toEqual([{ type: 'reachable', value: true }]);
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('newer');
+	});
+
+	it('an attached recording plays from its stored copy', async () => {
+		const worker = await running('1');
+		const audio = '/api/tabs/1/audio/5/file';
+		await worker.text(audio);
+		hold();
+		const { answer } = worker.request(audio, { headers: { range: 'bytes=0-5' } });
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(await (await answer).text()).toBe('server');
+		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+	});
+
+	it('a page never opened here waits for the network', async () => {
+		const worker = await running('1');
+		const answerLate = hold();
+		const { answer } = worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(LONG);
+		answerLate('at last');
+		expect(await (await answer).text()).toBe('at last');
 	});
 });
 

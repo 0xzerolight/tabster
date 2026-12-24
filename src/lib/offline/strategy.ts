@@ -10,9 +10,9 @@
 //   name (its content) changes. The SoundFont every song loads is stored at
 //   install unless already there, a pack the first time a song needs it.
 // - Pages and data (the HTML, SvelteKit's `__data.json`, GETs under `/api/`,
-//   a tab's file): the network first, so a reachable server is never shown
-//   stale; the copy from the last visit only when the network fails or a proxy
-//   answers for a stopped server. A new version of the app asks for the stored
+//   a tab's file): the network first; the copy from the last visit only when
+//   the network fails or does not answer within `PATIENCE`, or a proxy answers
+//   for a stopped server. A new version of the app asks for the stored
 //   pages again, since each belongs to the build that rendered it; one it could
 //   not get stays, with the old build, until it can.
 // - Attached audio files: the network first; a full copy is stored the first
@@ -104,42 +104,64 @@ export function precacheList(
 	);
 }
 
+/**
+ * How long the network has to answer where a stored copy could (milliseconds):
+ * away from home, a private address may drop what is sent to it, and the
+ * browser would wait for minutes.
+ */
+export const PATIENCE = 4000;
+
 export interface NetworkFirst {
 	/** The request over the network; rejects when the network fails. */
 	fetch(): Promise<Response>;
 	/** The stored copy, if any. */
 	read(): Promise<Response | undefined>;
-	/** Stores a copy of a good answer. */
-	write(response: Response): Promise<void>;
+	/** Stores a copy of a good answer; without it none is stored. */
+	write?(response: Response): Promise<void>;
+	/** Resolves when the network has had its time (`PATIENCE`). */
+	limit(): Promise<void>;
+}
+
+export interface Answer {
+	response: Response;
+	from: 'network' | 'cache';
+	/** Whether Tabster itself answered. */
+	reachable: boolean;
+	/** Tabster's answer that came after the stored copy was used, stored by then; null if none came. */
+	late?: Promise<Response | null>;
 }
 
 /**
  * The network's answer, stored when it is a good one; the stored copy only
- * when the network fails or a proxy answers for a stopped server (an error
- * from Tabster itself is passed on as it is). `from` says which it was,
- * `reachable` whether Tabster answered; with no copy the proxy's answer is
- * passed on, and the network's error thrown.
+ * when the network fails, has had its time, or a proxy answers for a stopped
+ * server (an error from Tabster itself is passed on as it is). With no copy
+ * the network has all the time it takes, the proxy's answer is passed on, and
+ * the network's error thrown.
  */
-export async function networkFirst(
-	io: NetworkFirst
-): Promise<{ response: Response; from: 'network' | 'cache'; reachable: boolean }> {
-	let response: Response;
-	try {
-		response = await io.fetch();
-	} catch (error) {
+export async function networkFirst(io: NetworkFirst): Promise<Answer> {
+	const store = async (response: Response) => {
+		if (io.write && response.status === 200 && response.type !== 'opaque') {
+			await io.write(response.clone()).catch(() => {});
+		}
+		return response;
+	};
+	const network = io.fetch();
+	// A failure is dealt with below, whenever it comes.
+	network.catch(() => {});
+	const timely = await Promise.race([network.catch(() => null), io.limit()]);
+	if (!timely || unreachable(timely.status)) {
 		const stored = await io.read();
-		if (stored) return { response: stored, from: 'cache', reachable: false };
-		throw error;
+		if (stored) {
+			const late = network.then(
+				(response) => (unreachable(response.status) ? null : store(response)),
+				() => null
+			);
+			return { response: stored, from: 'cache', reachable: false, late };
+		}
 	}
-	if (unreachable(response.status)) {
-		const stored = await io.read();
-		if (stored) return { response: stored, from: 'cache', reachable: false };
-		return { response, from: 'network', reachable: false };
-	}
-	if (response.status === 200 && response.type !== 'opaque') {
-		await io.write(response.clone()).catch(() => {});
-	}
-	return { response, from: 'network', reachable: true };
+	const response = await network;
+	if (unreachable(response.status)) return { response, from: 'network', reachable: false };
+	return { response: await store(response), from: 'network', reachable: true };
 }
 
 /**
