@@ -119,6 +119,15 @@ async function start(version: string) {
 		install: () => send('install'),
 		activate: () => send('activate'),
 		keep: (urls: string[]) => send('message', { data: { type: 'keep', urls } }),
+		/** What a page hears that asks whether the server answers. */
+		async reachable() {
+			const heard: unknown[] = [];
+			await send('message', {
+				data: { type: 'reachable' },
+				source: { postMessage: (notice: unknown) => void heard.push(notice) }
+			});
+			return heard;
+		},
 		/** A request of a page: the worker's answer, and what it goes on doing after it. */
 		request(path: string, init: RequestInit = {}) {
 			let answer: Promise<Response> | undefined;
@@ -222,6 +231,15 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		await worker.text('/tab/1');
 		await worker.text('/tab/1');
 		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }]);
+	});
+
+	it('a page that opened from its stored copy hears it on asking', async () => {
+		const worker = await running('1');
+		await worker.text('/');
+		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }]);
+		network = down;
+		await worker.text('/');
+		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: false }]);
 	});
 
 	it('an attached recording plays from its stored copy', async () => {

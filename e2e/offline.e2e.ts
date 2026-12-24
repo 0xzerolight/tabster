@@ -277,6 +277,25 @@ test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s
 	await expect(offlineNotice(page)).toHaveCount(0);
 });
 
+test('a page opened from its stored copy says so, though it asks for nothing after that', async ({
+	page,
+	baseURL
+}) => {
+	await using proxy = await startProxy(baseURL!);
+	await page.goto(proxy.origin);
+	await expect.poll(() => stored(page, ['/']), { timeout: 20_000 }).toBe(true);
+
+	proxy.down = true;
+	expect((await page.goto(proxy.origin))?.status()).toBe(200);
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+	await expect(offlineNotice(page)).toContainText('changes cannot be saved');
+
+	proxy.down = false;
+	await page.goto(proxy.origin);
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+	await expect(offlineNotice(page)).toHaveCount(0);
+});
+
 test('an update of the app keeps the tabs opened before it for offline use', async ({
 	page,
 	context,

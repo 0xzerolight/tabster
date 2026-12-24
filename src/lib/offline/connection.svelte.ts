@@ -69,6 +69,8 @@ class Connection {
 			workers.addEventListener('message', onmessage);
 			cleanups.push(() => workers.removeEventListener('message', onmessage));
 			this.offline = workers.controller !== null;
+			// This page may be the worker's stored copy, and ask for nothing that would show it.
+			tell({ type: 'reachable' });
 			if (!this.offline) {
 				// The first visit: this page, and what it fetched before the worker took
 				// control (some of it still arriving), went past the worker.
@@ -133,6 +135,9 @@ function ownFiles(entries: PerformanceEntryList): string[] {
 
 /** Asks the service worker to store pages and data for offline use. */
 export function keep(urls: string[]): void {
-	const message: ServiceWorkerRequest = { type: 'keep', urls };
+	tell({ type: 'keep', urls });
+}
+
+function tell(message: ServiceWorkerRequest): void {
 	navigator.serviceWorker?.controller?.postMessage(message);
 }

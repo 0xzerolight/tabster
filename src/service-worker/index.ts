@@ -105,6 +105,8 @@ self.addEventListener('message', (event) => {
 	// A page loaded before the worker took control (or moved within the app)
 	// hands over what it fetched, so it opens offline too.
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
+	// A page opened from its stored copy was not there yet when the pages were told.
+	if (message?.type === 'reachable') event.source?.postMessage(serverNotice());
 });
 
 /** Stores this version's copies of the pages older versions stored and it has none of. */
@@ -342,8 +344,10 @@ let reachable = true;
 function notify(answered: boolean): void {
 	if (answered && reachable) return;
 	reachable = answered;
-	const notice: ServiceWorkerNotice = { type: 'reachable', value: answered };
+	const notice = serverNotice();
 	void self.clients
 		.matchAll({ type: 'window' })
 		.then((clients) => clients.forEach((client) => client.postMessage(notice)));
 }
+
+const serverNotice = (): ServiceWorkerNotice => ({ type: 'reachable', value: reachable });
