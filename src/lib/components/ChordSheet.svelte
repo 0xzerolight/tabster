@@ -15,9 +15,11 @@
 		player: TabPlayer;
 		title: string;
 		artist: string;
+		/** Back to the notation under the sheet. */
+		onclose: () => void;
 	}
 
-	let { player, title, artist }: Props = $props();
+	let { player, title, artist, onclose }: Props = $props();
 
 	/** The capo's fret: chords are named as the shapes played with it on. */
 	let capo = $derived(player.state.chordsCapo ?? 0);
@@ -70,6 +72,7 @@
 				{/each}
 			</select>
 		</label>
+		<button type="button" class="back-to-tab" onclick={onclose}>Back to the tab</button>
 		{#if capo > 0}<p class="note">Chord shapes with a capo on fret {capo}</p>{/if}
 	</header>
 	{#if sheet?.detected && !sheet.empty}
@@ -374,7 +377,8 @@
 			color: var(--print-ink);
 		}
 
-		.capo {
+		.capo,
+		.back-to-tab {
 			display: none;
 		}
 

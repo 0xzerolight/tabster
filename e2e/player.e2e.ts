@@ -1232,6 +1232,41 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await expect(view).not.toContainText('Detected from the notes');
 });
 
+test('Tab, Sheet, Both and "Back to the tab" leave the chords view', async ({ page, request }) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const view = page.getByRole('region', { name: 'Chords view' });
+	const show = async () => {
+		await (await chordsMenu(page, 'Chords view')).click();
+		await expect(view).toBeVisible();
+	};
+
+	await show();
+	await view.getByRole('button', { name: 'Back to the tab' }).click();
+	await expect(view).toHaveCount(0);
+
+	// The notation already chosen, another one, and the key that swaps them.
+	const notations = page.getByRole('group', { name: 'Notation' });
+	for (const [name, notation] of [
+		['Tab', 'tab'],
+		['Sheet', 'score'],
+		['Both', 'both']
+	]) {
+		await show();
+		await notations.getByRole('button', { name }).click();
+		await expect(view).toHaveCount(0);
+		await expect(player(page)).toHaveAttribute('data-notation', notation);
+	}
+	await show();
+	await page.keyboard.press('Shift+N');
+	await expect(view).toHaveCount(0);
+
+	// Print has no use for the button.
+	await show();
+	await page.emulateMedia({ media: 'print' });
+	await expect(view.getByRole('button', { name: 'Back to the tab' })).toBeHidden();
+});
+
 test('the chords view keeps the playing bar in view, until it is scrolled by hand', async ({
 	page,
 	request
