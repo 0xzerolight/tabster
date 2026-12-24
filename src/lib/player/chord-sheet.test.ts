@@ -55,6 +55,30 @@ describe('chordSheet', () => {
 		}
 	});
 
+	it('starts every section with the chord that still sounds', () => {
+		const G = '(3.6 2.5 0.4 0.3 0.2 3.1)';
+		const C = '(3.5 2.4 0.3 1.2 0.1)';
+		const song = (bars: string) =>
+			lines(
+				chordSheet(
+					alphaTab.importer.ScoreLoader
+						.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+${bars}`)
+				)
+			);
+		// Detected: G goes on into the chorus, and nothing sounds where the coda starts.
+		expect(
+			song(`:1 ${G} | :1 ${G} | \\section "Chorus" :1 ${G} | :2 ${G} ${C} |
+\\section "Coda" :1 r | :1 ${C} |`)
+		).toEqual(['G | ', 'Chorus: G | C', 'Coda:  | C']);
+		// Named in the file, where the change is written once; the chorus's C comes halfway.
+		expect(
+			song(`:1 ${G}{ch "G"} | \\section "Chorus" :2 ${G} ${C}{ch "C"} |
+\\section "Coda" :1 ${C} | :1 ${G}{ch "G"} |`)
+		).toEqual(['G', 'Chorus: G C', 'Coda: C | G']);
+	});
+
 	it('uses the chord names in the file when it has any, four bars a line', () => {
 		const sheet = chordSheet(load('amazing-grace'));
 		expect(sheet.detected).toBe(false);

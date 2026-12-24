@@ -18,7 +18,10 @@ export interface SheetChord {
 export interface SheetBar {
 	/** The master bar, from 0. */
 	bar: number;
-	/** The chords that start in the bar, in order; empty while the last one goes on. */
+	/**
+	 * The chords that start in the bar, in order; empty while the last one goes
+	 * on, but for the first bar of a section, which has it again.
+	 */
 	chords: SheetChord[];
 	/**
 	 * The bar's lyrics, its syllables joined by spaces: one text for each verse
@@ -58,7 +61,7 @@ function barLyrics(score: alphaTab.model.Score): string[][] {
 export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	const stored = storedChords(score);
 	const sounding = stored.length ? stored : detectChords(score);
-	const marks = chordChanges(sounding);
+	const changes = new Set(chordChanges(sounding));
 	const keys = chordKeys(score, sounding);
 	const lyrics = barLyrics(score);
 	const lines: SheetLine[] = [];
@@ -69,12 +72,22 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 			line = { section, bars: [] };
 			lines.push(line);
 		}
+		const bar = masterBar.index;
+		const own = sounding.filter((mark) => mark.bar === bar);
+		const marks = own.filter((mark) => changes.has(mark));
+		// A section starts with the chord that still sounds, for a reader who starts
+		// there. A file writes a chord's name where it begins; detection names every
+		// bar the chord sounds in.
+		if (section && marks[0]?.start !== 0) {
+			const going = stored.length
+				? sounding.findLast((mark) => mark.bar < bar || (mark.bar === bar && mark.start === 0))
+				: own.find((mark) => mark.start === 0);
+			if (going) marks.unshift(going);
+		}
 		line.bars.push({
-			bar: masterBar.index,
-			chords: marks
-				.filter((mark) => mark.bar === masterBar.index)
-				.map((mark) => ({ name: mark.name, key: keys[mark.bar] })),
-			lyrics: lyrics[masterBar.index] ?? []
+			bar,
+			chords: marks.map((mark) => ({ name: mark.name, key: keys[bar] })),
+			lyrics: lyrics[bar] ?? []
 		});
 	}
 	for (const { bars } of lines) {
@@ -82,5 +95,5 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 		const kept = bars.map((bar) => bar.lyrics.filter(sung));
 		bars.forEach((bar, index) => (bar.lyrics = kept[index]));
 	}
-	return { lines, detected: stored.length === 0, empty: marks.length === 0 };
+	return { lines, detected: stored.length === 0, empty: sounding.length === 0 };
 }
