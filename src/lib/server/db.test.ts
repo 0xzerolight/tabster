@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { attachYouTube, removeAudio } from './audio';
 import { loadMigrations, migrate, MIGRATIONS, openDatabase, type Db } from './db';
+import { closeLibrary, openLibrary, type Library } from './library';
+import { deleteTab, importFile, listTabs } from './tabs';
+import { variant } from './testing';
 
 describe('migrations', () => {
 	let dir: string;
@@ -93,6 +97,102 @@ describe('migrations', () => {
 	it('rejects badly named or gapped migration files', () => {
 		expect(() => loadMigrations({ './migrations/first.sql': '' })).toThrow(/must be named/);
 		expect(() => loadMigrations({ './migrations/002-b.sql': '' })).toThrow(/without gaps/);
+	});
+
+	describe('ids of tabs and audio', () => {
+		/** Imports a new file; gives the tab's id. */
+		function add(library: Library, tag: string): number {
+			const result = importFile(library, variant('ode-to-joy', tag), `${tag}.alphatex`);
+			if (result.status !== 'imported') throw new Error(result.status);
+			return result.tab.id;
+		}
+		function attach(library: Library, tabId: number): number {
+			const result = attachYouTube(library, tabId, 'dQw4w9WgXcQ');
+			if (result.status !== 'attached') throw new Error(result.status);
+			return result.audio.id;
+		}
+
+		it('are never handed out twice, also after a restart', () => {
+			let library = openLibrary(dir);
+			try {
+				const first = add(library, 'one');
+				const newest = add(library, 'two');
+				const audio = attach(library, first);
+				const cascaded = attach(library, newest);
+				// Deleting the newest tab takes the newest audio with it.
+				expect(deleteTab(library, newest)).toBe(true);
+				const third = add(library, 'three');
+				const later = attach(library, first);
+				expect(third).toBeGreaterThan(newest);
+				expect(later).toBeGreaterThan(cascaded);
+
+				for (const id of [first, third]) expect(deleteTab(library, id)).toBe(true);
+				closeLibrary(library);
+				library = openLibrary(dir);
+				const fourth = add(library, 'four');
+				expect(fourth).toBeGreaterThan(third);
+				const last = attach(library, fourth);
+				expect(last).toBeGreaterThan(Math.max(later, audio));
+				expect(removeAudio(library, fourth, last)).toBe(true);
+				expect(attach(library, fourth)).toBeGreaterThan(last);
+			} finally {
+				closeLibrary(library);
+			}
+		});
+
+		it('go on after those a library from before migration 11 holds, its rows untouched', () => {
+			const file = path.join(dir, 'tabster.db');
+			db = new Database(file);
+			db.pragma('foreign_keys = ON');
+			migrate(db, MIGRATIONS.slice(0, 10));
+			db.exec(`
+				INSERT INTO tabs (id, title, artist, created_at, updated_at, favourited_at, last_revision_number)
+				VALUES (3, 'Café Song', 'Somebody', 'x', 'x', 'y', 1), (7, 'Other', '', 'x', 'x', NULL, 1);
+				INSERT INTO revisions (id, tab_id, number, hash, size, format, source, tempo, bar_count, created_at)
+				VALUES (1, 3, 1, 'aa', 1, 'gp', 'upload', 120, 4, 'x'), (2, 7, 1, 'bb', 1, 'gp', 'upload', 120, 4, 'x');
+				UPDATE tabs SET current_revision_id = CASE id WHEN 3 THEN 1 ELSE 2 END;
+				INSERT INTO tracks VALUES (3, 0, 'Guitar', 25, 0, 6, 'E2 A2 D3 G3 B3 E4', 'E Standard', 0);
+				INSERT INTO tab_states VALUES (3, '{"speed":0.5}', 'x');
+				INSERT INTO drafts VALUES (3, x'00', 1, 'x');
+				INSERT INTO history VALUES (3, 1, 'x');
+				INSERT INTO playlists VALUES (1, 'Mine', 'x', 'x');
+				INSERT INTO playlist_tabs VALUES (1, 3, 0, 'x'), (1, 7, 1, 'x');
+				INSERT INTO shares VALUES ('token', 3, 'x');
+				INSERT INTO audio_sources (id, tab_id, kind, label, video_id, sync, created_at)
+				VALUES (12, 3, 'youtube', 'Video', 'dQw4w9WgXcQ', '[{"bar":0,"occurrence":0,"time":5}]', 'x');
+			`);
+			const kept = [
+				'tabs',
+				'revisions',
+				'tracks',
+				'tab_states',
+				'drafts',
+				'history',
+				'playlists',
+				'playlist_tabs',
+				'shares',
+				'audio_sources'
+			];
+			const contents = (database: Db) =>
+				kept.map((table) => database.prepare(`SELECT * FROM ${table}`).all());
+			const before = contents(db);
+			db.close();
+			db = undefined;
+
+			const library = openLibrary(dir);
+			try {
+				expect(library.db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
+				expect(contents(library.db)).toEqual(before);
+				expect(library.db.pragma('foreign_key_check')).toEqual([]);
+				expect(listTabs(library, { q: 'cafe' }).items.map((item) => item.id)).toEqual([3]);
+				library.db.prepare('DELETE FROM tabs WHERE id = 7').run();
+				library.db.prepare('DELETE FROM audio_sources WHERE id = 12').run();
+				expect(add(library, 'new')).toBe(8);
+				expect(attach(library, 3)).toBe(13);
+			} finally {
+				closeLibrary(library);
+			}
+		});
 	});
 
 	it('keeps the search index in step with the tabs table', () => {

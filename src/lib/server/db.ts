@@ -60,6 +60,10 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 	return latest;
 }
 
+/** SQL for the id of a new row in a table whose ids are never reused (migration 011). */
+export const nextId = (table: 'tabs' | 'audio_sources') =>
+	`(SELECT id + 1 FROM last_ids WHERE table_name = '${table}')`;
+
 /** Opens (creating if needed) the SQLite file and migrates it. */
 export function openDatabase(file: string): Db {
 	const db = new Database(file);

@@ -26,6 +26,7 @@ import type {
 import { archiveUnreferenced, revisionName, tabFolder, type ArchiveFile } from './archive';
 import { audioArchiveFiles } from './audio';
 import { hashBytes, readBlob } from './blobs';
+import { nextId } from './db';
 import type { Library } from './library';
 import {
 	getRevisionByNumber,
@@ -132,8 +133,8 @@ export function importFile(library: Library, bytes: Uint8Array, filename: string
 		const createdAt = now();
 		const { id } = library.db
 			.prepare(
-				`INSERT INTO tabs (title, artist, album, created_at, updated_at)
-				 VALUES (?, ?, ?, ?, ?) RETURNING id`
+				`INSERT INTO tabs (id, title, artist, album, created_at, updated_at)
+				 VALUES (${nextId('tabs')}, ?, ?, ?, ?, ?) RETURNING id`
 			)
 			.get(title, artist, file.metadata.album, createdAt, createdAt) as { id: number };
 		insertRevision(library, id, file, 'upload', '', createdAt);
@@ -158,8 +159,8 @@ export function createBlankTab(library: Library, spec: NewTabSpec): Tab {
 		const createdAt = now();
 		const { id } = library.db
 			.prepare(
-				`INSERT INTO tabs (title, artist, album, created_at, updated_at)
-				 VALUES (?, ?, '', ?, ?) RETURNING id`
+				`INSERT INTO tabs (id, title, artist, album, created_at, updated_at)
+				 VALUES (${nextId('tabs')}, ?, ?, '', ?, ?) RETURNING id`
 			)
 			.get(spec.title, spec.artist, createdAt, createdAt) as { id: number };
 		insertRevision(library, id, file, 'edit', NEW_TAB_NOTE, createdAt);

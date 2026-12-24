@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPEARANCE } from '#lib/appearance.js';
 import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
-import { migrate } from './db';
+import { MIGRATIONS } from './db';
 import type { Library } from './library';
 import {
 	getAppearance,
@@ -78,8 +78,7 @@ describe('tab state', () => {
 		// As the older version saved them: "synth" from the defaults, chosen or not.
 		store(old, { track: 0, speed: 80, pitch: 0, notation: 'tab', source: 'synth' });
 		store(attached, { track: 0, speed: 80, pitch: 0, notation: 'tab', source: 'audio:4' });
-		library.db.pragma('user_version = 9');
-		migrate(library.db);
+		library.db.exec(MIGRATIONS[9].sql);
 
 		expect(getTabState(library, old)).toEqual({ ...DEFAULT_TAB_STATE, speed: 80 });
 		expect(getTabState(library, old)).not.toHaveProperty('source');

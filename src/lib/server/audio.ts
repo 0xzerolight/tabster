@@ -12,6 +12,7 @@ import type { AudioKind, AudioSource, SyncPoint } from '#lib/types.js';
 import { youtubeVideoId } from '#lib/youtube.js';
 import { archiveName, archiveUnreferenced, tabFolder, type ArchiveFile } from './archive';
 import { blobPath, hashBytes } from './blobs';
+import { nextId } from './db';
 import type { Library } from './library';
 import { now, removeUnreferencedBlobs, storeFile } from './revisions';
 
@@ -156,8 +157,9 @@ function insert(
 ): AudioSource {
 	const row = library.db
 		.prepare(
-			`INSERT INTO audio_sources (tab_id, kind, label, hash, size, media_type, video_id, created_at)
-			 VALUES (@tabId, @kind, @label, @hash, @size, @media_type, @video_id, @createdAt)
+			`INSERT INTO audio_sources (id, tab_id, kind, label, hash, size, media_type, video_id, created_at)
+			 VALUES (${nextId('audio_sources')}, @tabId, @kind, @label, @hash, @size, @media_type, @video_id,
+			         @createdAt)
 			 RETURNING ${COLUMNS}`
 		)
 		.get({ ...values, tabId, createdAt: now() }) as AudioRow;
