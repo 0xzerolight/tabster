@@ -4,11 +4,13 @@
 // end of the score (in every track) when the copy runs past it; cutting copies
 // and leaves the bars empty. Pasted notes keep their string counted from the
 // top, so a copy from a six-string track fits a seven-string one; notes on
-// strings the target does not have are left out.
+// strings the target does not have are left out. Drum bars go into drum tracks
+// only, as hits of the same pieces.
 
 import * as alphaTab from '@coderline/alphatab';
+import { moveHits } from './drums';
 import { adoptChord } from './names';
-import { captureBars, cloneBeat } from './snapshot';
+import { captureBars, cloneBeat, type BarsSnapshot } from './snapshot';
 import { emptyBeat, lastChanges, type Bar, type Beat, type Score, type Staff } from './model';
 import {
 	blankColumn,
@@ -26,17 +28,25 @@ export interface BarsClip {
 	open: number[];
 	/** The chords by the id the beats have. */
 	chords: ReadonlyMap<string, alphaTab.model.Chord>;
+	/** The pieces the copied hits refer to; null when they are notes on strings. */
+	articulations: BarsSnapshot['articulations'] | null;
 }
 
 /** The pitch of each open string, the highest first, with the capo on. */
 const openStrings = (staff: Staff) => staff.tuning.map((pitch) => pitch + staff.capo);
 
+/** Whether copied bars can go into a staff: hits into drums, notes on strings into strings. */
+export const fits = (clip: BarsClip, staff: Staff) =>
+	(clip.articulations !== null) === staff.isPercussion;
+
 /** Copies bars `first` to `last` (inclusive) of the staff. */
 export function copyBars(staff: Staff, first: number, last: number): BarsClip {
+	const { bars, articulations } = captureBars(staff, first, last);
 	return {
-		bars: captureBars(staff, first, last).bars,
+		bars,
 		open: openStrings(staff),
-		chords: new Map(staff.chords)
+		chords: new Map(staff.chords),
+		articulations: staff.isPercussion ? articulations : null
 	};
 }
 
@@ -73,12 +83,19 @@ export function clearBarsStep(staff: Staff, first: number, last: number): ScoreS
 }
 
 /**
- * A copied beat for a staff with the open strings `to`, from one with `from`,
- * without instrument, volume and balance changes. A trill keeps its frets.
+ * A copied beat for another staff: its notes on the same strings, counted from
+ * the top (a trill keeps its frets), or its hits on the same pieces, without
+ * instrument, volume and balance changes.
  */
-function fitBeat(beat: Beat, from: readonly number[], to: readonly number[]): Beat {
+function fitBeat(beat: Beat, clip: BarsClip, staff: Staff): Beat {
 	const copy = cloneBeat(beat);
 	copy.automations = [];
+	if (clip.articulations) {
+		moveHits(copy, clip.articulations, staff.track);
+		return copy;
+	}
+	const from = clip.open;
+	const to = openStrings(staff);
 	shiftStrings(copy, to.length - from.length);
 	for (const note of copy.notes) {
 		if (!note.isTrill) continue;
@@ -101,9 +118,15 @@ function emptyVoice(): alphaTab.model.Voice {
  * voices than the clip keeps them, empty. A clip with more voices than the
  * staff gives every bar of the staff the extra voices, empty: alphaTab links
  * each voice to the same voice of the next bar, so a staff's bars must all
- * have them.
+ * have them. False when the clip does not fit the staff.
  */
-export function pasteStep(score: Score, staff: Staff, caret: Caret, clip: BarsClip): ScoreStep {
+export function pasteStep(
+	score: Score,
+	staff: Staff,
+	caret: Caret,
+	clip: BarsClip
+): ScoreStep | false {
+	if (!fits(clip, staff)) return false;
 	const first = caret.bar;
 	const missing = Math.max(0, first + clip.bars.length - score.masterBars.length);
 	const like = score.masterBars.length - 1;
@@ -120,7 +143,7 @@ export function pasteStep(score: Score, staff: Staff, caret: Caret, clip: BarsCl
 			}
 			const chords = new Map(chordsBefore);
 			const fit = (beat: Beat) => {
-				const copy = fitBeat(beat, clip.open, openStrings(staff));
+				const copy = fitBeat(beat, clip, staff);
 				const chord = clip.chords.get(copy.chordId ?? '');
 				copy.chordId = chord ? adoptChord(staff, chords, chord) : null;
 				return copy;

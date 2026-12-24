@@ -13,8 +13,9 @@
 		TUNING_RANGE
 	} from '#lib/tunings.js';
 
-	// The fields of a fretted track: name, General MIDI instrument, strings,
-	// tuning (a preset or each string chosen) and capo. Used by the new-tab
+	// The fields of a track: name and instrument, which is drums or a General
+	// MIDI one, with strings, tuning (a preset or each string chosen) and capo
+	// unless it is drums. Used by the new-tab
 	// form and the editor's track dialog; `spec` is edited in place.
 
 	interface Props {
@@ -25,13 +26,16 @@
 		stringed?: boolean;
 		/** False for drums, whose kit is not a General MIDI program. */
 		instrumentShown?: boolean;
+		/** Whether the track may be drums; false for one that has its strings already. */
+		drumsOffered?: boolean;
 	}
 
 	let {
 		spec = $bindable(),
 		named = true,
 		stringed = true,
-		instrumentShown = true
+		instrumentShown = true,
+		drumsOffered = true
 	}: Props = $props();
 
 	const STRING_COUNTS = Array.from(
@@ -43,11 +47,16 @@
 		(_, index) => TUNING_RANGE.max - index
 	);
 
+	/** The Instrument list's value for drums, beside the programs. */
+	const DRUMS = -1;
+
 	/** "custom" shows a note picker per string. */
 	let custom = $state(findPreset(spec.tuning) === null);
 	let preset = $derived(custom ? 'custom' : (findPreset(spec.tuning)?.name ?? 'custom'));
 
 	function setInstrument(program: number) {
+		spec.drums = program === DRUMS || undefined;
+		if (program === DRUMS) return;
 		const wasBass = isBassProgram(spec.instrument);
 		spec.instrument = program;
 		// A bass starts on four strings in bass tuning, a guitar on six.
@@ -91,7 +100,7 @@
 			<input
 				type="text"
 				maxlength={NAME_MAX_LENGTH}
-				placeholder={instrumentName(spec.instrument, false)}
+				placeholder={instrumentName(spec.instrument, spec.drums ?? false)}
 				bind:value={spec.name}
 			/>
 		</label>
@@ -100,16 +109,19 @@
 		<label class="field">
 			Instrument
 			<select
-				value={spec.instrument}
+				value={spec.drums ? DRUMS : spec.instrument}
 				onchange={(event) => setInstrument(Number(event.currentTarget.value))}
 			>
+				{#if drumsOffered}
+					<option value={DRUMS}>Drums</option>
+				{/if}
 				{#each GM_PROGRAMS as name, program (program)}
 					<option value={program}>{name}</option>
 				{/each}
 			</select>
 		</label>
 	{/if}
-	{#if stringed}
+	{#if stringed && !spec.drums}
 		<div class="fields">
 			<label class="field">
 				Strings

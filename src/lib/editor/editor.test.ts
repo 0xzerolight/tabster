@@ -4,7 +4,7 @@ import { drawn } from '#lib/player/testing.js';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
 import { barFill, Duration, emptyBeat, freeTicks, type Score } from './model';
-import { describeScore, editorFor, guitarTex, loadTex, reopened } from './testing';
+import { describeScore, editorFor, guitarTex, reopened } from './testing';
 
 /** Puts the caret on a bar and beat (from 0) and a string as alphaTex counts it (1 the highest). */
 function at(editor: Editor, bar: number, beat: number, string = 1): Editor {
@@ -542,13 +542,17 @@ describe('undo and redo', () => {
 });
 
 describe('editable tracks', () => {
-	it('edits fretted tracks only', () => {
-		const score = loadTex(fixtureText('ode-to-joy'));
-		const editor = editorFor(fixtureText('ode-to-joy'), 2);
-		expect(score.tracks[2].staves[0].isPercussion).toBe(true);
+	it('edits tracks with strings or drums only', () => {
+		const editor = editorFor(
+			`${fixtureText('ode-to-joy')}
+\\track "Piano" { instrument acousticgrandpiano } \\staff { score } C4 | r | r | r | r | r | r | r`,
+			3
+		);
 		expect(editor.editable).toBe(false);
 		expect(editor.run('setFret', 3)).toBeNull();
 		expect(editor.move('right')).toBeNull();
+		editor.setTrack(2);
+		expect(editor.editable).toBe(true);
 		editor.setTrack(1);
 		expect(editor.editable).toBe(true);
 		expect(editor.caret).toMatchObject({ track: 1, bar: 0, beat: 0, string: 4 });

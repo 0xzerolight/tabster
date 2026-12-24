@@ -4,6 +4,7 @@
 	import Popover from '#lib/components/Popover.svelte';
 	import { placePanels } from '#lib/components/placement.js';
 	import { EDITOR_ACTIONS, type EditorAction } from '#lib/editor/actions.js';
+	import { DRUM_LABELS } from '#lib/editor/drums.js';
 	import { editorKeyLabel } from '#lib/editor/keys.js';
 	import { TUPLETS } from '#lib/editor/commands.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
@@ -35,7 +36,7 @@
 		panel: EditorPanel | null;
 		ontoggle: (panel: EditorPanel) => void;
 		onclose: () => void;
-		/** A phone: the tools in one row that scrolls sideways, and a fret pad for want of keys. */
+		/** A phone: the tools in one row that scrolls sideways, and a pad (frets, or a hit) for want of keys. */
 		compact?: boolean;
 	}
 
@@ -44,14 +45,16 @@
 	// The row that scrolls sideways would clip a panel opening below its button.
 	placePanels(() => (compact ? 'fixed' : 'below'));
 
-	/** The fret pad's moves and delete, beside its digits. */
-	const PAD: { action: EditorAction; icon: IconName }[] = [
+	/** The pad's moves and, beside the digits of a fret pad, delete (Hit takes a hit off). */
+	const MOVES: { action: EditorAction; icon: IconName }[] = [
 		{ action: 'left', icon: 'arrow-left' },
 		{ action: 'up', icon: 'arrow-up' },
 		{ action: 'down', icon: 'arrow-down' },
-		{ action: 'right', icon: 'arrow-right' },
-		{ action: 'deleteNote', icon: 'backspace' }
+		{ action: 'right', icon: 'arrow-right' }
 	];
+	let pad = $derived<typeof MOVES>(
+		session.drums ? MOVES : [...MOVES, { action: 'deleteNote', icon: 'backspace' }]
+	);
 
 	let note = $state('');
 	let discarding = $state(false);
@@ -244,9 +247,13 @@
 		error: 'Not saved, retrying…'
 	} as const;
 
+	/** What an action does on the caret's track. */
+	const labelOf = (action: EditorAction): string =>
+		(session.drums && DRUM_LABELS[action]) || EDITOR_ACTIONS[action].label;
+
 	/** A tooltip: what the button does, and its keys if it has any. */
-	function hint(action: EditorAction, text: string = EDITOR_ACTIONS[action].label): string {
-		const keys = editorKeyLabel(action);
+	function hint(action: EditorAction, text = labelOf(action)): string {
+		const keys = editorKeyLabel(action, session.keys);
 		return keys ? `${text} (${keys})` : text;
 	}
 
@@ -277,10 +284,13 @@
 		if ((await session.discardDraft()) || session.conflict) discarding = false;
 	}
 
-	/** Editor keys for the help panel: one row per action that has keys. */
-	const KEY_ROWS = (Object.keys(EDITOR_ACTIONS) as EditorAction[])
-		.map((action) => ({ keys: editorKeyLabel(action), label: EDITOR_ACTIONS[action].label }))
-		.filter((row) => row.keys !== '');
+	/** Editor keys for the help panel: one row per action that works on the caret's track and has keys. */
+	let keyRows = $derived(
+		(Object.keys(EDITOR_ACTIONS) as EditorAction[])
+			.filter((action) => session.runs(action))
+			.map((action) => ({ keys: editorKeyLabel(action, session.keys), label: labelOf(action) }))
+			.filter((row) => row.keys !== '')
+	);
 
 	let caret = $derived(session.caret);
 	/** What copy and cut take: the selected bars, or the caret's bar. */
@@ -415,6 +425,7 @@
 					<button
 						type="button"
 						aria-pressed={caret.chord !== ''}
+						disabled={!session.runs('chordName')}
 						onclick={() => openBarDialog('chord')}
 					>
 						Chord name…
@@ -450,7 +461,7 @@
 				</button>
 				<button
 					type="button"
-					disabled={!session.editable}
+					disabled={!session.editable || !session.runs('lyrics')}
 					onclick={() => {
 						onclose();
 						lyricsShown = true;
@@ -470,7 +481,7 @@
 			</div>
 		</Popover>
 	</div>
-	<!-- On a phone they are on the fret pad, when there is one. -->
+	<!-- On a phone they are on the pad, when there is one. -->
 	{#if !compact || !session.editable}
 		<div class="group" role="group" aria-label="History">
 			{@render history('ghost icon')}
@@ -486,13 +497,18 @@
 			{:else if !session.editable}
 				<p class="muted" role="status">
 					The editor cannot edit this track yet: only fretted instruments (guitar, bass, ukulele…)
-					can be edited. Pick another track.
+					and drums can be edited. Pick another track.
 				</p>
 			{:else if caret}
 				<output class="caret" aria-label="Caret">
-					Bar {caret.bar} · Beat {caret.beat} · String {caret.string} · {caret.fret === null
-						? 'No note'
-						: `Fret ${caret.fret}${caret.tied ? ' (tied)' : ''}`}
+					Bar {caret.bar} · Beat {caret.beat} ·
+					{#if caret.piece !== null}
+						{caret.piece} · {caret.hit ? `Hit${caret.tied ? ' (tied)' : ''}` : 'No hit'}
+					{:else}
+						String {caret.string} · {caret.fret === null
+							? 'No note'
+							: `Fret ${caret.fret}${caret.tied ? ' (tied)' : ''}`}
+					{/if}
 					{#if fillText}<span class="warning">· {fillText}</span>{/if}
 				</output>
 				<output class="caret muted" aria-label="Bar">
@@ -581,7 +597,7 @@
 					<dd>Open or close the editor</dd>
 					<dt>Click</dt>
 					<dd>Put the caret on a beat or a note</dd>
-					{#each KEY_ROWS as row (row.label)}
+					{#each keyRows as row (row.label)}
 						<dt>{row.keys}</dt>
 						<dd>{row.label}</dd>
 					{/each}
@@ -668,12 +684,14 @@
 						class="ghost"
 						aria-pressed={caret.tied}
 						title={hint('tie')}
+						disabled={!session.runs('tie')}
 						onclick={() => run('tie')}
 					>
 						Tie
 					</button>
 				</div>
-				<div class="group" role="group" aria-label="Techniques">
+				<!-- None of them is for drums. -->
+				<fieldset class="group" aria-label="Techniques" disabled={session.drums}>
 					<button
 						type="button"
 						class="ghost"
@@ -923,7 +941,7 @@
 							</tbody>
 						</table>
 					</Popover>
-				</div>
+				</fieldset>
 				<div class="group" role="group" aria-label="Beats">
 					<button
 						type="button"
@@ -951,23 +969,35 @@
 		</div>
 	{/if}
 	{#if compact && caret && session.editable && !session.loading}
-		<div class="pad" role="group" aria-label="Fret pad">
-			{#each { length: 10 }, digit (digit)}
+		<div class="pad" role="group" aria-label={session.drums ? 'Drum pad' : 'Fret pad'}>
+			{#if session.drums}
 				<button
 					type="button"
-					title={digit === 1 || digit === 2
-						? `Fret ${digit}; tap a second digit soon after for 10 to 24`
-						: `Fret ${digit}`}
-					onclick={() => run('fret', digit)}
+					class="hit"
+					aria-pressed={caret.hit}
+					title={labelOf('hit')}
+					onclick={() => run('hit')}
 				>
-					{digit}
+					Hit
 				</button>
-			{/each}
-			{#each PAD as { action, icon } (action)}
+			{:else}
+				{#each { length: 10 }, digit (digit)}
+					<button
+						type="button"
+						title={digit === 1 || digit === 2
+							? `Fret ${digit}; tap a second digit soon after for 10 to 24`
+							: `Fret ${digit}`}
+						onclick={() => run('fret', digit)}
+					>
+						{digit}
+					</button>
+				{/each}
+			{/if}
+			{#each pad as { action, icon } (action)}
 				<button
 					type="button"
-					aria-label={EDITOR_ACTIONS[action].label}
-					title={EDITOR_ACTIONS[action].label}
+					aria-label={labelOf(action)}
+					title={labelOf(action)}
 					onclick={() => run(action)}
 				>
 					<Icon name={icon} />
@@ -1096,6 +1126,7 @@
 					bind:spec={trackForm}
 					stringed={track.fretted}
 					instrumentShown={!track.percussion}
+					drumsOffered={false}
 				/>
 				{#if track.fretted && trackForm.tuning.length < track.spec.tuning.length}
 					<p class="hint">
@@ -1220,6 +1251,13 @@
 		gap: 0.125rem;
 	}
 
+	fieldset.group {
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
 	.group > :global(button:not(.icon)),
 	.group > :global(.popover) > :global(button) {
 		padding-inline: 0.5rem;
@@ -1240,7 +1278,7 @@
 	}
 
 	/* A phone: Done at the end of the first line, whatever the readout says; one
-	   row of tools to scroll sideways, and the fret pad under it. */
+	   row of tools to scroll sideways, and the pad under it. */
 	.compact .readout {
 		display: flex;
 		flex: 1 1 0;
@@ -1270,6 +1308,10 @@
 		display: grid;
 		grid-template-columns: repeat(10, 1fr);
 		gap: 0.25rem;
+	}
+
+	.pad .hit {
+		grid-column: span 4;
 	}
 
 	/* Undo and Redo, at the end of their row. */

@@ -326,6 +326,41 @@ for (const { name, viewport } of sizes) {
 			await expect(player(page)).toHaveAttribute('data-editor', 'off');
 		});
 
+		test('the editor on a drum track: a Hit button stands in for the frets', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: /^Track:/ }).tap();
+			await page
+				.getByRole('dialog', { name: 'Tracks' })
+				.getByRole('button', { name: /Drums/ })
+				.tap();
+			await expect(player(page)).toHaveAttribute('data-track', '2');
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			await page
+				.getByRole('dialog', { name: 'Player controls' })
+				.getByRole('button', { name: 'Edit', exact: true })
+				.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+			await expect(page.getByRole('group', { name: 'Fret pad' })).toHaveCount(0);
+
+			const pad = page.getByRole('group', { name: 'Drum pad' });
+			const hit = pad.getByRole('button', { name: 'Hit', exact: true });
+			await expect(hit).toBeInViewport({ ratio: 1 });
+			await hit.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-hit', 'yes');
+			await expect(hit).toHaveAttribute('aria-pressed', 'true');
+			await pad.getByRole('button', { name: 'Piece above' }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-piece', 'High Tom');
+			await pad.getByRole('button', { name: 'Undo', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+			await expect(player(page)).toHaveAttribute('data-caret-hit', 'no');
+			expect(await overflow(page)).toBe(0);
+		});
+
 		test('the sheet keeps its buttons in place, shows its downloads and gives the focus back', async ({
 			page,
 			request

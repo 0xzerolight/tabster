@@ -557,7 +557,7 @@
 		// A modal dialog keeps its keys.
 		if (event.target instanceof Element && event.target.closest('dialog')) return;
 		// In the editor its keys come first; the others (Space, E…) stay the player's.
-		const edit = session?.open ? editorBindingFor(event) : null;
+		const edit = session?.open ? editorBindingFor(event, session.keys) : null;
 		if (edit && session) {
 			event.preventDefault();
 			session.perform(edit.action, { value: edit.value, time: event.timeStamp });
@@ -647,6 +647,8 @@
 		? `${session.caret.bar}:${session.caret.beat}:${session.caret.string}`
 		: ''}
 	data-caret-fret={session?.caret?.fret ?? ''}
+	data-caret-piece={session?.caret?.piece ?? ''}
+	data-caret-hit={session?.caret?.piece ? (session.caret.hit ? 'yes' : 'no') : ''}
 	data-caret-duration={session?.caret?.duration ?? ''}
 	data-caret-techniques={session?.caret?.techniques.join(' ') ?? ''}
 	data-caret-time-signature={session?.caret

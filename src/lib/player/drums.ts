@@ -118,6 +118,9 @@ const DEFAULTS: readonly (readonly [number, string, number, number])[] = [
 	[127, 'Ride (bell)', 2, 0xe0dd]
 ];
 
+/** The ids of the pieces above. */
+export const DRUM_IDS: readonly number[] = DEFAULTS.map(([id]) => id);
+
 const BY_ID = new Map(
 	DEFAULTS.map(([id, name, staffLine, noteHead]) => [id, { name, staffLine, noteHead }])
 );

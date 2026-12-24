@@ -18,6 +18,7 @@ import {
 	type Caret
 } from './caret';
 import { COMMANDS, target, type CommandArg, type CommandName, type Target } from './commands';
+import { ON_DRUMS } from './drums';
 import { typeDigit, type FretEntry } from './fret-entry';
 import { History, type Change, type HistoryEntry } from './history';
 import {
@@ -222,7 +223,7 @@ export class Editor {
 		return beat && rhythmOf(beat.isEmpty ? (this.#rhythm ?? beat) : beat);
 	}
 
-	/** The staff the caret is on, or null when the track cannot be edited (drums, no strings). */
+	/** The staff the caret is on, or null when the track cannot be edited (neither strings nor drums). */
 	get staff(): Staff | null {
 		return editableStaff(this.score.tracks[this.caret.track]);
 	}
@@ -308,10 +309,11 @@ export class Editor {
 	}
 
 	/**
-	 * Puts the caret on a clicked beat, and on a clicked note's string. A beat
-	 * of another voice puts it on the first voice's beat at that time.
+	 * Puts the caret on a clicked beat, and on a clicked note's string or, by its
+	 * key, a clicked hit's piece. A beat of another voice puts it on the first
+	 * voice's beat at that time.
 	 */
-	place(beat: Beat, string?: number): EditorChange | null {
+	place(beat: Beat, on?: number | string): EditorChange | null {
 		this.#forgetDigit();
 		const staff = this.staff;
 		if (!staff || beat.voice.bar.staff !== staff) return null;
@@ -321,7 +323,8 @@ export class Editor {
 			if (candidate.displayStart <= beat.displayStart) onFirst = candidate;
 		}
 		const chosen = beat.voice.index === 0 ? beat : onFirst;
-		const next = clampCaret(staff, caretOn(chosen, this.caret.track, string ?? this.caret.string));
+		const line = typeof on === 'string' ? { piece: on } : on === undefined ? {} : { string: on };
+		const next = clampCaret(staff, caretOn(chosen, { ...this.caret, ...line }));
 		if (sameCaret(next, this.caret)) return null;
 		this.caret = next;
 		return { caret: next, firstBar: null };
@@ -441,7 +444,7 @@ export class Editor {
 		return this.change(pasteStep(this.score, staff, this.caret, this.clipboard));
 	}
 
-	/** Adds a fretted track after the others, the caret on it. */
+	/** Adds a fretted or a drum track after the others, the caret on it. */
 	addTrack(spec: TrackSpec): Change | null {
 		return this.change(addTrackStep(this.score, spec));
 	}
@@ -493,7 +496,7 @@ export class Editor {
 
 	#run<N extends CommandName>(name: N, arg: CommandArg<N>, merge: boolean): Change | null {
 		const target = this.target();
-		if (!target) return null;
+		if (!target || (target.staff.isPercussion && !ON_DRUMS.has(name))) return null;
 		const command = COMMANDS[name] as {
 			run: (target: Target, arg: CommandArg<N>) => false | { caret?: Caret };
 			bars?: (target: Target, arg: CommandArg<N>) => [number, number];
