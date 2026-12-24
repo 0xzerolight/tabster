@@ -337,18 +337,43 @@ describe('storedChords and chordChanges', () => {
 		const mark = (bar: number, name: string, start = 0) => ({ bar, start, name });
 		const detected = [mark(0, 'G'), mark(1, 'G'), mark(2, 'C'), mark(3, 'C'), mark(4, 'D')];
 		expect(suggestedChords(detected, [])).toEqual([mark(0, 'G'), mark(2, 'C'), mark(4, 'D')]);
-		// The track's own Cadd9 in the third bar: the fourth bar's C is a change from it.
-		expect(suggestedChords(detected, [mark(2, 'Cadd9')])).toEqual([
-			mark(0, 'G'),
-			mark(3, 'C'),
-			mark(4, 'D')
-		]);
+		// The track's own Cadd9 in the third bar: the fourth bar's C goes on from it.
+		expect(suggestedChords(detected, [mark(2, 'Cadd9')])).toEqual([mark(0, 'G'), mark(4, 'D')]);
 		// Its own C halfway through the fourth bar: the fifth bar's D is the next change.
 		expect(suggestedChords(detected, [mark(3, 'C', 960)])).toEqual([
 			mark(0, 'G'),
 			mark(2, 'C'),
 			mark(4, 'D')
 		]);
+	});
+
+	it.each([
+		['Abm', ['G#m', 'G#m', 'G#m']],
+		['Abmin', ['G#m', 'G#m', 'G#m']],
+		['AM', ['A', 'A', 'A']],
+		// The file's name still stands when detection comes round to it.
+		['G#m7', ['G#m', 'G#m', 'G#m7']]
+	])('takes the file’s own %s for the same chord spelt %j', (own, names) => {
+		const mark = (bar: number, name: string) => ({ bar, start: 0, name });
+		const detected = [mark(0, 'E'), ...names.map((name, index) => mark(index + 1, name))];
+		expect(suggestedChords([...detected, mark(4, 'E')], [mark(1, own)])).toEqual([
+			mark(0, 'E'),
+			mark(4, 'E')
+		]);
+	});
+
+	it('suggests a change of root, or between major and minor, after the file’s own chord', () => {
+		const mark = (bar: number, name: string) => ({ bar, start: 0, name });
+		for (const [own, next] of [
+			['A', 'Am'],
+			['Abm', 'G#'],
+			['Abm', 'Gm'],
+			['N.C.', 'G']
+		]) {
+			expect(suggestedChords([mark(0, next), mark(1, next)], [mark(0, own)])).toEqual([
+				mark(1, next)
+			]);
+		}
 	});
 });
 

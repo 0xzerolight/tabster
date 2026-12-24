@@ -578,10 +578,11 @@
 	let tabbed = false;
 
 	function onkeydown(event: KeyboardEvent) {
-		if (event.key === 'Tab') tabbed = true;
+		const inDialog = event.target instanceof Element && event.target.closest('dialog');
+		if (event.key === 'Tab' && !inDialog) tabbed = true;
 		if (event.defaultPrevented || !player) return;
 		// A modal dialog keeps its keys.
-		if (event.target instanceof Element && event.target.closest('dialog')) return;
+		if (inDialog) return;
 		// In the editor its keys come first; the others (Space, E…) stay the player's.
 		const edit = session?.open ? editorBindingFor(event, session.keys) : null;
 		if (edit && session) {

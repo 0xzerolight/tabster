@@ -25,25 +25,24 @@
 
 	/** The listing shown: another search, filter, order or page starts with nothing selected. */
 	let address = $derived(searchString(query));
-	let selected = $derived.by<number[]>(() => {
+	/** The selected rows, and the row ticked last, where a range (Shift+click) starts. */
+	let selection = $derived.by<{ ids: number[]; last: number | null }>(() => {
 		void address;
-		return [];
+		return { ids: [], last: null };
 	});
+	let selected = $derived(selection.ids);
 	/** The selected tabs, in the table's order; one that left the listing is no longer one of them. */
 	let chosen = $derived(items.filter((item) => selected.includes(item.id)));
-	/** The row ticked last, where a range (Shift+click) starts. */
-	let last: number | null = null;
 
 	function select(event: MouseEvent & { currentTarget: HTMLInputElement }, id: number) {
 		const shown = items.map((item) => item.id);
-		const from = event.shiftKey ? last : null;
-		selected = tick(selected, shown, id, event.currentTarget.checked, from);
-		last = id;
+		const from = event.shiftKey ? selection.last : null;
+		const ids = tick(selected, shown, id, event.currentTarget.checked, from);
+		selection = { ids, last: id };
 	}
 
 	function selectAll(on: boolean) {
-		selected = on ? items.map((item) => item.id) : [];
-		last = null;
+		selection = { ids: on ? items.map((item) => item.id) : [], last: null };
 	}
 
 	const columns: { sort: LibrarySort; label: string; wide: boolean }[] = [

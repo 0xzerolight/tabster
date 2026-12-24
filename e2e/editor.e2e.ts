@@ -832,6 +832,73 @@ async function fromMenu(
 	await redraw(page, () => dialog.getByRole('button', { name: 'Apply' }).click());
 }
 
+test('Space plays after a dialog filled in with Tab and Enter', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const bar = editorBar(page).getByRole('button', { name: 'Bar', exact: true });
+	const menu = page.getByRole('dialog', { name: 'Bar', exact: true });
+
+	await bar.click();
+	await menu.getByRole('button', { name: 'Tempo…' }).click();
+	const tempo = page.getByRole('dialog', { name: 'Tempo' });
+	await tempo.getByRole('spinbutton').fill('150');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await expect(tempo.getByRole('button', { name: 'Apply' })).toBeFocused();
+	await redraw(page, () => page.keyboard.press('Enter'));
+	await expect(player(page)).toHaveAttribute('data-caret-tempo', '150');
+	await expect(bar).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(menu).toBeHidden();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Reached with Tab on the page itself, the button is what Space presses.
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Shift+Tab');
+	await expect(bar).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(menu).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('the toolbar takes two rows on a laptop', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const beats = editorBar(page).getByRole('group', { name: 'Beats' });
+	/** The buttons of each row: a new row starts under everything of the one before. */
+	const rows = () =>
+		editorBar(page).evaluate((toolbar) => {
+			const boxes = [...toolbar.querySelectorAll('button')]
+				.map((button) => ({ button, box: button.getBoundingClientRect() }))
+				.filter(({ box }) => box.height > 0)
+				.sort((a, b) => a.box.top - b.box.top);
+			const found: { bottom: number; names: string[] }[] = [];
+			for (const { button, box } of boxes) {
+				if (!found.length || box.top >= found.at(-1)!.bottom) {
+					found.push({ bottom: box.bottom, names: [] });
+				}
+				const row = found.at(-1)!;
+				row.bottom = Math.max(row.bottom, box.bottom);
+				row.names.push(button.getAttribute('aria-label') ?? button.textContent.trim());
+			}
+			return found.map(({ names }) => names);
+		});
+	for (const width of [1366, 1280]) {
+		await page.setViewportSize({ width, height: 720 });
+		await expect.poll(async () => (await rows()).length).toBe(2);
+		expect((await rows())[0]).toEqual(
+			expect.arrayContaining(['Insert beat', 'Delete beat', 'Bar', 'Track'])
+		);
+	}
+	await redraw(page, () => beats.getByRole('button', { name: 'Insert beat' }).click());
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await expect.poll(async () => (await rows()).length).toBe(2);
+});
+
 test('writes first and second endings, a triplet feel and a quintuplet, kept in the saved revision', async ({
 	page,
 	request
@@ -924,6 +991,9 @@ test('names a section and a chord and writes lyrics, kept in the saved revision'
 	const sheet = page.getByRole('region', { name: 'Chords view' });
 	await expect(sheet.getByRole('heading', { name: 'Theme & more' })).toBeVisible();
 	await expect(sheet.getByText('C/G', { exact: true }).first()).toBeVisible();
+	// The bars without a name of their own keep the detected ones.
+	await expect(sheet).toContainText('the others are detected from the notes');
+	expect(await sheet.locator('.chord').count()).toBeGreaterThan(1);
 	await expect(sheet.getByText('Joyful sing')).toBeVisible();
 });
 

@@ -519,6 +519,13 @@
 		list-style: none;
 	}
 
+	/* A card's colour behind each string: a held one's tint lets it through. */
+	.strings li {
+		display: flex;
+		border-radius: var(--radius);
+		background: var(--surface);
+	}
+
 	.strings button {
 		flex-direction: column;
 		gap: 0;
@@ -529,10 +536,14 @@
 	}
 
 	/* The string being read is outlined; a held one is filled as well (app.css). */
-	.strings [aria-current='true'] button,
-	.strings button[aria-pressed='true'] {
+	.strings [aria-current='true'] button {
 		border-color: var(--accent);
 		color: var(--accent);
+	}
+
+	.strings button[aria-pressed='true'] {
+		border-color: var(--accent);
+		color: var(--accent-hover);
 	}
 
 	.hint {
@@ -543,6 +554,10 @@
 		color: var(--text-3);
 		font-size: var(--size-xs);
 		font-weight: 500;
+	}
+
+	.strings button[aria-pressed='true'] .number {
+		color: var(--text-2);
 	}
 
 	.actions {
