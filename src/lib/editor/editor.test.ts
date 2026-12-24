@@ -233,12 +233,9 @@ describe('tuplets', () => {
 			const beats = notes(score);
 			expect(beats).toHaveLength(count);
 			for (const beat of beats) {
-				expect(beat).toMatchObject({
-					duration: 16,
-					tupletNumerator: count,
-					tupletDenominator: 4,
-					tupletGroup: beats[0].tupletGroup
-				});
+				expect(beat).toMatchObject({ duration: 16, tupletNumerator: count, tupletDenominator: 4 });
+				// The same object: compared as a value, the whole score hangs on it.
+				expect(beat.tupletGroup).toBe(beats[0].tupletGroup);
 			}
 			const { rhythm } = drawn(score).overlay;
 			expect(rhythm!.tuplets.map(({ text }) => text)).toEqual([String(count)]);
