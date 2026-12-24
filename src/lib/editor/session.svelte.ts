@@ -299,6 +299,7 @@ export class EditorSession {
 	 */
 	async close(): Promise<void> {
 		if (!this.open || this.busy) return;
+		this.error = null;
 		if (this.#saver.unsaved) {
 			this.busy = true;
 			const saved = await this.#saver.flush();
@@ -342,6 +343,7 @@ export class EditorSession {
 			this.error = `That change could not be made, so the tab is as it was: ${(error as Error).message}.`;
 			return;
 		}
+		if (change && change.firstBar !== null) this.error = null;
 		this.#apply(change);
 	}
 

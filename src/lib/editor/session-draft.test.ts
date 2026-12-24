@@ -2,6 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabPlayer } from '#lib/player/player.svelte.js';
 import type { Revision } from '#lib/types.js';
+import { Editor } from './editor';
 import { EditorSession } from './session.svelte';
 import { guitarTex, loadTex } from './testing';
 
@@ -133,5 +134,32 @@ describe('discarding the draft', () => {
 		expect(await session.discardDraft()).toBe(false);
 		expect(session.unsaved).toBe(false);
 		expect(session.draftState).toBe('saved');
+	});
+});
+describe('the error message', () => {
+	it('goes once closing works', async () => {
+		const session = await openSession();
+		server.lose('PUT');
+		session.perform('insertBarAfter');
+		await session.close();
+		expect(session.open).toBe(true);
+		expect(session.error).toMatch(/the editor stays open/);
+		server.lose(null);
+		await session.close();
+		expect(session.open).toBe(false);
+		expect(session.error).toBeNull();
+	});
+
+	it('goes with the next change that works, not with a caret move', async () => {
+		const session = await openSession();
+		vi.spyOn(Editor.prototype, 'insertBar').mockImplementationOnce(() => {
+			throw new Error('no');
+		});
+		session.perform('insertBarAfter');
+		expect(session.error).toMatch(/could not be made/);
+		session.perform('down');
+		expect(session.error).toMatch(/could not be made/);
+		session.perform('insertBarAfter');
+		expect(session.error).toBeNull();
 	});
 });
