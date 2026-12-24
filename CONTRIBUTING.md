@@ -55,6 +55,7 @@ npx playwright test e2e/smoke.e2e.ts     # one browser test (run `npm run build`
 
 - **Unit tests** sit beside the code as `*.test.ts` and run in Node. `src/lib/server/testing.ts` gives a temporary library and the fixture loaders.
 - **Browser tests** are `e2e/*.e2e.ts`. They run against the production build (`node build` on port 4173), never the dev server: alphaTab's worker, audio worklet, font and SoundFont paths are what a build breaks. A feature that works only under `make dev` is not done.
+- `make e2e` uses Chromium. GitHub's CI then runs the smoke tests and the tests with `@every-browser` in their title in Firefox and WebKit (Safari's engine).
 - One server and one database (`.e2e-data/`, wiped at every start) serve every browser test, one test at a time. A test creates what it needs and does not depend on another's leftovers.
 - **No copyrighted tabs in the repo.** Fixtures are short pieces written by hand from public-domain tunes, in alphaTex (`e2e/fixtures/`). Test audio is generated in code.
 - Playback must also work over plain `http://` on a LAN address, where the browser offers no AudioWorklet. The browser tests reach the server as `tabster.test` for that.

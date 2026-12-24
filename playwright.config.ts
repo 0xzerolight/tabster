@@ -3,6 +3,31 @@ import { defineConfig, devices } from '@playwright/test';
 // Another port for a second copy of the suite running beside this one (a git worktree).
 const port = Number(process.env.TABSTER_E2E_PORT ?? 4173);
 
+const chromium = {
+	name: 'chromium',
+	use: {
+		...devices['Desktop Chrome'],
+		launchOptions: {
+			args: [
+				// Headless Chromium refuses to start audio without a user gesture.
+				'--autoplay-policy=no-user-gesture-required',
+				// tabster.test reaches this server as a plain-http, non-localhost host:
+				// an insecure context, as on a LAN address (e2e/player.e2e.ts).
+				'--host-resolver-rules=MAP tabster.test 127.0.0.1'
+			]
+		}
+	}
+};
+
+// The GitHub workflow runs a few tests in Firefox and Safari's engine too: the
+// smoke tests and those tagged @every-browser. `make e2e` stays with Chromium.
+const otherBrowsers = !!process.env.TABSTER_E2E_OTHER_BROWSERS;
+const grep = /smoke\.e2e\.ts|@every-browser/;
+const others = [
+	{ name: 'firefox', grep, use: { ...devices['Desktop Firefox'] } },
+	{ name: 'webkit', grep, use: { ...devices['Desktop Safari'] } }
+];
+
 // The browser tests run against the production build (`node build`), never the
 // dev server: alphaTab's worker, audio worklet, font and SoundFont paths are
 // what a build breaks. The server gets its own throwaway data directory, wiped
@@ -22,18 +47,9 @@ export default defineConfig({
 		// (e2e/offline.e2e.ts) lets it in.
 		serviceWorkers: 'block',
 		// Kept in test-results/; CI uploads it when the job fails.
-		trace: 'retain-on-failure',
-		launchOptions: {
-			args: [
-				// Headless Chromium refuses to start audio without a user gesture.
-				'--autoplay-policy=no-user-gesture-required',
-				// tabster.test reaches this server as a plain-http, non-localhost host:
-				// an insecure context, as on a LAN address (e2e/player.e2e.ts).
-				'--host-resolver-rules=MAP tabster.test 127.0.0.1'
-			]
-		}
+		trace: 'retain-on-failure'
 	},
-	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+	projects: otherBrowsers ? others : [chromium],
 	webServer: {
 		command: 'rm -rf .e2e-data && node build',
 		port,

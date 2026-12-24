@@ -32,6 +32,15 @@ jobs:
       - name: make ci
         run: make ci
 
+      # The smoke tests and one of the player, against the build make ci left.
+      - name: Install Firefox and WebKit
+        run: npx playwright install --with-deps firefox webkit
+
+      - name: Firefox and WebKit
+        run: npm run test:e2e
+        env:
+          TABSTER_E2E_OTHER_BROWSERS: '1'
+
       # The traces of the failed browser tests: npx playwright show-trace <trace.zip>.
       - name: Upload the failed tests' traces
         if: failure()
