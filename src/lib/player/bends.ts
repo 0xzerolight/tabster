@@ -30,6 +30,9 @@
 // alphaTab leaves the channel where a dive ends, so a note that starts there
 // later first brings it back. Where a bar starts off its rest, alphaTab bends
 // both the channel and each note that far: the note's own bend is taken out.
+// A legato slide out of a dive has no bends of alphaTab's at all: here the dive
+// reaches its depth a glide early, and the finger and the bar both arrive with
+// the next note.
 //
 // Last, every bend is smoothed: alphaTab writes a bend, a slide or a whammy
 // bar's dive as steps of a sixth of a semitone, with a corner wherever its
@@ -218,6 +221,9 @@ function endsOnTime(note: Note): boolean {
 	);
 }
 
+/** The channel's bend for a whammy bar's position, in quarter tones. */
+const wheelAt = (position: number) => WHEEL_CENTRE + (position / 2) * WHEEL_SEMITONE;
+
 const laneOf = (channel: number, key: number) => channel * 128 + key;
 
 /** The per-note bends, note-ons and note-offs of each channel and key, in the MIDI's order. */
@@ -261,6 +267,11 @@ class Lanes {
 					Math.abs(event.value - value) < 1 &&
 					!this.#taken.has(event)
 			);
+	}
+
+	/** Keeps a bend from being taken as any note's. */
+	leave(bend: NoteBendEvent): void {
+		this.#taken.add(bend);
 	}
 
 	/**
@@ -325,6 +336,14 @@ function moveToBentChannel(
 	}
 }
 
+/** A note of a chain where it is played: from when to when, and its key. */
+interface Link {
+	link: Note;
+	starts: number;
+	ends: number;
+	key: number;
+}
+
 /** While a beat bends a channel: from the first of its bends to its end. */
 interface Bending {
 	channel: number;
@@ -364,6 +383,24 @@ function centred(events: readonly MidiEvent[], bendings: readonly Bending[]): Mi
 		started.clear();
 	});
 	return out;
+}
+
+/**
+ * The bend a beat's dive arrives with when it goes on to the beat's end, among
+ * all the channels' bends: the next beat's first one may share its tick.
+ */
+function arrivalOf(
+	bends: readonly PitchBendEvent[],
+	channel: number,
+	{ beat }: Note,
+	end: number
+): PitchBendEvent | undefined {
+	const value = wheelAt(beat.whammyBarPoints!.at(-1)!.value);
+	const mine = bends.filter((bend) => bend.channel === channel);
+	const i = mine.findIndex((bend) => bend.tick >= end);
+	return i > 0 && mine[i].tick === end && mine[i].value === value && mine[i - 1].value !== value
+		? mine[i]
+		: undefined;
 }
 
 /** The cycle from which a vibrato is as deep as it gets: a finger starts it smaller. */
@@ -414,6 +451,23 @@ function vibrato(
 	return bends;
 }
 
+/** Ticks a hand takes to glide across this many semitones. */
+const glideTicks = (semitones: number, ticksPerSecond: number) =>
+	Math.round(GLIDE * Math.sqrt(semitones) * ticksPerSecond);
+
+/** The bends of a glide that arrives at `end`, close enough to be smoothed as one line. */
+function glideTo(
+	end: number,
+	ticks: number,
+	from: number,
+	to: number
+): { tick: number; value: number }[] {
+	return [0, 0.25, 0.5, 0.75, 1].map((share) => ({
+		tick: end - Math.round(ticks * (1 - share)),
+		value: Math.round(from + (to - from) * share)
+	}));
+}
+
 /**
  * Shortens the glides of a slid note's bends (around `base`, the bend value
  * of its own pitch) to what a hand takes: a slide in still starts with the
@@ -422,7 +476,7 @@ function vibrato(
  */
 function capGlides(bends: NoteBendEvent[], base: number, ticksPerSecond: number): boolean {
 	const most = (from: number, to: number) =>
-		Math.round(GLIDE * Math.sqrt(Math.abs(to - from) / SEMITONE) * ticksPerSecond);
+		glideTicks(Math.abs(to - from) / SEMITONE, ticksPerSecond);
 	const last = bends.length - 1;
 	let moved = false;
 	// A slide in: the note starts off its pitch (alphaTab writes its own pitch first, at the same tick).
@@ -498,11 +552,19 @@ export function rewriteBends(
 		(event): event is PitchBendEvent => event instanceof alphaTab.midi.PitchBendEvent
 	);
 	const bendings: Bending[] = [];
-	/** Vibratos written anew, each in place of alphaTab's bends that start with its key. */
-	const vibratos = new Map<MidiEvent, NoteBendEvent[]>();
+	/** The bends written here, by the event they are kept under: a vibrato's by the first bend it replaces. */
+	const written = new Map<MidiEvent, MidiEvent[]>();
+	/** The ticks each channel's bar has come back at for a slide: a chord slides on several strings. */
+	const returned = new Set<string>();
 	const replaced = new Set<MidiEvent>();
 	let moved = false;
-	const marks: Marks = { shaken: new Set(), slid: new Set(), bent: new Set(), dived: new Set() };
+	const marks: Marks = {
+		shaken: new Set(),
+		slid: new Set(),
+		bent: new Set(),
+		dived: new Set(),
+		last: new Set()
+	};
 
 	for (const [on, { note, bar: headBar }] of heads) {
 		const beat = note.beat;
@@ -522,11 +584,44 @@ export function rewriteBends(
 		const seeds = [track.index, note.isStringed ? note.string : -on.noteKey, on.tick - tickShift];
 		let shake: Shake | null = null;
 		let bar: BarLookup | null = headBar;
+		const links: Link[] = [];
 		for (const [i, link] of chain.entries()) {
 			if (i > 0) bar = bar && barOf(bar, link);
 			if (!bar) break;
 			const starts = bar.start + link.beat.playbackStart + tickShift;
 			const ends = starts + link.beat.playbackDuration;
+			const key = i === 0 ? on.noteKey : link.calculateRealValue(false, true);
+			links.push({ link, starts, ends, key });
+			if (!link.beat.hasWhammyBar || link.hasBend || restruck(link)) continue;
+			// alphaTab starts the note's own bend where the bar stands.
+			const off = (link.beat.whammyBarPoints![0].value / 2) * SEMITONE;
+			const lane = laneOf(secondaryChannel, key);
+			const own = lanes.first(lane, i === 0 ? on.tick : starts, ends, BEND_CENTRE + off);
+			if (!own) continue;
+			if (i > 0) {
+				// A note carried on to keeps the bend it came with.
+				lanes.leave(own);
+				replaced.add(own);
+			} else if (movesBar(link.beat)) {
+				// The channel starts there too: the note must not add it again.
+				own.value = BEND_CENTRE;
+			}
+		}
+		/** Where the chain's last dive has left the bar, and since when. */
+		let pulled = { value: WHEEL_CENTRE, since: on.tick };
+		/** Whether a note starts on the channel in between, which brings the bar back (`centred`). */
+		const struck = (from: number, to: number) =>
+			events.some(
+				(event) =>
+					event instanceof alphaTab.midi.NoteOnEvent &&
+					event.noteVelocity > 0 &&
+					event.channel === secondaryChannel &&
+					event.tick >= from &&
+					event.tick < to
+			);
+		/** The slides from notes that move the bar, which alphaTab writes no bends for, and the bar's ways back. */
+		const glides: MidiEvent[] = [];
+		for (const [i, { link, starts, ends, key }] of links.entries()) {
 			if (bendsChannel(link.beat)) {
 				// A bar pushed from the start is bent a tick early.
 				const first = channelBends.find(
@@ -534,13 +629,70 @@ export function rewriteBends(
 				);
 				if (first) bendings.push({ channel: secondaryChannel, from: first.tick, to: ends });
 			}
-			const key = i === 0 ? on.noteKey : link.calculateRealValue(false, true);
-			if (movesBar(link.beat) && !link.hasBend && link.beat.whammyBarPoints![0].value !== 0) {
-				// The channel starts where the bar stands: the note's own bend must not add it again.
-				const off = (link.beat.whammyBarPoints![0].value / 2) * SEMITONE;
-				const lane = laneOf(secondaryChannel, key);
-				const own = lanes.first(lane, i === 0 ? on.tick : starts, ends, BEND_CENTRE + off);
-				if (own) own.value = BEND_CENTRE;
+			const arrival = movesBar(link.beat) && arrivalOf(channelBends, secondaryChannel, link, ends);
+			if (arrival) marks.last.add(arrival);
+			if (movesBar(link.beat)) {
+				pulled = { value: wheelAt(link.beat.whammyBarPoints!.at(-1)!.value), since: ends };
+			} else if (link.beat.vibrato !== VibratoType.None) {
+				pulled = { value: WHEEL_CENTRE, since: ends };
+			}
+			const next = links.at(i + 1);
+			if (next && !link.isTieOrigin) {
+				const half = Math.round((ends - starts) / 2);
+				if (movesBar(link.beat) && link.index === 0 && next.key !== key) {
+					const glide = Math.min(half, glideTicks(Math.abs(next.key - key), ticksPerSecond));
+					// From where the string's own bend has come to, which ends there.
+					let from = { tick: on.tick, value: BEND_CENTRE };
+					for (const bend of [...events, ...glides]) {
+						if (!(bend instanceof alphaTab.midi.NoteBendEvent) || replaced.has(bend)) continue;
+						if (bend.channel !== on.channel || bend.noteKey !== on.noteKey) continue;
+						if (bend.tick < on.tick || bend.tick > ends) continue;
+						if (bend.tick > ends - glide) replaced.add(bend);
+						else if (bend.tick >= from.tick) from = bend;
+					}
+					const to = BEND_CENTRE + (next.key - on.noteKey) * SEMITONE;
+					for (const { tick, value } of glideTo(ends, glide, from.value, to)) {
+						glides.push(
+							new alphaTab.midi.NoteBendEvent(on.track, tick, on.channel, on.noteKey, value)
+						);
+					}
+					marks.slid.add(glides.at(-1)!);
+					written.set(on, glides);
+				}
+				const { beat: target } = next.link;
+				const rest = movesBar(target) ? wheelAt(target.whammyBarPoints![0].value) : WHEEL_CENTRE;
+				const once = `${secondaryChannel}:${ends}`;
+				if (
+					pulled.value !== WHEEL_CENTRE &&
+					pulled.value !== rest &&
+					!returned.has(once) &&
+					!struck(pulled.since, ends)
+				) {
+					returned.add(once);
+					const semitones = Math.abs(rest - pulled.value) / WHEEL_SEMITONE;
+					const glide = Math.min(half, glideTicks(semitones, ticksPerSecond));
+					// The dive reaches its depth before the bar comes back, a corner's rounding ahead.
+					const depth = ends - glide - Math.min(CORNER * ticksPerSecond, half / 2);
+					const dive = channelBends.filter(
+						({ channel, tick, value }) =>
+							channel === secondaryChannel &&
+							tick >= starts &&
+							(tick < ends || (tick === ends && value === pulled.value))
+					);
+					const arrives = dive[dive.findLastIndex((bend) => bend.value !== pulled.value) + 1];
+					const share = arrives ? Math.min(1, (depth - starts) / (arrives.tick - starts)) : 1;
+					for (const bend of dive) {
+						bend.tick = starts + Math.round((bend.tick - starts) * share);
+						if (bend.tick > ends - glide) replaced.add(bend);
+					}
+					for (const { tick, value } of glideTo(ends, glide, pulled.value, rest)) {
+						glides.push(new alphaTab.midi.PitchBendEvent(on.track, tick, secondaryChannel, value));
+					}
+					marks.slid.add(glides.at(-1)!);
+					written.set(on, glides);
+					bendings.push({ channel: secondaryChannel, from: ends - glide, to: ends });
+				}
+				pulled = { value: rest, since: ends };
 			}
 			const kind = bendsOf(link);
 			let start: number;
@@ -561,9 +713,9 @@ export function rewriteBends(
 			const offset = (key - on.noteKey) * SEMITONE;
 			for (const channel of channels) {
 				const sounding = channel === on.channel && offset === 0;
-				if (kind === 'bend' && sounding) continue;
 				const taken = lanes.take(laneOf(channel, key), start, end, endsOnTime(link));
 				if (taken.length === 0) continue;
+				if (i > 0) marks.last.add(taken[taken.length - 1]);
 				if (kind === 'vibrato') {
 					const type = link.vibrato !== VibratoType.None ? link.vibrato : link.tieOrigin!.vibrato;
 					let from = taken[0].tick;
@@ -594,7 +746,7 @@ export function rewriteBends(
 					);
 					shake.until = last.tick;
 					shake.last = bends;
-					vibratos.set(taken[0], bends);
+					written.set(taken[0], bends);
 					for (const bend of bends) marks.shaken.add(bend);
 					for (const bend of taken) replaced.add(bend);
 					continue;
@@ -616,7 +768,9 @@ export function rewriteBends(
 
 	return centred(
 		smoothed(
-			replaced.size > 0 || moved ? merged(events, replaced, vibratos) : [...events],
+			replaced.size > 0 || moved || written.size > 0
+				? merged(events, replaced, written)
+				: [...events],
 			tempoAt,
 			marks
 		),
@@ -637,6 +791,11 @@ interface Marks {
 	 */
 	bent: Set<MidiEvent>;
 	dived: Set<MidiEvent>;
+	/**
+	 * The last bend of a dive, or of a note carried on to: where it falls on the
+	 * note's end, alphaTab writes it after the note-off.
+	 */
+	last: Set<MidiEvent>;
 }
 
 /** The line through a run of bends: its value at a tick, and the area under it up to there. */
@@ -732,6 +891,11 @@ function smoothed(events: MidiEvent[], tempoAt: TempoAt, marks: Marks): MidiEven
 		return before?.at(-1)?.tick === tick - 1 ? before.pop() : undefined;
 	};
 	const add = (lane: number, bend: Bend) => {
+		const before = ended.get(lane);
+		if (marks.last.has(bend) && !open.has(lane) && before && before.until >= bend.tick - 1) {
+			before.bends.push(bend);
+			return;
+		}
 		const last = open.get(lane)?.at(-1);
 		if (
 			last &&

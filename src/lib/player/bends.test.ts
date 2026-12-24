@@ -433,11 +433,117 @@ describe('rewriteMidi: whammy bar', () => {
 		const midi = rewrittenMidi(30, ':2 5.3{sl} 7.3{tbe (0 0 60 -8)} | 5.3{sl} 7.3 |');
 		expect(pitchesAt(midi, Q)).toEqual([60]);
 		const dive = [2 * Q, 3 * Q, 4 * Q - 4].map((tick) => pitchesAt(midi, tick)[0]);
-		// The note ends within the dive's last step, a sixth of a semitone, as a tied one does.
-		[62, 60, 58].forEach((pitch, i) => expect(Math.abs(dive[i] - pitch)).toBeLessThan(0.18));
+		[62, 60, 58].forEach((pitch, i) => expect(Math.abs(dive[i] - pitch)).toBeLessThan(0.06));
 		// The slide after it, without a dive, starts and arrives in tune.
 		expect(pitchesAt(midi, 5 * Q)).toEqual([60]);
 		expect(between(midi, 6 * Q, 8 * Q)).toEqual([[62], [62]]);
+	});
+
+	it('holds a bend through the tie to a dive', () => {
+		// The bend goes on over both notes, a semitone up at the tie; the bar only moves the channel.
+		const midi = rewrittenMidi(30, ':2 5.3{b (0 4)} -.3{tbe (0 0 60 -8)} |');
+		const curve = pitchCurve(midi, 2 * Q - Q / 16, 2 * Q + Q / 16);
+		expect(Math.min(...curve)).toBeGreaterThan(60.9);
+		expect(Math.max(...curve)).toBeLessThan(61.03);
+		const shaken = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{v} -.3{tbe (0 0 60 -8)} r |');
+		expect(Math.min(...pitchCurve(shaken, Q, 2 * Q + 8))).toBeGreaterThan(61.9);
+		const pushed = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{v} -.3{tbe (0 -4 60 0)} r |');
+		expect(pitchesAt(pushed, 2 * Q)[0]).toBeCloseTo(60, 1);
+		expect(pitchesAt(pushed, 3 * Q - 4)[0]).toBeCloseTo(62, 0);
+	});
+
+	it('holds a bend through the tie to a dive on every string of a chord', () => {
+		const midi = rewrittenMidi(30, ':2 (5.3{b (0 4)} 5.4{b (0 4)}) (-.3 -.4){tbe (0 0 60 -8)} |');
+		for (const [low, high] of [2 * Q - 8, 2 * Q, 2 * Q + 8].map((tick) => pitchesAt(midi, tick))) {
+			expect([low, high]).toEqual([expect.closeTo(56, 0), expect.closeTo(61, 0)]);
+			expect(Math.min(low - 55, high - 60)).toBeGreaterThan(0.8);
+		}
+	});
+
+	it('dives, then slides on and arrives with the next note, at its pitch', () => {
+		for (const [tab, depth, pitch] of [
+			[':2 5.3{tbe (0 0 60 -8) sl} 7.3 |', 56, 62],
+			[':2 7.3{tbe (0 0 60 -8) sl} 5.3 |', 58, 60],
+			[':2 5.3{tbe (0 0 30 -8 60 -8) sl} 7.3 |', 56, 62],
+			[':4 5.3{tbe (0 0 60 -8)} -.3{sl} 7.3 -.3 |', 56, 62],
+			[':16 r r r r r r r 5.3{tbe (0 0 60 -8) sl} :2 7.3 |', 56, 62]
+		] as const) {
+			const midi = rewrittenMidi(30, tab);
+			expect(Math.min(...pitchCurve(midi, 2 * Q - Q / 4, 2 * Q)), tab).toBeCloseTo(depth, 1);
+			expect(between(midi, 2 * Q, 4 * Q), tab).toEqual([[pitch], [pitch]]);
+		}
+	});
+
+	it('slides out of a dip that has come back as out of any note', () => {
+		const dip = rewrittenMidi(30, ':2 5.3{tbe (0 0 15 -4 30 0) sl} 7.3 |');
+		const plain = rewrittenMidi(30, ':2 5.3{sl} 7.3 |');
+		expect(Math.min(...pitchCurve(dip, 0, Q))).toBeLessThan(58.1);
+		for (let tick = Q + Q / 4; tick < 4 * Q; tick += 16) {
+			expect(Math.abs(pitchesAt(dip, tick)[0] - pitchesAt(plain, tick)[0])).toBeLessThan(0.06);
+		}
+	});
+
+	it('slides out of a dive on every string of a chord, in every pass of a repeat', () => {
+		const midi = rewrittenMidi(30, '\\ro \\rc 2 :2 (5.3{sl} 5.4{sl}){tbe (0 0 60 -8)} (7.3 7.4) |');
+		for (const pass of [0, 4 * Q]) {
+			expect(pitchesAt(midi, pass)).toEqual([55, 60]);
+			expect(between(midi, pass + 2 * Q, pass + 4 * Q)).toEqual([
+				[57, 62],
+				[57, 62]
+			]);
+		}
+	});
+
+	it('slides out of a dive into a note with a bar move of its own', () => {
+		const midi = rewrittenMidi(30, ':4 5.3{tbe (0 0 60 -8) sl} 7.3{tbe (0 -8 60 0)} 5.3 r |');
+		expect(pitchesAt(midi, Q)[0]).toBeCloseTo(58, 0);
+		expect(pitchesAt(midi, Q + Q / 2)[0]).toBeCloseTo(60, 1);
+		expect(pitchesAt(midi, 2 * Q - 4)[0]).toBeCloseTo(62, 1);
+		const chain = rewrittenMidi(30, ':4 5.3{tbe (0 0 60 -8) sl} 7.3{tbe (0 0 60 -8) sl} 9.3 r |');
+		expect(Math.min(...pitchCurve(chain, Q, 2 * Q))).toBeCloseTo(58, 1);
+		expect(between(chain, 2 * Q, 3 * Q)).toEqual([[64], [64]]);
+	});
+
+	it('slides out of a dive that a bend was tied into', () => {
+		const midi = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{tbe (0 0 60 -8) sl} 9.3 r |');
+		expect(pitchesAt(midi, Q)[0]).toBeCloseTo(61, 1);
+		expect(between(midi, 2 * Q, 3 * Q)).toEqual([[64], [64]]);
+	});
+
+	it('leaves the bar where another voice’s note has brought it back before the slide', () => {
+		const midi = rewrittenMidi(
+			30,
+			`\\voice :4 5.3{tbe (0 0 60 -8)} -.3{sl} 7.3 r |
+\\voice :4 r :8 r 7.2{b (0 4)} :2 r |`
+		);
+		const slide = pitchCurve(midi, Q + Q / 2, 2 * Q);
+		expect(Math.min(...slide)).toBe(60);
+		expect(pitchesAt(midi, 2 * Q)).toEqual([62]);
+	});
+
+	it('dives, bends and slides out all the way on a note a tie or a slide leads to', () => {
+		for (const [tab, pitch] of [
+			[':2 5.3 -.3{tbe (0 0 60 -8)} |', 56],
+			[':2 5.3{sl} 7.3{tbe (0 0 60 -8)} |', 58],
+			[':2 5.3 -.3{b (0 4)} |', 62],
+			[':2 5.3{sl} 7.3{b (0 4)} |', 64],
+			[':2 7.3 -.3{sod} |', 59]
+		] as const) {
+			// Within the smooth line's steps, not alphaTab's of a sixth of a semitone.
+			const last = pitchesAt(rewrittenMidi(30, tab), 4 * Q - 1)[0];
+			expect(Math.abs(last - pitch), tab).toBeLessThan(0.1);
+		}
+	});
+
+	it('keeps a dive’s last bend apart from the next note’s first', () => {
+		const midi = rewrittenMidi(
+			30,
+			':4 5.3 -.3{tbe (0 0 60 -8)} 7.3{tbe (0 -4 60 0)} 5.3{b (0 4)} |'
+		);
+		expect(Math.abs(pitchesAt(midi, 2 * Q - 1)[0] - 56)).toBeLessThan(0.06);
+		expect(pitchesAt(midi, 2 * Q)[0]).toBeCloseTo(60, 1);
+		expect(pitchesAt(midi, 2 * Q + Q / 2)[0]).toBeCloseTo(61, 1);
+		expect(pitchesAt(midi, 3 * Q)).toEqual([60]);
 	});
 
 	it('slides to a dive from a note of the same key as the one before it', () => {
