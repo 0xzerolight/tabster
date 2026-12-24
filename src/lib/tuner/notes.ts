@@ -48,6 +48,17 @@ export interface StringReading {
 	cents: number;
 }
 
+/** A frequency against one string of a tuning (MIDI notes, lowest first). */
+export function stringReading(
+	frequency: number,
+	strings: readonly number[],
+	index: number,
+	reference: number = REFERENCE.default
+): StringReading {
+	const midi = strings[index];
+	return { index, midi, cents: (midiOf(frequency, reference) - midi) * 100 };
+}
+
 /** The string of a tuning (MIDI notes, lowest first) a frequency is nearest to; null without strings. */
 export function nearestString(
 	frequency: number,

@@ -7,6 +7,7 @@ import {
 	nearestNote,
 	nearestString,
 	stringNumber,
+	stringReading,
 	tuneText
 } from './notes';
 
@@ -53,6 +54,16 @@ describe('notes and cents', () => {
 		expect(nearestString(330, [])).toBeNull();
 		// Drop D's low string.
 		expect(nearestString(73.4, [38, 45, 50, 55, 59, 64])).toMatchObject({ index: 0, midi: 38 });
+	});
+
+	it('reads against one string, though another is nearer', () => {
+		// A new B string, three semitones flat: nearest is G, a semitone too low.
+		const slack = frequencyOf(56);
+		expect(nearestString(slack, E_STANDARD)).toMatchObject({ index: 3, midi: 55 });
+		const reading = stringReading(slack, E_STANDARD, 4);
+		expect(reading).toMatchObject({ index: 4, midi: 59 });
+		expect(reading.cents).toBeCloseTo(-300, 6);
+		expect(stringReading(442, [69], 0, 442).cents).toBeCloseTo(0, 6);
 	});
 
 	it('counts strings from the highest, as guitarists do', () => {
