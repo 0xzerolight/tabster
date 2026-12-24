@@ -520,6 +520,44 @@ test('a new sound for a track leaves the audio where it is', async ({ page, requ
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
 });
 
+test('leaving a tab while the editor closes leaves its player alone', async ({ page, request }) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	await remember(request, tab.id, { source: `audio:${audio.id}` });
+	await page.goto('/');
+	await page.getByRole('link', { name: tab.title }).click();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await page.keyboard.press('7');
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	// Closing loads the saved revision, which arrives only once the tab is left.
+	let arrive = () => {};
+	const left = new Promise<void>((resolve) => (arrive = resolve));
+	await page.route(`**/api/tabs/${tab.id}/file`, async (route) => {
+		await left;
+		await route.continue();
+	});
+	const asked = page.waitForRequest(`**/api/tabs/${tab.id}/file`);
+	await page.keyboard.press('e');
+	await asked;
+	await page.goBack();
+	await expect(player(page)).toHaveCount(0);
+	const errors: Error[] = [];
+	page.on('pageerror', (error) => errors.push(error));
+	const arrived = page.waitForResponse(`**/api/tabs/${tab.id}/file`);
+	arrive();
+	await (await arrived).finished();
+	// The page has taken the file in by the time it has asked for something else.
+	await page.evaluate(async () => {
+		await (await fetch('/healthz')).text();
+		await new Promise((resolve) => setTimeout(resolve));
+	});
+	expect(errors).toEqual([]);
+});
+
 test('a share link offers the attached audio, from the share link only', async ({
 	request,
 	browser

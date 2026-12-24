@@ -323,6 +323,20 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 });
 
 /** The pack that holds the piano of the Frère Jacques fixture. */
+test('leaving a tab before its file arrives stops fetching it', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	const file = `/api/tabs/${tab.id}/file`;
+	await page.goto('/');
+	// The file never arrives.
+	await page.route(`**${file}`, () => {});
+	const asked = page.waitForRequest(`**${file}`);
+	await page.getByRole('link', { name: tab.title }).click();
+	await asked;
+	const dropped = page.waitForEvent('requestfailed', (failed) => failed.url().endsWith(file));
+	await page.goBack();
+	await dropped;
+});
+
 const KEYS = PACKS.find((pack) => pack.programs.includes(0))!.file;
 
 /** The files of Tabster's sounds the page asks for from now on, by path. */

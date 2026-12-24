@@ -330,6 +330,8 @@ export class TabPlayer {
 	#holdTrack = false;
 	/** Set by `load` until the song's MIDI is there: the cursor has yet to go to the remembered bars. */
 	#opened = false;
+	/** Set by `destroy`: a file or a choice that comes later (the page was left) does nothing. */
+	#destroyed = false;
 	/** Measures the words under the staff (see `#drawOverlay`). */
 	#ruler: CanvasRenderingContext2D | null = null;
 	/** The room left under a tab staff for its rhythm row (`#leaveRoom`), at 100% zoom. */
@@ -536,6 +538,7 @@ export class TabPlayer {
 
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
 	load(bytes: Uint8Array, format: ScoreFormat): void {
+		if (this.#destroyed) return;
 		let score: Score;
 		try {
 			score = parseScore(bytes, format, this.api.settings);
@@ -600,6 +603,7 @@ export class TabPlayer {
 	}
 
 	destroy(): void {
+		this.#destroyed = true;
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		this.#unsubscribe = [];
 		this.#closeMedia();
@@ -1349,6 +1353,7 @@ export class TabPlayer {
 
 	/** Moves playback to the source that should play, keeping the cursor where it is. */
 	#switch(): void {
+		if (this.#destroyed) return;
 		const target = this.#targetSource();
 		if (target === this.source) return;
 		if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();

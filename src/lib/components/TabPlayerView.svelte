@@ -264,7 +264,8 @@
 		session = editor;
 
 		const format = tab.revision.format;
-		fetch(fileHref)
+		const loading = new AbortController();
+		fetch(fileHref, { signal: loading.signal })
 			.then(async (response) => {
 				if (!response.ok) throw new Error(`the server answered ${response.status}`);
 				return new Uint8Array(await response.arrayBuffer());
@@ -289,6 +290,7 @@
 		return () => {
 			window.removeEventListener('pagehide', leave);
 			window.removeEventListener('online', retry);
+			loading.abort();
 			flush();
 			editor?.destroy();
 			session = null;
