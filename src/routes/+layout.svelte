@@ -10,6 +10,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Popover from '#lib/components/Popover.svelte';
 	import { connection, keep } from '#lib/offline/connection.svelte.js';
+	import { onlySearched } from '#lib/offline/strategy.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -35,8 +36,8 @@
 
 	// A page reached within the app fetched only its data: the service worker
 	// stores the page itself too, so it opens offline after a reload.
-	afterNavigate(({ type }) => {
-		if (type !== 'enter') keep([location.href]);
+	afterNavigate(({ type, from }) => {
+		if (type !== 'enter' && !onlySearched(from?.url, page.url)) keep([location.href]);
 	});
 
 	// Offline, a link loads the whole page, which the service worker answers

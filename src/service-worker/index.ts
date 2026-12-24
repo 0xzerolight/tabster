@@ -344,7 +344,7 @@ async function storedShareToken(tab: number): Promise<string | null> {
 
 /**
  * Stores pages, data and sounds fetched past the worker; a page's data too,
- * for moving to it within the app.
+ * for moving to it within the app, unless moving to it stored that already.
  */
 async function keep(urls: string[]): Promise<void> {
 	for (const href of urls) {
@@ -359,7 +359,8 @@ async function keep(urls: string[]): Promise<void> {
 		}
 		if (strategy !== 'network') continue;
 		const data = pageDataUrl(url);
-		for (const each of data ? [url, data] : [url]) {
+		const held = data && (await (await caches.open(PAGES)).match(cacheKey(data)));
+		for (const each of data && !held ? [url, data] : [url]) {
 			try {
 				const response = await fetch(each, { credentials: 'same-origin' });
 				if (response.status === 200) {

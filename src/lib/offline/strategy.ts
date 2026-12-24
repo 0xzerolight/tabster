@@ -93,6 +93,18 @@ export function pageDataUrl(url: URL): URL | null {
 	return data;
 }
 
+/**
+ * Whether moving from one page to another only searched, filtered or sorted the
+ * library: not worth another copy of the page, whose data the move stored.
+ * Back to all of it is: that is the page the app starts with.
+ */
+export function onlySearched(
+	from: Readonly<Pick<URL, 'pathname'>> | undefined,
+	to: Readonly<Pick<URL, 'pathname' | 'search'>>
+): boolean {
+	return from?.pathname === '/' && to.pathname === '/' && to.search !== '';
+}
+
 /** What the worker stores when it installs: every build file and the static files above. */
 export function precacheList(
 	immutable: readonly { path: string }[],

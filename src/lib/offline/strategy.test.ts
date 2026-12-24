@@ -7,6 +7,7 @@ import {
 	networkFirst,
 	offlinePage,
 	olderCaches,
+	onlySearched,
 	pageDataUrl,
 	parseRange,
 	precacheList,
@@ -119,6 +120,17 @@ describe('pageDataUrl', () => {
 		]) {
 			expect(pageDataUrl(at(path)), path).toBeNull();
 		}
+	});
+});
+
+describe('onlySearched', () => {
+	it('is a search or filter on the library, not a way to it or back to all of it', () => {
+		expect(onlySearched(at('/'), at('/?q=ode'))).toBe(true);
+		expect(onlySearched(at('/?q=ode'), at('/?q=ode&page=2'))).toBe(true);
+		expect(onlySearched(at('/?q=ode'), at('/'))).toBe(false);
+		expect(onlySearched(at('/tab/12'), at('/?q=ode'))).toBe(false);
+		expect(onlySearched(at('/tab/12'), at('/tab/12?playlist=3'))).toBe(false);
+		expect(onlySearched(undefined, at('/?q=ode'))).toBe(false);
 	});
 });
 

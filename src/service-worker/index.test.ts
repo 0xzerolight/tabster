@@ -224,6 +224,23 @@ describe('sounds and build files', () => {
 	});
 });
 
+describe('a page handed over by the app', () => {
+	it('is asked for alone where moving to it fetched its data through the worker', async () => {
+		const worker = await running('1');
+		const asked: string[] = [];
+		network = (url) => {
+			asked.push(url.pathname + url.search);
+			return new Response(`server: ${url.pathname}`);
+		};
+		await worker.text('/tab/1/__data.json?playlist=3&x-sveltekit-invalidated=01');
+		await worker.keep([ORIGIN + '/tab/1?playlist=3']);
+		await worker.keep([ORIGIN + '/tab/2']);
+		expect(asked.slice(1)).toEqual(['/tab/1?playlist=3', '/tab/2', '/tab/2/__data.json']);
+		network = offline;
+		expect(await worker.text('/tab/1/__data.json?playlist=3')).toBe('server: /tab/1/__data.json');
+	});
+});
+
 describe('behind a proxy whose Tabster is stopped', () => {
 	const down = () => new Response('Bad Gateway', { status: 502 });
 
