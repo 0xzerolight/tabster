@@ -1,8 +1,8 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
-import { chordSheet, type SheetBar } from './chord-sheet';
-import { transposeChord } from './chords';
+import { chordSheet, playedName, sheetDiagrams, type SheetBar } from './chord-sheet';
+import { chordShapes } from './chord-shapes';
 
 const load = (name: 'saints' | 'amazing-grace') =>
 	alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
@@ -10,7 +10,7 @@ const load = (name: 'saints' | 'amazing-grace') =>
 /** A bar's chords and words in order, two verses as "one/uno". */
 const pieces = (bar: SheetBar, capo = 0) =>
 	bar.pieces.map(({ chord, words }) =>
-		[chord ? transposeChord(chord.name, -capo, chord.key) : '', words.join('/')]
+		[chord ? playedName(chord, capo) : '', words.join('/')]
 			.filter((part) => part.replace('/', ''))
 			.join(' ')
 	);
@@ -162,6 +162,19 @@ ${bars}`)
 			[{ chord: { name: 'C', key: 1 }, words: [] }],
 			[{ chord: { name: 'D7', key: 1 }, words: [] }]
 		]);
+	});
+
+	it('has a diagram for each of the song’s chords once, for the capo too', () => {
+		const score = load('saints');
+		const diagrams = (capo: number) =>
+			sheetDiagrams(chordSheet(score), capo, chordShapes(score)).map(
+				({ name, shape }) =>
+					`${name} ${shape.frets.map((fret) => (fret < 0 ? 'x' : fret)).join('')}`
+			);
+		expect(diagrams(0)).toEqual(['G 320003', 'C x32010', 'D7 xx0212', 'Bm x24432', 'Em 022000']);
+		expect(diagrams(2)).toEqual(['F 133211', 'Bb x13331', 'C7 x32310', 'Am x02210', 'Dm xx0231']);
+		// A chord without a shape has none.
+		expect(sheetDiagrams(chordSheet(score), 0, () => null)).toEqual([]);
 	});
 
 	it('says when a song has no chords', () => {

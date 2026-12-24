@@ -101,7 +101,7 @@ function placeName(place: number): string {
 }
 
 /** A chord's root and bass, and what its name says between the two. */
-interface ChordName {
+export interface ChordName {
 	root: number;
 	suffix: string;
 	bass: number | null;
@@ -440,8 +440,8 @@ function parseRoot(letter: string, accidental: string): number {
 	return pitchClass(LETTERS[letter] + (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0));
 }
 
-/** The parts of a chord name; null when it does not read as one. */
-function parseChord(name: string): ChordName | null {
+/** The parts of a chord name, its notes as pitch classes; null when it does not read as one. */
+export function parseChord(name: string): ChordName | null {
 	const match = CHORD_NAME.exec(name.trim());
 	if (!match) return null;
 	const [, letter, accidental, suffix, bassLetter, bassAccidental] = match;

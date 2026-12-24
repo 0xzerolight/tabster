@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { chordSheet, type SheetChord } from '#lib/player/chord-sheet.js';
-	import { transposeChord } from '#lib/player/chords.js';
+	import ChordDiagram from '#lib/components/ChordDiagram.svelte';
+	import { chordShapes } from '#lib/player/chord-shapes.js';
+	import { chordSheet, playedName, sheetDiagrams } from '#lib/player/chord-sheet.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import { CHORDS_CAPO_LIMITS } from '#lib/player/state.js';
 
-	// The chords view (the Chords button): the song's chords in order over its
-	// lyrics, re-named for a capo (remembered per tab), printable (Print prints
-	// this sheet while it is open). It covers the notation, which stays drawn
-	// and keeps playing; the bar that plays is marked and kept in view.
+	// The chords view (the Chords button): diagrams of the song's chords, then the
+	// chords in order over its lyrics, all for a capo (remembered per tab),
+	// printable (Print prints this sheet while it is open). It covers the
+	// notation, which stays drawn and keeps playing; the bar that plays is marked
+	// and kept in view.
 
 	interface Props {
 		player: TabPlayer;
@@ -22,14 +24,14 @@
 	const CAPOS = Array.from({ length: CHORDS_CAPO_LIMITS.max + 1 }, (_, fret) => fret);
 	let view: HTMLElement;
 
-	let sheet = $derived.by(() => {
+	let song = $derived.by(() => {
 		// Read again after every render (an edit): the score is not reactive.
 		void player.status.renderCount;
 		const score = player.score;
-		return score ? chordSheet(score) : null;
+		return score ? { sheet: chordSheet(score), shapeOf: chordShapes(score) } : null;
 	});
-
-	const named = (chord: SheetChord) => transposeChord(chord.name, -capo, chord.key);
+	let sheet = $derived(song?.sheet);
+	let diagrams = $derived(song ? sheetDiagrams(song.sheet, capo, song.shapeOf) : []);
 
 	// The playing bar's line comes to the middle when playback leaves what is
 	// shown, unless the reader has scrolled away since Play (as in the notation).
@@ -76,6 +78,16 @@
 	{#if sheet?.empty}
 		<p class="muted">No chords: no two notes sound together anywhere in this song.</p>
 	{:else if sheet}
+		{#if diagrams.length}
+			<ul class="diagrams" aria-label="Chord diagrams">
+				{#each diagrams as { name, shape } (name)}
+					<li>
+						<span class="name" aria-hidden="true">{name}</span>
+						<ChordDiagram {name} {shape} />
+					</li>
+				{/each}
+			</ul>
+		{/if}
 		{#each sheet.lines as line, index (index)}
 			{@const marked = line.bars.some((bar) => bar.ending || bar.signs.length || bar.jumps.length)}
 			{#if line.section}<h3>{line.section}</h3>{/if}
@@ -99,7 +111,8 @@
 							{/if}
 							{#each bar.pieces as { chord, words }, at (at)}
 								<span class="piece">
-									{#if chord}<b class="chord">{named(chord)}</b>{:else}<span class="chord-row"
+									{#if chord}<b class="chord">{playedName(chord, capo)}</b>{:else}<span
+											class="chord-row"
 										></span>{/if}
 									{#each words as text, verse (verse)}
 										<span class="lyrics" class:split={text.endsWith('-')}>{text}</span>
@@ -165,6 +178,29 @@
 		font-weight: 600;
 		letter-spacing: 0.04em;
 		text-transform: uppercase;
+	}
+
+	.diagrams {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem 1rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.diagrams li {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		break-inside: avoid;
+	}
+
+	.name {
+		/* Over the strings, which leave room for a fret's number on their left. */
+		padding-left: 0.5rem;
+		font-size: var(--size-m);
+		font-weight: 650;
 	}
 
 	.line {

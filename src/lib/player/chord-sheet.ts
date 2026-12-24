@@ -5,13 +5,15 @@
 // marked on them.
 
 import * as alphaTab from '@coderline/alphatab';
-import { chordChanges, chordKeys, detectChords, storedChords } from './chords';
+import type { ChordShape } from './chord-shapes';
+import { chordChanges, chordKeys, detectChords, storedChords, transposeChord } from './chords';
 import { lyricLines, lyricStaff, sungIn, type Syllable } from './lyrics';
 
 /** Bars on a line of the sheet (a section always starts a new line). */
 export const BARS_PER_LINE = 4;
 
 export interface SheetChord {
+	/** As it sounds; `playedName` is what it is played as with a capo. */
 	name: string;
 	/** The key it sounds in, which spells it when a capo moves it (chords.ts). */
 	key: number;
@@ -207,4 +209,28 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 		};
 	});
 	return { lines, detected: stored.length === 0, empty: sounding.length === 0 };
+}
+
+/** The name of the shape a chord is played as above a capo on a fret (0: none). */
+export function playedName(chord: SheetChord, capo: number): string {
+	return transposeChord(chord.name, -capo, chord.key);
+}
+
+/** The diagrams of the sheet's chords, each once, in the order they first come. */
+export function sheetDiagrams(
+	sheet: ChordSheet,
+	capo: number,
+	shapeOf: (name: string) => ChordShape | null
+): { name: string; shape: ChordShape }[] {
+	const names = new Set(
+		sheet.lines.flatMap(({ bars }) =>
+			bars.flatMap(({ pieces }) =>
+				pieces.flatMap(({ chord }) => (chord ? playedName(chord, capo) : []))
+			)
+		)
+	);
+	return [...names].flatMap((name) => {
+		const shape = shapeOf(name);
+		return shape ? [{ name, shape }] : [];
+	});
 }

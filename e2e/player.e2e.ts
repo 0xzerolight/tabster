@@ -987,6 +987,10 @@ test('stacks the verses of a song under the staff, clear of the next line, and i
 	await (await chordsMenu(page, 'Chords view')).click();
 	const bar = page.getByRole('region', { name: 'Chords view' }).locator('li[data-bar="1"]');
 	await expect(bar.locator('.lyrics')).toHaveText(['one two three four', 'un deux trois quatre']);
+	await expect(bar).toContainText('Repeat from here');
+	await expect(page.locator('.chord-view li[data-bar="8"]')).toContainText(
+		'Repeat, played 2 times'
+	);
 });
 
 test('the cursor tints its bar over the staff lines and rings the beat; a loop covers the same lines', async ({
@@ -1180,9 +1184,15 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 		/^D7\s*the saints$/
 	]);
 
+	// How to finger them, each once.
+	const diagrams = view.getByRole('list', { name: 'Chord diagrams' }).getByRole('img');
+	await expect(diagrams).toHaveCount(5);
+	await expect(diagrams.first()).toHaveAccessibleName('G: 3 2 0 0 0 3');
+
 	// With a capo on 2, the shapes played; the capo is remembered for this tab.
 	await view.getByRole('combobox', { name: 'Capo' }).selectOption('2');
 	await expect(chords).toHaveText(['F', 'Bb', 'C7', 'F', 'Am', 'Dm', 'C7', 'F']);
+	await expect(diagrams.first()).toHaveAccessibleName('F: 1 3 3 2 1 1');
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
 	await page.reload();
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
@@ -1203,6 +1213,7 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await page.emulateMedia({ media: 'print' });
 	await expect(view.getByRole('heading', { name: tab.title })).toBeVisible();
 	await expect(chords.first()).toBeVisible();
+	await expect(diagrams.first()).toBeVisible();
 	await expect(view.getByRole('combobox', { name: 'Capo' })).toBeHidden();
 	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeHidden();
 	await expect(page.getByRole('img', { name: 'Notation' })).toBeHidden();
