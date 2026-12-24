@@ -218,6 +218,9 @@ function endsOnTime(note: Note): boolean {
 	);
 }
 
+/** The channel's bend for a whammy bar's position, in quarter tones. */
+const wheelAt = (position: number) => WHEEL_CENTRE + (position / 2) * WHEEL_SEMITONE;
+
 const laneOf = (channel: number, key: number) => channel * 128 + key;
 
 /** The per-note bends, note-ons and note-offs of each channel and key, in the MIDI's order. */
@@ -379,6 +382,24 @@ function centred(events: readonly MidiEvent[], bendings: readonly Bending[]): Mi
 	return out;
 }
 
+/**
+ * The bend a beat's dive arrives with when it goes on to the beat's end, among
+ * all the channels' bends: the next beat's first one may share its tick.
+ */
+function arrivalOf(
+	bends: readonly PitchBendEvent[],
+	channel: number,
+	{ beat }: Note,
+	end: number
+): PitchBendEvent | undefined {
+	const value = wheelAt(beat.whammyBarPoints!.at(-1)!.value);
+	const mine = bends.filter((bend) => bend.channel === channel);
+	const i = mine.findIndex((bend) => bend.tick >= end);
+	return i > 0 && mine[i].tick === end && mine[i].value === value && mine[i - 1].value !== value
+		? mine[i]
+		: undefined;
+}
+
 /** The cycle from which a vibrato is as deep as it gets: a finger starts it smaller. */
 export const VIBRATO_GROWS = 2;
 
@@ -515,7 +536,13 @@ export function rewriteBends(
 	const vibratos = new Map<MidiEvent, NoteBendEvent[]>();
 	const replaced = new Set<MidiEvent>();
 	let moved = false;
-	const marks: Marks = { shaken: new Set(), slid: new Set(), bent: new Set(), dived: new Set() };
+	const marks: Marks = {
+		shaken: new Set(),
+		slid: new Set(),
+		bent: new Set(),
+		dived: new Set(),
+		last: new Set()
+	};
 
 	for (const [on, { note, bar: headBar }] of heads) {
 		const beat = note.beat;
@@ -566,6 +593,8 @@ export function rewriteBends(
 				);
 				if (first) bendings.push({ channel: secondaryChannel, from: first.tick, to: ends });
 			}
+			const arrival = movesBar(link.beat) && arrivalOf(channelBends, secondaryChannel, link, ends);
+			if (arrival) marks.last.add(arrival);
 			const kind = bendsOf(link);
 			let start: number;
 			let end: number;
@@ -585,9 +614,9 @@ export function rewriteBends(
 			const offset = (key - on.noteKey) * SEMITONE;
 			for (const channel of channels) {
 				const sounding = channel === on.channel && offset === 0;
-				if (kind === 'bend' && sounding) continue;
 				const taken = lanes.take(laneOf(channel, key), start, end, endsOnTime(link));
 				if (taken.length === 0) continue;
+				if (i > 0) marks.last.add(taken[taken.length - 1]);
 				if (kind === 'vibrato') {
 					const type = link.vibrato !== VibratoType.None ? link.vibrato : link.tieOrigin!.vibrato;
 					let from = taken[0].tick;
@@ -661,6 +690,11 @@ interface Marks {
 	 */
 	bent: Set<MidiEvent>;
 	dived: Set<MidiEvent>;
+	/**
+	 * The last bend of a dive, or of a note carried on to: where it falls on the
+	 * note's end, alphaTab writes it after the note-off.
+	 */
+	last: Set<MidiEvent>;
 }
 
 /** The line through a run of bends: its value at a tick, and the area under it up to there. */
@@ -756,6 +790,11 @@ function smoothed(events: MidiEvent[], tempoAt: TempoAt, marks: Marks): MidiEven
 		return before?.at(-1)?.tick === tick - 1 ? before.pop() : undefined;
 	};
 	const add = (lane: number, bend: Bend) => {
+		const before = ended.get(lane);
+		if (marks.last.has(bend) && !open.has(lane) && before && before.until >= bend.tick - 1) {
+			before.bends.push(bend);
+			return;
+		}
 		const last = open.get(lane)?.at(-1);
 		if (
 			last &&
