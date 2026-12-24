@@ -2,7 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
-import { barFill, Duration, emptyBeat } from './model';
+import { barFill, Duration, emptyBeat, freeTicks } from './model';
 import { describeScore, editorFor, guitarTex, loadTex } from './testing';
 
 /** Puts the caret on a bar and beat (from 0) and a string as alphaTex counts it (1 the highest). */
@@ -142,6 +142,24 @@ describe('duration', () => {
 		editor.run('longer');
 		editor.run('longer');
 		expect(barFill(bar())).toBe('long');
+	});
+
+	it.each([
+		['a septuplet', ':16 {tu 7} 1.1 1.1 1.1 1.1 1.1 1.1 1.1 :4 r r r'],
+		['a nonuplet', ':32 {tu 9} 1.1 1.1 1.1 1.1 1.1 1.1 1.1 1.1 1.1 :4 r r r'],
+		['a breve', '\\ts 4 2 :-2 3.1'],
+		['a pickup with a septuplet', '\\ac :16 {tu 7} 1.1 1.1 1.1 1.1 1.1 1.1 1.1']
+	])('counts a bar with %s as full', (_, bars) => {
+		const [bar] = editorFor(guitarTex(bars)).score.tracks[0].staves[0].bars;
+		expect(barFill(bar)).toBe('full');
+		expect(freeTicks(bar)).toBe(0);
+	});
+
+	it('marks a bar whose septuplet lacks a note, or has a breve too many', () => {
+		const fill = (bars: string) =>
+			barFill(editorFor(guitarTex(bars)).score.tracks[0].staves[0].bars[0]);
+		expect(fill(':16 {tu 7} 1.1 1.1 1.1 1.1 1.1 1.1 :4 r r r')).toBe('short');
+		expect(fill(':-2 3.1')).toBe('long');
 	});
 });
 
@@ -287,6 +305,20 @@ describe('caret movement', () => {
 		editor.undo();
 		editor.undo();
 		expect(describeScore(editor.score)).toMatch(/^4:0\.1, 4:1\.1 \|/);
+	});
+
+	it('goes on to the next bar when the time left is too short for a rest', () => {
+		// A full bar with a septuplet: nothing to add.
+		const full = ':16 {tu 7} 1.1 1.1 1.1 1.1 1.1 1.1 1.1 :4 r r r | 1.1 r r r';
+		const editor = at(editorFor(guitarTex(full)), 0, 9);
+		expect(editor.move('right')).toMatchObject({ firstBar: null });
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 0 });
+		// An unfinished triplet leaves a twelfth of the bar: a 16th and a 64th rest, then on.
+		const unfinished = ':8 {tu 3} 1.1 1.1 :8 1.1 1.1 1.1 1.1 1.1 1.1 | 1.1 r r r';
+		const next = at(editorFor(guitarTex(unfinished)), 0, 7);
+		for (let press = 0; press < 3; press++) next.move('right');
+		expect(next.caret).toMatchObject({ bar: 1, beat: 0 });
+		expect(describeScore(next.score)).toMatch(/8:1\.1, 16:r, 64:r \|/);
 	});
 
 	it('puts the caret on a clicked beat, and a clicked note’s string', () => {

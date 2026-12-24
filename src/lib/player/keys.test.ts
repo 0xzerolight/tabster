@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { usPresses } from './key-testing';
 import {
 	bindingFor,
 	isTypingTarget,
@@ -23,6 +24,40 @@ const press = (key: string, extra: Partial<KeyPress> = {}): KeyPress => ({
 const action = (key: string, extra?: Partial<KeyPress>) => bindingFor(press(key, extra))?.action;
 
 describe('bindingFor', () => {
+	it('answers these presses of a US keyboard and no others', () => {
+		const answered = usPresses().flatMap(([name, press]) => {
+			const found = bindingFor(press);
+			return found ? [[name, found.action]] : [];
+		});
+		expect(Object.fromEntries(answered)).toEqual({
+			Space: 'playPause',
+			Backspace: 'toLoopStart',
+			ArrowLeft: 'cursorBack',
+			ArrowRight: 'cursorForward',
+			'Shift+ArrowLeft': 'loopEndBack',
+			'Shift+ArrowRight': 'loopEndForward',
+			ArrowUp: 'lineUp',
+			ArrowDown: 'lineDown',
+			KeyT: 'tracks',
+			KeyS: 'speed',
+			KeyL: 'loop',
+			KeyM: 'mute',
+			'Alt+KeyM': 'solo',
+			KeyC: 'countIn',
+			KeyN: 'metronome',
+			'Shift+KeyN': 'notation',
+			'Shift+Equal': 'zoomIn',
+			Equal: 'zoomIn',
+			Minus: 'zoomOut',
+			KeyF: 'fullscreen',
+			KeyP: 'print',
+			'Alt+KeyL': 'legend',
+			KeyE: 'editor',
+			'Shift+Slash': 'keys',
+			Escape: 'close'
+		});
+	});
+
 	it("maps Songsterr's player keys", () => {
 		expect(action(' ')).toBe('playPause');
 		expect(action('Backspace')).toBe('toLoopStart');
@@ -95,14 +130,27 @@ describe('bindingFor', () => {
 	it('uses the physical letter when Alt turned it into another character', () => {
 		expect(action('µ', { altKey: true, code: 'KeyM' })).toBe('solo');
 	});
+
+	it('uses the physical letter on a keyboard of another alphabet', () => {
+		expect(action('е', { code: 'KeyT' })).toBe('tracks');
+		expect(action('μ', { code: 'KeyM' })).toBe('mute');
+	});
+
+	it('reads a symbol as that symbol, whatever letter a US keyboard has on its key', () => {
+		// Dvorak: "." on the E key.
+		expect(action('.', { code: 'KeyE' })).toBeUndefined();
+		// AZERTY: "," on the M key, "?" the same with Shift.
+		expect(action(',', { code: 'KeyM' })).toBeUndefined();
+		expect(action('?', { code: 'KeyM', shiftKey: true })).toBe('keys');
+	});
 });
 
 describe('normaliseKey', () => {
 	it('lowercases letters and keeps named keys', () => {
-		expect(normaliseKey({ key: 'N' })).toBe('n');
-		expect(normaliseKey({ key: 'ArrowLeft' })).toBe('ArrowLeft');
-		expect(normaliseKey({ key: ' ' })).toBe(' ');
-		expect(normaliseKey({ key: '?', code: 'Slash' })).toBe('?');
+		expect(normaliseKey(press('N'))).toBe('n');
+		expect(normaliseKey(press('ArrowLeft'))).toBe('ArrowLeft');
+		expect(normaliseKey(press(' '))).toBe(' ');
+		expect(normaliseKey(press('?', { code: 'Slash' }))).toBe('?');
 	});
 });
 

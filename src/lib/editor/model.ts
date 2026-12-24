@@ -62,12 +62,16 @@ export function stringCount(staff: Staff): number {
 	return staff.tuning.length;
 }
 
-/** Ticks of a plain duration (no dots, no tuplet). */
+/** Ticks of a plain duration (no dots, no tuplet); a negative one is that many whole notes (-2, a breve). */
 export function durationTicks(duration: number): number {
-	return (QUARTER_TICKS * 4) / duration;
+	const whole = QUARTER_TICKS * 4;
+	return duration < 0 ? whole * -duration : whole / duration;
 }
 
-/** Ticks a beat lasts as written: duration, dots and tuplet. */
+/**
+ * Ticks a beat lasts as written: duration, dots and tuplet. Not rounded: seven
+ * notes of a septuplet add up to their whole only with their fractions.
+ */
 export function beatTicks(
 	beat: Pick<Beat, 'duration' | 'dots' | 'tupletNumerator' | 'tupletDenominator'>
 ) {
@@ -77,7 +81,7 @@ export function beatTicks(
 	if (beat.tupletNumerator > 0 && beat.tupletDenominator > 0) {
 		ticks = (ticks * beat.tupletDenominator) / beat.tupletNumerator;
 	}
-	return Math.round(ticks);
+	return ticks;
 }
 
 /** The length of a bar from its time signature, in ticks. */
@@ -85,7 +89,7 @@ export function barLength(bar: Bar): number {
 	return bar.masterBar.calculateDuration();
 }
 
-/** What the first voice of a bar fills, in ticks (grace beats take no time). */
+/** What the first voice of a bar fills, in whole ticks (grace beats take no time). */
 export function voiceTicks(voice: Voice): number {
 	if (voice.beats.every((beat) => beat.isEmpty)) return 0;
 	let total = 0;
@@ -93,7 +97,7 @@ export function voiceTicks(voice: Voice): number {
 		if (beat.graceType !== alphaTab.model.GraceType.None) continue;
 		total += beat.isFullBarRest ? barLength(voice.bar) : beatTicks(beat);
 	}
-	return total;
+	return Math.round(total);
 }
 
 /**
@@ -106,10 +110,11 @@ export type BarFill = 'full' | 'short' | 'long';
 export function barFill(bar: Bar): BarFill {
 	const voice = bar.voices[0];
 	if (!voice || voice.beats.every((beat) => beat.isEmpty)) return 'full';
+	if (bar.masterBar.isAnacrusis) return 'full';
 	const filled = voiceTicks(voice);
 	const length = barLength(bar);
 	if (filled > length) return 'long';
-	if (filled < length && !bar.masterBar.isAnacrusis) return 'short';
+	if (filled < length) return 'short';
 	return 'full';
 }
 

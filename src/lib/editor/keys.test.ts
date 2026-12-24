@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { usPresses } from '#lib/player/key-testing.js';
+import { bindingFor } from '#lib/player/keys.js';
 import { performAction } from './actions';
 import { editorBindingFor, editorKeyLabel, EDITOR_KEYS } from './keys';
 import { describeScore, editorFor, guitarTex } from './testing';
@@ -18,6 +20,65 @@ const action = (key: string, modifiers?: Parameters<typeof press>[1]) =>
 	editorBindingFor(press(key, modifiers))?.action ?? null;
 
 describe('editor keys', () => {
+	it('answer these presses of a US keyboard and no others', () => {
+		const answered = usPresses().flatMap(([name, press]) => {
+			const found = editorBindingFor(press);
+			return found ? [[name, found.action + (found.value ?? '')]] : [];
+		});
+		expect(Object.fromEntries(answered)).toEqual({
+			...Object.fromEntries(
+				Array.from({ length: 10 }, (_, digit) => [`Digit${digit}`, `fret${digit}`])
+			),
+			Backspace: 'deleteNote',
+			Delete: 'deleteNote',
+			'Shift+Equal': 'shorter',
+			Equal: 'shorter',
+			Minus: 'longer',
+			'Shift+Minus': 'longer',
+			Period: 'dot',
+			KeyR: 'rest',
+			KeyL: 'tie',
+			Slash: 'triplet',
+			'Ctrl+Insert': 'insertBeat',
+			'Shift+Delete': 'deleteBeat',
+			'Shift+Insert': 'insertBarBefore',
+			'Ctrl+Delete': 'deleteBar',
+			KeyH: 'hammer',
+			KeyS: 'slide',
+			'Shift+KeyS': 'legatoSlide',
+			KeyB: 'bend',
+			KeyV: 'vibrato',
+			KeyW: 'wideVibrato',
+			KeyP: 'palmMute',
+			'Shift+Digit8': 'harmonic',
+			KeyT: 'tap',
+			KeyX: 'deadNote',
+			KeyO: 'ghostNote',
+			KeyI: 'letRing',
+			'Shift+Period': 'accent',
+			'Ctrl+KeyC': 'copy',
+			'Ctrl+KeyX': 'cut',
+			'Ctrl+KeyV': 'paste',
+			'Ctrl+KeyZ': 'undo',
+			'Ctrl+Shift+KeyZ': 'redo',
+			'Ctrl+KeyY': 'redo',
+			ArrowLeft: 'left',
+			ArrowRight: 'right',
+			ArrowUp: 'up',
+			ArrowDown: 'down'
+		});
+	});
+
+	it('dot, and do not close the editor, with the dot key of a Dvorak keyboard', () => {
+		expect(editorBindingFor({ ...press('.'), code: 'KeyE' })?.action).toBe('dot');
+		expect(editorBindingFor({ ...press('>', { shift: true }), code: 'KeyE' })?.action).toBe(
+			'accent'
+		);
+		const comma = { ...press(','), code: 'KeyW' };
+		expect(editorBindingFor(comma)).toBeNull();
+		expect(bindingFor(comma)).toBeNull();
+	});
+
 	it("binds Guitar Pro's keys", () => {
 		expect(editorBindingFor(press('7'))).toMatchObject({ action: 'fret', value: 7 });
 		expect(action('Backspace')).toBe('deleteNote');
@@ -33,6 +94,28 @@ describe('editor keys', () => {
 		expect(action('l')).toBe('tie');
 		expect(action('/', { shift: true })).toBe('triplet');
 		expect(action('ArrowUp')).toBe('up');
+	});
+
+	it('types frets from the number row of any keyboard', () => {
+		const typed = (key: string, code: string, shift = false) => {
+			const binding = editorBindingFor({ ...press(key, { shift }), code });
+			return binding && [binding.action, binding.value ?? null];
+		};
+		// AZERTY: digits with Shift, symbols and accented letters without.
+		[...'0123456789'].forEach((digit, value) => {
+			expect(typed(digit, `Digit${digit}`, true)).toEqual(['fret', value]);
+		});
+		expect(typed('&', 'Digit1')).toEqual(['fret', 1]);
+		expect(typed('é', 'Digit2')).toEqual(['fret', 2]);
+		// A symbol with a meaning of its own keeps it.
+		expect(typed('-', 'Digit6')).toEqual(['longer', null]);
+		expect(typed('_', 'Digit8')).toEqual(['longer', null]);
+		expect(typed('*', 'Digit8', true)).toEqual(['harmonic', null]);
+		// Arabic digits, and the number pad with and without Num Lock.
+		expect(typed('٣', 'Digit3')).toEqual(['fret', 3]);
+		expect(typed('7', 'Numpad7')).toEqual(['fret', 7]);
+		expect(typed('Home', 'Numpad7')).toBeNull();
+		expect(typed('ArrowLeft', 'Numpad4')).toEqual(['left', null]);
 	});
 
 	it('undoes with Ctrl+Z (Cmd+Z) and redoes with Ctrl+Shift+Z or Ctrl+Y', () => {

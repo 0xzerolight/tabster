@@ -26,6 +26,8 @@ export interface EditorBinding {
 
 const digits: EditorBinding[] = Array.from({ length: 10 }, (_, digit) => ({
 	key: String(digit),
+	// The number row of some layouts (AZERTY) types its digits with Shift.
+	shift: 'any',
 	action: 'fret',
 	value: digit,
 	label: '0–9'
@@ -72,6 +74,15 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: 'ArrowDown', repeat: true, action: 'down', label: '↓' }
 ];
 
+/**
+ * The digit of a number key that typed something else: "&" on an AZERTY
+ * keyboard, "١" on an Arabic one. Not with Shift, whose symbols are their own.
+ */
+function numberKey(press: KeyPress): string | null {
+	if (press.key.length !== 1 || press.shiftKey) return null;
+	return /^(?:Digit|Numpad)(\d)$/.exec(press.code ?? '')?.[1] ?? null;
+}
+
 /** The binding a key press triggers in the editor, or null (then the player's keys apply). */
 export function editorBindingFor(
 	press: KeyPress,
@@ -79,13 +90,14 @@ export function editorBindingFor(
 ): EditorBinding | null {
 	if (press.isComposing || press.altKey || isTypingTarget(press.target)) return null;
 	const ctrl = press.ctrlKey || press.metaKey;
-	const key = normaliseKey(press);
-	const binding = bindings.find(
-		(candidate) =>
-			candidate.key === key &&
-			(candidate.ctrl ?? false) === ctrl &&
-			(candidate.shift === 'any' || (candidate.shift ?? false) === press.shiftKey)
-	);
+	const find = (key: string | null) =>
+		bindings.find(
+			(candidate) =>
+				candidate.key === key &&
+				(candidate.ctrl ?? false) === ctrl &&
+				(candidate.shift === 'any' || (candidate.shift ?? false) === press.shiftKey)
+		);
+	const binding = find(normaliseKey(press)) ?? find(numberKey(press));
 	if (!binding || (press.repeat && !binding.repeat)) return null;
 	return binding;
 }

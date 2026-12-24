@@ -71,18 +71,19 @@ function isGuitarProgram(program: number): boolean {
 	return (program >= 24 && program <= 39) || program === 43 || program === 105;
 }
 
-/** The two MIDI channels (main, effects) a new track gets: the lowest pair no track uses. */
+/**
+ * The two MIDI channels (main, effects) a new track gets: the lowest two no
+ * track uses. Past 16 they go on counting, as alphaTab's importers do.
+ */
 export function freeChannels(score: Score): [number, number] {
 	const used = new Set<number>([9]);
 	for (const track of score.tracks) {
 		used.add(track.playbackInfo.primaryChannel);
 		used.add(track.playbackInfo.secondaryChannel);
 	}
-	const free = Array.from({ length: 16 }, (_, channel) => channel).filter((c) => !used.has(c));
-	// Past seven melodic tracks the channels run out; share the last pair.
-	if (free.length >= 2) return [free[0], free[1]];
-	if (free.length === 1) return [free[0], free[0]];
-	return [14, 15];
+	const free: number[] = [];
+	for (let channel = 0; free.length < 2; channel++) if (!used.has(channel)) free.push(channel);
+	return [free[0], free[1]];
 }
 
 /** A tuning (highest string first) named as alphaTab knows it ("Guitar Standard Tuning"...). */
