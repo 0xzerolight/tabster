@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Library } from './library';
+import { setMark } from './marks';
+import { addRevision } from './revisions';
 import { createShare, getShare, revokeShare, sharedTab, TOKEN_PATTERN } from './shares';
-import { deleteTab, importFile } from './tabs';
-import { createTestLibrary, fixtureBytes, type TestLibrary } from './testing';
+import { deleteTab, getTab, importFile, updateTab } from './tabs';
+import { createTestLibrary, fixtureBytes, variant, type TestLibrary } from './testing';
 
 let test: TestLibrary;
 let library: Library;
@@ -27,6 +29,32 @@ describe('share links', () => {
 		expect(createShare(library, tabId)).toEqual({ share: made.share, created: false });
 		expect(getShare(library, tabId)).toEqual(made.share);
 		expect(sharedTab(library, made.share.token)).toMatchObject({ id: tabId, title: 'Ode to Joy' });
+	});
+
+	it('show the tab without the owner’s note, marks and dates', () => {
+		updateTab(library, tabId, { difficulty: 'advanced' });
+		setMark(library, tabId, 'favourite', true);
+		setMark(library, tabId, 'learned', true);
+		addRevision(library, tabId, variant('ode-to-joy', 'two'), {
+			source: 'edit',
+			note: 'Private note'
+		});
+		const { token } = createShare(library, tabId)!.share;
+		const own = getTab(library, tabId)!;
+		expect(sharedTab(library, token)).toEqual({
+			id: tabId,
+			title: 'Ode to Joy',
+			artist: 'Ludwig van Beethoven',
+			album: own.album,
+			tracks: own.tracks,
+			revision: { ...own.revision, source: 'upload', note: '', createdAt: '' },
+			revisionCount: 1,
+			createdAt: '',
+			updatedAt: '',
+			difficulty: null,
+			favourite: false,
+			learned: false
+		});
 	});
 
 	it('stop working once revoked; sharing again makes a new token', () => {
