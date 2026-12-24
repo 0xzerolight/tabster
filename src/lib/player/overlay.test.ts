@@ -1,10 +1,12 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
+import { narrowEmptyBars } from './empty-bars';
 import { LYRICS } from './lyrics';
 import { applyNotation } from './notation';
 import { readOverlay, roomUnder, showsRhythmRow } from './overlay';
-import { RHYTHM } from './rhythm';
+import { RHYTHM, type RhythmRow } from './rhythm';
+import { drawn } from './testing';
 
 type Lookup = alphaTab.rendering.BoundsLookup;
 type Staff = alphaTab.model.Staff;
@@ -54,6 +56,71 @@ describe('showsRhythmRow and roomUnder', () => {
 		expect(roomUnder(true, 1)).toBe(RHYTHM.height + LYRICS.height);
 		// Each further verse makes it a line taller.
 		expect(roomUnder(false, 3)).toBe(LYRICS.height + 2 * LYRICS.line);
+	});
+});
+
+describe('readOverlay over what alphaTab draws', () => {
+	const QUARTER_REST = '\uE4E5';
+
+	/** The tab view of a guitar track, drawn by alphaTab. */
+	function tabView(tex: string) {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "Guitar" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)\n${tex}`
+		);
+		applyNotation(score, 'tab');
+		narrowEmptyBars(score);
+		const { lookup, overlay } = drawn(score);
+		/** Where the notes and rests that start at a tick of a bar are drawn. */
+		const at = (bar: number, tick: number) =>
+			lookup
+				.findMasterBarByIndex(bar)!
+				.bars[0].beats.find(({ beat }) => beat.playbackStart === tick)!.onNotesX;
+		return { row: overlay.rhythm!, at };
+	}
+	const stems = (row: RhythmRow) =>
+		[...row.stems.matchAll(/M([\d.]+) [\d.]+v([\d.]+)/g)].map((part) => Number(part[1]));
+	/** The lowest beam's lines: the first and the last note each joins (a lone flag ends in the air). */
+	function beams(row: RhythmRow): [number, number][] {
+		const lines = [...row.beams.matchAll(/M([\d.]+) ([\d.]+)H([\d.]+)/g)].map((part) =>
+			part.slice(1).map(Number)
+		);
+		const lowest = Math.max(...lines.map(([, y]) => y));
+		return lines.filter(([, y]) => y === lowest).map(([from, , to]) => [from, to]);
+	}
+	const near = (xs: number[]) => xs.map((x): unknown => expect.closeTo(x, 1));
+	const every = (step: number, count: number) => Array.from({ length: count }, (_, i) => i * step);
+	const notes = (count: number, more = '') => Array(count).fill(`3.3${more}`).join(' ');
+
+	it('meets the other voice again after a septuplet, which alphaTab ends a tick early', () => {
+		const { row, at } = tabView(`
+			\\voice :16 ${notes(7, '{tu 7}')} :4 3.3 :2 3.3 |
+			\\voice :4 0.6 0.6 :2 0.6 |
+		`);
+		expect(stems(row)).toHaveLength(9);
+		expect(beams(row)).toEqual([near([at(0, 0), at(0, 822)])]);
+		expect(row.tuplets.map(({ text }) => text)).toEqual(['7']);
+	});
+
+	it('beams a pickup bar and an odd metre by their beats', () => {
+		const pickup = tabView(`\\ac :8 ${notes(3)} | :1 3.3 |`);
+		// The first of three eighths leads in alone.
+		const [flag, pair] = beams(pickup.row);
+		expect(flag[0]).toBeCloseTo(pickup.at(0, 0), 0);
+		expect(pair).toEqual(near([pickup.at(0, 480), pickup.at(0, 960)]));
+
+		const { row, at } = tabView(`\\ts (7 8) :8 ${notes(7)} |`);
+		expect(beams(row)).toEqual([near([at(0, 0), at(0, 1440)]), near([at(0, 1920), at(0, 2880)])]);
+	});
+
+	it('draws nothing under bars of rest, each of which keeps a place of its own', () => {
+		const { row, at } = tabView(`:4 ${notes(4)} | :1 r | :1 r | :4 r ${notes(3)} |`);
+		expect(at(2, 0)).toBeGreaterThan(at(1, 0));
+		expect(stems(row)).toEqual(
+			near([...every(960, 4).map((tick) => at(0, tick)), at(3, 960), at(3, 1920), at(3, 2880)])
+		);
+		expect(row.rests.map(({ x, text }) => [x, text])).toEqual([
+			[expect.closeTo(at(3, 0), 1), QUARTER_REST]
+		]);
 	});
 });
 

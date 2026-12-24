@@ -1,10 +1,14 @@
 // Helpers for the tests of the player's MIDI (realism.ts, bends.ts): the MIDI
 // alphaTab's player makes for a one-track alphaTex tab, rewritten as playback
-// rewrites it, and what the synthesizer then plays.
+// rewrites it, and what the synthesizer then plays. And, for the tests of what
+// the page draws over the notation, where alphaTab puts the bars and beats.
 
 import * as alphaTab from '@coderline/alphatab';
 import type { TrackSound } from './banks';
 import { BEND_CENTRE, SEMITONE, WHEEL_CENTRE, WHEEL_SEMITONE } from './bends';
+import { lyricLines, lyricStaff } from './lyrics';
+import { readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay';
+import { applyLettering, HIDDEN_ELEMENTS } from './paper';
 import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
 
 const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103], legato: [104] };
@@ -202,4 +206,50 @@ export function bendsOn(midi: alphaTab.midi.MidiFile, channel: number, key: numb
 			event.channel === channel &&
 			event.noteKey === key
 	);
+}
+
+/** The width of a word in the tests: six pixels a letter. */
+export const wordWidth = (text: string) => text.length * 6;
+
+/** What alphaTab drew: where the bars and beats are, and what the page draws over them. */
+export interface Drawn {
+	lookup: alphaTab.rendering.BoundsLookup;
+	overlay: Overlay;
+}
+
+/**
+ * Draws one track of a score as the player's page does, at 100% zoom, and
+ * reads the overlay from it. As in the browser, alphaTab draws a copy of the
+ * score sent as JSON, and the places come back for the score itself.
+ */
+export function drawn(
+	score: alphaTab.model.Score,
+	{ track = 0, width = 1100 }: { track?: number; width?: number } = {}
+): Drawn {
+	const settings = new alphaTab.Settings();
+	settings.fillFromJson({
+		core: { engine: 'svg', enableLazyLoading: false },
+		notation: {
+			rhythmMode: alphaTab.TabRhythmMode.Hidden,
+			elements: new Map(HIDDEN_ELEMENTS.map((hidden) => [hidden, false]))
+		},
+		display: { layoutMode: alphaTab.LayoutMode.Page, padding: [20, 20] }
+	});
+	applyLettering(settings.display.resources, 'sans-serif');
+	const room = roomUnder(score.tracks[track].staves.some(showsRhythmRow), 0);
+	const lyrics = lyricStaff(score, track);
+	settings.display.notationStaffPaddingBottom = room;
+	settings.display.lastNotationStaffPaddingBottom = room;
+	settings.display.systemPaddingBottom += roomUnder(false, lyrics ? lyricLines(lyrics).length : 0);
+
+	const renderer = new alphaTab.rendering.ScoreRenderer(settings);
+	renderer.width = width;
+	renderer.error.on((error) => {
+		throw error;
+	});
+	const { JsonConverter } = alphaTab.model;
+	const copy = JsonConverter.jsObjectToScore(JsonConverter.scoreToJsObject(score), settings);
+	renderer.renderScore(copy, [track]);
+	const lookup = alphaTab.rendering.BoundsLookup.fromJson(renderer.boundsLookup!.toJson(), score)!;
+	return { lookup, overlay: readOverlay(lookup, { scale: 1, room, lyrics, wordWidth }) };
 }
