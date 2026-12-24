@@ -318,6 +318,7 @@ export class EditorSession {
 		// Until the owner has chosen a version, sending would only ask again.
 		if (this.conflict) return false;
 		this.#going = going;
+		if (going) this.#file.hurry();
 		try {
 			return await this.#saver.flush();
 		} finally {

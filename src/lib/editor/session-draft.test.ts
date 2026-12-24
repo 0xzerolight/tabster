@@ -161,6 +161,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
@@ -351,6 +352,33 @@ describe('a hidden page', () => {
 		expect(await session.flush(true)).toBe(true);
 		silent.mockRestore();
 		expect(server.draft).toBe(true);
+	});
+
+	it('does not wait for a worker that was asked already, and sends the last edit too', async () => {
+		FakeDraftWorker.reset();
+		const session = await openSession();
+		const silent = vi.spyOn(FakeDraftWorker.prototype, 'postMessage').mockReturnValue();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(silent).toHaveBeenCalledOnce();
+		expect(server.draft).toBe(false);
+		session.perform('insertBarAfter');
+
+		const send = vi.spyOn(globalThis, 'fetch');
+		const flushed = session.flush(true);
+		// Within the same turn, before the server answers anything.
+		for (let step = 0; step < 10 && !send.mock.calls.length; step++) await Promise.resolve();
+		const body = send.mock.calls[0]?.[1]?.body as Uint8Array;
+		expect(alphaTab.importer.ScoreLoader.loadScoreFromBytes(body).masterBars).toHaveLength(4);
+		expect(await flushed).toBe(true);
+		expect(FakeDraftWorker.made.map(({ terminated }) => terminated)).toEqual([true]);
+
+		// The page came back: the next draft is written in a new worker.
+		silent.mockRestore();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.draftState).toBe('saved');
+		expect(FakeDraftWorker.made.map(({ answered }) => answered)).toEqual([0, 1]);
 	});
 });
 

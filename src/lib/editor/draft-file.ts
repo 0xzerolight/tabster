@@ -3,7 +3,7 @@
 // in which the page would not answer.
 
 import type { Settings } from '@coderline/alphatab';
-import { gp7Request, writeGp7, type Gp7Request } from '#lib/player/gp7.js';
+import { exportGp7, gp7Request, type Gp7Request } from '#lib/player/gp7.js';
 import type { Score } from './model';
 
 /** What the worker answers: the file, or why there is none. */
@@ -26,15 +26,25 @@ export class DraftFile {
 		return (this.#worker = worker);
 	}
 
-	/** The score as it is now; edits made while the file is written are not in it. One at a time. */
+	/** The score as it is now; edits made while the worker writes are not in it. One at a time. */
 	async write(score: Score, settings: Settings): Promise<Uint8Array<ArrayBuffer>> {
-		const request = gp7Request(score, settings);
-		const answer = await this.#ask(request);
+		const answer = await this.#ask(gp7Request(score, settings));
 		// The worker could not be loaded: a server updated since the page was opened
-		// has other files. The draft must not depend on that.
-		if (!answer) return writeGp7(request);
+		// has other files. The draft must not depend on that. Or `hurry` ended it: what
+		// was edited since goes in as well, as there may be no time to send it later.
+		if (!answer) return exportGp7(score, settings);
 		if ('problem' in answer) throw new Error(answer.problem);
 		return answer.bytes;
+	}
+
+	/**
+	 * The page may go before the worker answers: a file it is asked for is written
+	 * on the page now. The next one gets a new worker.
+	 */
+	hurry(): void {
+		if (!this.#answer) return;
+		this.close();
+		this.#settle(null);
 	}
 
 	close(): void {
