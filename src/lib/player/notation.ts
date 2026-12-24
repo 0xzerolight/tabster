@@ -3,9 +3,10 @@
 // advise against the global stave profile), so the view is applied by setting
 // those flags. The rest of the view is in the score's stylesheet: the tuning
 // beside the strings, no "TAB" clef, no rests on the tab staff (the rhythm
-// row has them, see rhythm.ts), a number on every bar, and dynamics only with
-// sheet music (`applyDynamics`). The file's own flags and stylesheet are
-// remembered, so an export writes the file as it was.
+// row has them, see rhythm.ts), a number on every bar, each resting bar drawn
+// by itself (words, chords, the loop and the caret need its place), and
+// dynamics only with sheet music (`applyDynamics`). The file's own flags and
+// stylesheet are remembered, so an export writes the file as it was.
 
 import * as alphaTab from '@coderline/alphatab';
 import { isFretted, type StaffShape } from '#lib/tunings.js';
@@ -27,7 +28,12 @@ const original = new WeakMap<Staff, StaffFlags>();
 type Stylesheet = alphaTab.model.RenderStylesheet;
 type Layout = Pick<
 	Stylesheet,
-	'tuningDisplayMode' | 'globalDisplayTuning' | 'hideDynamics' | 'tabConfig'
+	| 'tuningDisplayMode'
+	| 'globalDisplayTuning'
+	| 'hideDynamics'
+	| 'tabConfig'
+	| 'perTrackMultiBarRest'
+	| 'multiTrackMultiBarRest'
 >;
 
 const fileLayout = new WeakMap<Score, Layout>();
@@ -36,7 +42,9 @@ const layoutOf = (sheet: Stylesheet): Layout => ({
 	tuningDisplayMode: sheet.tuningDisplayMode,
 	globalDisplayTuning: sheet.globalDisplayTuning,
 	hideDynamics: sheet.hideDynamics,
-	tabConfig: sheet.tabConfig
+	tabConfig: sheet.tabConfig,
+	perTrackMultiBarRest: sheet.perTrackMultiBarRest,
+	multiTrackMultiBarRest: sheet.multiTrackMultiBarRest
 });
 
 /** The stylesheet values of the view, over the file's own for the tab staff. */
@@ -50,7 +58,9 @@ function viewLayout(file: Layout): Layout {
 			clef: { isVisible: false },
 			rests: { isVisible: false },
 			barNumber: alphaTab.model.BarNumberDisplay.AllBars
-		}
+		},
+		perTrackMultiBarRest: null,
+		multiTrackMultiBarRest: false
 	};
 }
 

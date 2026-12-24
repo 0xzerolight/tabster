@@ -26,6 +26,27 @@ const shown = (staff: alphaTab.model.Staff) => ({
 	score: staff.showStandardNotation
 });
 
+/** Draws a score's first track as alphaTab does: the SVG, and the bars that have a place in it. */
+function render(score: alphaTab.model.Score): { svg: string; bars: number[] } {
+	const settings = new alphaTab.Settings();
+	settings.core.engine = 'svg';
+	settings.core.enableLazyLoading = false;
+	const renderer = new alphaTab.rendering.ScoreRenderer(settings);
+	renderer.width = 1000;
+	let svg = '';
+	renderer.partialRenderFinished.on((part) => void (svg += String(part.renderResult)));
+	renderer.renderScore(score, [0]);
+	const placed = (bar: number) => renderer.boundsLookup?.findMasterBarByIndex(bar);
+	return { svg, bars: score.masterBars.map((bar) => bar.index).filter(placed) };
+}
+
+/** A tab that rests through bars 2 to 4, saved to draw them as one. */
+const resting = () =>
+	alphaTab.importer.ScoreLoader.loadAlphaTex(`
+		\\track "Guitar" { multiBarRest } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+		:1 3.3 | :1 r | :1 r | :1 r | :1 3.3 |
+	`);
+
 describe('viewFlags', () => {
 	it('shows tablature, standard notation or both for a stringed staff', () => {
 		expect(viewFlags(guitar, 'tab')).toMatchObject({
@@ -139,6 +160,21 @@ describe('the view’s stylesheet', () => {
 		// And the view is back afterwards.
 		expect(score.stylesheet.tuningDisplayMode).toBe(TuningDisplayMode.Staff);
 		expect(score.stylesheet.hideDynamics).toBe(true);
+	});
+
+	it('draws every bar of a file saved with multi-bar rests, and exports the setting', () => {
+		const score = resting();
+		const joined = score.stylesheet.perTrackMultiBarRest;
+		expect(joined).toEqual(new Set([0]));
+		score.stylesheet.multiTrackMultiBarRest = true;
+		applyNotation(score, 'tab');
+		// Each resting bar has its own place in the drawing.
+		expect(render(score).bars).toEqual([0, 1, 2, 3, 4]);
+		const during = withFileNotation(score, () => ({ ...score.stylesheet }));
+		expect(during.perTrackMultiBarRest).toBe(joined);
+		expect(during.multiTrackMultiBarRest).toBe(true);
+		expect(score.stylesheet.perTrackMultiBarRest).toBeNull();
+		expect(score.stylesheet.multiTrackMultiBarRest).toBe(false);
 	});
 });
 
