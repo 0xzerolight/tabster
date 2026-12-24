@@ -374,11 +374,14 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	const { tickShift, owners, lookup, sounds, tempoAt, seconds, performers, pedals } = context;
 	const { trackSounds, kits } = context;
 	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
+	/** The note-ons of the beats slapped on dead strings. */
+	const slaps = new Set<MidiEvent>();
 	for (const event of events) {
 		if (!(event instanceof alphaTab.midi.NoteOnEvent) || event.noteVelocity === 0) continue;
 		const track = owners.get(event.channel);
 		const played = track && find(lookup, track, event.tick - tickShift, event.noteKey);
-		if (played) traced.set(event, played);
+		if (played === 'slap') slaps.add(event);
+		else if (played) traced.set(event, played);
 	}
 	events = rewriteBends(events, traced, tickShift, tempoAt);
 
@@ -403,9 +406,11 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			if (kit !== undefined && kit !== back) hits.set(index, { kit, back });
 			const pedal = pedals.get(owners.get(event.channel)!);
 			if (pedal) sustain(events, index, pedal, tickShift, moved);
+			const program = programs.get(event.channel) ?? 0;
+			const dead = slaps.has(event) && (sounds[program] as ProgramSounds | undefined)?.banks.dead;
+			if (dead) switches.set(index, { bank: dead[0], program, age: null });
 			const played = traced.get(event);
 			if (!played) return;
-			const program = programs.get(event.channel) ?? 0;
 			const end = RINGING_PROGRAMS.has(program) ? ringEnd(played) : null;
 			if (end !== null) ring(events, index, end + tickShift, moved);
 			const { note, beat, bar } = played;
@@ -541,13 +546,17 @@ function select(on: alphaTab.midi.NoteOnEvent, bank: number, program: number): M
 	];
 }
 
-/** The note a note-on at `tick` (the score's ticks) plays on a track, if the lookup can tell. */
+/**
+ * The note a note-on at `tick` (the score's ticks) plays on a track, if the
+ * lookup can tell, or 'slap' for a beat slapped on dead strings: that has no
+ * notes, and alphaTab plays each of the open strings for it.
+ */
 function find(
 	lookup: alphaTab.midi.MidiTickLookup,
 	track: Track,
 	tick: number,
 	key: number
-): Played | null {
+): Played | 'slap' | null {
 	const bars = lookup.masterBars;
 	let low = 0;
 	let high = bars.length;
@@ -556,7 +565,7 @@ function find(
 		if (bars[middle].start <= tick) low = middle + 1;
 		else high = middle;
 	}
-	let best: Played | null = null;
+	let best: Played | 'slap' | null = null;
 	let bestDistance = Infinity;
 	// The bar the tick falls in, and the next one: a grace note before its
 	// bar's first beat sounds before the bar starts.
@@ -570,6 +579,12 @@ function find(
 					// A brush, triplet feel or grace note moves a note-on within its beat's span.
 					const distance = tick - (bar.start + beat.playbackStart);
 					if (Math.abs(distance) >= Math.max(beat.playbackDuration, 1)) continue;
+					if (beat.deadSlapped) {
+						if (Math.abs(distance) >= bestDistance || !staff.tuning.includes(key)) continue;
+						best = 'slap';
+						bestDistance = Math.abs(distance);
+						continue;
+					}
 					for (const note of beat.notes) {
 						if (Math.abs(distance) >= bestDistance) continue;
 						// A trill plays its note and the one it trills with, turn about.

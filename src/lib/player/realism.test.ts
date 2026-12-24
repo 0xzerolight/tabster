@@ -135,6 +135,25 @@ describe('rewriteMidi: a bar that repeats the one before', () => {
 	});
 });
 
+describe('rewriteMidi: a slap on dead strings', () => {
+	const strings = [40, 45, 50, 55, 59, 64];
+
+	it('plays the dead sound of every string, where the program has one', () => {
+		const notes = rewritten(25, ':4 3.6 r{ds} 3.6 r |');
+		const slap = notes.filter((note) => note.tick === Q);
+		expect(slap.map((note) => note.key).sort()).toEqual(strings);
+		expect(banksOf(slap)).toEqual(Array(6).fill(102));
+		expect(banksOf(notes.filter((note) => note.tick !== Q))).toEqual([0, 0]);
+		expect(banksOf(rewritten(0, ':4 r{ds} r r r |'))).toEqual(Array(6).fill(0));
+	});
+
+	it('is told from a note of the same key right after it', () => {
+		const notes = rewritten(25, ':16 r{ds} :2 0.1 r |');
+		expect(banksOf(notes.filter((note) => note.tick === 0))).toEqual(Array(6).fill(102));
+		expect(banksOf(notes.filter((note) => note.tick > 0))).toEqual([0]);
+	});
+});
+
 describe('rewriteMidi: takes', () => {
 	const EIGHTHS = ':8 0.6 0.6 0.6 0.6 0.6 0.6 0.6 0.6 | ';
 
