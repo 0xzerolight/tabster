@@ -313,6 +313,150 @@ describe('rewriteMidi: smooth bends', () => {
 	});
 });
 
+// `tbe` counts in quarter tones: -12 dives six semitones.
+describe('rewriteMidi: whammy bar', () => {
+	/** The pitches just after a tick, and just before another. */
+	const between = (midi: ReturnType<typeof rewrittenMidi>, from: number, to: number) => [
+		pitchesAt(midi, from),
+		pitchesAt(midi, to - 4)
+	];
+
+	it('dives, and plays the bent notes after the dive in tune', () => {
+		const midi = rewrittenMidi(
+			30,
+			':4 5.3{tbe (0 0 60 -12)} 7.3{b (0 4)} 9.3 7.3{be (0 4 60 4)} |'
+		);
+		expect(pitchesAt(midi, Q - 4)[0]).toBeCloseTo(54, 0);
+		expect(between(midi, Q, 2 * Q)).toEqual([[62], [expect.closeTo(64, 1)]]);
+		expect(between(midi, 2 * Q, 3 * Q)).toEqual([[64], [64]]);
+		expect(between(midi, 3 * Q, 4 * Q)).toEqual([[64], [64]]);
+	});
+
+	it('plays the notes after a dive in tune in every pass of a repeat', () => {
+		const midi = rewrittenMidi(30, '\\ro \\rc 2 :2 7.3{b (0 4)} 5.3{tbe (0 0 60 -12)} |');
+		expect(pitchesAt(midi, 0)).toEqual([62]);
+		expect(pitchesAt(midi, 4 * Q)).toEqual([62]);
+		expect(pitchesAt(midi, 6 * Q - 4)[0]).toBeCloseTo(64, 1);
+	});
+
+	it('starts a note a tie carries into another dive in tune', () => {
+		const midi = rewrittenMidi(30, ':4 5.3{tbe (0 0 60 -12)} 7.3 -.3{tbe (0 0 60 -8)} 5.3{v} |');
+		expect(between(midi, Q, 2 * Q)).toEqual([[62], [62]]);
+		expect(pitchesAt(midi, 3 * Q - 4)[0]).toBeCloseTo(58, 0);
+	});
+
+	it('holds the pitch a dive reached through the notes tied to it', () => {
+		const midi = rewrittenMidi(30, ':4 5.3{tbe (0 0 60 -12)} -.3 7.3{b (0 4)} r |');
+		expect(between(midi, Q + Q / 8, 2 * Q)).toEqual([[54], [54]]);
+		expect(pitchesAt(midi, 2 * Q)).toEqual([62]);
+	});
+
+	it('starts a dive that begins later in its beat from the note’s own pitch', () => {
+		const midi = rewrittenMidi(30, ':2 5.3{tbe (0 0 60 -12)} r | :2 7.3{tbe (30 0 60 -8)} r |');
+		expect(between(midi, 4 * Q, 5 * Q)).toEqual([[62], [62]]);
+		expect(pitchesAt(midi, 6 * Q - 4)[0]).toBeCloseTo(58, 0);
+	});
+
+	it('leaves a dive alone when another voice’s note starts during it', () => {
+		const midi = rewrittenMidi(
+			30,
+			`\\voice :1 5.3{tbe (0 0 60 -12)} |
+\\voice :2 r 7.2{b (0 4)} |`
+		);
+		const dive = [Q, 2 * Q - 4, 2 * Q, 3 * Q, 4 * Q - 4].map((tick) => pitchesAt(midi, tick)[0]);
+		// To alphaTab's own step, a sixth of a semitone: the dive's line starts anew with the note.
+		[58.5, 57, 57, 55.5, 54].forEach((pitch, i) => {
+			expect(Math.abs(dive[i] - pitch)).toBeLessThan(0.18);
+		});
+	});
+
+	it('plays the notes after a dive in tune when another voice ends it at their start', () => {
+		for (const [first, second] of [
+			[':2 5.3{tbe (0 0 60 -12)} r |', ':2 r 5.2{b (0 4)} |'],
+			[':2 r 5.2{b (0 4)} |', ':2 5.3{tbe (0 0 60 -12)} r |']
+		]) {
+			const midi = rewrittenMidi(30, `\\voice ${first}\n\\voice ${second}`);
+			expect(pitchesAt(midi, 2 * Q)).toEqual([64]);
+			expect(pitchesAt(midi, 4 * Q - 4)[0]).toBeCloseTo(66, 1);
+		}
+	});
+
+	it('comes back to the pitch from a dive on the note before, tied or struck', () => {
+		for (const [second, pitch] of [
+			['-.3', 60],
+			['7.3', 62]
+		] as const) {
+			const midi = rewrittenMidi(
+				30,
+				`:2 5.3{tbe (0 0 60 -8)} ${second}{tbe (0 -8 60 0)} | 5.3 7.3{b (0 4)} |`
+			);
+			expect(pitchesAt(midi, 0)).toEqual([60]);
+			// To alphaTab's last step before a tie, a sixth of a semitone.
+			expect(Math.abs(pitchesAt(midi, 2 * Q - 4)[0] - 56)).toBeLessThan(0.18);
+			expect(pitchesAt(midi, 2 * Q)[0]).toBeCloseTo(pitch - 4, 1);
+			expect(pitchesAt(midi, 3 * Q)[0]).toBeCloseTo(pitch - 2, 1);
+			expect(Math.abs(pitchesAt(midi, 4 * Q - 4)[0] - pitch)).toBeLessThan(0.18);
+			expect([pitchesAt(midi, 4 * Q), pitchesAt(midi, 6 * Q)]).toEqual([[60], [62]]);
+		}
+	});
+
+	it('starts a note with the bar already pushed or pulled as far off as written', () => {
+		const midi = rewrittenMidi(30, ':2 5.3{tbe (0 -4 60 0)} 7.3{tbe (0 4 60 4)} |');
+		expect(pitchesAt(midi, 0)).toEqual([58]);
+		expect(pitchesAt(midi, Q)[0]).toBeCloseTo(59, 1);
+		expect(pitchesAt(midi, 2 * Q - 4)[0]).toBeCloseTo(60, 1);
+		expect(between(midi, 2 * Q, 4 * Q)).toEqual([[64], [64]]);
+	});
+
+	it('bends every note of a chord as far as the bar goes', () => {
+		const midi = rewrittenMidi(30, ':2 (5.3 5.4){tbe (0 0 60 -8)} (-.3 -.4){tbe (0 -8 60 0)} |');
+		expect(pitchesAt(midi, 0)).toEqual([55, 60]);
+		const middle = pitchesAt(midi, 3 * Q);
+		expect(middle).toEqual([expect.closeTo(53, 1), expect.closeTo(58, 1)]);
+		const [low, high] = pitchesAt(midi, 4 * Q - 4);
+		expect(Math.max(Math.abs(low - 55), Math.abs(high - 60))).toBeLessThan(0.18);
+	});
+
+	it('comes back from a dive on a slide’s target to the target’s pitch', () => {
+		const midi = rewrittenMidi(30, ':4 5.3{sl} 7.3{tbe (0 0 60 -8)} -.3{tbe (0 -8 60 0)} -.3 |');
+		expect(Math.abs(pitchesAt(midi, 2 * Q)[0] - 58)).toBeLessThan(0.1);
+		expect(between(midi, 3 * Q + Q / 8, 4 * Q)).toEqual([[62], [62]]);
+	});
+
+	it('plays a bend as it does without a bar move beside it', () => {
+		const alone = rewrittenMidi(30, ':2 r 7.3{b (0 4)} |');
+		const after = rewrittenMidi(30, ':2 5.3{tbe (0 0 60 -8)} 7.3{b (0 4)} |');
+		expect(pitchCurve(after, 2 * Q, 4 * Q)).toEqual(pitchCurve(alone, 2 * Q, 4 * Q));
+	});
+
+	it('dives on the note a legato slide leads to', () => {
+		const midi = rewrittenMidi(30, ':2 5.3{sl} 7.3{tbe (0 0 60 -8)} | 5.3{sl} 7.3 |');
+		expect(pitchesAt(midi, Q)).toEqual([60]);
+		const dive = [2 * Q, 3 * Q, 4 * Q - 4].map((tick) => pitchesAt(midi, tick)[0]);
+		// The note ends within the dive's last step, a sixth of a semitone, as a tied one does.
+		[62, 60, 58].forEach((pitch, i) => expect(Math.abs(dive[i] - pitch)).toBeLessThan(0.18));
+		// The slide after it, without a dive, starts and arrives in tune.
+		expect(pitchesAt(midi, 5 * Q)).toEqual([60]);
+		expect(between(midi, 6 * Q, 8 * Q)).toEqual([[62], [62]]);
+	});
+
+	it('slides to a dive from a note of the same key as the one before it', () => {
+		const midi = rewrittenMidi(30, ':4 5.3 5.3{sl} 7.3{tbe (0 0 60 -8)} 5.3 |');
+		expect([Q / 2, Q, Q + Q / 4].map((tick) => pitchesAt(midi, tick))).toEqual([[60], [60], [60]]);
+		expect(pitchesAt(midi, 2 * Q)).toEqual([62]);
+		expect(pitchesAt(midi, 3 * Q - 4)[0]).toBeLessThan(58.18);
+		expect(between(midi, 3 * Q, 4 * Q)).toEqual([[60], [60]]);
+		expect(pitchesAt(midi, 4 * Q)).toEqual([]);
+	});
+
+	it('shakes the note a legato slide leads to with the bar', () => {
+		const midi = rewrittenMidi(30, ':2 5.3{sl} 7.3.2{vw} |');
+		const curve = pitchCurve(midi, 2 * Q, 4 * Q);
+		expect(Math.min(...curve)).toBeLessThan(61.6);
+		expect(Math.max(...curve)).toBeGreaterThan(62.4);
+	});
+});
+
 describe('rewriteMidi: slides', () => {
 	/** Ticks a slide across this many semitones glides for, at most. */
 	const glide = (semitones: number) => GLIDE * Math.sqrt(semitones) * SECOND;
