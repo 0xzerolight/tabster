@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Undo in the sync editor.** It takes back the last change of the sync points, then the one before it, so a "Bar 1 starts now" pressed in the wrong place no longer costs the points you had set.
 - **Several tabs can be changed at once.** Tick rows in the library (Shift+click for a range, or the box at the top for all shown), then set the artist or album, set the difficulty, add them to a playlist or delete them from the bar at the bottom. It counts as it goes and names any tab that failed.
 - **About Tabster.** The Appearance menu in the header opens a window with the version, the source code, the licence and the credits.
-- **Offline copies can be seen and cleared.** Appearance shows the space Tabster takes in this browser, and Clear removes the stored tabs, pages and recordings. Installed as an app, Tabster asks the browser to keep them when space is short.
+- **Offline copies can be seen and cleared.** Appearance shows the space Tabster takes in this browser, and Clear removes the stored tabs, pages and recordings. Installed as an app, Tabster asks the browser to keep them when space is short. Clear waits until Tabster can be reached.
 - **Repeats, endings and jumps in the chords view.** The bars show where to go back, how many times, and which ending follows.
 - **Chord diagrams in the chords view.** The song's chords are drawn at the top of the sheet, for the capo you choose, and print with it.
 - **Write on past the last bar.** In the editor, Right at the end of a full last bar adds a new one.
@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The editor names sections and chords and writes lyrics.** Section name and Chord name are in the Bar menu, Lyrics in the Track menu; the chords view shows them too.
 - **Drum tracks can be edited.** In the tab editor the caret moves over the kit's pieces and X adds or removes a hit; note lengths, bars, copy and paste and undo work as on a guitar. On a phone there is a Hit button.
 - **New drum tracks.** Track -> Add track and New blank tab offer Drums as the instrument.
-- **An update keeps a copy of the library first.** Before a new version changes the database, the old one is saved beside it, so you can go back.
+- **An update keeps a copy of the library first.** Before a new version changes the database, the old one is saved beside it, so you can go back; an update that fails half-way leaves the library as it was.
 - **Download backup.** The Appearance menu saves the whole library as one .tar file, while Tabster keeps running.
 - **Tuning presets for C# standard, B standard and Drop A** on six strings, in the tuner and for new tabs.
 - **Speed up while looping.** Select bars and Tabster raises the speed a step after every few repeats, from a start speed to a target you choose (Speed panel). Not available with a YouTube video.
@@ -86,6 +86,7 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **Set the practice tempo in BPM.** The Speed panel takes a tempo as well as a percent, moves in steps of 1%, and goes down to 15%.
 - **Typing in a long song is quicker.** The sound of an edited tab is made when you pause or press Play, not at every key, and the draft is saved without holding up the page.
 - **Detect chords rests while you edit.** The names are hidden in the tab editor and come back, worked out afresh, when you close it.
+- **Add beat and Remove beat moved to the editor's first row**, beside Bar and Track, so the note lengths and techniques fit in the second row on a laptop.
 
 ### Fixed
 
@@ -177,7 +178,7 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **Space plays and pauses after you move a slider.** The volume, speed and mixer sliders used to swallow it.
 - **The notation stays where you scroll it with the scrollbar or Page Up, Page Down, Home and End** while the tab plays, until Play or a jump.
 - **Tracks for any instrument can be edited in E standard.** A new tab or track for banjo, violin, a synth and others opened without tablature and could not be edited.
-- **Deleting a bar no longer changes how the rest of the song plays.** A tempo or instrument change in the deleted bar, or a piano pedal mark, now carries on from the next bar.
+- **Deleting a bar no longer changes how the rest of the song plays.** A tempo or instrument change in the deleted bar, a piano pedal mark, or the ending or section that started there, now carries on from the next bar.
 - **No leftover arcs after cutting, pasting or deleting bars.** A hammer-on or slide arc from an earlier bar could stay on screen until the next full redraw.
 - **An instrument change stays at the start of its bar** when a beat is inserted there.
 - **A ringing guitar note stops at a slap on dead strings.** On clean and acoustic guitars it used to ring on through the slap.
@@ -195,7 +196,7 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **Tabster keeps answering while it reads a large tab.** Playback and other pages no longer wait for an upload or a saved revision.
 - **Editing a tab in two windows no longer overwrites one with the other.** The editor says that the tab changed elsewhere and asks which version stays.
 - **Closing the editor after a lost connection shows the right revision.** If the save did reach the server, the tab opens on it.
-- **A crash no longer leaves files behind for good.** At the next start unfinished files go, and files no tab uses move to the archive folder.
+- **A crash no longer leaves half-written files behind.** Tabster removes them at the next start.
 - **BODY_SIZE_LIMIT really sets the largest upload.** Before, 50 MB stayed the limit whatever you set.
 - **Other websites can no longer show Tabster in a hidden frame** and trick you into clicking its buttons.
 - **Full-width names and names from Mac files are found by search.**
@@ -204,6 +205,10 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **A share link no longer tells when its audio was added.**
 - **A tuning's notes match its name.** Drop C# reads C# G# C# F# A# D#, not Db Ab Db Gb Bb Eb.
 - **The library's Tuning filter agrees with the player.** Five-string basses once stored as "A Standard" are now "E Standard".
+- **An old draft can no longer replace a newer one.** On a slow connection the editor could open an older copy of your draft and save it over the newer one.
+- **The editor no longer opens an older copy of a tab as the current one.** On a slow connection, saving could undo a revision made on another device. Tabster now asks you to reload the page first.
+- **A page opened from an old copy on a slow connection updates itself.** It used to stay old, and could say that alphaTab could not read the file. With the editor open it stays as it is.
+- **Detect chords repeated a chord the file already names.** A file that writes Abm no longer gets an extra G#m a bar later.
 
 ## [1.0.0] - 2026-12-18
 
