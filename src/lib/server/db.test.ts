@@ -161,6 +161,8 @@ describe('migrations', () => {
 			['Café Song', 'Somebody', 'Debut'],
 			['ガラス', 'ＡＢＣ', 'Café']
 		]);
+		// 15: the index on titles, which no query reads.
+		expect(all("SELECT name FROM sqlite_schema WHERE name = 'tabs_by_title'")).toEqual([]);
 	});
 
 	it('rolls back a failing migration together with its version bump', () => {
