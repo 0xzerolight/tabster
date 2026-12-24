@@ -173,6 +173,27 @@ describe('runFolderImport', () => {
 		expect(seen.some((count) => count > 0 && count < 40)).toBe(true);
 	});
 
+	it('stopped by an error, names the file it was at and those it had refused', async () => {
+		put('a broken.gp5', new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+		put('b/ode.alphatex', fixtureBytes('ode-to-joy'));
+		put('c.alphatex', fixtureBytes('greensleeves'));
+		library.db.exec(
+			`CREATE TEMP TRIGGER full BEFORE INSERT ON main.tabs
+			 BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`
+		);
+		const job = emptyJob();
+		await runFolderImport(library, folder, job);
+		expect(job).toMatchObject({
+			state: 'failed',
+			error: 'The import stopped at “b/ode.alphatex”: the disk is full',
+			total: 3,
+			done: 1,
+			rejected: 1,
+			current: null
+		});
+		expect(job.entries?.map((entry) => entry.path)).toEqual(['a broken.gp5']);
+	});
+
 	it('fails with the reason when the folder is gone', async () => {
 		const job = emptyJob();
 		await runFolderImport(library, path.join(dir, 'missing'), job);
