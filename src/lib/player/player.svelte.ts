@@ -464,6 +464,8 @@ export class TabPlayer {
 			this.#follow();
 		});
 		onEvent(api.postRenderFinished, () => {
+			// Without a song (it is still loading, or could not be) a resize draws nothing.
+			if (!api.score) return;
 			this.status.phase = 'ready';
 			this.status.renderCount++;
 			this.#drawSelection();

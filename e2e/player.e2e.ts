@@ -308,6 +308,18 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 	await page.reload();
 	await expect(player(page)).toHaveAttribute('data-status', 'error');
 	await expect(page.getByRole('alert')).toContainText('The tab file could not be loaded');
+	// No sounds are on their way then: the dock does not say they load, on a phone neither.
+	await expect(page.getByText(/Loading sounds…/)).toHaveCount(0);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(page.locator('.player.compact')).toBeVisible();
+	await expect(page.getByText(/Loading sounds…/)).toHaveCount(0);
+	await expect(page.locator('.readout')).toHaveCount(0);
+	// The narrower notation is drawn anew, a moment after the resize: the error stays.
+	await expect
+		.poll(() => page.locator('.alphatab').evaluate((element) => element.clientWidth))
+		.toBeLessThanOrEqual(390);
+	await expect(player(page)).toHaveAttribute('data-status', 'error');
+	await expect(page.getByRole('alert')).toContainText('The tab file could not be loaded');
 });
 
 /** The pack that holds the piano of the Frère Jacques fixture. */

@@ -789,7 +789,7 @@
 
 	<footer class="dock opens-up">
 		{#if player && compact.current}
-			{#if player.selection || player.status.audio !== 'ready'}
+			{#if player.selection || (player.status.audio !== 'ready' && player.status.phase !== 'error')}
 				<div class="readout">
 					{@render selected(player)}
 					{@render audioStatus(player)}
@@ -905,7 +905,9 @@
 {/snippet}
 
 {#snippet audioStatus(current: TabPlayer)}
-	{#if current.status.audio === 'loading'}
+	{#if current.status.phase === 'error'}
+		<!-- A tab that could not be loaded gets no sounds; the notation's place says why. -->
+	{:else if current.status.audio === 'loading'}
 		<span class="audio" role="status">
 			{#if current.onSynth}
 				Loading sounds… {Math.round(current.status.soundFont * 100)}%
