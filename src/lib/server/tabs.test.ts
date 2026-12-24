@@ -10,6 +10,7 @@ import { ArchiveError } from './archive';
 import { attachAudioFile } from './audio';
 import { hashBytes } from './blobs';
 import { recordOpened } from './history';
+import { contentDisposition } from './http';
 import type { Library } from './library';
 import { addRevision, restoreRevision } from './revisions';
 import {
@@ -248,6 +249,14 @@ describe('getCurrentFile', () => {
 		expect(file.contentType).toBe('text/plain; charset=utf-8');
 		expect(getCurrentFile(library, 9999)).toBeNull();
 		expect(downloadName('A/B: "C"', '', 'gp')).toBe('A B C.gp');
+	});
+
+	it('names a file whose name is cut at an emoji without cutting the emoji in half', () => {
+		const tab = imported(variant('greensleeves', 'long'));
+		updateTab(library, tab.id, { title: `${'a'.repeat(199)}🎸 and more`, artist: '' });
+		const file = getCurrentFile(library, tab.id)!;
+		expect(file.filename).toBe(`${'a'.repeat(199)}🎸.alphatex`);
+		expect(contentDisposition(file.filename)).toContain(`${'a'.repeat(199)}%F0%9F%8E%B8.alphatex`);
 	});
 });
 
