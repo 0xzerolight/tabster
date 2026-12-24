@@ -132,6 +132,8 @@ interface Synth {
 	resetSoft: (this: Synth) => void;
 	/** A block that is not heard: every voice killed. */
 	synthesizeSilent: (this: Synth, frames: number) => void;
+	/** The channel of the metronome's and the count-in's clicks, and their volume. */
+	setupMetronomeChannel: (channel: number, volume: number) => void;
 }
 
 /** alphaTab's player (its AlphaSynth), as far as this reaches into it. */
@@ -146,12 +148,26 @@ interface Player {
 		/** The bars to play, when not all. */
 		mainPlaybackRange: unknown;
 		currentEndTick: number;
+		/** Whether it plays the count-in; its own place and end stand in for the song's then. */
+		isPlayingCountIn: boolean;
+		startCountIn: () => void;
+		/** Back to the song. */
+		resetCountIn: () => void;
+		metronomeChannel: number;
+		/** Where the song is, or the count-in while that plays, in milliseconds. */
+		currentTime: number;
 	};
 	output: { addSamples: (samples: Float32Array) => void };
 	/** `PLAYING` or paused. */
 	state: number;
 	/** Where in the song the output is. */
 	tickPosition: number;
+	countInVolume: number;
+	/** Where the output is, in milliseconds. Set, it seeks: what is made but not played yet is dropped. */
+	timePosition: number;
+	_timePosition: number;
+	updateTimePosition: (time: number, isSeek: boolean) => void;
+	updatePlaybackSpeed: (this: Player, speed: number) => void;
 	/** The samples the output has yet to play. */
 	_notPlayedSamples: number;
 	/** The output has room for a buffer. */
@@ -569,6 +585,40 @@ function tailOf(player: Player): Tail | null {
 }
 
 /**
+ * Seeks, or changes the speed, as the song does. alphaTab counts in on the
+ * song's clock: a seek during the count-in moves that clock, but neither the
+ * count-in nor the clicks already on their way to the output. The clock then
+ * misses the count-in's end, so the song never starts; and a new speed, which
+ * seeks to where the clock is, takes the song to the count-in's place. So the
+ * count-in is left for it, and begins again after it, at the speed there is
+ * now. Paused, it is left for good: Play counts in anew.
+ */
+function outsideCountIn(player: Player, seek: () => void): void {
+	const { sequencer } = player;
+	if (!sequencer.isPlayingCountIn) {
+		seek();
+		return;
+	}
+	sequencer.resetCountIn();
+	player._timePosition = sequencer.currentTime;
+	seek();
+	if (player.state !== PLAYING) return;
+	// As alphaTab's play does.
+	sequencer.startCountIn();
+	player.synthesizer.setupMetronomeChannel(sequencer.metronomeChannel, player.countInVolume);
+	player.updateTimePosition(0, true);
+}
+
+/** Finds a property's getter and setter, on an object or on what it inherits from. */
+function accessor(from: object, name: string): PropertyDescriptor | undefined {
+	for (let at: object | null = from; at; at = Object.getPrototypeOf(at) as object | null) {
+		const found = Object.getOwnPropertyDescriptor(at, name);
+		if (found) return found;
+	}
+	return undefined;
+}
+
+/**
  * Lets the last chord's echo die away at the end of the song, as a download
  * does (tail.ts): alphaTab's player falls silent with the last bar. The song
  * is over, for the page and for a playlist, once that has been heard; the
@@ -578,13 +628,38 @@ function tailOf(player: Player): Tail | null {
  * seeks back does. alphaTab sets its time to the start before it seeks there,
  * so that seek finds nothing to do, and the next play would begin with the
  * last one's room, sweeps, bent channels and dying voices.
+ *
+ * And has a seek or a new speed during the count-in reach the song
+ * (`outsideCountIn`).
  */
 function patchPlayer(proto: Player): void {
-	for (const method of ['onSampleRequest', 'checkForFinish', 'pause', 'stop'] as const) {
+	for (const method of [
+		'onSampleRequest',
+		'checkForFinish',
+		'pause',
+		'stop',
+		'updatePlaybackSpeed',
+		'updateTimePosition'
+	] as const) {
 		if (typeof proto[method] !== 'function') {
 			throw new Error(`alphaTab's player has no ${method}: Tabster's effects need updating.`);
 		}
 	}
+	const position = accessor(proto, 'timePosition');
+	if (!position?.set) {
+		throw new Error("alphaTab's player has no timePosition: Tabster's effects need updating.");
+	}
+	Object.defineProperty(proto, 'timePosition', {
+		...position,
+		set(this: Player, time: number) {
+			outsideCountIn(this, () => position.set?.call(this, time));
+		}
+	});
+	const setSpeed = proto.updatePlaybackSpeed;
+	proto.updatePlaybackSpeed = function (this: Player, speed) {
+		outsideCountIn(this, () => setSpeed.call(this, speed));
+	};
+
 	const request = proto.onSampleRequest;
 	proto.onSampleRequest = function (this: Player) {
 		const tail = this.state === PLAYING ? tailOf(this) : null;

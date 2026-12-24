@@ -277,6 +277,41 @@ test('the last chord’s echo dies away before the song is over, the cursor on i
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
 });
 
+test('a source chosen during the last echo plays the song from its start', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: {
+			label: 'Recording',
+			file: { name: 'recording.wav', mimeType: 'audio/wav', buffer: silence(16) }
+		}
+	});
+	expect(attached.status()).toBe(201);
+	const { id } = (await attached.json()) as { id: number };
+	await page.goto(`/tab/${tab.id}?bar=8`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '7');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.getByRole('button', { name: /^Audio source: / }).click();
+	await expect(player(page)).toHaveAttribute('data-time', '16000');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page
+		.getByRole('dialog', { name: 'Audio source' })
+		.getByRole('button', { name: /^Recording/ })
+		.click();
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${id}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(() => number(page, 'media-time')).toBeGreaterThan(500);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+});
+
 test('scrolls the notation to keep the playing line in view', async ({ page, request }) => {
 	await page.setViewportSize({ width: 480, height: 640 });
 	const tab = await upload(request, 'ode-to-joy');
@@ -1040,6 +1075,49 @@ test('sets the speed by the percent, by the tempo and down to 15%', async ({ pag
 	});
 });
 
+test('leaves the tempo field alone while it is typed in, whatever the song’s tempo does', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy', (text) =>
+		text.replace('3.1 | 3.1', '3.1 | \\tempo 90 3.1')
+	);
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
+	await expect(tempo).toHaveValue('120');
+	// The slider has the focus, and leaves Space to the player.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await tempo.press('ControlOrMeta+a');
+	await tempo.press('1');
+	await expect(player(page)).toHaveAttribute('data-tempo', '90');
+	await expect(tempo).toHaveValue('1');
+	await page.keyboard.type('35');
+	await page.keyboard.press('Enter');
+	await expect(player(page)).toHaveAttribute('data-speed', '150');
+	await expect(tempo).toHaveValue('135');
+
+	// Left alone, it follows the song again.
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await page.keyboard.press('Backspace');
+	await expect(player(page)).toHaveAttribute('data-tempo', '120');
+	await page.keyboard.press('s');
+	await expect(tempo).toHaveValue('180');
+	// Also when the tempo changed while it had the focus.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await tempo.focus();
+	await expect(player(page)).toHaveAttribute('data-tempo', '90');
+	await expect(tempo).toHaveValue('180');
+	await dialog.getByRole('slider', { name: 'Speed' }).focus();
+	await expect(tempo).toHaveValue('135');
+	await page.keyboard.press('Space');
+});
+
 test('speeds up while looping: a step after so many repeats, up to the target', async ({
 	page,
 	request
@@ -1144,6 +1222,54 @@ test('speeds up while looping: a step after so many repeats, up to the target', 
 	await expect(field('Target %')).toHaveValue('190');
 	await expect(field('Step %')).toHaveValue('25');
 	await expect(field('Repeats')).toHaveValue('2');
+});
+
+test('a new speed or place during the count-in is counted in anew, then the song plays', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	const preferences = { countIn: true, trainer: { start: 60, target: 100, step: 5, every: 1 } };
+	expect((await request.patch('/api/preferences/player', { data: preferences })).ok()).toBe(true);
+	await open(page, tab.id);
+	const plays = async () => {
+		await expect.poll(() => number(page, 'time'), { timeout: 10_000 }).toBeGreaterThan(200);
+		await expect(player(page)).toHaveAttribute('data-bar', '0');
+		await page.getByRole('button', { name: 'Pause', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	};
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-1');
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+
+	// The slider has the focus, and leaves Space to the player.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await dialog.getByRole('button', { name: '1% slower' }).click();
+	await expect(player(page)).toHaveAttribute('data-speed', '99');
+	expect(await number(page, 'time')).toBe(0);
+	await plays();
+
+	await page.keyboard.press('Backspace');
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+	await page.keyboard.press('s');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await dialog.getByRole('checkbox', { name: 'Speed up while looping' }).check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '60:0');
+	expect(await number(page, 'time')).toBe(0);
+	await plays();
+
+	// Backspace while it counts in for bar 3.
+	await page.goto(`/tab/${tab.id}?bar=3`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Backspace');
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+	await plays();
 });
 
 test('a click moves the cursor, a double-click plays from there, a drag loops bars', async ({

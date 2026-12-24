@@ -1222,6 +1222,74 @@ test('adds a track, changes its settings and instrument, deletes tracks, and und
 	expect(score.tracks.map((track) => track.name)).toEqual(['Lead Guitar', 'Bass']);
 });
 
+test('no track stays silent for a solo of a track that moved or was deleted', async ({
+	page,
+	request
+}) => {
+	// The loudest sample the synthesizer's worker has made.
+	await page.addInitScript(() => {
+		const state = window as unknown as { loudest: number };
+		state.loudest = 0;
+		window.Worker = class extends Worker {
+			constructor(url: string | URL, options?: WorkerOptions) {
+				super(url, options);
+				this.addEventListener('message', ({ data }: MessageEvent) => {
+					const { cmd, samples } = data as { cmd?: string; samples?: Float32Array };
+					if (cmd !== 'alphaSynth.output.addSamples' || !samples) return;
+					for (const sample of samples) {
+						state.loudest = Math.max(state.loudest, Math.abs(sample));
+					}
+				});
+			}
+		};
+	});
+	const id = await upload(request);
+	await open(page, id);
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	const inMixer = async (button: string, pressed: string) => {
+		await page.getByRole('button', { name: 'Mixer' }).click();
+		await mixer.getByRole('button', { name: button }).click();
+		await expect(mixer.getByRole('button', { name: button })).toHaveAttribute(
+			'aria-pressed',
+			pressed
+		);
+		await page.keyboard.press('Escape');
+		await expect(mixer).toBeHidden();
+	};
+	const deleteTrack = async (left: string) => {
+		await editorBar(page).getByRole('button', { name: 'Track', exact: true }).click();
+		await page
+			.getByRole('dialog', { name: 'Track' })
+			.getByRole('button', { name: 'Delete track' })
+			.click();
+		const confirm = page.getByRole('dialog', { name: 'Delete track?' });
+		await redraw(page, () => confirm.getByRole('button', { name: 'Delete track' }).click());
+		await expect(player(page)).toHaveAttribute('data-track-count', left);
+	};
+	const sounds = async () => {
+		await page.evaluate(() => void ((window as unknown as { loudest: number }).loudest = 0));
+		await page.getByRole('button', { name: 'Play', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await expect
+			.poll(() => page.evaluate(() => (window as unknown as { loudest: number }).loudest))
+			.toBeGreaterThan(0.01);
+		await page.getByRole('button', { name: 'Pause', exact: true }).click();
+		await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	};
+
+	// The drums, solo, move up a place when the guitar goes.
+	await inMixer('Solo Drums', 'true');
+	await enterEditor(page);
+	await deleteTrack('2');
+	await inMixer('Solo Drums', 'false');
+	await sounds();
+
+	// The bass is deleted while it is solo.
+	await inMixer('Solo Bass', 'true');
+	await deleteTrack('1');
+	await sounds();
+});
+
 test('adds a drum track to a tab and plays it', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

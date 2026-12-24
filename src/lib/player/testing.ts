@@ -356,9 +356,13 @@ export function rendered(exporter: SongExporter): Float32Array {
  * alphaTab's player synthesizer, and what it plays from where it is to the
  * end: a request for each buffer the output has room for, as the player's
  * worker makes them. `heard` tells it that the output has played them.
+ * `listened` is both as they go on in the browser: the output, once started,
+ * asks for half a second ahead, plays for so long, and drops what it has yet
+ * to play when it is told to.
  */
 export function livePlayer() {
 	const chunks: Float32Array[] = [];
+	let waiting: Float32Array[] = [];
 	let ready = () => {};
 	let request = () => {};
 	let samplesPlayed: (frames: number) => void = () => {};
@@ -371,7 +375,11 @@ export function livePlayer() {
 			...none,
 			on: (handler: (frames: number) => void) => ((samplesPlayed = handler), () => {})
 		},
-		addSamples: (samples: Float32Array) => chunks.push(samples)
+		addSamples: (samples: Float32Array) => {
+			chunks.push(samples);
+			if (samples.length > 0) waiting.push(samples);
+		},
+		resetSamples: () => (waiting = [])
 	} as unknown as alphaTab.synth.ISynthOutput;
 	const synth = new alphaTab.synth.AlphaSynth(output, 500);
 	ready();
@@ -384,7 +392,20 @@ export function livePlayer() {
 		return join(chunks.slice(from));
 	};
 	const heard = (audio: Float32Array) => samplesPlayed(audio.length / 2);
-	return { synth, played, heard };
+	const listened = (seconds: number) => {
+		const heardNow: Float32Array[] = [];
+		for (let left = seconds * SAMPLE_RATE; left > 0;) {
+			do request();
+			while (chunks[chunks.length - 1].length > 0 && waiting.length < 11);
+			const next = waiting.shift();
+			if (!next) break;
+			heardNow.push(next);
+			left -= next.length / 2;
+			heard(next);
+		}
+		return join(heardNow);
+	};
+	return { synth, played, heard, listened };
 }
 
 export const peak = (audio: Float32Array) =>

@@ -55,7 +55,8 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import { channelsOf, KIT_SOUNDS, type TrackSound } from './banks';
+import { KIT_SOUNDS, type TrackSound } from './banks';
+import { ChannelMix } from './channel-mix';
 import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
 import { Postponed } from './postponed';
 import { sectionsOf, type Section } from './sections';
@@ -363,6 +364,8 @@ export class TabPlayer {
 	#detected: ChordMark[] | null = null;
 	/** Auto-switch's track for each bar, worked out when first needed for the chosen track. */
 	#plan: number[] | null = null;
+	/** The mixer as the synthesizer was told it. */
+	#channels = new ChannelMix();
 	/** While set (the editor is open), the chosen track stays drawn. */
 	#holdTrack = false;
 	/** Set by `load` until the song's MIDI is there: the cursor has yet to go to the remembered bars. */
@@ -1601,7 +1604,12 @@ export class TabPlayer {
 		this.renewMidi();
 		if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
 		// Switched again before the source chosen last was ready: that cursor still waits.
-		this.#resumeTick ??= this.#cursorTick();
+		if (this.#resumeTick === null) {
+			const tick = this.#cursorTick();
+			const start = this.selection ? this.#rangeTicks(this.selection).startTick : 0;
+			// At its end, waiting for its echo, the song is over: the next play starts it again.
+			this.#resumeTick = tick < this.api.endTick ? tick : start;
+		}
 		this.#closeMedia();
 		this.source = target;
 		const score = this.score;
@@ -1864,25 +1872,16 @@ export class TabPlayer {
 
 	/** Per-track volume, mute, solo and pitch: reset whenever alphaTab loads new MIDI. */
 	#applyMix(): void {
-		const score = this.score;
+		const { player, score } = this.api;
 		if (!score) return;
-		for (const track of score.tracks) {
-			const mix = this.mixer[track.index];
-			if (!mix) continue;
-			this.#mix(track, mix);
-		}
+		if (player) this.#channels.tellAll(player, score.tracks, this.mixer);
 		this.#applyPitch();
 		this.#applyRange();
 	}
 
-	/** Tells the synthesizer about a track's mix, on its channels there: alphaTab's API knows but one for all drum tracks. */
-	#mix(track: alphaTab.model.Track, { volume, mute, solo }: Partial<TrackMix>): void {
-		const { player } = this.api;
-		for (const channel of channelsOf(track)) {
-			if (volume !== undefined) player?.setChannelVolume(channel, volume / 100);
-			if (mute !== undefined) player?.setChannelMute(channel, mute);
-			if (solo !== undefined) player?.setChannelSolo(channel, solo);
-		}
+	/** Tells the synthesizer about a track's mix. */
+	#mix(track: alphaTab.model.Track, mix: Partial<TrackMix>): void {
+		if (this.api.player) this.#channels.tell(this.api.player, track, mix);
 	}
 
 	#applyPitch(): void {
