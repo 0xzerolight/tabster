@@ -5,7 +5,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
-import type { TrackSound } from './banks';
+import { DRUM_CHANNEL, DRUM_TRACKS, type TrackSound } from './banks';
 import { BEND_CENTRE, SEMITONE, WHEEL_CENTRE, WHEEL_SEMITONE } from './bends';
 import { silentOutput } from './effects/hook';
 import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
@@ -120,7 +120,10 @@ ${notes}`;
 /** Each note as the synthesizer plays it: when, which key, how hard, with which bank and program, until when. */
 export function played(midi: alphaTab.midi.MidiFile) {
 	const banks = new Map<number, number>();
+	/** By channel, and for drums by track: each drum track has a channel of its own there. */
 	const programs = new Map<number, number>();
+	const lane = ({ channel, track }: { channel: number; track: number }) =>
+		channel === DRUM_CHANNEL ? DRUM_TRACKS + track : channel;
 	const notes: {
 		tick: number;
 		key: number;
@@ -131,8 +134,7 @@ export function played(midi: alphaTab.midi.MidiFile) {
 		channel: number;
 	}[] = [];
 	for (const event of midi.events) {
-		if (event instanceof alphaTab.midi.ProgramChangeEvent)
-			programs.set(event.channel, event.program);
+		if (event instanceof alphaTab.midi.ProgramChangeEvent) programs.set(lane(event), event.program);
 		else if (event instanceof alphaTab.midi.ControlChangeEvent) {
 			// As alphaTab's synthesizer reads bank selects: coarse alone, or coarse * 128 + fine.
 			const state = banks.get(event.channel) ?? 0;
@@ -147,7 +149,7 @@ export function played(midi: alphaTab.midi.MidiFile) {
 				key: event.noteKey,
 				velocity: event.noteVelocity,
 				bank: (banks.get(event.channel) ?? 0) & 2047,
-				program: programs.get(event.channel) ?? 0,
+				program: programs.get(lane(event)) ?? 0,
 				end: -1,
 				channel: event.channel
 			});

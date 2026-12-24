@@ -4,6 +4,8 @@
 // (voicings.ts: a chorus, an organ's rotating speaker), sends the buses to
 // one room and one hall (reverb.ts) and limits the sum (limiter.ts). The
 // metronome and the count-in stay as alphaTab plays them.
+// It gives each drum track a channel of its own, which alphaTab plays all on
+// one: their volumes, mutes, solos and kits are theirs alone (banks.ts).
 // It also starts the SoundFont's legato sounds past the pick, and a hammered
 // or pulled note as far into its sample as its string has rung (banks.ts).
 //
@@ -25,7 +27,15 @@
 // alphaTab it is handed.
 
 import type * as AlphaTab from '@coderline/alphatab';
-import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
+import {
+	AGE_CONTROLLER,
+	BANKS,
+	DRUM_CHANNEL,
+	DRUM_TRACKS,
+	LEGATO_AGE,
+	LEGATO_SKIP,
+	MAX_TAKES
+} from '../banks';
 import { TRIMS } from '../sound-set';
 import { Amp, type AmpSettings } from './amp';
 import { Chorus } from './chorus';
@@ -87,6 +97,13 @@ interface Channel {
 	mixVolume: number;
 }
 
+/** A MIDI event for the synthesizer: those of a channel say which, those of a program change its program. */
+interface MidiEvent {
+	track: number;
+	channel?: number;
+	program?: number;
+}
+
 /** alphaTab's TinySoundFont, as far as this reaches into it. */
 interface Synth {
 	outSampleRate: number;
@@ -103,6 +120,7 @@ interface Synth {
 		offset: number,
 		frames: number
 	) => unknown;
+	processMidiMessage: (this: Synth, event: MidiEvent) => void;
 	channelMidiControl: (this: Synth, channel: number, controller: number, value: number) => void;
 	noteOn: (this: Synth, preset: number, key: number, velocity: number) => void;
 	loadPresets: (this: Synth, ...args: unknown[]) => void;
@@ -402,6 +420,7 @@ const PROGRAMS = new WeakMap<object, Map<number, { program: number; kit: boolean
 function patchSynth(proto: Synth): void {
 	for (const method of [
 		'_fillWorkingBuffer',
+		'processMidiMessage',
 		'channelMidiControl',
 		'noteOn',
 		'loadPresets',
@@ -431,6 +450,20 @@ function patchSynth(proto: Synth): void {
 		}
 		effects.mix(this, buffer, offset, frames);
 		return processed;
+	};
+
+	// Each drum track on a channel of its own (banks.ts `DRUM_TRACKS`), where the
+	// mixer reaches it alone and its hits are no other track's.
+	const processMessage = proto.processMidiMessage;
+	proto.processMidiMessage = function (this: Synth, event) {
+		if (event.channel !== DRUM_CHANNEL) {
+			processMessage.call(this, event);
+			return;
+		}
+		const channel = DRUM_TRACKS + event.track;
+		// alphaTab would take the program for a melodic one there.
+		if (event.program !== undefined) this.channelSetPresetNumber(channel, event.program, true);
+		else processMessage.call(this, Object.create(event, { channel: { value: channel } }));
 	};
 
 	const control = proto.channelMidiControl;

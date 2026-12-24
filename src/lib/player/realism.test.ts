@@ -2,7 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { AGE_CONTROLLER, LEGATO_AGE } from './banks';
 import { BUS_CONTROLLER } from './effects/voicings';
-import { soundsOf, usualSound } from './realism';
+import { soundsOf, usualSound, type TrackSounds } from './realism';
 import {
 	drumTab,
 	midiOf,
@@ -347,14 +347,13 @@ describe('rewriteMidi: drum kits', () => {
 		expect(kits(midiOf(tex, SOUNDS, { 0: 'standard' }))).toEqual(hits(0));
 	});
 
-	it('switches for each hit of the track told, and back: another drum track on the channel keeps its kit', () => {
-		const midi = midiOf(TWO, SOUNDS, { 0: 'jazz' });
-		expect(kits(midi).sort()).toEqual(
-			['35:32', '35:32', '38:32', '38:32', ...Array<string>(4).fill(`42:${WRITTEN}`)].sort()
-		);
-		// The channel is left on the file's kit after the last hit.
-		const last = midi.events.findLast((event) => event instanceof alphaTab.midi.ProgramChangeEvent);
-		expect((last as alphaTab.midi.ProgramChangeEvent).program).toBe(WRITTEN);
+	it('gives one drum track the kit it is told and leaves the other its own, though alphaTab plays both on a channel', () => {
+		const hits = (kits: number[]) =>
+			['35', '35', '38', '38', '42', '42', '42', '42'].map((key, i) => `${key}:${kits[i >> 2]}`);
+		const told = (sounds: TrackSounds) => kits(midiOf(TWO, SOUNDS, sounds)).sort();
+		expect(told({ 0: 'jazz' })).toEqual(hits([32, 0]));
+		expect(told({ 1: 'jazz' })).toEqual(hits([WRITTEN, 32]));
+		expect(told({ 0: 'brush', 1: 'brush' })).toEqual(hits([40, 40]));
 	});
 
 	it('leaves a track of strings told a kit, and a drum track told strings, as written', () => {

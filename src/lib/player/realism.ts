@@ -41,6 +41,7 @@
 import * as alphaTab from '@coderline/alphatab/core';
 import {
 	AGE_CONTROLLER,
+	DRUM_CHANNEL,
 	HAMMER_ON,
 	LEGATO_AGE,
 	isKit,
@@ -185,9 +186,6 @@ export function techniqueOf(note: Note): Technique | null {
 	return null;
 }
 
-/** The channel General MIDI keeps for drums. */
-const DRUM_CHANNEL = 9;
-
 /**
  * The programs a MIDI file changes to on its melodic channels: those alphaTab's
  * synthesizer decodes the samples of, in every bank.
@@ -274,11 +272,13 @@ export function rewriteMidi(
 		seconds,
 		performers,
 		pedals,
-		trackSounds,
-		kits
+		trackSounds
 	};
 	midi.tracks.forEach((track, index) => {
 		for (const event of track.events) {
+			// A drum track told a kit plays it wherever its file names one.
+			if (event instanceof alphaTab.midi.ProgramChangeEvent && event.channel === DRUM_CHANNEL)
+				event.program = kits.get(event.track) ?? event.program;
 			if (event instanceof alphaTab.midi.ControlChangeEvent && owners.has(event.channel)) {
 				const { BankSelectCoarse, BankSelectFine } = alphaTab.midi.ControllerType;
 				if (event.controller === BankSelectCoarse || event.controller === BankSelectFine)
@@ -288,7 +288,7 @@ export function rewriteMidi(
 		feelDrums(track.events, drums, lookup.masterBars, midi.tickShift);
 		const events = rewriteEvents(track.events, context);
 		track.events.length = 0;
-		if (index === 0) for (const event of busEvents(score)) track.events.push(event);
+		if (index === 0) track.events.push(...busEvents(score), ...kitEvents(score, kits));
 		for (const event of events) track.events.push(event);
 	});
 }
@@ -310,6 +310,25 @@ function busEvents(score: alphaTab.model.Score): MidiEvent[] {
 	});
 }
 
+/**
+ * Each drum track told its kit, before anything plays: they have a channel
+ * each in the synthesizer (banks.ts `DRUM_TRACKS`), and alphaTab, which
+ * counts on one for all, leaves out a kit that another of them has set.
+ */
+function kitEvents(score: alphaTab.model.Score, kits: ReadonlyMap<number, number>): MidiEvent[] {
+	return score.tracks
+		.filter((track) => track.playbackInfo.primaryChannel === DRUM_CHANNEL)
+		.map(
+			({ index, playbackInfo }) =>
+				new alphaTab.midi.ProgramChangeEvent(
+					index,
+					0,
+					DRUM_CHANNEL,
+					kits.get(index) ?? playbackInfo.program
+				)
+		);
+}
+
 /** What rewriting a track's events needs to know of the song. */
 interface Context {
 	tickShift: number;
@@ -323,8 +342,6 @@ interface Context {
 	/** The spans each track's sustain pedal is down for, of the tracks that have one. */
 	pedals: Map<Track, Span[]>;
 	trackSounds: TrackSounds;
-	/** The program of the kit each drum track is told to play, by the track's index. */
-	kits: Map<number, number>;
 }
 
 /** From one tick of the score to another, as the bars play. */
@@ -373,7 +390,7 @@ function pedalSpans(track: Track, bars: readonly BarLookup[]): Span[] {
 
 function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEvent[] {
 	const { tickShift, owners, lookup, sounds, tempoAt, seconds, performers, pedals } = context;
-	const { trackSounds, kits } = context;
+	const { trackSounds } = context;
 	const traced = new Map<alphaTab.midi.NoteOnEvent, Played>();
 	/** The note-ons of the beats slapped on dead strings. */
 	const slaps = new Set<MidiEvent>();
@@ -389,8 +406,6 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	const programs = new Map<number, number>();
 	/** Bank and program to switch to around a note-on, by its index. */
 	const switches = new Map<number, { bank: number; program: number; age: number | null }>();
-	/** The kit to switch to around a drum's note-on, and the one to go back to, by its index. */
-	const hits = new Map<number, { kit: number; back: number }>();
 	/** Note-offs moved later, which go before anything else at their new tick. */
 	const moved = new Set<MidiEvent>();
 	/** The trills that have started, by note and pass of its bar: their later notes are not picked. */
@@ -400,11 +415,6 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 		if (event instanceof alphaTab.midi.ProgramChangeEvent) {
 			programs.set(event.channel, event.program);
 		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
-			// Drum tracks share a channel: a track told a kit switches to it for each of
-			// its hits, as a melodic note does to its bank, and leaves the channel as it was.
-			const kit = event.channel === DRUM_CHANNEL ? kits.get(event.track) : undefined;
-			const back = programs.get(event.channel) ?? 0;
-			if (kit !== undefined && kit !== back) hits.set(index, { kit, back });
 			const pedal = pedals.get(owners.get(event.channel)!);
 			if (pedal) sustain(events, index, pedal, tickShift, moved);
 			const program = programs.get(event.channel) ?? 0;
@@ -491,14 +501,6 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 		out.push({ event, order: moved.has(event) ? -1 : out.length });
 	};
 	events.forEach((event, index) => {
-		const hit = hits.get(index);
-		if (hit) {
-			const { track, tick, channel } = event as alphaTab.midi.NoteOnEvent;
-			add(new alphaTab.midi.ProgramChangeEvent(track, tick, channel, hit.kit));
-			add(event);
-			add(new alphaTab.midi.ProgramChangeEvent(track, tick, channel, hit.back));
-			return;
-		}
 		const change = switches.get(index);
 		if (!change) {
 			add(event);

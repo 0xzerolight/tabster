@@ -726,6 +726,65 @@ test('the mixer mutes and solos tracks and sets volumes', async ({ page, request
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
+test('two drum tracks have a mixer channel each', async ({ page, request }) => {
+	// What the page tells the synthesizer's worker of its channels.
+	await page.addInitScript(() => {
+		const told: string[] = [];
+		(window as unknown as { told: string[] }).told = told;
+		// eslint-disable-next-line @typescript-eslint/unbound-method -- called on its worker below
+		const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
+		Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+			const message = args[0] as { cmd?: string; channel?: number } | undefined;
+			const setting = /setChannel(Mute|Solo|Volume)$/.exec(message?.cmd ?? '')?.[1];
+			if (setting) told.push(`${setting} ${message?.channel}`);
+			post.apply(this, args);
+		};
+	});
+	const drums = (name: string, hit: string) => `\\track "${name}" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation defaults
+:4 ${hit} ${hit} ${hit} ${hit} |
+`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: {
+				name: 'two-kits.alphatex',
+				mimeType: 'text/plain',
+				buffer: Buffer.from(
+					`\\title "Two kits ${unique()}"\n\\tempo 120\n${drums('Drums', 'KickHit')}${drums('Percussion', 'HiHatClosed')}`
+				)
+			}
+		}
+	});
+	expect(response.status()).toBe(201);
+	await open(page, ((await response.json()) as { id: number }).id);
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	/** What the synthesizer is told by one control. */
+	const told = async (work: () => Promise<unknown>) => {
+		await page.evaluate(() => void ((window as unknown as { told: string[] }).told.length = 0));
+		await work();
+		return page.evaluate(() => [...(window as unknown as { told: string[] }).told]);
+	};
+	const channels: string[] = [];
+	for (const name of ['Drums', 'Percussion']) {
+		const [mute, solo, volume] = [
+			await told(() => mixer.getByRole('button', { name: `Mute ${name}` }).click()),
+			await told(() => mixer.getByRole('button', { name: `Solo ${name}` }).click()),
+			await told(() => mixer.getByRole('slider', { name: `Volume: ${name}` }).fill('40'))
+		];
+		const channel = mute[0].split(' ')[1];
+		expect([mute, solo, volume]).toEqual([
+			[`Mute ${channel}`],
+			[`Solo ${channel}`],
+			[`Volume ${channel}`]
+		]);
+		channels.push(channel);
+	}
+	expect(channels[0]).not.toBe(channels[1]);
+});
+
 test('shifts the pitch and remembers it', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

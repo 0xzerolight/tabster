@@ -55,7 +55,7 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import { KIT_SOUNDS, type TrackSound } from './banks';
+import { channelsOf, KIT_SOUNDS, type TrackSound } from './banks';
 import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
@@ -736,7 +736,7 @@ export class TabPlayer {
 		const track = this.score?.tracks[index];
 		if (!mix || !track) return;
 		mix.volume = clampWhole(percent, VOLUME_LIMITS);
-		this.api.changeTrackVolume([track], mix.volume / 100);
+		this.#mix(track, { volume: mix.volume });
 		this.#saveMixer();
 	}
 
@@ -745,7 +745,7 @@ export class TabPlayer {
 		const track = this.score?.tracks[index];
 		if (!mix || !track) return;
 		mix.mute = mute;
-		this.api.changeTrackMute([track], mute);
+		this.#mix(track, { mute });
 		this.#saveMixer();
 	}
 
@@ -754,7 +754,7 @@ export class TabPlayer {
 		const track = this.score?.tracks[index];
 		if (!mix || !track) return;
 		mix.solo = solo;
-		this.api.changeTrackSolo([track], solo);
+		this.#mix(track, { solo });
 		this.#saveMixer();
 	}
 
@@ -1637,12 +1637,20 @@ export class TabPlayer {
 		for (const track of score.tracks) {
 			const mix = this.mixer[track.index];
 			if (!mix) continue;
-			this.api.changeTrackVolume([track], mix.volume / 100);
-			this.api.changeTrackMute([track], mix.mute);
-			this.api.changeTrackSolo([track], mix.solo);
+			this.#mix(track, mix);
 		}
 		this.#applyPitch();
 		this.#applyRange();
+	}
+
+	/** Tells the synthesizer about a track's mix, on its channels there: alphaTab's API knows but one for all drum tracks. */
+	#mix(track: alphaTab.model.Track, { volume, mute, solo }: Partial<TrackMix>): void {
+		const { player } = this.api;
+		for (const channel of channelsOf(track)) {
+			if (volume !== undefined) player?.setChannelVolume(channel, volume / 100);
+			if (mute !== undefined) player?.setChannelMute(channel, mute);
+			if (solo !== undefined) player?.setChannelSolo(channel, solo);
+		}
 	}
 
 	#applyPitch(): void {

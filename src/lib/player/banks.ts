@@ -26,6 +26,32 @@ export const EXTRAS = { unison: 120, octave: 123, ukulele: 126 } as const;
 export type Extra = keyof typeof EXTRAS;
 export const EXTRA_TAKES: Readonly<Record<Extra, number>> = { unison: 3, octave: 3, ukulele: 2 };
 
+/** The channel General MIDI keeps for drums. */
+export const DRUM_CHANNEL = 9;
+
+/**
+ * Where the channels of a song's drum tracks start in the synthesizer, one
+ * for each track by its index: far above those alphaTab gives the others.
+ * alphaTab plays every drum track on `DRUM_CHANNEL`, and a channel has one
+ * volume, mute, solo and kit. Each of its MIDI events says which track it is
+ * of, by which the synthesizer sorts them out (effects/hook.ts); in the MIDI
+ * itself they stay on the drum channel, by which alphaTab tells drums.
+ */
+export const DRUM_TRACKS = 256;
+
+/** The channels a track sounds on in the synthesizer: what its volume, mute and solo are set on. */
+export function channelsOf(track: {
+	readonly index: number;
+	readonly playbackInfo: { readonly primaryChannel: number; readonly secondaryChannel: number };
+}): Set<number> {
+	const { primaryChannel, secondaryChannel } = track.playbackInfo;
+	return new Set(
+		[primaryChannel, secondaryChannel].map((channel) =>
+			channel === DRUM_CHANNEL ? DRUM_TRACKS + track.index : channel
+		)
+	);
+}
+
 /**
  * The drum kits of Tabster's sounds, each with General MIDI's program for
  * it: the standard kit every file plays unless it says another, and those a

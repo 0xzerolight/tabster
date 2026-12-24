@@ -1,7 +1,8 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it, vi } from 'vitest';
+import { channelsOf } from '../banks';
 import { SOUND_FILES, soundFilesFor } from '../sound-files';
-import { SOUNDS } from '../sound-set';
+import { PACKS, SOUNDFONT, SOUNDS } from '../sound-set';
 import { songExporter, songMidi } from '../synth-export';
 import {
 	ACOUSTIC_DUO,
@@ -160,5 +161,77 @@ describe('the instruments beyond guitars', () => {
 			synth.loadSoundFont(everySound[SOUND_FILES.indexOf(file)], index > 0);
 		}
 		expect(peak(played())).toBeGreaterThan(0.05);
+	});
+});
+
+describe('two drum tracks', () => {
+	const drums = (name: string, notes: string) => `\\track "${name}" { instrument percussion }
+\\staff { score }
+\\clef neutral
+\\articulation defaults
+${notes} |`;
+	const KIT = drums('Drums', ':4 KickHit r SnareHit r');
+	const SHAKEN = drums('Percussion', ':4 r HiHatClosed r HiHatClosed');
+	const BOTH = `\\tempo 120\n${KIT}\n${SHAKEN}`;
+	/** Each alone, the other's part empty. */
+	const kitAlone = `\\tempo 120\n${KIT}\n${drums('Percussion', ':1 r')}`;
+	const shakenAlone = `\\tempo 120\n${drums('Drums', ':1 r')}\n${SHAKEN}`;
+
+	const files = [SOUNDFONT, ...PACKS.filter((pack) => pack.kits).map((pack) => pack.file)];
+	const download = (tab: string, volumes: number[] = [1, 1], trackSounds = {}) => {
+		const { score, settings } = song(tab);
+		const trackVolume = new Map(volumes.entries());
+		return rendered(
+			songExporter(score, settings, files.map(soundFile), { ...MIX, trackVolume }, SOUNDS, {
+				trackSounds
+			})
+		);
+	};
+	/** What the player plays once the mixer has been worked. */
+	const player = (work: (synth: alphaTab.synth.AlphaSynth, channels: Set<number>[]) => void) => {
+		const { score, settings } = song(BOTH);
+		const { synth, played } = livePlayer();
+		synth.loadSoundFont(soundFile(SOUNDFONT), false);
+		synth.loadMidiFile(songMidi(score, settings, SOUNDS).midi);
+		work(synth, score.tracks.map(channelsOf));
+		return played();
+	};
+
+	it('have each its own volume, mute and solo, in the player and in a download', () => {
+		const both = download(BOTH);
+		const kit = download(kitAlone);
+		const shaken = download(shakenAlone);
+		for (const audio of [kit, shaken]) expect(peak(audio)).toBeGreaterThan(0.01);
+		expect(farthest(both, kit)).toBeGreaterThan(0.01);
+
+		expect(farthest(download(BOTH, [1, 0]), kit)).toBeLessThan(1e-6);
+		expect(farthest(download(BOTH, [0, 1]), shaken)).toBeLessThan(1e-6);
+		const quiet = download(BOTH, [0.25, 1]);
+
+		const mute = (track: number) =>
+			player((synth, channels) => {
+				for (const channel of channels[track]) synth.setChannelMute(channel, true);
+			});
+		expect(farthest(mute(0), shaken)).toBeLessThan(1e-6);
+		expect(farthest(mute(1), kit)).toBeLessThan(1e-6);
+		const solo = player((synth, channels) => {
+			for (const channel of channels[0]) synth.setChannelSolo(channel, true);
+		});
+		expect(farthest(solo, kit)).toBeLessThan(1e-6);
+		const turnedDown = player((synth, channels) => {
+			for (const channel of channels[0]) synth.setChannelVolume(channel, 0.25);
+		});
+		expect(farthest(turnedDown, quiet)).toBeLessThan(1e-6);
+		expect(farthest(quiet, shaken)).toBeGreaterThan(0.005);
+		expect(farthest(quiet, both)).toBeGreaterThan(0.005);
+	});
+
+	it('play each its own kit', () => {
+		const brushed = download(BOTH, [1, 1], { 0: 'brush' });
+		expect(farthest(brushed, download(BOTH))).toBeGreaterThan(0.01);
+		// The one not told keeps the standard kit.
+		expect(farthest(download(BOTH, [0, 1], { 0: 'brush' }), download(shakenAlone))).toBeLessThan(
+			1e-6
+		);
 	});
 });

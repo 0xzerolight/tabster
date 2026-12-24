@@ -191,9 +191,9 @@ describe('kitsOf', () => {
 		return kitsOf(songMidi(score, settings, SOUNDS, { 0: told }).midi);
 	};
 
-	it('reads the kit a drum track says, and the one it is told to play', () => {
+	it('reads the kit a drum track says, or the one it is told to play in its place', () => {
 		// alphaTab changes an alphaTex drum track to program 25 at its first beat, which is no kit's.
 		expect(kits()).toEqual(new Set([0, 25]));
-		expect(kits('brush')).toEqual(new Set([0, 25, KITS.brush]));
+		expect(kits('brush')).toEqual(new Set([KITS.brush]));
 	});
 });

@@ -8,6 +8,7 @@
 // would make itself alphaTab's worker and bring alphaTab's own worker chunks.
 
 import * as alphaTab from '@coderline/alphatab/core';
+import { channelsOf } from './banks';
 import type { AmpSettings } from './effects/amp';
 import { effectsOf, installEffects, silentOutput } from './effects/hook';
 import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
@@ -120,14 +121,11 @@ export function songExporter(
 	options.masterVolume = mix.masterVolume;
 	options.metronomeVolume = 0;
 	options.soundFonts = soundFonts;
-	// The synthesizer mixes by channel: each track has two, as in alphaTab's exportAudio.
+	// The synthesizer mixes by channel, as in alphaTab's exportAudio.
 	for (const track of score.tracks) {
 		const volume = mix.trackVolume.get(track.index);
 		const pitch = mix.trackPitch.get(track.index);
-		for (const channel of [
-			track.playbackInfo.primaryChannel,
-			track.playbackInfo.secondaryChannel
-		]) {
+		for (const channel of channelsOf(track)) {
 			if (volume !== undefined) options.trackVolume.set(channel, volume);
 			if (pitch !== undefined) options.trackTranspositionPitches.set(channel, pitch);
 		}
