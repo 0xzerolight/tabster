@@ -1608,6 +1608,54 @@ test('keeps the cursor among the selected bars, so the loop always comes round',
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
 });
 
+test('a longer or shorter loop leaves the cursor where it is', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '500');
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '1000');
+	for (const [key, bars] of [
+		['Shift+ArrowRight', '1-3'],
+		['Shift+ArrowRight', '1-4'],
+		['Shift+ArrowLeft', '1-3']
+	]) {
+		await page.keyboard.press(key);
+		await expect(player(page)).toHaveAttribute('data-selection', bars);
+		await expect(player(page)).toHaveAttribute('data-time', '1000');
+	}
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBe(1000);
+
+	// While it plays, too: it goes on in the second bar, not again through the first.
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	await player(page).evaluate((element) => {
+		const times: number[] = [];
+		(window as unknown as { times: number[] }).times = times;
+		new MutationObserver(() => times.push(Number(element.getAttribute('data-time')))).observe(
+			element,
+			{ attributes: true, attributeFilter: ['data-time'] }
+		);
+	});
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-4');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	const times = await page.evaluate(() => (window as unknown as { times: number[] }).times);
+	// (alphaTab reports the first bar's start in passing.)
+	expect(times.filter((time) => time > 0 && time < 1900)).toEqual([]);
+
+	// A loop that ends before the cursor starts again from its first bar.
+	await page.keyboard.press('Shift+ArrowLeft');
+	await page.keyboard.press('Shift+ArrowLeft');
+	await page.keyboard.press('Shift+ArrowLeft');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-1');
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+});
+
 test('remembers the mixer and the bars to loop after a reload', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

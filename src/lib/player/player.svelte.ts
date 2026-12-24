@@ -1033,11 +1033,16 @@ export class TabPlayer {
 		const range = moveLoopEnd(this.selection, this.status.bar, delta, this.status.barCount);
 		if (!range || sameRange(range, this.selection)) return;
 		const fresh = this.selection === null;
+		const tick = this.#cursorTick();
 		this.selection = range;
 		this.#applyRange();
+		const ticks = this.#rangeTicks(range);
 		if (fresh) {
 			if (!this.looping) this.setLooping(true);
-			this.#seekTick(this.#rangeTicks(range).startTick);
+			this.#seekTick(ticks.startTick);
+		} else if (withinRange(tick, ticks) === tick) {
+			// Being told the bars moved the cursor to the first: back to where it was.
+			this.api.tickPosition = tick;
 		}
 		this.#drawSelection();
 		this.#saveLoop();
