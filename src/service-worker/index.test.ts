@@ -94,11 +94,23 @@ vi.mock('$app/service-worker', () => ({
 		location: { origin: 'https://tabs.example' },
 		clients: {
 			claim: () => Promise.resolve(),
-			matchAll: () =>
-				Promise.resolve([{ postMessage: (notice: unknown) => void notices.push(notice) }])
+			matchAll: () => Promise.resolve([PAGE]),
+			get: (id: string) => Promise.resolve(id === PAGE.id ? PAGE : undefined)
 		}
 	}
 }));
+
+/** An open page, as the worker sees it. */
+class Client {
+	constructor(
+		readonly id: string,
+		readonly postMessage: (notice: unknown) => void
+	) {}
+}
+vi.stubGlobal('Client', Client);
+
+/** The page whose requests the tests send. */
+const PAGE = new Client('page', (notice) => void notices.push(notice));
 
 /** The worker of one version of the app, started. */
 async function start(version: string) {
@@ -125,7 +137,7 @@ async function start(version: string) {
 			const heard: unknown[] = [];
 			await send('message', {
 				data: { type: 'reachable' },
-				source: { postMessage: (notice: unknown) => void heard.push(notice) }
+				source: new Client(PAGE.id, (notice) => void heard.push(notice))
 			});
 			return heard;
 		},
@@ -135,6 +147,8 @@ async function start(version: string) {
 			const work: Promise<unknown>[] = [];
 			handlers.fetch({
 				request: new Request(ORIGIN + path, init),
+				clientId: PAGE.id,
+				resultingClientId: '',
 				respondWith: (promise: Promise<Response>) => (answer = promise),
 				waitUntil: (promise: Promise<unknown>) => work.push(promise)
 			});
@@ -309,7 +323,10 @@ describe('where the server’s network drops what is sent to it', () => {
 
 		answerLate('newer');
 		await done();
-		expect(notices.slice(1)).toEqual([{ type: 'reachable', value: true }]);
+		const outdated = { type: 'outdated', page: `${ORIGIN}/tab/1` };
+		expect(notices.slice(1)).toEqual([{ type: 'reachable', value: true }, outdated]);
+		// A page that listens only later hears it on asking.
+		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }, outdated]);
 		network = offline;
 		expect(await worker.text('/tab/1')).toBe('newer');
 	});

@@ -113,7 +113,7 @@ It listens on port 3000 (`PORT`) and keeps the library in `./data` (`TABSTER_DAT
 
 ## Other Features
 
-- Practice tools: loop bars, speed 15-200% without changing pitch (25-200% with a recording), a speed trainer that speeds a loop up by itself, jumps to sections, count-in, metronome, transpose up to an octave either way, and mute or solo any track.
+- Practice tools: loop bars, speed 15-200% without changing pitch, a speed trainer that speeds a loop up by itself, jumps to sections, count-in, metronome, transpose up to an octave either way, and mute or solo any track.
 - Play along with a recording - attach audio files or YouTube links to a tab and sync them to its bars.
 - Recorded guitars, basses and drums with palm mutes, dead notes, harmonics, hammer-ons, strummed chords and an amp for electric guitars.
 - Chord names detected above the tab, and a printable chords view with capo.
