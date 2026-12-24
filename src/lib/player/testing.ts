@@ -4,7 +4,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import type { TrackSound } from './banks';
-import { BEND_CENTRE, SEMITONE } from './bends';
+import { BEND_CENTRE, SEMITONE, WHEEL_CENTRE, WHEEL_SEMITONE } from './bends';
 import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
 
 const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103], legato: [104] };
@@ -160,16 +160,20 @@ export function played(midi: alphaTab.midi.MidiFile) {
  * The pitches (in semitones, to the hundredth) of the notes sounding at a
  * tick, lowest first, as alphaTab's synthesizer tunes them: each note-on's key
  * moved by the latest per-note bend of its channel and key, which a note-off
- * of that key clears.
+ * of that key clears, and by the latest bend of its whole channel (a whammy
+ * bar's), which stays until the next one.
  */
 export function pitchesAt(midi: alphaTab.midi.MidiFile, tick: number): number[] {
 	const lane = (channel: number, key: number) => `${channel}:${key}`;
 	const wheels = new Map<string, number>();
+	const channels = new Map<number, number>();
 	const sounding: { channel: number; key: number }[] = [];
 	for (const event of midi.events) {
 		if (event.tick - midi.tickShift > tick) break;
 		if (event instanceof alphaTab.midi.NoteBendEvent) {
 			wheels.set(lane(event.channel, event.noteKey), event.value);
+		} else if (event instanceof alphaTab.midi.PitchBendEvent) {
+			channels.set(event.channel, event.value);
 		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
 			sounding.push({ channel: event.channel, key: event.noteKey });
 		} else if (event instanceof alphaTab.midi.NoteEvent) {
@@ -183,7 +187,9 @@ export function pitchesAt(midi: alphaTab.midi.MidiFile, tick: number): number[] 
 	return sounding
 		.map((note) => {
 			const wheel = wheels.get(lane(note.channel, note.key)) ?? BEND_CENTRE;
-			return Math.round((note.key + (wheel - BEND_CENTRE) / SEMITONE) * 100) / 100;
+			const own = (wheel - BEND_CENTRE) / SEMITONE;
+			const whole = ((channels.get(note.channel) ?? WHEEL_CENTRE) - WHEEL_CENTRE) / WHEEL_SEMITONE;
+			return Math.round((note.key + own + whole) * 100) / 100;
 		})
 		.sort((a, b) => a - b);
 }
