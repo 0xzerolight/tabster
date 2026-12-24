@@ -65,6 +65,22 @@ async function redraw(page: Page, action: () => Promise<unknown>) {
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 }
 
+/** Presses Play by `press` and says where playback began: `attribute` as it turns to playing. */
+async function playedFrom(page: Page, press: () => Promise<unknown>, attribute = 'data-time') {
+	await player(page).evaluate((element, name) => {
+		(window as unknown as { began: Promise<number> }).began = new Promise((resolve) => {
+			const observer = new MutationObserver(() => {
+				if (element.getAttribute('data-playback') !== 'playing') return;
+				observer.disconnect();
+				resolve(Number(element.getAttribute(name)));
+			});
+			observer.observe(element, { attributes: true, attributeFilter: ['data-playback'] });
+		});
+	}, attribute);
+	await press();
+	return page.evaluate(() => (window as unknown as { began: Promise<number> }).began);
+}
+
 /**
  * Whether each of the page's workers (alphaTab's renderer and its
  * synthesizer's) carries Tabster's effects (src/lib/player/effects/hook.ts):
@@ -534,6 +550,36 @@ test('a drum track plays the kit it is told to, from a file fetched for it; its 
 	await open(page, await uploaded('Drums (jazz kit)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'jazz');
 	expect([...asked].sort()).toEqual([jazz, SOUNDFONT].sort());
+});
+
+test('a new sound for a track keeps the cursor where it is', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const first = await barBox(page);
+	await page.mouse.click(first.x + first.width * 2.5, first.y + first.height / 2);
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	const time = await number(page, 'time');
+	expect(time).toBeGreaterThanOrEqual(4000);
+	const playPause = (name: 'Play' | 'Pause') =>
+		page.getByRole('button', { name, exact: true }).click();
+	const choose = async (kit: string) => {
+		await page.getByRole('button', { name: /^Track:/ }).click();
+		await page
+			.getByRole('dialog', { name: 'Tracks' })
+			.getByRole('combobox', { name: 'Sound of Drums' })
+			.selectOption({ label: kit });
+		await page.keyboard.press('Escape');
+		await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	};
+	// A kit whose file has yet to be fetched, then one the synthesizer has.
+	await choose('Brush kit');
+	expect(await playedFrom(page, () => playPause('Play'))).toBe(time);
+	await playPause('Pause');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	const paused = await number(page, 'time');
+	await choose('Standard kit');
+	expect(await playedFrom(page, () => playPause('Play'))).toBeGreaterThanOrEqual(paused - 5);
+	await playPause('Pause');
 });
 
 test('changes the playback speed', async ({ page, request }) => {

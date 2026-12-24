@@ -457,8 +457,9 @@ export class EditorSession {
 					change.tracks ? change.caret.track : undefined
 				);
 				this.#saver.changed();
-			} else if (this.#player.status.playback !== 'playing') {
-				// The playback cursor follows the caret, as in Guitar Pro.
+			}
+			// The playback cursor follows the caret, as in Guitar Pro (an edit stops playback).
+			if (change.firstBar !== null || this.#player.status.playback !== 'playing') {
 				const staff = editor.staff;
 				if (staff) this.#player.seekToBeat(beatAt(staff, editor.caret));
 			}
