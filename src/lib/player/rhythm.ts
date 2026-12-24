@@ -181,27 +181,38 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 
 		// One number under each tuplet, between its first and last beat: beamed
 		// or not (a triplet of quarters), its rests included.
-		let group: RhythmBeat[] = [];
-		const number = () => {
-			if (group.length === 0) return;
+		// Another voice's notes may stand between them.
+		const groups = new Map<number, RhythmBeat[]>();
+		for (const beat of bar.beats) {
+			if (beat.tupletGroup < 0) continue;
+			const group = groups.get(beat.tupletGroup);
+			if (group) group.push(beat);
+			else groups.set(beat.tupletGroup, [beat]);
+		}
+		for (const group of groups.values()) {
 			tuplets.push({
 				x: round((group[0].x + group[group.length - 1].x) / 2),
 				y: round(bottom + 10 * scale),
 				text: String(group[0].tuplet)
 			});
-			group = [];
-		};
-		for (const beat of bar.beats) {
-			if (group.length > 0 && beat.tupletGroup !== group[0].tupletGroup) number();
-			if (beat.tupletGroup >= 0) group.push(beat);
 		}
-		number();
 	}
 
 	return { stems: stems.join(''), beams: beams.join(''), dots: dots.join(''), rests, tuplets };
 }
 
 const QUARTER = 960;
+
+/** The length of a note as written, in ticks; `numerator` notes are played in the time of `denominator`. */
+export function noteTicks(
+	duration: number,
+	dots: number,
+	numerator: number,
+	denominator: number
+): number {
+	const plain = ((QUARTER * 4) / duration) * (2 - 0.5 ** dots);
+	return (plain * denominator) / numerator;
+}
 
 /**
  * The part of a tick alphaTab cuts off each note of a tuplet: its lengths are
@@ -214,8 +225,7 @@ export function cutOff(
 	numerator: number,
 	denominator: number
 ): number {
-	const plain = ((QUARTER * 4) / duration) * (2 - 0.5 ** dots);
-	const ticks = (plain * denominator) / numerator;
+	const ticks = noteTicks(duration, dots, numerator, denominator);
 	return ticks - Math.floor(ticks);
 }
 
