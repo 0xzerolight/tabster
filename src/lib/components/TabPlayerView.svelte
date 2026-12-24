@@ -307,11 +307,15 @@
 		// A save that failed goes out again when asked, and when the connection is back.
 		const retry = () => flush(false);
 		retrySaves = retry;
+		const online = () => {
+			retry();
+			instance.retrySounds();
+		};
 		window.addEventListener('pagehide', leave);
-		window.addEventListener('online', retry);
+		window.addEventListener('online', online);
 		return () => {
 			window.removeEventListener('pagehide', leave);
-			window.removeEventListener('online', retry);
+			window.removeEventListener('online', online);
 			loading.abort();
 			flush();
 			editor?.destroy();
@@ -934,7 +938,12 @@
 			{/if}
 		</span>
 	{:else if current.status.audio === 'error'}
-		<span class="audio failure" role="alert">{current.status.error}</span>
+		<span class="audio failure" role="alert">
+			{current.status.soundsError ?? current.status.error}
+			{#if current.status.soundsError}
+				<button type="button" onclick={() => current.retrySounds()}>Try again</button>
+			{/if}
+		</span>
 	{/if}
 {/snippet}
 

@@ -110,6 +110,8 @@ export interface PlayerStatus {
 	soundFont: number;
 	/** What went wrong, for the page to show; null when nothing has. */
 	error: string | null;
+	/** Why the sounds could not be fetched (`retrySounds` asks for them again); null when they were. */
+	soundsError: string | null;
 	playback: 'stopped' | 'playing' | 'paused';
 	/** Playback position and length in milliseconds, at the current speed. */
 	time: number;
@@ -243,6 +245,7 @@ export class TabPlayer {
 		audio: 'loading',
 		soundFont: 0,
 		error: null,
+		soundsError: null,
 		playback: 'stopped',
 		time: 0,
 		endTime: 0,
@@ -414,7 +417,7 @@ export class TabPlayer {
 			failed: (error) => {
 				this.starting = false;
 				this.status.audio = 'error';
-				this.status.error = error.message;
+				this.status.soundsError = error.message;
 			}
 		});
 		onEvent(api.soundFontLoaded, () => this.#sounds.loaded());
@@ -540,6 +543,11 @@ export class TabPlayer {
 	/** The files of the sounds the loaded score needs (sound-files.ts), the one every song loads first. */
 	get soundFiles(): string[] {
 		return this.#soundFiles;
+	}
+
+	/** Asks for the sounds again, when they could not be fetched. */
+	retrySounds(): void {
+		if (this.status.soundsError !== null && this.onSynth) this.#loadSounds();
 	}
 
 	/** The tracks that play another sound than their program's, by index (realism.ts). */
@@ -1450,6 +1458,7 @@ export class TabPlayer {
 
 	/** Has the synthesizer load the files the song needs that it lacks; no playing until it has. */
 	#loadSounds(): void {
+		this.status.soundsError = null;
 		this.#sounds.need(this.#soundFiles);
 		if (this.#sounds.complete) return;
 		this.status.audio = 'loading';

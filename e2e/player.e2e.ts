@@ -14,6 +14,9 @@ import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 // copy of a fixture (its title tagged with a token) and starts from the
 // default player preferences, which are global.
 
+/** The file of the piano's sounds, which frere-jacques needs beside the main one. */
+const KEYS = PACKS.find((pack) => pack.programs.includes(0))!.file;
+
 type Fixture =
 	'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace' | 'saints' | 'frere-jacques';
 
@@ -385,6 +388,42 @@ test('Play while the sounds load starts the tab once they are ready', async ({ p
 	expect(said).not.toContain('Loading sounds… 100%');
 });
 
+test('fetches sounds that could not be loaded again: on Try again, and when the connection is back', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'frere-jacques');
+	let down = true;
+	for (const file of [SOUNDFONT, KEYS]) {
+		await page.route(`**${file}`, (route) => (down ? route.abort() : route.continue()));
+	}
+	await page.goto(`/tab/${tab.id}`);
+	const problem = page.getByRole('alert').filter({ hasText: 'The sounds could not be loaded' });
+	await expect(problem).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-audio', 'error');
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+	// Still down: it says so again.
+	const again = page.waitForRequest(`**${SOUNDFONT}`);
+	await problem.getByRole('button', { name: 'Try again' }).click();
+	await again;
+	await expect(problem).toBeVisible();
+	down = false;
+	await problem.getByRole('button', { name: 'Try again' }).click();
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(problem).toHaveCount(0);
+
+	down = true;
+	await page.reload();
+	await expect(problem).toBeVisible();
+	down = false;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(problem).toHaveCount(0);
+	await page.keyboard.press('Space');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+});
+
 test('leaving a tab before its file arrives stops fetching it', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	const file = `/api/tabs/${tab.id}/file`;
@@ -398,8 +437,6 @@ test('leaving a tab before its file arrives stops fetching it', async ({ page, r
 	await page.goBack();
 	await dropped;
 });
-
-const KEYS = PACKS.find((pack) => pack.programs.includes(0))!.file;
 
 /** The files of Tabster's sounds the page asks for from now on, by path. */
 function soundRequests(page: Page): string[] {
