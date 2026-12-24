@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { droppedFiles, pickedFiles, pickedFolder, type DroppedEntry } from './upload';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { droppedFiles, pickedFiles, pickedFolder, uploadTab, type DroppedEntry } from './upload';
 
 /** A file as a directory picker gives it: with its path inside the chosen folder. */
 function inFolder(path: string): File {
@@ -77,5 +77,22 @@ describe('droppedFiles', () => {
 		const picked = await droppedFiles([fileEntry('/loose.pdf'), tree]);
 		expect(names(picked)).toEqual(['loose.pdf', 'Set/a.alphatex', 'Set/b.gp', 'Set/More/c.gpx']);
 		expect(picked[1].file.name).toBe('a.alphatex');
+	});
+});
+
+describe('uploadTab', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('sends a file up to the server’s limit and refuses a larger one here', async () => {
+		const answer = { status: 'imported', id: 1, title: 'Ode', artist: '' };
+		const fetch = vi.fn(() => Promise.resolve(Response.json(answer)));
+		vi.stubGlobal('fetch', fetch);
+		const file = new File([new Uint8Array(2 * 1024 * 1024)], 'ode.gp');
+		expect(await uploadTab('/api/tabs', file, 1024 * 1024)).toEqual({
+			status: 'rejected',
+			reason: 'The file is larger than 1 MB.'
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		expect(await uploadTab('/api/tabs', file, 2 * 1024 * 1024)).toEqual(answer);
 	});
 });

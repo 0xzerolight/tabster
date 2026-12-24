@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from '#lib/extensions.js';
-	import { MAX_FILE_BYTES, megabytes, tooLargeReason } from '#lib/limits.js';
+	import { megabytes, tooLargeReason } from '#lib/limits.js';
 	import type { ApiError, AudioSource } from '#lib/types.js';
 	import { youtubeVideoId } from '#lib/youtube.js';
 	import Dialog from './Dialog.svelte';
@@ -19,6 +20,9 @@
 	}
 
 	let { tabId, audio, onclose, onchange }: Props = $props();
+
+	/** The largest file the server takes, from the layout's data. */
+	let maxFileBytes = $derived(page.data.maxFileBytes as number);
 
 	let kind = $state<'file' | 'youtube'>('file');
 	let busy = $state(false);
@@ -65,8 +69,8 @@
 				problem = 'Choose an audio file.';
 				return;
 			}
-			if (file.size > MAX_FILE_BYTES) {
-				problem = tooLargeReason();
+			if (file.size > maxFileBytes) {
+				problem = tooLargeReason(maxFileBytes);
 				return;
 			}
 			const body = new FormData();
@@ -166,7 +170,9 @@
 				Audio file
 				<input type="file" name="file" accept={['audio/*', ...AUDIO_EXTENSIONS].join(',')} />
 			</label>
-			<p class="hint">{AUDIO_FORMATS}; up to {megabytes(MAX_FILE_BYTES)}.</p>
+			<p class="hint">
+				{AUDIO_FORMATS}{Number.isFinite(maxFileBytes) ? `; up to ${megabytes(maxFileBytes)}` : ''}.
+			</p>
 		{:else}
 			<label class="field">
 				YouTube link

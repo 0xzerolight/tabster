@@ -65,7 +65,7 @@
 				const entry = uploads.find((candidate) => candidate.key === key);
 				if (!entry) return;
 				entry.state = 'uploading';
-				const result = await uploadTab(resolve('/api/tabs'), file);
+				const result = await uploadTab(resolve('/api/tabs'), file, data.maxFileBytes);
 				entry.state = result.status;
 				if (result.status !== 'rejected') entry.id = result.id;
 				if (result.status !== 'imported') entry.reason = result.reason;

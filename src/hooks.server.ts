@@ -1,12 +1,16 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
-import { ORIGIN, TABSTER_DATA_DIR, TABSTER_IMPORT_DIR } from '$app/env/private';
+import { BODY_SIZE_LIMIT, ORIGIN, TABSTER_DATA_DIR, TABSTER_IMPORT_DIR } from '$app/env/private';
+import { parseSize } from '#lib/limits.js';
 import { isAllowedHost, isCrossSiteRequest } from '#lib/server/csrf.js';
 import { getLibrary, initLibrary } from '#lib/server/library.js';
 import { getAppearance } from '#lib/server/player-state.js';
 
 // Opens the database (migrating it) and the blob directory before the first request.
 export const init: ServerInit = () => {
-	initLibrary(TABSTER_DATA_DIR, { importDir: TABSTER_IMPORT_DIR ?? null });
+	initLibrary(TABSTER_DATA_DIR, {
+		importDir: TABSTER_IMPORT_DIR ?? null,
+		maxFileBytes: BODY_SIZE_LIMIT ? parseSize(BODY_SIZE_LIMIT) : undefined
+	});
 };
 
 // Refuses host names a DNS-rebinding page could use (see csrf.ts), then

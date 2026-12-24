@@ -1,7 +1,7 @@
 // Browser side of uploading: one POST /api/tabs per file.
 
 import { isTabFileName, TAB_EXTENSIONS } from '#lib/extensions.js';
-import { MAX_FILE_BYTES, tooLargeReason } from '#lib/limits.js';
+import { tooLargeReason } from '#lib/limits.js';
 import type { UploadResult } from '#lib/types.js';
 
 export type UploadState = 'waiting' | 'uploading' | 'imported' | 'duplicate' | 'rejected';
@@ -20,12 +20,12 @@ export interface UploadEntry {
 export const ACCEPTED_FILES = TAB_EXTENSIONS.join(',');
 
 /**
- * Uploads one file and returns what the server made of it. A file over the
- * limit is answered here without sending it; network and server failures come
+ * Uploads one file and returns what the server made of it. A file over
+ * `maxBytes`, the server's limit, is answered here without sending it; network and server failures come
  * back as rejections with the reason.
  */
-export async function uploadTab(url: string, file: File): Promise<UploadResult> {
-	if (file.size > MAX_FILE_BYTES) return { status: 'rejected', reason: tooLargeReason() };
+export async function uploadTab(url: string, file: File, maxBytes: number): Promise<UploadResult> {
+	if (file.size > maxBytes) return { status: 'rejected', reason: tooLargeReason(maxBytes) };
 	const body = new FormData();
 	body.append('file', file);
 	let response: Response;
