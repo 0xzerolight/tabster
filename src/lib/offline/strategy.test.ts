@@ -4,12 +4,15 @@ import {
 	cacheKey,
 	networkFirst,
 	offlinePage,
+	olderCaches,
 	pageDataUrl,
 	parseRange,
 	precacheList,
 	rangeResponse,
 	removalFor,
+	renew,
 	replaced,
+	sentAfter,
 	staleAfter,
 	strategyFor,
 	type Removal
@@ -28,7 +31,7 @@ describe('strategyFor', () => {
 		expect(strategy('/manifest.webmanifest')).toBe('static');
 	});
 
-	it('keeps the SoundFont and its packs in a store of their own, and no other file beside them', () => {
+	it('keeps the SoundFont and its packs in a store of their own, an older version’s too', () => {
 		expect(SOUNDFONT).toMatch(/^\/sounds\/tabster-[0-9a-f]{8}\.sf3$/);
 		expect(strategy(SOUNDFONT)).toBe('sounds');
 		expect(PACKS.length).toBeGreaterThan(0);
@@ -36,7 +39,7 @@ describe('strategyFor', () => {
 			expect(pack.file).toMatch(/^\/sounds\/[a-z]+-[0-9a-f]{8}\.sf3$/);
 			expect(strategy(pack.file)).toBe('sounds');
 		}
-		expect(strategy(SOUNDFONT.replace(/[0-9a-f]{8}/, 'another0'))).toBe('pass');
+		expect(strategy(SOUNDFONT.replace(/[0-9a-f]{8}/, '00000000'))).toBe('sounds');
 		expect(strategy('/sounds/CREDITS.txt')).toBe('pass');
 	});
 
@@ -212,6 +215,84 @@ describe('networkFirst', () => {
 		await expect(
 			networkFirst({ ...store(), fetch: () => Promise.reject(new TypeError('Failed to fetch')) })
 		).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('olderCaches', () => {
+	const names = [
+		'build-1',
+		'pages-1',
+		'sounds',
+		'build-2',
+		'pages-2',
+		'data',
+		'build-3',
+		'pages-3'
+	];
+
+	it('lists those of the same kind made before, the newest first', () => {
+		expect(olderCaches(names, 'pages-3')).toEqual(['pages-2', 'pages-1']);
+		expect(olderCaches(names, 'build-3')).toEqual(['build-2', 'build-1']);
+		expect(olderCaches(names, 'pages-1')).toEqual([]);
+	});
+
+	it('leaves out a version that waits to take over', () => {
+		expect(olderCaches(names, 'pages-2')).toEqual(['pages-1']);
+	});
+});
+
+describe('renew', () => {
+	async function renewed(answers: Record<string, Response | null>) {
+		const done = { asked: [] as string[], written: [] as string[], dropped: [] as string[] };
+		await renew(Object.keys(answers), {
+			fetch: (url) => {
+				done.asked.push(url);
+				const answer = answers[url];
+				return answer ? Promise.resolve(answer) : Promise.reject(new TypeError('Failed to fetch'));
+			},
+			write: async (url) => {
+				if (url === '/full') throw new DOMException('full', 'QuotaExceededError');
+				done.written.push(url);
+				await Promise.resolve();
+			},
+			drop: (url) => Promise.resolve(done.dropped.push(url))
+		});
+		return done;
+	}
+	const page = (status = 200) => new Response('', { status, headers: { 'x-sveltekit-page': '1' } });
+
+	it('stores good answers, drops what Tabster no longer has and leaves the rest', async () => {
+		const done = await renewed({
+			'/full': page(),
+			'/': page(),
+			'/tab/1': page(404),
+			'/tab/2': new Response('no route', { status: 404 }),
+			'/tab/3': page(500),
+			'/tab/4': page()
+		});
+		expect(done.written).toEqual(['/', '/tab/4']);
+		expect(done.dropped).toEqual(['/tab/1']);
+	});
+
+	it.each([null, new Response('', { status: 502 })])(
+		'asks for no more once the server cannot be reached',
+		async (answer) => {
+			const urls = Array.from({ length: 100 }, (_, index) => [`/tab/${index}`, answer]);
+			const done = await renewed(Object.fromEntries(urls) as Record<string, Response | null>);
+			expect(done.asked.length).toBeLessThan(10);
+			expect(done.written).toEqual([]);
+		}
+	);
+});
+
+describe('sentAfter', () => {
+	it('compares when the server sent two copies; unknown is no', () => {
+		const at = (date?: string) => new Response('', { headers: date ? { date } : {} });
+		const [older, newer] = ['Thu, 01 Jan 2026 00:00:00 GMT', 'Thu, 01 Jan 2026 00:00:01 GMT'];
+		expect(sentAfter(at(newer), at(older))).toBe(true);
+		expect(sentAfter(at(older), at(newer))).toBe(false);
+		expect(sentAfter(at(older), at(older))).toBe(false);
+		expect(sentAfter(at(), at(older))).toBe(false);
 	});
 });
 

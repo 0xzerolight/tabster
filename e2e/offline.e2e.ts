@@ -91,16 +91,31 @@ async function storedLike(page: Page, prefix: string): Promise<boolean> {
 	}, prefix);
 }
 
-/** A reverse proxy before the server: it answers 502 itself while `down`. */
+/**
+ * A reverse proxy before the server: it answers 502 itself while `down`, and
+ * passes the service worker off as the one of the app's version `release`.
+ */
 async function startProxy(target: string) {
 	const { hostname, port } = new URL(target);
-	const proxy = { origin: '', down: false };
+	const proxy = { origin: '', down: false, release: '' };
 	const server = createServer((incoming, outgoing) => {
 		if (proxy.down) {
 			outgoing.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad Gateway</h1>');
 			return;
 		}
 		const { method, url: path, headers } = incoming;
+		if (proxy.release && path === '/service-worker.js') {
+			void (async () => {
+				const { version } = (await (await fetch(`${target}/_app/version.json`)).json()) as {
+					version: string;
+				};
+				const script = await (await fetch(`${target}${path}`)).text();
+				outgoing
+					.writeHead(200, { 'content-type': 'text/javascript' })
+					.end(script.replaceAll(version, proxy.release));
+			})();
+			return;
+		}
 		const onward = httpRequest({ hostname, port, method, path, headers }, (answer) => {
 			outgoing.writeHead(answer.statusCode!, answer.headers);
 			answer.pipe(outgoing);
@@ -260,6 +275,48 @@ test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s
 	await page.goto(address);
 	await ready(page);
 	await expect(offlineNotice(page)).toHaveCount(0);
+});
+
+test('an update of the app keeps the tabs opened before it for offline use', async ({
+	page,
+	context,
+	request,
+	baseURL
+}) => {
+	const [first, second] = [await upload(request), await upload(request)];
+	await using proxy = await startProxy(baseURL!);
+	const at = (tab: { id: number }) => `${proxy.origin}/tab/${tab.id}`;
+	for (const tab of [first, second]) {
+		await page.goto(at(tab));
+		await ready(page);
+		await expect.poll(() => stored(page, [`/tab/${tab.id}`]), { timeout: 20_000 }).toBe(true);
+	}
+	const cacheNames = () => page.evaluate(() => caches.keys());
+	const before = (await cacheNames()).filter((name) => /^(build|pages)-/.test(name));
+	expect(before).toHaveLength(2);
+
+	// The server is updated; the library is the one page opened before leaving home.
+	proxy.release = 'the-next-one';
+	await page.goto(proxy.origin);
+	const waiting = () =>
+		page.evaluate(
+			async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state ?? null
+		);
+	await expect.poll(waiting, { timeout: 20_000 }).toBe('installed');
+	// The new version takes over once the app is closed.
+	await page.goto('about:blank');
+	await context.setOffline(true);
+
+	for (const tab of [first, second]) {
+		await page.goto(at(tab));
+		await ready(page);
+		await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
+	}
+	const after = await cacheNames();
+	expect(after).toEqual(expect.arrayContaining(['build-the-next-one', 'pages-the-next-one']));
+	expect(after.filter((name) => before.includes(name))).toEqual([]);
+	await page.goto(proxy.origin);
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
 });
 
 test('offline, moving within the app opens what was opened before', async ({

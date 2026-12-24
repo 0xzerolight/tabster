@@ -249,3 +249,125 @@ describe('attached audio', () => {
 		expect(await worker.text(audio)).toBe('right song');
 	});
 });
+
+describe('a new version of the app', () => {
+	/** A server of one version of the app, whose clock moves on with every answer. */
+	let clock = Date.UTC(2026, 0, 1);
+	const server =
+		(version: string, answer?: (url: URL) => Response | undefined) =>
+		(url: URL): Response => {
+			const response = answer?.(url) ?? new Response(`${url.pathname} of ${version}`);
+			response.headers.set('date', new Date((clock += 1000)).toUTCString());
+			return response;
+		};
+	const kept = (pattern: RegExp) => [...stores.keys()].filter((name) => pattern.test(name));
+
+	/** Version 1 with a tab and the library opened. */
+	async function first() {
+		network = server('1');
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		await worker.text('/');
+		return worker;
+	}
+
+	it('keeps every page opened before it for offline use, as its own', async () => {
+		await first();
+		network = server('2');
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 of 2');
+		expect(await worker.text('/')).toBe('/ of 2');
+		expect(kept(/-1$/)).toEqual([]);
+	});
+
+	it('keeps an old page with its build and sounds while it has no copy of its own', async () => {
+		const sounds = '/sounds/tabster-00000000.sf3';
+		await (await first()).text(sounds);
+		network = server('2', (url) =>
+			url.pathname === '/tab/1' ? new Response('', { status: 500 }) : undefined
+		);
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 of 1');
+		expect(await worker.text('/_app/immutable/app-1.js')).toBe('/_app/immutable/app-1.js of 1');
+		expect(await worker.text(sounds)).toBe(`${sounds} of 1`);
+		expect(await worker.text('/')).toBe('/ of 2');
+
+		// Once the server answers, any request brings the rest up to date.
+		network = server('2');
+		await worker.text('/');
+		expect(kept(/-1$/)).toEqual([]);
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 of 2');
+	});
+
+	it('does not give an old page’s data to its own pages', async () => {
+		await (await first()).text('/tab/1/__data.json');
+		network = server('2', (url) =>
+			url.pathname.startsWith('/tab/1') ? new Response('', { status: 500 }) : undefined
+		);
+		const worker = await running('2');
+		network = offline;
+		expect((await worker.request('/tab/1/__data.json').answer).type).toBe('error');
+	});
+
+	it('has what was opened while it waited to take over, as it was last', async () => {
+		const old = await first();
+		network = server('2');
+		const worker = await start('2');
+		await worker.install();
+		network = server('2', (url) => new Response(`${url.pathname} opened later`));
+		await old.text('/');
+		await old.text('/tab/2');
+		network = offline;
+		await worker.activate();
+		expect(await worker.text('/')).toBe('/ opened later');
+		expect(await worker.text('/tab/2')).toBe('/tab/2 opened later');
+		expect(await worker.text('/tab/1')).toBe('/tab/1 of 2');
+	});
+
+	it('is left alone by the version it waits to replace', async () => {
+		await first();
+		network = server('2');
+		const worker = await start('2');
+		await worker.install();
+		// The browser stops and starts the running worker as it likes.
+		const old = await start('1');
+		await old.text('/');
+		expect(kept(/-2$/)).toEqual(['build-2', 'pages-2']);
+		await worker.activate();
+		expect(kept(/-\d$/)).toEqual(['build-2', 'pages-2']);
+	});
+
+	it('drops a page the server says is gone, but not on a proxy’s word', async () => {
+		await first();
+		network = server('2', (url) =>
+			url.pathname === '/tab/1' ? new Response('no route', { status: 404 }) : undefined
+		);
+		let worker = await running('2');
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 of 1');
+
+		network = server('3', (url) =>
+			url.pathname === '/tab/1'
+				? new Response('', { status: 404, headers: { 'x-sveltekit-page': 'true' } })
+				: undefined
+		);
+		worker = await running('3');
+		network = offline;
+		expect((await worker.request('/tab/1').answer).type).toBe('error');
+		expect(kept(/-\d$/)).toEqual(['build-3', 'pages-3']);
+	});
+
+	it('forgets a deleted tab in the older copies too', async () => {
+		await first();
+		network = server('2', (url) =>
+			url.pathname === '/tab/1' ? new Response('', { status: 500 }) : undefined
+		);
+		const worker = await running('2');
+		await worker.text('/api/tabs/1', { method: 'DELETE' });
+		network = offline;
+		expect((await worker.request('/tab/1').answer).type).toBe('error');
+	});
+});

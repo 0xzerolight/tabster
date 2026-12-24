@@ -4,7 +4,8 @@
 //
 // Caches: `build-<version>` holds this version's build files, font and icons
 // (stored at install); `pages-<version>` the HTML and page data, which belong
-// to the build that rendered them; `sounds` the files of Tabster's sounds
+// to the build that rendered them (a new version asks for the stored pages
+// again, and older caches go once it has them all); `sounds` the files of Tabster's sounds
 // (the SoundFont every song loads stored at install, a pack when a song first
 // needs it), each kept while its name stays; `data` the API's answers and tab files, and
 // `media` full copies of attached audio files that played, both kept across
@@ -18,11 +19,14 @@ import {
 	cacheKey,
 	networkFirst,
 	offlinePage,
+	olderCaches,
 	pageDataUrl,
 	precacheList,
 	rangeResponse,
 	removalFor,
+	renew,
 	replaced,
+	sentAfter,
 	sharePath,
 	staleAfter,
 	strategyFor,
@@ -42,7 +46,11 @@ const MEDIA = 'media';
 self.addEventListener('install', (event) => {
 	event.waitUntil(
 		Promise.all([
-			caches.open(BUILD).then((cache) => cache.addAll(precacheList(immutable, assets))),
+			(async () => {
+				await (await caches.open(BUILD)).addAll(precacheList(immutable, assets));
+				// While the server answers: the app may next be opened away from it.
+				await renewPages();
+			})(),
 			// Tens of megabytes: fetched again only when a new version changed it.
 			caches
 				.open(SOUNDS)
@@ -54,14 +62,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
 	event.waitUntil(
 		(async () => {
-			for (const name of await caches.keys()) {
-				if (/^(build|pages)-/.test(name) && name !== BUILD && name !== PAGES) {
-					await caches.delete(name);
+			if (await dropOlder()) {
+				const sounds = await caches.open(SOUNDS);
+				for (const request of await sounds.keys()) {
+					if (!SOUND_FILES.includes(new URL(request.url).pathname)) await sounds.delete(request);
 				}
-			}
-			const sounds = await caches.open(SOUNDS);
-			for (const request of await sounds.keys()) {
-				if (!SOUND_FILES.includes(new URL(request.url).pathname)) await sounds.delete(request);
 			}
 			// The page that installed the worker is served by it from now on.
 			await self.clients.claim();
@@ -86,7 +91,7 @@ self.addEventListener('fetch', (event) => {
 			event.respondWith(cacheFirst(SOUNDS, request, (stored) => event.waitUntil(stored)));
 			break;
 		case 'network':
-			event.respondWith(fromNetwork(request, url));
+			event.respondWith(fromNetwork(event, url));
 			break;
 		case 'media':
 			event.respondWith(media(event, url));
@@ -101,10 +106,60 @@ self.addEventListener('message', (event) => {
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
 });
 
+/** Stores this version's copies of the pages older versions stored and it has none of. */
+async function renewPages(): Promise<void> {
+	const pages = await caches.open(PAGES);
+	for (const name of olderCaches(await caches.keys(), PAGES)) {
+		const older = await caches.open(name);
+		const missing: string[] = [];
+		for (const { url } of await older.keys()) {
+			if (!(await pages.match(url))) missing.push(url);
+		}
+		await renew(missing, {
+			fetch: (url) => fetch(url),
+			write: (url, response) => pages.put(url, response),
+			drop: (url) => older.delete(url)
+		});
+	}
+}
+
 /**
- * The stored copy, else the network's answer. That one goes to the page at
- * once: `background` gets the write of its copy, which ends with the download and
- * may fail (the browser's storage is full) without harm to the answer.
+ * Drops the pages of older versions this one has a copy of, and the older
+ * builds once no page needs them: true when nothing older is left.
+ */
+async function dropOlder(): Promise<boolean> {
+	const pages = await caches.open(PAGES);
+	for (const name of olderCaches(await caches.keys(), PAGES)) {
+		const older = await caches.open(name);
+		let left = 0;
+		for (const { url } of await older.keys()) {
+			const [old, copy] = [await older.match(url), await pages.match(url)];
+			if (!old) continue;
+			if (!copy) {
+				left++;
+				continue;
+			}
+			// Opened again while this version waited to take over: the server was of
+			// this version by then, and so is the page.
+			if (sentAfter(old, copy)) await pages.put(url, old).catch(() => {});
+			await older.delete(url);
+		}
+		if (left === 0) await caches.delete(name);
+	}
+	const names = await caches.keys();
+	if (olderCaches(names, PAGES).length > 0) return false;
+	for (const name of olderCaches(names, BUILD)) await caches.delete(name);
+	return true;
+}
+
+/** Renews what older versions left, once per start, when a request shows the server is there. */
+let renewing: Promise<unknown> | undefined;
+
+/**
+ * The stored copy (a build file may be an older version's, for a page kept
+ * from it), else the network's answer. That one goes to the page at once:
+ * `background` gets the write of its copy, which ends with the download and may
+ * fail (the browser's storage is full) without harm to the answer.
  */
 async function cacheFirst(
 	name: string,
@@ -112,7 +167,7 @@ async function cacheFirst(
 	background: (write: Promise<void>) => void
 ): Promise<Response> {
 	const cache = await caches.open(name);
-	const stored = await cache.match(request);
+	const stored = (await cache.match(request)) ?? (await caches.match(request));
 	if (stored) return stored;
 	const response = await fetch(request);
 	if (response.status === 200) background(cache.put(request, response.clone()).catch(() => {}));
@@ -123,16 +178,31 @@ async function cacheFirst(
 const storeFor = (url: URL) =>
 	url.pathname.startsWith('/api/') || /^\/s\/[^/]+\/file$/.test(url.pathname) ? DATA : PAGES;
 
-async function fromNetwork(request: Request, url: URL): Promise<Response> {
+/**
+ * The copy of a page an older version stored. Its data is not used: this
+ * version's code may not read it, and moving within the app then loads the page.
+ */
+async function olderCopy(url: URL): Promise<Response | undefined> {
+	if (!pageDataUrl(url)) return undefined;
+	for (const name of olderCaches(await caches.keys(), PAGES)) {
+		const stored = await (await caches.open(name)).match(cacheKey(url));
+		if (stored) return stored;
+	}
+	return undefined;
+}
+
+async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
+	const request = event.request;
 	const key = cacheKey(url);
 	const cache = await caches.open(storeFor(url));
 	try {
 		const { response, reachable } = await networkFirst({
 			fetch: () => fetch(request),
-			read: () => cache.match(key),
+			read: async () => (await cache.match(key)) ?? (await olderCopy(url)),
 			write: (response) => cache.put(key, response)
 		});
 		notify(reachable);
+		if (reachable && response.ok) event.waitUntil((renewing ??= renewPages().then(dropOlder)));
 		return response;
 	} catch {
 		notify(false);
@@ -198,7 +268,8 @@ async function remove(request: Request, removal: Removal): Promise<Response> {
 
 async function forget(removal: Removal): Promise<void> {
 	const token = await storedShareToken(removal.tab);
-	for (const name of [DATA, MEDIA, PAGES]) {
+	const pages = (await caches.keys()).filter((name) => name.startsWith('pages-'));
+	for (const name of [DATA, MEDIA, ...pages]) {
 		const cache = await caches.open(name);
 		for (const key of await cache.keys()) {
 			if (staleAfter(removal, new URL(key.url).pathname, token)) await cache.delete(key);
