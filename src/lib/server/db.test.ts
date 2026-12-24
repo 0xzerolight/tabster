@@ -9,6 +9,32 @@ import { closeLibrary, openLibrary, type Library } from './library';
 import { deleteTab, importFile, listTabs } from './tabs';
 import { variant } from './testing';
 
+/**
+ * What a library holds by each schema version: the rows its new tables and
+ * columns get as soon as they exist, so that every later migration meets them.
+ */
+const ROWS: Record<number, string> = {
+	1: `INSERT INTO tabs (id, title, artist, album, created_at, updated_at) VALUES
+			(3, 'Café Song', 'Somebody', 'Debut', 'x', 'x'), (7, 'Other', '', '', 'x', 'x');
+		INSERT INTO revisions (id, tab_id, number, hash, size, format, source, tempo, bar_count, created_at) VALUES
+			(1, 3, 1, 'aa', 1, 'gp', 'upload', 120, 4, 'x'), (2, 7, 1, 'bb', 1, 'gp', 'upload', 120, 4, 'x'),
+			(5, 3, 4, 'cc', 1, 'gp', 'edit', 120, 4, 'x');
+		UPDATE tabs SET current_revision_id = CASE id WHEN 3 THEN 5 ELSE 2 END;
+		INSERT INTO tracks VALUES (3, 0, 'Guitar', 25, 0, 6, 'E2 A2 D3 G3 B3 E4', 'E Standard', 0),
+			(7, 0, 'Drums', 0, 1, 0, '', NULL, 0);`,
+	2: `INSERT INTO tab_states VALUES (3, '{"speed":0.5,"source":"synth"}', 'x'),
+			(7, '{"speed":1,"source":"audio:12"}', 'x');
+		INSERT INTO preferences VALUES ('player', '{"volume":0.5}', 'x');`,
+	3: `INSERT INTO drafts VALUES (3, x'00', 1, 'x');`,
+	5: `UPDATE tabs SET difficulty = 'beginner', favourited_at = 'y', learned_at = 'z' WHERE id = 3;`,
+	6: `INSERT INTO history VALUES (3, 1, 'x'), (7, 2, 'x');`,
+	7: `INSERT INTO playlists VALUES (1, 'Mine', 'x', 'x'), (4, 'Yours', 'x', 'x');
+		INSERT INTO playlist_tabs VALUES (1, 3, 0, 'x'), (1, 7, 1, 'x');`,
+	8: `INSERT INTO shares VALUES ('token', 3, 'x');`,
+	9: `INSERT INTO audio_sources (id, tab_id, kind, label, video_id, sync, created_at)
+		VALUES (12, 3, 'youtube', 'Video', 'dQw4w9WgXcQ', '[{"bar":0,"occurrence":0,"time":5}]', 'x');`
+};
+
 describe('migrations', () => {
 	let dir: string;
 	let db: Db | undefined;
@@ -75,6 +101,56 @@ describe('migrations', () => {
 		expect(tables(db)).toEqual(['a']);
 		expect(migrate(db, steps)).toBe(2);
 		expect(tables(db)).toEqual(['a', 'b']);
+	});
+
+	it('each run on a library that already holds rows, keeping them', () => {
+		db = new Database(path.join(dir, 'tabster.db'));
+		db.pragma('foreign_keys = ON');
+		/** Every ordinary table with its rows. */
+		const contents = (database: Db) =>
+			Object.fromEntries(
+				(
+					database
+						.prepare(
+							"SELECT name FROM pragma_table_list WHERE type = 'table' AND name NOT LIKE 'sqlite%'"
+						)
+						.pluck()
+						.all() as string[]
+				).map((table) => [table, database.prepare(`SELECT * FROM ${table}`).all() as object[]])
+			);
+		/** The rows a migration rewrites on purpose. */
+		const rewritten: Record<number, string[]> = { 4: ['tabs'], 10: ['tab_states'] };
+		for (const { version, name } of MIGRATIONS) {
+			const before = contents(db);
+			migrate(db, MIGRATIONS.slice(0, version));
+			expect(db.pragma('foreign_key_check'), name).toEqual([]);
+			expect(db.pragma('integrity_check', { simple: true }), name).toBe('ok');
+			const after = contents(db);
+			for (const [table, rows] of Object.entries(before)) {
+				expect(after[table], `${table} after ${name}`).toHaveLength(rows.length);
+				if (!rewritten[version]?.includes(table)) {
+					expect(after[table], `${table} after ${name}`).toMatchObject(rows);
+				}
+			}
+			if (ROWS[version]) db.exec(ROWS[version]);
+		}
+
+		const all = (sql: string) => db!.prepare(sql).raw().all();
+		// 4: the numbers handed out so far.
+		expect(all('SELECT id, last_revision_number FROM tabs')).toEqual([
+			[3, 4],
+			[7, 1]
+		]);
+		// 10: a source nobody chose is no longer in the state, a chosen one is.
+		expect(all('SELECT tab_id, state FROM tab_states')).toEqual([
+			[3, '{"speed":0.5}'],
+			[7, '{"speed":1,"source":"audio:12"}']
+		]);
+		// 11: the last ids given.
+		expect(all("SELECT id FROM last_ids WHERE table_name = 'tabs'")).toEqual([[7]]);
+		expect(all("SELECT id FROM last_ids WHERE table_name = 'audio_sources'")).toEqual([[12]]);
+		// 12: nobody is known to have written an older draft.
+		expect(all('SELECT tab_id, writer FROM drafts')).toEqual([[3, null]]);
 	});
 
 	it('rolls back a failing migration together with its version bump', () => {
