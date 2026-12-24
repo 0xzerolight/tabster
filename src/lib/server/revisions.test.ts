@@ -220,8 +220,13 @@ describe('deleteRevision', () => {
 		expect(archived()).toEqual([]);
 		deleteRevision(library, tab.id, 3);
 		expect(archived()).toEqual(['revision 3.alphatex']);
+		expect(getTab(library, tab.id)).toMatchObject({
+			lastRevisionNumber: 3,
+			revision: { number: 2 }
+		});
 		const next = addRevision(library, tab.id, fixtureBytes('greensleeves'), { source: 'edit' })!;
 		expect(next.number).toBe(4);
+		expect(getTab(library, tab.id)).toMatchObject({ lastRevisionNumber: 4 });
 		expect(getRevisionByNumber(library, tab.id, 3)).toBeNull();
 		expect(getRevisionByNumber(library, tab.id, 4)).toEqual(next);
 	});

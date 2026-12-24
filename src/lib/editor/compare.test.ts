@@ -91,4 +91,58 @@ describe('compareScores', () => {
 		expect(changes.map((track) => track.newer)).toEqual([[4], [4], [4]]);
 		expect(changes.map((track) => track.settings)).toEqual([false, true, false]);
 	});
+
+	describe('after tracks came or went', () => {
+		const track = (name: string, bars: string[], settings = name) => ({ name, settings, bars });
+		const score = (...tracks: ReturnType<typeof track>[]) => ({ masterBars: ['', ''], tracks });
+		const a = track('A', ['1', '2']);
+		const b = track('B', ['3', '4']);
+		const c = track('C', ['5', '6']);
+		const pairs = (changes: ReturnType<typeof compareScores>) =>
+			changes.map((each) => [each.name, each.olderTrack, each.newerTrack]);
+
+		it('compares the tracks after a deleted one with themselves', () => {
+			const base = saved(ode());
+			const editor = ode();
+			editor.deleteTrack();
+			const changes = compareScores(base, saved(editor));
+			expect(changes).toMatchObject([
+				{ olderTrack: 1, newerTrack: 0, older: [], newer: [], settings: false },
+				{ olderTrack: 2, newerTrack: 1, older: [], newer: [], settings: false },
+				{ name: 'Lead Guitar', olderTrack: 0, newerTrack: null, newer: [], settings: true }
+			]);
+			expect(changes[2].older).toHaveLength(base.masterBars.length);
+		});
+
+		it('shows an added track as only in the newer revision', () => {
+			expect(compareScores(score(a, c), score(a, b, c))).toMatchObject([
+				{ name: 'A', older: [], newer: [], settings: false },
+				{ name: 'B', olderTrack: null, newerTrack: 1, older: [], newer: [0, 1], settings: true },
+				{ name: 'C', olderTrack: 1, newerTrack: 2, older: [], newer: [], settings: false }
+			]);
+		});
+
+		it('tells tracks of the same name and settings apart by their bars', () => {
+			const first = track('Guitar', ['1', '2']);
+			const second = track('Guitar', ['3', '4']);
+			expect(pairs(compareScores(score(first, second), score(second)))).toEqual([
+				['Guitar', 1, 0],
+				['Guitar', 0, null]
+			]);
+		});
+
+		it('pairs a changed track by its name, a renamed one by its place', () => {
+			const retuned = track('B', ['3', '4'], 'B, drop D');
+			expect(pairs(compareScores(score(a, b, c), score(retuned, c)))).toEqual([
+				['B', 1, 0],
+				['C', 2, 1],
+				['A', 0, null]
+			]);
+			const renamed = track('Lead', ['1', '2']);
+			expect(compareScores(score(a, b), score(renamed, b))).toMatchObject([
+				{ name: 'Lead', olderTrack: 0, newerTrack: 0, older: [], newer: [], settings: true },
+				{ name: 'B', olderTrack: 1, newerTrack: 1, settings: false }
+			]);
+		});
+	});
 });

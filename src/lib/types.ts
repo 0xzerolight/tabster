@@ -65,6 +65,8 @@ export interface Tab extends TabMarks {
 	updatedAt: string;
 	revision: Revision;
 	revisionCount: number;
+	/** The highest revision number given so far, even if deleted: the next one gets the one after it. */
+	lastRevisionNumber: number;
 	tracks: Track[];
 }
 

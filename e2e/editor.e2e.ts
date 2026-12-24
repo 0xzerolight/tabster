@@ -218,6 +218,29 @@ test('saves the draft as the next revision', async ({ page, request }) => {
 	await expect(fret(page, 5)).toHaveCount(1);
 });
 
+test('names the number the next revision gets after the newest was deleted', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	const restored = await request.post(`/api/tabs/${id}/revisions`, {
+		data: { from: 'revision', revision: 1 }
+	});
+	expect(restored.status()).toBe(201);
+	expect((await request.delete(`/api/tabs/${id}/revisions/2`)).ok()).toBe(true);
+
+	// Revision 1 is current again, but the number 2 is used up.
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-revision', '1');
+	await editFirstBar(page);
+	await editorBar(page).getByRole('button', { name: 'Save revision' }).click();
+	const form = page.getByRole('dialog', { name: 'Save revision' });
+	await form.getByRole('button', { name: 'Save as revision 3' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '3');
+	expect((await revisionOf(request, id)).number).toBe(3);
+});
+
 test('discards a draft', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

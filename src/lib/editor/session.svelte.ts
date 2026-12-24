@@ -17,7 +17,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
-import type { Draft, Revision } from '#lib/types.js';
+import type { Draft, Revision, Tab } from '#lib/types.js';
 import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
@@ -102,6 +102,8 @@ export interface EditorSessionOptions {
 	tabId: number;
 	/** The tab's current revision. */
 	revision: Revision;
+	/** The highest revision number the tab has given, even if that revision is deleted. */
+	lastRevisionNumber: number;
 	/** The tab's draft, if it has one. */
 	draft: Draft | null;
 }
@@ -158,6 +160,8 @@ export class EditorSession {
 	source = $state<'revision' | 'draft'>('revision');
 	/** The tab's current revision. */
 	revision = $state.raw<Revision>(null as unknown as Revision);
+	/** The highest revision number given so far: the next revision gets the one after it. */
+	lastRevisionNumber = $state(0);
 	/** The last thing that went wrong, for the page to show. */
 	error = $state<string | null>(null);
 	/**
@@ -177,11 +181,14 @@ export class EditorSession {
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
 	/** Whether the owner chose to open a draft made from another revision. */
 	#keepOlder = false;
+	/** Whether the last save of a revision got no answer: the server may have made it. */
+	#unanswered = false;
 
 	constructor(options: EditorSessionOptions) {
 		this.#player = options.player;
 		this.#tabId = String(options.tabId);
 		this.revision = options.revision;
+		this.lastRevisionNumber = options.lastRevisionNumber;
 		this.hasDraft = options.draft !== null;
 		this.draftState = options.draft ? 'saved' : 'none';
 		if (options.draft) {
@@ -294,6 +301,7 @@ export class EditorSession {
 	 */
 	async close(): Promise<void> {
 		if (!this.open || this.busy) return;
+		this.error = null;
 		if (this.#saver.unsaved) {
 			this.busy = true;
 			const saved = await this.#saver.flush();
@@ -337,6 +345,7 @@ export class EditorSession {
 			this.error = `That change could not be made, so the tab is as it was: ${(error as Error).message}.`;
 			return;
 		}
+		if (change && change.firstBar !== null) this.error = null;
 		this.#apply(change);
 	}
 
@@ -350,16 +359,25 @@ export class EditorSession {
 				this.error = 'The draft could not be saved, so no revision was made. Try again.';
 				return false;
 			}
+			const again = this.#unanswered;
+			this.#unanswered = true;
 			const response = await fetch(resolve('/api/tabs/[id]/revisions', { id: this.#tabId }), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ from: 'draft', note })
 			});
-			if (!response.ok) {
+			let saved: Revision | null = null;
+			if (response.ok) saved = (await response.json()) as Revision;
+			// No draft is left to save: the try before this one may have saved it.
+			else if (response.status === 409 && again) saved = await this.#savedBefore();
+			// A proxy's 502 or 504 says nothing about what the server did.
+			this.#unanswered = response.status >= 500;
+			if (!saved) {
 				this.error = `The revision could not be saved: ${await failure(response)}`;
 				return false;
 			}
-			this.revision = (await response.json()) as Revision;
+			this.revision = saved;
+			this.lastRevisionNumber = this.revision.number;
 			await this.#saver.settle('none');
 			this.hasDraft = false;
 			// The score in the player is what the new revision holds.
@@ -390,6 +408,8 @@ export class EditorSession {
 		if (!this.hasDraft || this.busy) return false;
 		this.busy = true;
 		this.error = null;
+		const waiting = this.#saver.unsaved;
+		let discarded = false;
 		try {
 			// Waiting edits are dropped; until the server confirms, the draft it has is still there.
 			await this.#saver.settle('saved');
@@ -400,6 +420,7 @@ export class EditorSession {
 				this.error = `The draft could not be discarded: ${await failure(response)}`;
 				return false;
 			}
+			discarded = true;
 			await this.#saver.settle('none');
 			this.hasDraft = false;
 			await this.#loadRevision();
@@ -410,6 +431,8 @@ export class EditorSession {
 			this.error = `The draft could not be discarded: ${(error as Error).message}.`;
 			return false;
 		} finally {
+			// The dropped edits are still in the player: they wait to be saved again.
+			if (waiting && !discarded) this.#saver.changed();
 			this.busy = false;
 		}
 	}
@@ -423,6 +446,16 @@ export class EditorSession {
 			? new Editor(score, this.#player.api.settings, this.#player.state.track)
 			: null;
 		if (this.#editor) this.#editor.clipboard = this.#clipboard;
+	}
+
+	/** The tab's current revision if the editor saved it after the last one known here, else null. */
+	async #savedBefore(): Promise<Revision | null> {
+		const response = await fetch(resolve('/api/tabs/[id]', { id: this.#tabId }));
+		if (!response.ok) throw new Error(`the server answered ${response.status}`);
+		const { revision } = (await response.json()) as Tab;
+		return revision.source === 'edit' && revision.number > this.lastRevisionNumber
+			? revision
+			: null;
 	}
 
 	async #loadRevision(): Promise<void> {

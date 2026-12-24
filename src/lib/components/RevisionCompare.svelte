@@ -24,6 +24,7 @@
 	let status = $state<'loading' | 'ready' | 'error'>('loading');
 	let problem = $state('');
 	let changes = $state.raw<TrackChanges[]>([]);
+	/** The shown track's place in `changes`. */
 	let track = $state(0);
 	let shown = $state<'older' | 'newer'>('newer');
 	let wide = $state(true);
@@ -33,8 +34,6 @@
 	const loaded: { older?: alphaTab.model.Score; newer?: alphaTab.model.Score } = {};
 
 	let current = $derived(changes[track]);
-	/** Whether a revision has the shown track (a comparison only runs once both are loaded). */
-	const has = (which: 'older' | 'newer') => track < (loaded[which]?.tracks.length ?? 0);
 
 	async function load(revision: Revision) {
 		const url = resolve('/api/tabs/[id]/revisions/[number]/file', {
@@ -104,9 +103,9 @@
 			<label>
 				<span class="visually-hidden">Track</span>
 				<select aria-label="Track" bind:value={track}>
-					{#each changes as each (each.track)}
-						<option value={each.track}>
-							{each.track + 1}. {each.name}{changedCount(each) ? ' (changed)' : ''}
+					{#each changes as each, index (index)}
+						<option value={index}>
+							{index + 1}. {each.name}{changedCount(each) ? ' (changed)' : ''}
 						</option>
 					{/each}
 				</select>
@@ -136,24 +135,24 @@
 		<p class="line" role="status">{summary(current)}</p>
 		<div class="panes" class:wide>
 			{#if wide || shown === 'older'}
-				{#if has('older')}
+				{#if current && current.olderTrack !== null}
 					<ScorePane
 						label={`Revision ${older.number}`}
 						score={loaded.older}
-						{track}
-						changed={current?.older ?? []}
+						track={current.olderTrack}
+						changed={current.older}
 					/>
 				{:else}
 					<p class="missing muted">Revision {older.number} does not have this track.</p>
 				{/if}
 			{/if}
 			{#if wide || shown === 'newer'}
-				{#if has('newer')}
+				{#if current && current.newerTrack !== null}
 					<ScorePane
 						label={`Revision ${newer.number}`}
 						score={loaded.newer}
-						{track}
-						changed={current?.newer ?? []}
+						track={current.newerTrack}
+						changed={current.newer}
 					/>
 				{:else}
 					<p class="missing muted">Revision {newer.number} does not have this track.</p>

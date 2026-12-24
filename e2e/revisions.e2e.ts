@@ -95,6 +95,45 @@ test('lists the revisions and compares one with the one before', async ({ page, 
 	await expect(compare(page)).toHaveCount(0);
 });
 
+test('compares each track with itself after one was deleted', async ({ page, request }) => {
+	const id = await tabWithTwoRevisions(request);
+	// Revision 3 is revision 2 without its first track.
+	const file = await request.get(`/api/tabs/${id}/file`);
+	const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(await file.body()));
+	score.tracks.splice(0, 1);
+	score.tracks.forEach((track, index) => (track.index = index));
+	const draft = await request.put(`/api/tabs/${id}/draft`, {
+		headers: { 'content-type': 'application/x-guitar-pro' },
+		data: Buffer.from(new alphaTab.exporter.Gp7Exporter().export(score, null))
+	});
+	expect(draft.ok()).toBe(true);
+	const saved = await request.post(`/api/tabs/${id}/revisions`, { data: { from: 'draft' } });
+	expect(saved.status()).toBe(201);
+
+	await page.goto(`/tab/${id}/revisions`);
+	await row(page, 3).getByRole('button', { name: 'Compare' }).click();
+	await expect(compare(page)).toHaveAttribute('data-status', 'ready');
+	// It opens on the deleted track, the only change: revision 2 shows it, revision 3 has none.
+	const tracks = compare(page).getByRole('combobox', { name: 'Track' });
+	await expect(tracks.locator('option')).toHaveText([
+		/^\s*1\. Bass\s*$/,
+		/^\s*2\. Drums\s*$/,
+		/^\s*3\. Lead Guitar \(changed\)\s*$/
+	]);
+	await expect(tracks).toHaveValue('2');
+	await expect(pane(page, 2)).toBeVisible();
+	await expect(compare(page)).toContainText('Revision 3 does not have this track.');
+
+	// The bass is the second track of the one and the first of the other: both panes draw it.
+	await tracks.selectOption('0');
+	await expect(compare(page).getByRole('status')).toHaveText('No bars changed.');
+	const frets = (number: number) =>
+		pane(page, number).locator('text[style*="dominant-baseline: middle"]');
+	await expect(frets(3).first()).toBeVisible();
+	const bass = await frets(3).allTextContents();
+	await expect(frets(2)).toHaveText(bass);
+});
+
 test('restores, downloads and deletes revisions, never the last one', async ({ page, request }) => {
 	const id = await tabWithTwoRevisions(request);
 	await page.goto(`/tab/${id}/revisions`);
