@@ -1,5 +1,5 @@
 // Changes to the score's shape: bars (a master bar and one bar in every staff
-// of every track), time signatures, tempo, repeats and tracks. Unlike the
+// of every track), time signatures, tempo, repeats, endings, triplet feel and tracks. Unlike the
 // commands of commands.ts, which change the beats of one staff and are undone
 // from copies of the bars around the caret, each of these makes a `ScoreStep`
 // that can apply and revert itself: the tracks and bars it takes out of the
@@ -291,6 +291,18 @@ const sameSignature = (a: MasterBar, b: MasterBar) =>
 	a.timeSignatureDenominator === b.timeSignatureDenominator &&
 	a.timeSignatureCommon === b.timeSignatureCommon;
 
+/** Bar `at` and those after it up to the first that is not the `same`. */
+function barsLike(
+	score: Score,
+	at: number,
+	same: (a: MasterBar, b: MasterBar) => boolean
+): MasterBar[] {
+	const first = score.masterBars[at];
+	const after = score.masterBars.slice(at + 1);
+	const change = after.findIndex((bar) => !same(bar, first));
+	return [first, ...(change < 0 ? after : after.slice(0, change))];
+}
+
 /**
  * Sets the time signature from bar `at` up to the next change of time
  * signature, as Guitar Pro does. The beats stay as they are; bars that no
@@ -311,11 +323,7 @@ export function timeSignatureStep(
 	) {
 		return false;
 	}
-	const bars = [first];
-	for (let index = at + 1; index < score.masterBars.length; index++) {
-		if (!sameSignature(score.masterBars[index], first)) break;
-		bars.push(score.masterBars[index]);
-	}
+	const bars = barsLike(score, at, sameSignature);
 	const before = bars.map((bar) => ({
 		numerator: bar.timeSignatureNumerator,
 		denominator: bar.timeSignatureDenominator,
@@ -443,6 +451,76 @@ export function repeatEndStep(score: Score, at: number, count: number): ScoreSte
 	};
 }
 
+// Alternate endings
+
+/** The highest pass of a repeat an ending can be for (alphaTab's limit). */
+export const MAX_ENDING = 8;
+
+/** The passes of its repeat the ending that starts at a bar is for, from 1; none without one. */
+function endingsOf(masterBar: MasterBar): number[] {
+	const passes = Array.from({ length: MAX_ENDING }, (_, index) => index + 1);
+	return passes.filter((pass) => masterBar.alternateEndings & (1 << (pass - 1)));
+}
+
+/**
+ * Starts an ending at bar `at` that is played on the given passes of its
+ * repeat only; no passes: no ending. The bars after it belong to it as well,
+ * up to the next ending or the end of the repeat.
+ */
+export function endingsStep(
+	score: Score,
+	at: number,
+	passes: readonly number[]
+): ScoreStep | false {
+	const masterBar = score.masterBars[at];
+	if (!masterBar) return false;
+	if (!passes.every((pass) => Number.isInteger(pass) && pass >= 1 && pass <= MAX_ENDING)) {
+		return false;
+	}
+	const before = masterBar.alternateEndings;
+	const after = passes.reduce((flags, pass) => flags | (1 << (pass - 1)), 0);
+	if (before === after) return false;
+	return {
+		apply() {
+			masterBar.alternateEndings = after;
+		},
+		revert() {
+			masterBar.alternateEndings = before;
+		},
+		firstBar: Math.max(0, at - 1)
+	};
+}
+
+// Triplet feel
+
+const { TripletFeel } = alphaTab.model;
+
+/** How pairs of short notes written alike can be played, and what the dialog calls it. */
+export const TRIPLET_FEELS: readonly { feel: alphaTab.model.TripletFeel; label: string }[] = [
+	{ feel: TripletFeel.NoTripletFeel, label: 'Straight, as written' },
+	{ feel: TripletFeel.Triplet8th, label: 'Swung eighths (triplet feel)' },
+	{ feel: TripletFeel.Triplet16th, label: 'Swung 16ths (triplet feel)' },
+	{ feel: TripletFeel.Dotted8th, label: 'Dotted eighths (long, short)' },
+	{ feel: TripletFeel.Dotted16th, label: 'Dotted 16ths (long, short)' },
+	{ feel: TripletFeel.Scottish8th, label: 'Scottish eighths (short, long)' },
+	{ feel: TripletFeel.Scottish16th, label: 'Scottish 16ths (short, long)' }
+];
+
+/** Sets the triplet feel from bar `at` up to the next change of feel. */
+export function tripletFeelStep(
+	score: Score,
+	at: number,
+	feel: alphaTab.model.TripletFeel
+): ScoreStep | false {
+	const before = score.masterBars[at]?.tripletFeel;
+	if (before === undefined || before === feel) return false;
+	const bars = barsLike(score, at, (a, b) => a.tripletFeel === b.tripletFeel);
+	const set = (value: alphaTab.model.TripletFeel) => () => {
+		for (const bar of bars) bar.tripletFeel = value;
+	};
+	return { apply: set(feel), revert: set(before), firstBar: Math.max(0, at - 1) };
+}
+
 /** What the page shows about the caret's bar. */
 export interface BarInfo {
 	numerator: number;
@@ -454,6 +532,9 @@ export interface BarInfo {
 	repeatStart: boolean;
 	/** How often the repeat ending here plays; 0 when none ends here. */
 	repeatCount: number;
+	/** The passes of its repeat the ending that starts here is for, from 1; empty when none does. */
+	endings: number[];
+	feel: alphaTab.model.TripletFeel;
 }
 
 export function barInfo(score: Score, bar: number): BarInfo {
@@ -465,6 +546,8 @@ export function barInfo(score: Score, bar: number): BarInfo {
 		tempoChange:
 			bar === 0 || masterBar.tempoAutomations.some((automation) => automation.ratioPosition === 0),
 		repeatStart: masterBar.isRepeatStart,
-		repeatCount: masterBar.repeatCount
+		repeatCount: masterBar.repeatCount,
+		endings: endingsOf(masterBar),
+		feel: masterBar.tripletFeel
 	};
 }

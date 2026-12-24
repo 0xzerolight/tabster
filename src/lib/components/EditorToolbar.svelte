@@ -5,9 +5,10 @@
 	import { placePanels } from '#lib/components/placement.js';
 	import { EDITOR_ACTIONS, type EditorAction } from '#lib/editor/actions.js';
 	import { editorKeyLabel } from '#lib/editor/keys.js';
+	import { TUPLETS } from '#lib/editor/commands.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
 	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
-	import { MAX_REPEAT_COUNT } from '#lib/editor/structure.js';
+	import { MAX_ENDING, MAX_REPEAT_COUNT, TRIPLET_FEELS } from '#lib/editor/structure.js';
 	import { DENOMINATORS, MAX_NUMERATOR, TEMPO_LIMITS } from '#lib/music.js';
 	import {
 		BEND_AMOUNTS,
@@ -54,12 +55,25 @@
 
 	let note = $state('');
 	let discarding = $state(false);
-	/** The bar dialog that is open: time signature, tempo or repeat end. */
-	let barDialog = $state<'time' | 'tempo' | 'repeat' | null>(null);
+	/** What a dialog of the Bar menu sets, and its title. */
+	const BAR_DIALOGS = {
+		time: 'Time signature',
+		tempo: 'Tempo',
+		repeat: 'Repeat end',
+		endings: 'Alternate ending',
+		feel: 'Triplet feel'
+	} as const;
+	type BarDialog = keyof typeof BAR_DIALOGS;
+
+	/** The bar dialog that is open. */
+	let barDialog = $state<BarDialog | null>(null);
 	let numerator = $state(4);
 	let denominator = $state(4);
 	let tempo = $state(120);
 	let repeatCount = $state(2);
+	/** The passes the ending is for. */
+	let endings = $state<number[]>([]);
+	let feel = $state(0);
 	/** The track dialog that is open: add, settings, instrument change or delete. */
 	let trackDialog = $state<'add' | 'edit' | 'instrument' | 'delete' | null>(null);
 	let trackForm = $state<TrackSpec>({ name: '', instrument: 25, tuning: [], capo: 0 });
@@ -108,7 +122,7 @@
 	}
 
 	/** Opens a bar dialog from the Bar menu, filled in from the caret's bar. */
-	function openBarDialog(which: 'time' | 'tempo' | 'repeat') {
+	function openBarDialog(which: BarDialog) {
 		onclose();
 		const info = session.caret?.barInfo;
 		if (info) {
@@ -116,6 +130,8 @@
 			denominator = info.denominator;
 			tempo = Math.round(info.tempo);
 			repeatCount = info.repeatCount || 2;
+			endings = [...info.endings];
+			feel = info.feel;
 		}
 		barDialog = which;
 	}
@@ -128,6 +144,10 @@
 			session.perform('tempo', { value: tempo });
 		} else if (barDialog === 'repeat') {
 			session.perform('repeatEnd', { value: repeatCount });
+		} else if (barDialog === 'endings') {
+			session.perform('endings', { variant: $state.snapshot(endings) });
+		} else if (barDialog === 'feel') {
+			session.perform('tripletFeel', { value: feel });
 		}
 		barDialog = null;
 	}
@@ -196,6 +216,11 @@
 			]
 		}
 	];
+
+	/** Those in the Tuplet menu: the triplet has a button of its own. */
+	const MORE_TUPLETS = Object.keys(TUPLETS)
+		.map(Number)
+		.filter((notes) => notes > 3);
 
 	const REPEAT_COUNTS = Array.from({ length: MAX_REPEAT_COUNT - 1 }, (_, index) => index + 2);
 
@@ -294,7 +319,7 @@
 				{onclose}
 				label="Bar"
 				kind="ghost"
-				hint="Bars: insert, delete, time signature, tempo, repeats"
+				hint="Bars: insert, delete, time signature, tempo, repeats, endings, triplet feel"
 			>
 				{#snippet button()}
 					Bar
@@ -353,6 +378,21 @@
 						onclick={() => openBarDialog('repeat')}
 					>
 						Repeat end…
+					</button>
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.endings.length > 0}
+						onclick={() => openBarDialog('endings')}
+					>
+						Alternate ending…
+					</button>
+					<hr class="menu-rule" />
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.feel !== TRIPLET_FEELS[0].feel}
+						onclick={() => openBarDialog('feel')}
+					>
+						Triplet feel…
 					</button>
 				</div>
 			</Popover>
@@ -424,6 +464,8 @@
 					{caret.barInfo.numerator}/{caret.barInfo.denominator} · {Math.round(caret.barInfo.tempo)} BPM
 					{#if caret.barInfo.repeatStart}· Repeat start{/if}
 					{#if caret.barInfo.repeatCount}· Repeat ×{caret.barInfo.repeatCount}{/if}
+					{#if caret.barInfo.endings.length}· Ending {caret.barInfo.endings.join(', ')}{/if}
+					{#if caret.barInfo.feel}· Triplet feel{/if}
 					{#if session.track?.instrumentChange != null}
 						· {GM_PROGRAMS[session.track.instrumentChange]} from here
 					{/if}
@@ -543,12 +585,40 @@
 					<button
 						type="button"
 						class="ghost"
-						aria-pressed={caret.triplet}
+						aria-pressed={caret.tuplet === 3}
 						title={hint('triplet')}
 						onclick={() => run('triplet')}
 					>
 						Triplet
 					</button>
+					<Popover
+						title="Tuplet"
+						open={panel === 'tuplet'}
+						ontoggle={() => ontoggle('tuplet')}
+						{onclose}
+						label="Tuplet"
+						kind="ghost"
+						hint="Tuplets: 5, 6 or 7 notes in the time of 4"
+					>
+						{#snippet button()}
+							<span class:on={caret.tuplet > 3}>Tuplet</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
+						<div class="menu">
+							{#each MORE_TUPLETS as notes (notes)}
+								<button
+									type="button"
+									aria-pressed={caret.tuplet === notes}
+									onclick={() => {
+										run('tuplet', notes);
+										onclose();
+									}}
+								>
+									{notes} in the time of {TUPLETS[notes]}
+								</button>
+							{/each}
+						</div>
+					</Popover>
 					<button
 						type="button"
 						class="ghost"
@@ -800,7 +870,7 @@
 								{#each OTHERS as row (row.action)}
 									<tr>
 										<th scope="row">{row.label}</th>
-										<td>
+										<td class="choices">
 											{#each row.choices as choice (choice.name)}
 												<button
 													type="button"
@@ -880,10 +950,7 @@
 </section>
 
 {#if barDialog}
-	<Dialog
-		title={barDialog === 'time' ? 'Time signature' : barDialog === 'tempo' ? 'Tempo' : 'Repeat end'}
-		onclose={() => (barDialog = null)}
-	>
+	<Dialog title={BAR_DIALOGS[barDialog]} onclose={() => (barDialog = null)}>
 		<form class="form" onsubmit={submitBar}>
 			{#if barDialog === 'time'}
 				<p class="hint">From bar {caret?.bar} to the next change of time signature.</p>
@@ -911,6 +978,29 @@
 						required
 						bind:value={tempo}
 					/>
+				</label>
+			{:else if barDialog === 'endings'}
+				<p class="hint">
+					From bar {caret?.bar} to the next ending or the end of the repeat, the bars are played only
+					on the passes chosen here. Choose none to take the ending off.
+				</p>
+				<fieldset class="passes">
+					<legend>Played on pass</legend>
+					{#each { length: MAX_ENDING }, index (index)}
+						<label>
+							<input type="checkbox" value={index + 1} bind:group={endings} />
+							{index + 1}
+						</label>
+					{/each}
+				</fieldset>
+			{:else if barDialog === 'feel'}
+				<label class="field">
+					How short notes are played, from bar {caret?.bar} to the next change
+					<select bind:value={feel}>
+						{#each TRIPLET_FEELS as each (each.feel)}
+							<option value={each.feel}>{each.label}</option>
+						{/each}
+					</select>
 				</label>
 			{:else}
 				<label class="field">
@@ -1172,6 +1262,31 @@
 	.variants button {
 		min-width: 2.5rem;
 		padding-inline: 0.375rem;
+	}
+
+	.choices {
+		display: flex;
+		gap: 0.25rem;
+	}
+
+	.passes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1rem;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	.passes legend {
+		padding: 0;
+		margin-bottom: 0.375rem;
+	}
+
+	.passes label {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
 	}
 
 	dl {

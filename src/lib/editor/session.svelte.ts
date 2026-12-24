@@ -46,13 +46,14 @@ export interface CaretView {
 	tied: boolean;
 	duration: Duration;
 	dotted: boolean;
-	triplet: boolean;
+	/** The number of notes of the tuplet it is part of (3 for a triplet); 0 without one. */
+	tuplet: number;
 	rest: boolean;
 	/** Whether the caret's bar adds up (Guitar Pro marks the others). */
 	fill: BarFill;
 	/** The techniques on the caret's note and beat ("hammer", "slide:shift"...; see techniques.ts). */
 	techniques: string[];
-	/** The caret's bar: time signature, tempo and repeats. */
+	/** The caret's bar: time signature, tempo, repeats, endings and feel. */
 	barInfo: BarInfo;
 }
 
@@ -83,6 +84,7 @@ export interface CaretRects {
 export const EDITOR_PANELS = [
 	'save',
 	'keys',
+	'tuplet',
 	'slide',
 	'bend',
 	'vibrato',
@@ -559,7 +561,7 @@ export class EditorSession {
 				tied: note?.isTieDestination ?? false,
 				duration: rhythm.duration,
 				dotted: rhythm.dots > 0,
-				triplet: rhythm.tupletNumerator > 1,
+				tuplet: Math.max(0, rhythm.tupletNumerator),
 				rest: !beat.isEmpty && beat.notes.length === 0,
 				fill: barFill(staff.bars[caret.bar]),
 				techniques: techniquesOf(beat, note),

@@ -1,5 +1,5 @@
 import * as alphaTab from '@coderline/alphatab';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 // The tab editor against the production build. Each test uploads its own copy
@@ -504,6 +504,55 @@ test('inserts and deletes bars, and sets time signature, tempo and repeats', asy
 	await redraw(page, () => page.keyboard.press('Control+z'));
 	await expect(player(page)).toHaveAttribute('data-bar-count', '8');
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+});
+
+test('writes first and second endings, a triplet feel and a quintuplet, kept in the saved revision', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const barDialog = async (item: string, fill: (dialog: Locator) => Promise<unknown>) => {
+		await editorBar(page).getByRole('button', { name: 'Bar', exact: true }).click();
+		await page.getByRole('dialog', { name: 'Bar' }).getByRole('button', { name: item }).click();
+		const dialog = page.getByRole('dialog', { name: item.replace('…', '') });
+		await fill(dialog);
+		await redraw(page, () => dialog.getByRole('button', { name: 'Apply' }).click());
+	};
+	const drawnText = (text: RegExp) => notation(page).locator('text', { hasText: text });
+	const row = page.locator('.rhythm text');
+
+	// Five sixteenths' first note: the number stands under it.
+	await redraw(page, async () => {
+		await editorBar(page).getByRole('button', { name: 'Tuplet', exact: true }).click();
+		await page.getByRole('button', { name: '5 in the time of 4' }).click();
+	});
+	await expect(row.filter({ hasText: /^5$/ })).toHaveCount(1);
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(row.filter({ hasText: /^5$/ })).toHaveCount(0);
+
+	await barDialog('Triplet feel…', (dialog) =>
+		dialog.getByRole('combobox').selectOption({ label: 'Swung eighths (triplet feel)' })
+	);
+	await barDialog('Repeat end…', (dialog) => dialog.getByRole('combobox').selectOption('2'));
+	await barDialog('Alternate ending…', (dialog) =>
+		dialog.getByRole('checkbox', { name: '1' }).check()
+	);
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'end:2 ending:1');
+	for (let beat = 0; beat < 4; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '2:1:1');
+	await barDialog('Alternate ending…', (dialog) =>
+		dialog.getByRole('checkbox', { name: '2' }).check()
+	);
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'ending:2');
+	await expect(drawnText(/^1\. $/)).toHaveCount(1);
+	await expect(drawnText(/^2\. $/)).toHaveCount(1);
+
+	await saveAndReopen(page, id);
+	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'end:2 ending:1');
+	await expect(editorBar(page).getByText('Triplet feel')).toBeVisible();
+	await expect(drawnText(/^2\. $/)).toHaveCount(1);
 });
 
 test('creates a new blank tab, types notes into it and saves a revision', async ({

@@ -1,10 +1,13 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { midiOfScore, played } from '#lib/player/testing.js';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
 import { barFill, type Score } from './model';
-import { barInfo, tempoAt } from './structure';
+import { barInfo, tempoAt, TRIPLET_FEELS } from './structure';
 import { describeScore, describeStaff, editorFor, guitarTex } from './testing';
+
+const { TripletFeel } = alphaTab.model;
 
 /** Puts the caret on a bar and beat (from 0) and a string as alphaTex counts it (1 the highest). */
 function at(editor: Editor, bar: number, beat = 0, string = 1): Editor {
@@ -228,6 +231,84 @@ describe('repeats', () => {
 		expect(editor.score.masterBars.some((bar) => bar.isRepeatStart || bar.repeatCount)).toBe(false);
 		editor.undo();
 		expect(barInfo(editor.score, 1).repeatStart).toBe(true);
+	});
+});
+
+describe('alternate endings', () => {
+	/** The notes in the order the synthesizer plays them, as frets of the top string. */
+	const order = (score: Score) =>
+		played(midiOfScore(score))
+			.map((note) => note.key - 64)
+			.join(' ');
+
+	/** Bars of frets 0 1 3 5 7; bars 1 to 3 are a repeat played `count` times. */
+	function repeated(count: number): Editor {
+		const editor = at(editorFor(guitarTex(':1 0.1 | 1.1 | 3.1 | 5.1 | 7.1')), 0);
+		editor.toggleRepeatStart();
+		at(editor, 2).setRepeatEnd(count);
+		return editor;
+	}
+
+	it('plays a first and a second ending, and keeps them in a Guitar Pro file', () => {
+		const editor = repeated(2);
+		expect(order(editor.score)).toBe('0 1 3 0 1 3 5 7');
+		at(editor, 2).setEndings([1]);
+		at(editor, 3).setEndings([2]);
+		expect(barInfo(editor.score, 2).endings).toEqual([1]);
+		expect(barInfo(editor.score, 3).endings).toEqual([2]);
+		for (const score of [editor.score, roundTrip(editor.score)]) {
+			expect(order(score)).toBe('0 1 3 0 1 5 7');
+			expect(barInfo(score, 2)).toMatchObject({ endings: [1], repeatCount: 2 });
+			expect(barInfo(score, 3).endings).toEqual([2]);
+		}
+		editor.undo();
+		editor.undo();
+		expect(order(editor.score)).toBe('0 1 3 0 1 3 5 7');
+		editor.redo();
+		expect(barInfo(editor.score, 2).endings).toEqual([1]);
+	});
+
+	it('gives several passes one ending, and takes it off again', () => {
+		const editor = repeated(3);
+		at(editor, 2).setEndings([2, 1, 2]);
+		at(editor, 3).setEndings([3]);
+		expect(barInfo(roundTrip(editor.score), 2).endings).toEqual([1, 2]);
+		expect(order(editor.score)).toBe('0 1 3 0 1 3 0 1 5 7');
+		expect(at(editor, 2).setEndings([1, 2])).toBeNull();
+		expect(editor.setEndings([9])).toBeNull();
+		editor.setEndings([]);
+		expect(barInfo(editor.score, 2).endings).toEqual([]);
+	});
+});
+
+describe('triplet feel', () => {
+	const ticks = (score: Score) => played(midiOfScore(score)).map((note) => note.tick);
+	const eighths = ':8 0.1 1.1 3.1 5.1 0.1 1.1 3.1 5.1';
+
+	it('swings the eighths from the bar on, up to the next change of feel', () => {
+		const editor = at(editorFor(guitarTex(Array(4).fill(eighths).join(' | '))), 3);
+		editor.setTripletFeel(TripletFeel.Dotted8th);
+		at(editor, 1).setTripletFeel(TripletFeel.Triplet8th);
+		const feels = (score: Score) => score.masterBars.map((_, bar) => barInfo(score, bar).feel);
+		const { NoTripletFeel, Triplet8th, Dotted8th } = TripletFeel;
+		for (const score of [editor.score, roundTrip(editor.score)]) {
+			expect(feels(score)).toEqual([NoTripletFeel, Triplet8th, Triplet8th, Dotted8th]);
+			// Straight, then long-short in threes, then in fours.
+			expect(ticks(score).slice(0, 4)).toEqual([0, 480, 960, 1440]);
+			expect(ticks(score).slice(8, 12)).toEqual([3840, 4480, 4800, 5440]);
+			expect(ticks(score).slice(24, 26)).toEqual([11520, 12240]);
+		}
+		expect(editor.setTripletFeel(TripletFeel.Triplet8th)).toBeNull();
+		editor.undo();
+		expect(feels(editor.score)).toEqual([0, 0, 0, Dotted8th]);
+	});
+
+	it('keeps every feel the dialog offers in a Guitar Pro file', () => {
+		const editor = at(editorFor(guitarTex(eighths)), 0);
+		for (const { feel } of TRIPLET_FEELS.toReversed()) {
+			expect(editor.setTripletFeel(feel)).not.toBeNull();
+			expect(barInfo(roundTrip(editor.score), 0).feel).toBe(feel);
+		}
 	});
 });
 

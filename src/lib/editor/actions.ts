@@ -48,6 +48,10 @@ export const EDITOR_ACTIONS = {
 	rest: { label: 'Rest', run: (editor) => editor.run('rest') },
 	tie: { label: 'Tie to the previous note', run: (editor) => editor.run('tie') },
 	triplet: { label: 'Triplet', run: (editor) => editor.run('triplet') },
+	tuplet: {
+		label: 'Tuplet of 5, 6 or 7',
+		run: (editor, { value = 0 }) => editor.run('tuplet', value)
+	},
 	insertBeat: { label: 'Insert a beat', run: (editor) => editor.run('insertBeat') },
 	deleteBeat: { label: 'Delete the beat', run: (editor) => editor.run('deleteBeat') },
 	hammer: { label: 'Hammer-on or pull-off', run: (editor) => editor.run('hammer') },
@@ -115,6 +119,14 @@ export const EDITOR_ACTIONS = {
 	tempo: { label: 'Tempo', run: (editor, { value = 0 }) => editor.setTempo(value) },
 	repeatStart: { label: 'Repeat start', run: (editor) => editor.toggleRepeatStart() },
 	repeatEnd: { label: 'Repeat end', run: (editor, { value = 0 }) => editor.setRepeatEnd(value) },
+	endings: {
+		label: 'Alternate ending',
+		run: (editor, { variant }) => editor.setEndings(variant as number[])
+	},
+	tripletFeel: {
+		label: 'Triplet feel',
+		run: (editor, { value = 0 }) => editor.setTripletFeel(value)
+	},
 	copy: {
 		label: 'Copy the selected bars (or this bar)',
 		run: (editor, { variant }) => {

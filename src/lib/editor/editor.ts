@@ -44,12 +44,14 @@ import {
 import type { TimeSignature } from '#lib/music.js';
 import {
 	deleteBarStep,
+	endingsStep,
 	insertBarStep,
 	refinishScore,
 	repeatEndStep,
 	repeatStartStep,
 	tempoStep,
 	timeSignatureStep,
+	tripletFeelStep,
 	type ScoreStep
 } from './structure';
 
@@ -376,6 +378,16 @@ export class Editor {
 	/** Ends a repeat at the caret's bar, played `count` times; 0 removes it. */
 	setRepeatEnd(count: number): Change | null {
 		return this.change(repeatEndStep(this.score, this.caret.bar, count));
+	}
+
+	/** Starts an ending at the caret's bar for these passes of its repeat; none: no ending. */
+	setEndings(passes: readonly number[]): Change | null {
+		return this.change(endingsStep(this.score, this.caret.bar, passes));
+	}
+
+	/** Sets the triplet feel from the caret's bar to the next change. */
+	setTripletFeel(feel: alphaTab.model.TripletFeel): Change | null {
+		return this.change(tripletFeelStep(this.score, this.caret.bar, feel));
 	}
 
 	/** The bars of the caret's staff in `range` (all bars of the score), or the caret's bar. */

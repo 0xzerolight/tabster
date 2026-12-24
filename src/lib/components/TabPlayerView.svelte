@@ -543,7 +543,11 @@
 
 	/** The caret bar's repeat marks for tests: "start", "end:3", "start end:2". */
 	const repeatText = (info: BarInfo) =>
-		[info.repeatStart ? 'start' : '', info.repeatCount ? `end:${info.repeatCount}` : '']
+		[
+			info.repeatStart ? 'start' : '',
+			info.repeatCount ? `end:${info.repeatCount}` : '',
+			info.endings.length ? `ending:${info.endings.join(',')}` : ''
+		]
 			.filter(Boolean)
 			.join(' ');
 

@@ -141,6 +141,19 @@ const step = (target: Target, direction: 1 | -1) => {
 	return setDuration(target, stepDuration(duration, direction));
 };
 
+/** The tuplets the editor sets: how many notes are played in the time of how many. */
+export const TUPLETS: Record<number, number> = { 3: 2, 5: 4, 6: 4, 7: 4 };
+
+function setTuplet(target: Target, notes: number): Outcome {
+	const { beat } = target;
+	if (!(notes in TUPLETS) || isGrace(beat)) return false;
+	fillEmpty(target);
+	const same = beat.tupletNumerator === notes && beat.tupletDenominator === TUPLETS[notes];
+	beat.tupletNumerator = same ? -1 : notes;
+	beat.tupletDenominator = same ? -1 : TUPLETS[notes];
+	return {};
+}
+
 export const COMMANDS = {
 	/** Sets the fret on the caret's string, adding the note if there is none; a tied note is untied. */
 	setFret: {
@@ -234,21 +247,10 @@ export const COMMANDS = {
 	} satisfies Command,
 
 	/** Makes the beat part of a triplet (three in the time of two), or a plain beat again. */
-	triplet: {
-		run(target) {
-			const { beat } = target;
-			if (isGrace(beat)) return false;
-			fillEmpty(target);
-			if (beat.hasTuplet) {
-				beat.tupletNumerator = -1;
-				beat.tupletDenominator = -1;
-			} else {
-				beat.tupletNumerator = 3;
-				beat.tupletDenominator = 2;
-			}
-			return {};
-		}
-	} satisfies Command,
+	triplet: { run: (target) => setTuplet(target, 3) } satisfies Command,
+
+	/** Makes the beat part of a tuplet of so many notes (TUPLETS), or a plain beat again. */
+	tuplet: { run: setTuplet } satisfies Command<number>,
 
 	/** Inserts a rest of the rhythm in use before the caret's beat; the caret moves onto it. */
 	insertBeat: {
