@@ -267,6 +267,40 @@ test('a tuning stays on one line beside a long title', async ({ page, request })
 	expect(lines).toBe(1);
 });
 
+test.describe('a library row on a phone', () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	test('its buttons go under the title when the text is large', async ({ page, request }) => {
+		const token = unique();
+		await seed(request, token, ['Riff']);
+		await page.goto(`/?q=${token}`);
+		const box = async (name: string) => {
+			const found = await rows(page).getByRole('button', { name }).boundingBox();
+			return found!;
+		};
+		const title = async () => (await rows(page).locator('td.title').boundingBox())!;
+		expect((await box('Delete')).y).toBeLessThan((await title()).y + (await title()).height);
+
+		// The phone's text size setting, which app.html lets scale the root's.
+		for (const [scale, rem] of [
+			['160%', 25.6],
+			['200%', 32]
+		] as const) {
+			await page.addStyleTag({ content: `html { font-size: ${scale} !important; }` });
+			await expect
+				.poll(async () => (await box('Delete')).y - (await title()).y - (await title()).height)
+				.toBeGreaterThanOrEqual(0);
+			expect((await title()).width).toBeGreaterThan(7 * rem);
+			expect((await box('Favourite')).y).toBeLessThan((await title()).y + (await title()).height);
+			expect(
+				await page.evaluate(
+					() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+				)
+			).toBe(0);
+		}
+	});
+});
+
 test('deletes a tab after confirming, keeping its file in the archive', async ({ page }) => {
 	const token = unique();
 	const upload = tabFile('scarborough-fair', token);

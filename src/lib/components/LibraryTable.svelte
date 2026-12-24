@@ -297,6 +297,10 @@
 
 	/* A phone: a list, each tab's title and artist between its star and its buttons. */
 	@media (max-width: 640px) {
+		.scroller {
+			container-type: inline-size;
+		}
+
 		.sort select {
 			flex: 1;
 		}
@@ -336,6 +340,19 @@
 		.actions {
 			width: auto;
 			padding: 0;
+		}
+	}
+
+	/* Less than about 8rem beside the buttons for the title (large text, a very
+	   narrow phone): the buttons go under it. */
+	@container (max-width: 22rem) {
+		tr {
+			flex-wrap: wrap;
+			row-gap: 0.25rem;
+		}
+
+		.actions {
+			flex-basis: 100%;
 		}
 	}
 </style>
