@@ -1,15 +1,18 @@
 <script lang="ts">
 	import type { ResolvedPathname } from '$app/types';
 	import Icon from '#lib/components/Icon.svelte';
-	import { EXPORTS, saveFile, type ExportFormat } from '#lib/player/export.js';
+	import { EXPORTS, type ExportFormat } from '#lib/player/export.js';
+	import type { FileExport } from '#lib/player/file-export.svelte.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import { downloadName } from '#lib/filename.js';
 
 	// The downloads: Guitar Pro, MIDI, WAV and MP3 made from the loaded score,
-	// and the original file. A list for the player's More menu.
+	// and the original file. A list for the player's More menu; the page shows
+	// the one being made (`job`) outside it too.
 
 	interface Props {
 		player: TabPlayer;
+		job: FileExport;
 		title: string;
 		artist: string;
 		/** The original file, sent by the server as an attachment. */
@@ -18,28 +21,9 @@
 		originalExtension: string;
 	}
 
-	let { player, title, artist, originalHref, originalExtension }: Props = $props();
+	let { player, job, title, artist, originalHref, originalExtension }: Props = $props();
 
 	const FORMATS = Object.entries(EXPORTS) as [ExportFormat, (typeof EXPORTS)[ExportFormat]][];
-
-	let busy = $state<{ format: ExportFormat; progress: number } | null>(null);
-	let failure = $state<string | null>(null);
-
-	async function download(format: ExportFormat) {
-		const info = EXPORTS[format];
-		busy = { format, progress: 0 };
-		failure = null;
-		try {
-			const parts = await info.build(player, (progress) => {
-				if (busy) busy.progress = progress;
-			});
-			saveFile(parts, downloadName(title, artist, info.extension), info.type);
-		} catch (error) {
-			failure = `The ${info.label} file could not be made: ${(error as Error).message}`;
-		} finally {
-			busy = null;
-		}
-	}
 </script>
 
 <ul class="menu">
@@ -47,24 +31,21 @@
 		<li>
 			<button
 				type="button"
-				disabled={busy !== null ||
+				disabled={job.running !== null ||
 					player.status.phase !== 'ready' ||
 					(info.needsAudio && (!player.onSynth || player.status.audio !== 'ready'))}
-				onclick={() => download(format)}
+				onclick={() => job.start(player, format, downloadName(title, artist, info.extension))}
 			>
 				<Icon name="download" />
 				{info.label} (.{info.extension})
 			</button>
-			{#if info.needsAudio}
+			{#if job.running?.format === format}
+				<span class="muted note">Making… {Math.round(job.running.progress * 100)}%</span>
+			{:else if info.needsAudio}
 				<span class="muted note">
 					{player.onSynth
 						? 'The whole song at 100% speed'
 						: 'Made with the synth: choose it as the source'}
-				</span>
-			{/if}
-			{#if busy?.format === format}
-				<span class="muted note" role="status">
-					Making… {Math.round(busy.progress * 100)}%
 				</span>
 			{/if}
 		</li>
@@ -77,21 +58,11 @@
 		</a>
 	</li>
 </ul>
-{#if failure}
-	<p class="failure" role="alert">{failure}</p>
-{/if}
 
 <style>
 	.note {
 		display: block;
 		padding: 0 0.5rem 0.25rem 2.125rem;
-		font-size: var(--size-s);
-	}
-
-	.failure {
-		max-width: 18rem;
-		padding: 0 0.5rem;
-		color: var(--danger);
 		font-size: var(--size-s);
 	}
 </style>

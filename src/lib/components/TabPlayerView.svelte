@@ -36,6 +36,8 @@
 	import { editorBindingFor } from '#lib/editor/keys.js';
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
+	import { EXPORTS } from '#lib/player/export.js';
+	import { FileExport } from '#lib/player/file-export.svelte.js';
 	import {
 		bindingFor,
 		keyLabel,
@@ -143,6 +145,8 @@
 	let panel = $state<Panel | null>(null);
 	/** The More menu shows the downloads in place of its rows. */
 	let downloads = $state(false);
+	/** The download being made, which goes on when the menu closes. */
+	const fileExport = new FileExport();
 	const toggle = (name: Panel) => {
 		panel = panel === name ? null : name;
 		downloads = false;
@@ -317,6 +321,7 @@
 			flush();
 			editor?.destroy();
 			session = null;
+			fileExport.cancel();
 			instance.destroy();
 			player = null;
 		};
@@ -680,6 +685,28 @@
 		<p class="band problem" role="alert">
 			The player’s settings could not be saved.
 			<button type="button" onclick={() => retrySaves()}>Try again</button>
+		</p>
+	{/if}
+
+	{#if fileExport.running}
+		<p class="band">
+			<span role="status">
+				Making the {EXPORTS[fileExport.running.format].label} file…
+				{Math.round(fileExport.running.progress * 100)}%
+			</span>
+			<button type="button" onclick={() => fileExport.cancel()}>Cancel</button>
+		</p>
+	{:else if fileExport.failure}
+		<p class="band problem" role="alert">
+			{fileExport.failure}
+			<button
+				type="button"
+				class="ghost icon"
+				aria-label="Dismiss"
+				onclick={() => (fileExport.failure = null)}
+			>
+				<Icon name="x" />
+			</button>
 		</p>
 	{/if}
 
@@ -1121,6 +1148,7 @@
 		</div>
 		<DownloadList
 			player={current}
+			job={fileExport}
 			title={tab.title}
 			artist={tab.artist}
 			originalHref={fileHref}

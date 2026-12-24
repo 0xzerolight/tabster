@@ -210,6 +210,62 @@ test('attaches an audio file, plays the tab against it and back on the synth', a
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
+test('a running audio download shows outside the menu, is cancelled there and says why it failed', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	await open(page, tab.id);
+	// The workers that render the song, which cannot get on without its sounds.
+	const rendering = () =>
+		page.workers().filter((worker) => worker.url().includes('synth-export')).length;
+	await page.route('**/sounds/*.sf3', () => {});
+	await (await openDownloads(page)).getByRole('button', { name: 'WAV audio (.wav)' }).click();
+	const making = page.getByText('Making the WAV audio file… 0%');
+	await expect(making).toBeVisible();
+	await expect.poll(rendering).toBe(1);
+
+	// The menu closes; the download goes on, and the menu still knows of it.
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'Download' })).toHaveCount(0);
+	await expect(making).toBeVisible();
+	const menu = await openDownloads(page);
+	await expect(menu.getByText('Making… 0%')).toBeVisible();
+	await expect(menu.getByRole('button', { name: 'MP3 audio (.mp3)' })).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await expect(making).toHaveCount(0);
+	await expect.poll(rendering).toBe(0);
+
+	// What went wrong shows there too, with the menu closed.
+	await page.unroute('**/sounds/*.sf3');
+	let fail = () => {};
+	const failing = new Promise<void>((resolve) => (fail = resolve));
+	await page.route('**/sounds/*.sf3', async (route) => {
+		await failing;
+		await route.fulfill({ status: 500 });
+	});
+	await (await openDownloads(page)).getByRole('button', { name: 'MP3 audio (.mp3)' }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByText('Making the MP3 audio file… 0%')).toBeVisible();
+	fail();
+	const failure = page.getByRole('alert');
+	await expect(failure).toContainText('The MP3 audio file could not be made:');
+	await expect.poll(rendering).toBe(0);
+	await failure.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(failure).toHaveCount(0);
+
+	// Leaving the tab stops it.
+	await page.unroute('**/sounds/*.sf3');
+	await page.route('**/sounds/*.sf3', () => {});
+	await (await openDownloads(page)).getByRole('button', { name: 'WAV audio (.wav)' }).click();
+	await expect.poll(rendering).toBe(1);
+	await page.keyboard.press('Escape');
+	await page.getByRole('link', { name: 'Library', exact: true }).click();
+	await expect(player(page)).toHaveCount(0);
+	await expect.poll(rendering).toBe(0);
+});
+
 test('remembers the source, and the editor plays the synth', async ({ page, request }) => {
 	const tab = await upload(request);
 	const audio = await attachFile(request, tab.id, 'Backing track');
