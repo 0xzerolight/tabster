@@ -148,6 +148,8 @@ class Bus {
 	ringing = 0;
 	/** With an amp: whether its track is muted. */
 	muted = false;
+	/** With an amp: whether it holds nothing, its track not being heard. */
+	resting = false;
 	readonly channel: number;
 	readonly voicing: Voicing;
 	readonly amp: Amp | null;
@@ -338,8 +340,23 @@ export class Effects {
 		else bus.ringing -= frames;
 		bus.used = false;
 		if (bus.buffer.length < 2 * frames) bus.buffer = new Float32Array(2 * frames);
-		if (this.#mono.length < frames) this.#mono = new Float64Array(frames);
 		const buffer = bus.buffer;
+		const channel = synth._channels?.channelList[bus.channel];
+		const decibels = synth.globalGainDb + (channel?.gainDb ?? 0);
+		const gain =
+			bus.muted || decibels <= SILENT
+				? 0
+				: 10 ** (decibels / 20) * (channel?.mixVolume ?? 1) * bus.trim;
+		if (gain === 0) {
+			// Nobody hears it: the amp, by far the most work there is, rests until somebody does.
+			buffer.fill(0, 0, 2 * frames);
+			bus.ringing = 0;
+			if (!bus.resting) amp.clear();
+			bus.resting = true;
+			return;
+		}
+		bus.resting = false;
+		if (this.#mono.length < frames) this.#mono = new Float64Array(frames);
 		const mono = this.#mono;
 		// Its voices played into the left half alone.
 		for (let i = 0; i < frames; i++) {
@@ -348,12 +365,6 @@ export class Effects {
 		}
 		amp.run(mono, frames);
 
-		const channel = synth._channels?.channelList[bus.channel];
-		const decibels = synth.globalGainDb + (channel?.gainDb ?? 0);
-		const gain =
-			bus.muted || decibels <= SILENT
-				? 0
-				: 10 ** (decibels / 20) * (channel?.mixVolume ?? 1) * bus.trim;
 		const pan = Math.max(-0.5, Math.min(0.5, channel?.panOffset ?? 0));
 		const left = gain * Math.sqrt(0.5 - pan);
 		const right = gain * Math.sqrt(0.5 + pan);

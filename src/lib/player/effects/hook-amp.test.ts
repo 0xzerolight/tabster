@@ -13,6 +13,8 @@ import {
 	song,
 	soundFile
 } from '../testing';
+import { Amp } from './amp';
+import { effectsOf } from './hook';
 import { voicingOf } from './voicings';
 
 // hook.ts: the amp an electric guitar's track plays through.
@@ -44,6 +46,14 @@ function levelAt(audio: Float32Array, hertz: number): number {
 		im += left[i] * Math.sin((2 * Math.PI * hertz * i) / SAMPLE_RATE);
 	}
 	return 20 * Math.log10((2 * Math.hypot(re, im)) / (to - from) + 1e-12);
+}
+
+/** alphaTab's synthesizer, as far as the mixer reaches into it. */
+interface Synth {
+	masterVolume: number;
+	channelSetMute(channel: number, mute: boolean): void;
+	channelSetSolo(channel: number, solo: boolean): void;
+	channelSetMixVolume(channel: number, volume: number): void;
 }
 
 describe('an electric guitar’s amp', () => {
@@ -109,6 +119,46 @@ describe('an electric guitar’s amp', () => {
 		};
 		for (let channel = 0; channel < 16; channel++) synthesizer.channelSetMute(channel, true);
 		expect(peak(rendered(exporter))).toBe(0);
+	});
+
+	it('rests while its track cannot be heard, and starts from rest when it is again', () => {
+		const held = driven(`:1 (${ROOT} ${FIFTH}) |`);
+		const run = vi.spyOn(Amp.prototype, 'run');
+		/** The song's first quarter second heard, the next without its track, the next heard again: each with how often the amp ran. */
+		const parts = (off: (synth: Synth) => void, on: (synth: Synth) => void) => {
+			const exporter = exporterOf(held, true);
+			const synth = exporter.synthesizer as Synth;
+			const part = (milliseconds: number) => {
+				run.mockClear();
+				const audio = exporter.render(milliseconds)!.samples;
+				return { audio, runs: run.mock.calls.length };
+			};
+			const first = part(250);
+			off(synth);
+			const without = part(250);
+			on(synth);
+			return { first, without, again: part(250) };
+		};
+		const ways: Record<string, (synth: Synth, off: boolean) => void> = {
+			muted: (synth, off) => synth.channelSetMute(0, off),
+			'beside a solo': (synth, off) => synth.channelSetSolo(5, off),
+			'turned down': (synth, off) => synth.channelSetMixVolume(0, off ? 0 : 1),
+			'with the song turned down': (synth, off) => (synth.masterVolume = off ? 0 : 1)
+		};
+		for (const [name, turn] of Object.entries(ways)) {
+			const off = (synth: Synth) => turn(synth, true);
+			const on = (synth: Synth) => turn(synth, false);
+			const { first, without, again } = parts(off, on);
+			expect(first.runs, name).toBeGreaterThan(0);
+			expect(without.runs, name).toBe(0);
+			expect(peak(without.audio), name).toBe(0);
+			expect(peak(again.audio), name).toBeGreaterThan(0.05);
+			// As from an amp that never heard the first quarter second.
+			expect(again.audio, name).toEqual(
+				parts((synth) => (off(synth), effectsOf(synth).clear()), on).again.audio
+			);
+		}
+		run.mockRestore();
 	});
 
 	it('gives way to another amp set for its program, on the sound bench', () => {
