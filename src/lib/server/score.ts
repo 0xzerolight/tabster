@@ -181,7 +181,8 @@ export interface ScoreFile {
 	metadata: ScoreMetadata;
 }
 
-const clean = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim();
+const clean = (value: string | null | undefined) =>
+	(value ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
 
 export function readTracks(score: Score): Track[] {
 	return score.tracks.map((track, position) => {

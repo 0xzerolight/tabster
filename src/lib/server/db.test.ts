@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { attachYouTube, removeAudio } from './audio';
-import { loadMigrations, migrate, MIGRATIONS, openDatabase, type Db } from './db';
+import { connect, loadMigrations, migrate, MIGRATIONS, openDatabase, type Db } from './db';
 import { closeLibrary, openLibrary, type Library } from './library';
 import { deleteTab, importFile, listTabs } from './tabs';
 import { variant } from './testing';
@@ -15,7 +15,7 @@ import { variant } from './testing';
  */
 const ROWS: Record<number, string> = {
 	1: `INSERT INTO tabs (id, title, artist, album, created_at, updated_at) VALUES
-			(3, 'Café Song', 'Somebody', 'Debut', 'x', 'x'), (7, 'Other', '', '', 'x', 'x');
+			(3, 'Café Song', 'Somebody', 'Debut', 'x', 'x'), (7, 'カ\u3099ラス', 'ＡＢＣ', 'Cafe\u0301', 'x', 'x');
 		INSERT INTO revisions (id, tab_id, number, hash, size, format, source, tempo, bar_count, created_at) VALUES
 			(1, 3, 1, 'aa', 1, 'gp', 'upload', 120, 4, 'x'), (2, 7, 1, 'bb', 1, 'gp', 'upload', 120, 4, 'x'),
 			(5, 3, 4, 'cc', 1, 'gp', 'edit', 120, 4, 'x');
@@ -66,7 +66,7 @@ describe('migrations', () => {
 	it('migrates an empty database to the newest version', () => {
 		db = openDatabase(path.join(dir, 'tabster.db'));
 		expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
-		expect(tables(db)).toEqual(expect.arrayContaining(['tabs', 'revisions', 'tracks', 'tabs_fts']));
+		expect(tables(db)).toEqual(expect.arrayContaining(['tabs', 'revisions', 'tracks']));
 	});
 
 	it('opens in WAL mode with foreign keys on', () => {
@@ -104,8 +104,7 @@ describe('migrations', () => {
 	});
 
 	it('each run on a library that already holds rows, keeping them', () => {
-		db = new Database(path.join(dir, 'tabster.db'));
-		db.pragma('foreign_keys = ON');
+		db = connect(path.join(dir, 'tabster.db'));
 		/** Every ordinary table with its rows. */
 		const contents = (database: Db) =>
 			Object.fromEntries(
@@ -119,7 +118,7 @@ describe('migrations', () => {
 				).map((table) => [table, database.prepare(`SELECT * FROM ${table}`).all() as object[]])
 			);
 		/** The rows a migration rewrites on purpose. */
-		const rewritten: Record<number, string[]> = { 4: ['tabs'], 10: ['tab_states'] };
+		const rewritten: Record<number, string[]> = { 4: ['tabs'], 10: ['tab_states'], 13: ['tabs'] };
 		for (const { version, name } of MIGRATIONS) {
 			const before = contents(db);
 			migrate(db, MIGRATIONS.slice(0, version));
@@ -151,6 +150,11 @@ describe('migrations', () => {
 		expect(all("SELECT id FROM last_ids WHERE table_name = 'audio_sources'")).toEqual([[12]]);
 		// 12: nobody is known to have written an older draft.
 		expect(all('SELECT tab_id, writer FROM drafts')).toEqual([[3, null]]);
+		// 13: names in one form, the characters as they were.
+		expect(all('SELECT title, artist, album FROM tabs')).toEqual([
+			['Café Song', 'Somebody', 'Debut'],
+			['ガラス', 'ＡＢＣ', 'Café']
+		]);
 	});
 
 	it('rolls back a failing migration together with its version bump', () => {
@@ -340,24 +344,5 @@ describe('migrations', () => {
 				closeLibrary(library);
 			}
 		});
-	});
-
-	it('keeps the search index in step with the tabs table', () => {
-		db = openDatabase(path.join(dir, 'tabster.db'));
-		const search = (text: string) =>
-			db!
-				.prepare('SELECT rowid FROM tabs_fts WHERE tabs_fts MATCH ? ORDER BY rowid')
-				.pluck()
-				.all(text);
-		const insert = db.prepare(
-			"INSERT INTO tabs (title, artist, album, created_at, updated_at) VALUES (?, ?, ?, 'x', 'x') RETURNING id"
-		);
-		const id = insert.pluck().get('Café Song', 'Somebody', 'Debut') as number;
-		expect(search('cafe')).toEqual([id]);
-		db.prepare("UPDATE tabs SET title = 'Other' WHERE id = ?").run(id);
-		expect(search('cafe')).toEqual([]);
-		expect(search('other')).toEqual([id]);
-		db.prepare('DELETE FROM tabs WHERE id = ?').run(id);
-		expect(search('other')).toEqual([]);
 	});
 });

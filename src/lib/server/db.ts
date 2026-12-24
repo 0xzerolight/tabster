@@ -109,7 +109,10 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 export const nextId = (table: 'tabs' | 'audio_sources') =>
 	`(SELECT id + 1 FROM last_ids WHERE table_name = '${table}')`;
 
-/** Letters with a stroke, and joined ones: Unicode does not split them into a letter and a mark. */
+/**
+ * Letters Unicode does not split into a letter and a mark (a stroke, joined
+ * ones), and the sigma that lower case gives the end of a Greek word.
+ */
 const PLAIN_LETTERS: Record<string, string> = {
 	ø: 'o',
 	ł: 'l',
@@ -118,24 +121,28 @@ const PLAIN_LETTERS: Record<string, string> = {
 	þ: 'th',
 	æ: 'ae',
 	œ: 'oe',
-	ß: 'ss'
+	ß: 'ss',
+	ς: 'σ'
 };
 
 /**
- * What a name sorts by: lower case, without accents, so "Ärzte" comes under A.
- * SQL has it as `sort_key(text)`; for ORDER BY only, never in the schema, which
- * must stay readable without it.
+ * What a name sorts by and is searched in: lower case, without accents, so
+ * "Ärzte" comes under A, and with full-width letters as ordinary ones. The
+ * marks that make another Japanese letter (ガ, パ) stay. SQL has it as
+ * `plain_text(text)`; for queries only, never in the schema, which must stay
+ * readable without it.
  */
-function sortKey(text: string): string {
+export function plainText(text: string): string {
 	return text
 		.normalize('NFKD')
-		.replace(/\p{M}+/gu, '')
+		.replace(/[^\P{M}\u3099\u309a]+/gu, '')
+		.normalize('NFC')
 		.toLowerCase()
-		.replace(/[øłđðþæœß]/g, (letter) => PLAIN_LETTERS[letter]);
+		.replace(/[øłđðþæœßς]/g, (letter) => PLAIN_LETTERS[letter]);
 }
 
-/** Opens (creating if needed) the SQLite file and migrates it. */
-export function openDatabase(file: string): Db {
+/** Opens (creating if needed) the SQLite file, with the functions queries and migrations use. */
+export function connect(file: string): Db {
 	const db = new Database(file);
 	try {
 		db.pragma('journal_mode = WAL');
@@ -143,7 +150,20 @@ export function openDatabase(file: string): Db {
 		db.pragma('synchronous = NORMAL');
 		db.pragma('foreign_keys = ON');
 		db.pragma('busy_timeout = 5000');
-		db.function('sort_key', { deterministic: true, directOnly: true }, sortKey);
+		const pure = { deterministic: true, directOnly: true };
+		db.function('plain_text', pure, plainText);
+		db.function('nfc', pure, (text: string) => text.normalize('NFC'));
+	} catch (error) {
+		db.close();
+		throw error;
+	}
+	return db;
+}
+
+/** Opens (creating if needed) the SQLite file and migrates it. */
+export function openDatabase(file: string): Db {
+	const db = connect(file);
+	try {
 		migrate(db);
 	} catch (error) {
 		db.close();

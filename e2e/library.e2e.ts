@@ -305,14 +305,14 @@ test('selects rows, a range with Shift, all of them; another search clears it', 
 	request
 }) => {
 	const token = unique();
-	await seed(request, token, ['A', 'B', 'C', 'D']);
+	await seed(request, token, ['Air', 'B', 'C', 'D']);
 	await page.goto(`/?q=${token}&sort=title`);
 	const bar = page.getByRole('region', { name: 'Selected tabs' });
 	const box = (name: string) => page.getByRole('checkbox', { name: `Select ${name} ${token}` });
 	const all = page.getByRole('checkbox', { name: 'Select all shown' });
 
 	await expect(async () => {
-		await box('A').check();
+		await box('Air').check();
 		await expect(bar).toContainText('1 selected', { timeout: 1000 });
 	}).toPass();
 	await box('C').click({ modifiers: ['Shift'] });
@@ -332,10 +332,10 @@ test('selects rows, a range with Shift, all of them; another search clears it', 
 
 	await all.click();
 	await expect(bar).toContainText('4 selected');
-	await searchFor(page, `${token} A`);
+	await searchFor(page, `${token} air`);
 	await expect(rows(page)).toHaveCount(1);
 	await expect(bar).toHaveCount(0);
-	await expect(box('A')).not.toBeChecked();
+	await expect(box('Air')).not.toBeChecked();
 });
 
 test('sets the artist and the difficulty of several tabs, naming the ones that failed', async ({

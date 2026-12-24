@@ -26,7 +26,7 @@ export interface ListFilters {
 }
 
 export interface ListQuery extends ListFilters {
-	/** Free text; every word must prefix-match a word of the title, artist or album. */
+	/** Free text; every word must be found in the title, artist or album. */
 	q: string;
 	sort: LibrarySort;
 	dir: SortDirection;

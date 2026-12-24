@@ -26,7 +26,7 @@ import type {
 import { archiveUnreferenced, revisionName, tabFolder, type ArchiveFile } from './archive';
 import { audioArchiveFiles } from './audio';
 import { hashBytes, readBlob } from './blobs';
-import { nextId } from './db';
+import { nextId, plainText } from './db';
 import type { Library } from './library';
 import {
 	getRevisionByNumber,
@@ -177,7 +177,9 @@ export async function createBlankTab(library: Library, spec: NewTabSpec): Promis
 				`INSERT INTO tabs (id, title, artist, album, created_at, updated_at)
 				 VALUES (${nextId('tabs')}, ?, ?, '', ?, ?) RETURNING id`
 			)
-			.get(spec.title, spec.artist, createdAt, createdAt) as { id: number };
+			.get(spec.title.normalize('NFC'), spec.artist.normalize('NFC'), createdAt, createdAt) as {
+			id: number;
+		};
 		insertRevision(library, facts, id, file, 'edit', NEW_TAB_NOTE, createdAt);
 		return getTab(library, id)!;
 	});
@@ -209,7 +211,7 @@ export function validatePatch(body: unknown): { patch: TabPatch } | { error: str
 			};
 		}
 		if (typeof value !== 'string') return { error: `${key} must be a string.` };
-		const trimmed = value.replace(/\s+/g, ' ').trim();
+		const trimmed = value.normalize('NFC').replace(/\s+/g, ' ').trim();
 		if (trimmed.length > FIELD_MAX_LENGTH) {
 			return { error: `${key} is longer than ${FIELD_MAX_LENGTH} characters.` };
 		}
@@ -302,22 +304,17 @@ export function countTabs(library: Library): number {
 
 export const MAX_PAGE_SIZE = 200;
 
-/**
- * Turns search text into an FTS5 query: each word becomes a quoted prefix term
- * ("bee"* "ode"*), all of which must match. Null when there are no words.
- */
-export function ftsQuery(text: string): string | null {
-	const words = text
-		.normalize('NFKC')
+/** The words of a search as plain text, all of which must be found. */
+function searchWords(text: string): string[] {
+	return plainText(text)
 		.split(/[^\p{L}\p{N}\p{M}]+/u)
 		.filter((word) => word !== '');
-	return words.length ? words.map((word) => `"${word}"*`).join(' ') : null;
 }
 
 const ORDER_BY: Record<LibrarySort, string> = {
-	title: 'sort_key(t.title) {dir}, t.id {dir}',
+	title: 'plain_text(t.title) {dir}, t.id {dir}',
 	// Tabs without an artist come last in both directions.
-	artist: "t.artist = '', sort_key(t.artist) {dir}, sort_key(t.title) {dir}, t.id {dir}",
+	artist: "t.artist = '', plain_text(t.artist) {dir}, plain_text(t.title) {dir}, t.id {dir}",
 	added: 't.created_at {dir}, t.id {dir}',
 	// Tabs the history does not hold (never opened, or long ago) come last in both directions.
 	opened:
@@ -325,7 +322,7 @@ const ORDER_BY: Record<LibrarySort, string> = {
 	// Tabs without a difficulty come last in both directions.
 	difficulty: `t.difficulty IS NULL,
 		CASE t.difficulty WHEN 'beginner' THEN 0 WHEN 'intermediate' THEN 1 ELSE 2 END {dir},
-		sort_key(t.title), t.id`
+		plain_text(t.title), t.id`
 };
 
 function summarise(tracks: TrackRow[]): Pick<LibraryItem, 'trackCount' | 'instruments' | 'tuning'> {
@@ -390,11 +387,12 @@ function filterClause(
 ): { where: string; params: Record<string, string | number> } {
 	const conditions: string[] = [];
 	const params: Record<string, string | number> = {};
-	const match = ftsQuery(q);
-	if (match) {
-		conditions.push('t.id IN (SELECT rowid FROM tabs_fts WHERE tabs_fts MATCH @match)');
-		params.match = match;
-	}
+	searchWords(q).forEach((word, index) => {
+		conditions.push(
+			`instr(plain_text(t.title || ' ' || t.artist || ' ' || t.album), @word${index}) > 0`
+		);
+		params[`word${index}`] = word;
+	});
 	const track: string[] = [];
 	const family = familyBySlug(filters.instrument);
 	if (family?.programs) {
@@ -424,7 +422,7 @@ function filterClause(
 	if (filters.learned === 'no') conditions.push('t.learned_at IS NULL');
 	if (filters.artist) {
 		conditions.push('t.artist = @artist COLLATE NOCASE');
-		params.artist = filters.artist;
+		params.artist = filters.artist.normalize('NFC');
 	}
 	return { where: conditions.length ? `WHERE ${conditions.join(' AND ')}` : '', params };
 }
