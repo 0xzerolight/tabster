@@ -351,6 +351,43 @@ button[aria-pressed='true']:hover:not(:disabled) {
 	background: var(--surface-3);
 }
 
+/*
+ * A finger's taps: a small button takes those just beside it too, without
+ * looking larger. --tap-x and --tap-y are how far past its edges; a group sets
+ * them to what its gaps allow, so that no button takes its neighbour's taps.
+ */
+@media (pointer: coarse) {
+	:is(button, .button).icon,
+	.segmented button,
+	.menu :is(button, .button) {
+		position: relative;
+	}
+
+	:is(button, .button).icon::after,
+	.menu :is(button, .button)::after {
+		position: absolute;
+		/* 1px: the button's own border, which its ::after starts inside of. */
+		inset: calc(-1px - var(--tap-y, 0.25rem)) calc(-1px - var(--tap-x, 0.25rem));
+		content: '';
+	}
+
+	/* Up to the next choice, and over the track's edge. */
+	.segmented button::after {
+		position: absolute;
+		inset: -0.375rem -1px;
+		content: '';
+	}
+
+	.menu {
+		--tap-y: 1px;
+	}
+
+	table.rows {
+		--tap-x: 0px;
+		--tap-y: 0px;
+	}
+}
+
 /* ---- Fields ---- */
 input[type='text'],
 input[type='search'],

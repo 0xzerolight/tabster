@@ -1825,6 +1825,12 @@
 		min-width: 0;
 	}
 
+	/* Clearing the selection: 24 pixels to see, 44 to tap. */
+	.compact .selected button {
+		--tap-x: 0.625rem;
+		--tap-y: 0.625rem;
+	}
+
 	.compact .dock {
 		flex-wrap: wrap;
 		min-height: 0;

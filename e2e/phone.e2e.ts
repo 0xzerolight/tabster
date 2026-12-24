@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type CDPSession, type Page } from '@playwright/test';
+import {
+	expect,
+	test,
+	type APIRequestContext,
+	type CDPSession,
+	type Locator,
+	type Page
+} from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 // The app on a phone, upright and on its side: no page scrolls sideways, the
@@ -331,6 +338,38 @@ for (const { name, viewport } of sizes) {
 				expect(arrow.x + arrow.width).toBeLessThanOrEqual(box.x + box.width);
 			}
 			expect(await overflow(page)).toBe(0);
+		});
+
+		test('a small button takes a tap just beside it, and never its neighbour’s', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			/** The accessible name of the button a finger at this point of the target's box hits. */
+			const hit = (target: Locator, side: 'above' | 'right', distance: number) =>
+				target.evaluate(
+					(element, [where, by]) => {
+						element.scrollIntoView({ block: 'center' });
+						const box = element.getBoundingClientRect();
+						const x = where === 'right' ? box.right + by : box.x + box.width / 2;
+						const y = where === 'above' ? box.top - by : box.y + box.height / 2;
+						return document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label');
+					},
+					[side, distance] as const
+				);
+			const close = sheet.getByRole('button', { name: 'Close', exact: true });
+			expect(await hit(close, 'above', 3)).toBe('Close');
+			expect(await hit(close, 'right', 3)).toBe('Close');
+			const blue = sheet.getByRole('button', { name: 'Blue' });
+			expect(await hit(blue, 'above', 7)).toBe('Blue');
+			expect(await hit(blue, 'right', 5)).toBe('Green');
+			const light = sheet.getByRole('button', { name: 'Light' });
+			expect(await hit(light, 'above', 5)).toBe('Light');
+			expect(await hit(light, 'right', 3)).toBe('Dark');
 		});
 
 		test('the library is a list whose filters fold away, and a tab opens from it', async ({
