@@ -34,6 +34,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Chord diagrams in the chords view.** The song's chords are drawn at the top of the sheet, for the capo you choose, and print with it.
 - **Write on past the last bar.** In the editor, Right at the end of a full last bar adds a new one.
 - **Upload a corrected file as a new revision.** The Revisions page has "Upload a new revision…"; the tab keeps its history, marks and playlists.
+- **The editor has grace notes, trills, tremolo picking, staccato, pick strokes and strums.** They are in the new Other menu of the techniques, and G adds a grace note.
+- **The editor writes first and second endings, swing and tuplets of 5, 6 and 7.** Endings and triplet feel are in the Bar menu, the tuplets beside Triplet.
+- **The editor names sections and chords and writes lyrics.** Section name and Chord name are in the Bar menu, Lyrics in the Track menu; the chords view shows them too.
+- **Drum tracks can be edited.** In the tab editor the caret moves over the kit's pieces and X adds or removes a hit; note lengths, bars, copy and paste and undo work as on a guitar. On a phone there is a Hit button.
+- **New drum tracks.** Track -> Add track and New blank tab offer Drums as the instrument.
+- **An update keeps a copy of the library first.** Before a new version changes the database, the old one is saved beside it, so you can go back.
+- **Download backup.** The Appearance menu saves the whole library as one .tar file, while Tabster keeps running.
+- **Tuning presets for C# standard, B standard and Drop A** on six strings, in the tuner and for new tabs.
+- **Speed up while looping.** Select bars and Tabster raises the speed a step after every few repeats, from a start speed to a target you choose (Speed panel). Not available with a YouTube video.
+- **Jump to a section, or loop it.** When a file marks its sections (Intro, Verse, Solo…), the player has a Sections menu.
+- **Search the library from the player.** The search button in the top bar, or the / key, finds another tab without going back to the library.
+- **Media keys play and pause the tab.** The browser is told the tab's title and artist, so play/pause works from media keys and, where the browser shows it, the lock screen.
+- **A warning before an edit that would lose something.** The editor saves as Guitar Pro 7, which leaves out volume and balance changes inside a track; a tab that has them now says so before it opens, and the original stays in Revisions.
 
 ### Changed
 
@@ -69,6 +82,10 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **Small buttons are easier to hit with a finger.** On touch screens they also take taps just beside them; nothing looks different.
 - **The share dialog says when your draft is not in the link.** It names the revision people will see and offers "Save revision".
 - **Leaving the editor saves your last edits.** Tabster asks only when they could not be saved; switching to another app or tab saves them too.
+- **Search finds a word anywhere in a name.** "bird" finds "Freebird" and 前世 finds 前前前世.
+- **Set the practice tempo in BPM.** The Speed panel takes a tempo as well as a percent, moves in steps of 1%, and goes down to 15%.
+- **Typing in a long song is quicker.** The sound of an edited tab is made when you pause or press Play, not at every key, and the draft is saved without holding up the page.
+- **Detect chords rests while you edit.** The names are hidden in the tab editor and come back, worked out afresh, when you close it.
 
 ### Fixed
 
@@ -178,6 +195,15 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **Tabster keeps answering while it reads a large tab.** Playback and other pages no longer wait for an upload or a saved revision.
 - **Editing a tab in two windows no longer overwrites one with the other.** The editor says that the tab changed elsewhere and asks which version stays.
 - **Closing the editor after a lost connection shows the right revision.** If the save did reach the server, the tab opens on it.
+- **A crash no longer leaves files behind for good.** At the next start unfinished files go, and files no tab uses move to the archive folder.
+- **BODY_SIZE_LIMIT really sets the largest upload.** Before, 50 MB stayed the limit whatever you set.
+- **Other websites can no longer show Tabster in a hidden frame** and trick you into clicking its buttons.
+- **Full-width names and names from Mac files are found by search.**
+- **Playlists starting with an accented letter sort under that letter,** not after Z.
+- **A deleted playlist's address is never given to a new one.**
+- **A share link no longer tells when its audio was added.**
+- **A tuning's notes match its name.** Drop C# reads C# G# C# F# A# D#, not Db Ab Db Gb Bb Eb.
+- **The library's Tuning filter agrees with the player.** Five-string basses once stored as "A Standard" are now "E Standard".
 
 ## [1.0.0] - 2026-12-18
 
