@@ -37,7 +37,7 @@
 	const appearance = getAppearance();
 	const SCALE = 0.9;
 	/** Under each staff, for the rhythm row. */
-	const ROOM = roomUnder(true, false);
+	const ROOM = roomUnder(true, 0);
 	let sheet: HTMLDivElement;
 	let colours: PaperColours | null = null;
 

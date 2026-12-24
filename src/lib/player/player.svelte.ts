@@ -44,7 +44,7 @@ import {
 	type BarRange
 } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
-import { LYRICS, lyricStaff } from './lyrics';
+import { LYRICS, lyricLines, lyricStaff } from './lyrics';
 import { applyDynamics, applyNotation, nextNotation, printCopy } from './notation';
 import { NO_OVERLAY, readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay';
 import {
@@ -1118,8 +1118,9 @@ export class TabPlayer {
 		applyDynamics(score, score.tracks[this.shown]);
 		const display = this.api.settings.display;
 		const rhythm = score.tracks[this.shown]?.staves.some(showsRhythmRow) ?? false;
-		const row = roomUnder(rhythm, false);
-		const words = roomUnder(false, lyricStaff(score, this.shown) !== null);
+		const row = roomUnder(rhythm, 0);
+		const sung = lyricStaff(score, this.shown);
+		const words = roomUnder(false, sung ? lyricLines(sung).length : 0);
 		this.#room = row;
 		const between = this.#linePadding.between + words;
 		if (display.notationStaffPaddingBottom === row && display.systemPaddingBottom === between) {
