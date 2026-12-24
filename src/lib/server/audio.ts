@@ -55,12 +55,6 @@ const EXTENSIONS: Record<string, string> = {
 	'audio/webm': 'webm'
 };
 
-/** The extension of an audio file by its first bytes; null when they show no audio. */
-export function audioExtension(bytes: Uint8Array): string | null {
-	const type = sniffAudio(bytes);
-	return type && EXTENSIONS[type];
-}
-
 /** A label as stored: whitespace collapsed, at most LABEL_MAX_LENGTH characters; '' when blank. */
 export function cleanLabel(text: string): string {
 	return text.replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX_LENGTH).trim();

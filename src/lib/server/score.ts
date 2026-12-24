@@ -110,14 +110,6 @@ function detectBinaryFormat(bytes: Uint8Array): ScoreFormat | null {
 	return null;
 }
 
-/** Whether a file's text is taken for alphaTex: any text that is not XML. */
-const isAlphaTex = (text: string | null): text is string => text !== null && !/^\s*</.test(text);
-
-/** The format a file seems to have, without reading it; null for none alphaTab knows. */
-export function sniffFormat(bytes: Uint8Array): ScoreFormat | null {
-	return isAlphaTex(asText(bytes)) ? 'alphatex' : detectBinaryFormat(bytes);
-}
-
 function alphaTexReason(error: unknown): string {
 	const diagnostics =
 		error instanceof Error && error.cause instanceof alphaTab.importer.AlphaTexErrorWithDiagnostics
@@ -149,7 +141,7 @@ export interface ParsedScore {
  */
 export function parseScore(bytes: Uint8Array): ParsedScore {
 	const text = asText(bytes);
-	if (isAlphaTex(text)) {
+	if (text !== null && !/^\s*</.test(text)) {
 		if (text.trim() === '') throw new ScoreRejectedError('empty', 'The file is empty.');
 		try {
 			return { score: alphaTab.importer.ScoreLoader.loadAlphaTex(text), format: 'alphatex' };
