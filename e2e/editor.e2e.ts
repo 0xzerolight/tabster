@@ -506,6 +506,8 @@ test('a link saves the last edits first, and asks only when that fails', async (
 	await expect(player(page)).toHaveAttribute('data-draft', 'pending');
 	await page.evaluate(() => history.back());
 	await expect(page).toHaveURL(/\?q=/);
+	// The browser shows that address already while the app holds the page for the save.
+	await expect(player(page)).toHaveCount(0);
 	expect(asked).toEqual([]);
 	expect(await fretOf()).toBe(8);
 
