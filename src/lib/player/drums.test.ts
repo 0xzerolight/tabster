@@ -63,6 +63,17 @@ describe('drumLegend', () => {
 		expect(drumPiece([], 9000)).toBeNull();
 		expect(drumPiece([], -1)).toBeNull();
 	});
+
+	it('tells the bongos apart', () => {
+		expect([60, 104, 105, 61, 106, 107].map((id) => drumPiece([], id)?.name)).toEqual([
+			'Bongo high (hit)',
+			'Bongo high (mute)',
+			'Bongo high (slap)',
+			'Bongo low (hit)',
+			'Bongo low (mute)',
+			'Bongo low (slap)'
+		]);
+	});
 });
 
 describe('staffPosition', () => {

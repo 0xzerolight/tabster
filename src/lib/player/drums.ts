@@ -17,7 +17,10 @@ export interface DrumPiece {
 	noteHead: number;
 }
 
-/** id, name (Guitar Pro 7's), staff position, note head. */
+/**
+ * id, name (Guitar Pro 7's, but for the bongos: it calls both of them "Hand"),
+ * staff position, note head.
+ */
 const DEFAULTS: readonly (readonly [number, string, number, number])[] = [
 	[29, 'Ride (choke)', 2, 0xe0a9],
 	[30, 'Cymbal (hit)', -3, 0xe0a9],
@@ -49,8 +52,8 @@ const DEFAULTS: readonly (readonly [number, string, number, number])[] = [
 	[57, 'Crash medium (hit)', -1, 0xe0f8],
 	[58, 'Vibraslap (hit)', 28, 0xe0a4],
 	[59, 'Ride (edge)', 2, 0xe0a9],
-	[60, 'Hand (hit)', -4, 0xe0a4],
-	[61, 'Hand (hit)', -7, 0xe0a4],
+	[60, 'Bongo high (hit)', -4, 0xe0a4],
+	[61, 'Bongo low (hit)', -7, 0xe0a4],
 	[62, 'Conga high (mute)', 19, 0xe0a4],
 	[63, 'Conga high (hit)', 14, 0xe0a4],
 	[64, 'Conga low (hit)', 17, 0xe0a4],
@@ -90,10 +93,10 @@ const DEFAULTS: readonly (readonly [number, string, number, number])[] = [
 	[101, 'Cowbell medium (tip)', 0, 0xe0a9],
 	[102, 'Cowbell high (hit)', -1, 0xe0be],
 	[103, 'Cowbell high (tip)', -1, 0xe0a9],
-	[104, 'Hand (mute)', -5, 0xe0a4],
-	[105, 'Hand (slap)', -6, 0xe0a9],
-	[106, 'Hand (mute)', -8, 0xe0a4],
-	[107, 'Hand (slap)', -16, 0xe0a9],
+	[104, 'Bongo high (mute)', -5, 0xe0a4],
+	[105, 'Bongo high (slap)', -6, 0xe0a9],
+	[106, 'Bongo low (mute)', -8, 0xe0a4],
+	[107, 'Bongo low (slap)', -16, 0xe0a9],
 	[108, 'Conga low (slap)', 16, 0xe0a9],
 	[109, 'Conga low (mute)', 15, 0xe0a4],
 	[110, 'Conga high (slap)', 13, 0xe0a9],
