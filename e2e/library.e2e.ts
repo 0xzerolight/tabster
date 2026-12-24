@@ -295,6 +295,34 @@ test('rejects a file that is not a tab, with the reason', async ({ page }) => {
 	await expect(entry).toContainText('Not a file alphaTab can read');
 });
 
+test('an upload started from further down the page scrolls its list into view', async ({
+	page
+}) => {
+	const token = unique();
+	await page.setViewportSize({ width: 1280, height: 320 });
+	await page.goto('/');
+	await fileInput(page).setInputFiles(
+		Array.from({ length: 12 }, (_, copy) => tabFile('ode-to-joy', `${token} ${copy}`))
+	);
+	const uploads = page.getByRole('region', { name: 'Uploads' });
+	await expect(uploads).toContainText('12 imported');
+	await uploads.getByRole('button', { name: 'Clear' }).click();
+	await expect(uploads).toHaveCount(0);
+
+	const list = page.locator('.page');
+	await list.evaluate((element) =>
+		element.scrollTo({ top: element.scrollHeight, behavior: 'instant' })
+	);
+	await expect(page.getByRole('heading', { name: 'Library' })).not.toBeInViewport();
+	await fileInput(page).setInputFiles({
+		name: 'late.gp',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from('not a tab')
+	});
+	await expect(uploadEntry(page, 'late.gp')).toContainText('Rejected');
+	await expect(uploadEntry(page, 'late.gp')).toBeInViewport({ ratio: 1 });
+});
+
 test('uploads files dropped on the page', async ({ page }) => {
 	const token = unique();
 	const file = tabFile('ode-to-joy', token, 'dropped.alphatex');

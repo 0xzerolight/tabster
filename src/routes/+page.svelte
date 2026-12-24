@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import DeleteTabDialog from '#lib/components/DeleteTabDialog.svelte';
@@ -45,6 +46,8 @@
 	let folderInput: HTMLInputElement;
 	/** Said when a chosen or dropped folder holds no tab files. */
 	let notice = $state('');
+	/** What an upload says: the notice, the list of uploads. */
+	let feedback: HTMLDivElement;
 
 	// Uploads run one file at a time, in the order they were added.
 	let queue = Promise.resolve();
@@ -54,6 +57,7 @@
 
 	function upload(files: PickedFile[], fromFolder = false) {
 		notice = fromFolder && !files.length ? 'No tab files in that folder.' : '';
+		void showFeedback();
 		for (const { file, name } of files) {
 			const key = nextKey++;
 			uploads.push({ key, name, state: 'waiting' });
@@ -68,6 +72,12 @@
 				if (!uploads.some((other) => other.state === 'waiting')) await refresh();
 			});
 		}
+	}
+
+	/** Shows what an upload says, which is at the top: files may be dropped further down the page. */
+	async function showFeedback() {
+		await tick();
+		feedback.scrollIntoView({ block: 'nearest' });
 	}
 
 	function onpick() {
@@ -217,11 +227,12 @@
 			</div>
 		{/if}
 
-		{#if notice}<p class="band muted" role="status">{notice}</p>{/if}
-
-		{#if uploads.length}
-			<UploadList entries={uploads} onclear={() => (uploads = [])} />
-		{/if}
+		<div bind:this={feedback}>
+			{#if notice}<p class="band muted" role="status">{notice}</p>{/if}
+			{#if uploads.length}
+				<UploadList entries={uploads} onclear={() => (uploads = [])} />
+			{/if}
+		</div>
 
 		{#if data.libraryEmpty}
 			<div class="empty">
