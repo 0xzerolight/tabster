@@ -14,8 +14,9 @@ RUN npm ci --ignore-scripts
 COPY . .
 
 # The build bundles devDependencies into build/; `dependencies` stay external
-# and are loaded from node_modules at runtime, so only those are kept.
-RUN npm run build && npm prune --omit=dev --ignore-scripts
+# and are loaded from node_modules at runtime, so only those are kept. Vite is
+# an optional peer of alphaTab, so --omit=dev alone would keep it.
+RUN npm run build && npm prune --omit=dev --omit=optional --ignore-scripts
 
 FROM node:26-alpine
 
