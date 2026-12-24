@@ -303,11 +303,9 @@ for (const { name, viewport } of sizes) {
 			await filters.getByLabel('Learned').selectOption('no');
 			await expect(page).toHaveURL(/learned=no/);
 			await expect(page.getByRole('button', { name: 'Filters (1 on)' })).toBeVisible();
-			if (viewport.width <= 640) {
-				// Upright, the column headers give way to a sort menu.
-				await page.getByLabel('Sort').selectOption('title:desc');
-				await expect(page).toHaveURL(/sort=title&dir=desc|dir=desc&sort=title/);
-			}
+			// The columns that do not fit give way to a sort menu.
+			await page.getByLabel('Sort').selectOption('opened:asc');
+			await expect(page).toHaveURL(/sort=opened&dir=asc|dir=asc&sort=opened/);
 			await expect(page.getByRole('link', { name: tab.title })).toBeVisible();
 			expect(await overflow(page)).toBe(0);
 			await page.getByRole('link', { name: tab.title }).tap();

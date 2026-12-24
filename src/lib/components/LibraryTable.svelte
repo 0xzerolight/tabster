@@ -49,7 +49,7 @@
 		return query.dir === 'asc' ? 'ascending' : 'descending';
 	}
 
-	/** On a phone the column headers give way to one sort menu. */
+	/** Where the columns do not fit, one sort menu stands in for their headers. */
 	const SORTS: { value: `${LibrarySort}:${'asc' | 'desc'}`; label: string }[] = [
 		{ value: 'title:asc', label: 'Title A–Z' },
 		{ value: 'title:desc', label: 'Title Z–A' },
@@ -283,11 +283,11 @@
 		font-size: var(--size-s);
 	}
 
-	.sort select {
-		flex: 1;
-	}
-
 	@media (max-width: 900px) {
+		.sort {
+			display: flex;
+		}
+
 		.wide {
 			display: none;
 		}
@@ -300,8 +300,8 @@
 
 	/* A phone: a list, each tab's title and artist between its star and its buttons. */
 	@media (max-width: 640px) {
-		.sort {
-			display: flex;
+		.sort select {
+			flex: 1;
 		}
 
 		thead {
