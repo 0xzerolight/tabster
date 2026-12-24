@@ -53,7 +53,7 @@ export const PUT: RequestHandler = async ({ params, request }) => {
 		return apiError(400, 'The request body could not be read.');
 	}
 	try {
-		const draft = saveDraft(library, id, bytes);
+		const draft = await saveDraft(library, id, bytes);
 		return draft ? json(draft) : apiError(404, NOT_FOUND);
 	} catch (error) {
 		if (!(error instanceof ScoreRejectedError)) throw error;

@@ -3,14 +3,18 @@
 // be restored (copied as the newest) and deleted, never the last one; a
 // deleted revision's file goes to the archive (archive.ts). Whenever another
 // revision becomes the current one, the sync points of the tab's audio move
-// to its bars (sync-remap.ts).
+// to its bars (sync-remap.ts). Files are read in the worker thread, so what
+// adds or changes a revision is asynchronous; each checks the tab again in the
+// transaction that writes (file-facts.ts).
 
 import type { Revision, RevisionSource, ScoreFormat, Track } from '#lib/types.js';
 import { archiveUnreferenced, revisionName, tabFolder, unreferencedHashes } from './archive';
 import { deleteBlob, hashBytes, readBlob, writeBlob } from './blobs';
 import type { Db } from './db';
+import { withFileFacts, type FileFacts } from './file-facts';
 import type { Library } from './library';
-import { checkSize, parseScore, readMetadata, readTracks, type ScoreMetadata } from './score';
+import { checkSize, type ScoreFile } from './score';
+import { readScoreFile } from './score-thread';
 import { followBars } from './sync-remap';
 
 export interface RevisionRow {
@@ -74,22 +78,19 @@ export function toTrack(row: TrackRow): Track {
 export const now = () => new Date().toISOString();
 
 /** A file that alphaTab has read, ready to be stored as a revision. */
-export interface ParsedFile {
+export interface ParsedFile extends ScoreFile {
 	bytes: Uint8Array;
 	hash: string;
-	format: ScoreFormat;
-	metadata: ScoreMetadata;
 }
 
 /** Checks the size, then parses. Throws ScoreRejectedError for a file that cannot be stored. */
-export function parseFile(
+export async function parseFile(
 	library: Library,
 	bytes: Uint8Array,
 	hash = hashBytes(bytes)
-): ParsedFile {
+): Promise<ParsedFile> {
 	checkSize(bytes, library.maxFileBytes);
-	const { score, format } = parseScore(bytes);
-	return { bytes, hash, format, metadata: readMetadata(score) };
+	return { bytes, hash, ...(await readScoreFile(bytes)) };
 }
 
 /**
@@ -101,8 +102,9 @@ export function removeUnreferencedBlobs(library: Library, hashes: Iterable<strin
 }
 
 /**
- * Writes the file's blob, then runs `write` in a transaction. If the
- * transaction fails, a blob this call created is removed again.
+ * Writes the file's blob, then runs `write` in a transaction. A blob the
+ * transaction did not refer to, or failed to, is removed again at once: one
+ * left waiting could go with another revision of the same file.
  */
 export function storeFile<T>(
 	library: Library,
@@ -112,11 +114,17 @@ export function storeFile<T>(
 	writeBlob(library.blobDir, file.hash, file.bytes);
 	try {
 		return library.db.transaction(write)();
-	} catch (error) {
+	} finally {
 		removeUnreferencedBlobs(library, [file.hash]);
-		throw error;
 	}
 }
+
+/** `storeFile` for a tab file: `write` gets the facts about stored files that `insertRevision` needs. */
+export const storeTabFile = <T>(
+	library: Library,
+	file: ParsedFile,
+	write: (facts: FileFacts) => T
+): Promise<T> => withFileFacts(library, (facts) => storeFile(library, file, () => write(facts)));
 
 export function replaceTracks(db: Db, tabId: number, tracks: Track[]): void {
 	db.prepare('DELETE FROM tracks WHERE tab_id = ?').run(tabId);
@@ -158,6 +166,7 @@ function currentHash(db: Db, tabId: number): string | null {
  */
 export function insertRevision(
 	library: Library,
+	facts: FileFacts,
 	tabId: number,
 	file: ParsedFile,
 	source: RevisionSource,
@@ -198,7 +207,7 @@ export function insertRevision(
 		tabId
 	);
 	replaceTracks(db, tabId, file.metadata.tracks);
-	if (before) followBars(library, tabId, before, file.hash);
+	if (before) followBars(library, facts, tabId, before, file.hash);
 	return toRevision(row);
 }
 
@@ -207,22 +216,28 @@ export interface AddRevisionOptions {
 	note?: string;
 }
 
+const tabExists = (library: Library, tabId: number) =>
+	library.db.prepare('SELECT 1 FROM tabs WHERE id = ?').get(tabId) !== undefined;
+
 /**
  * Stores the bytes as the tab's next revision and makes it current. Returns
  * null when the tab does not exist; throws ScoreRejectedError when the file is
  * empty, too large or unreadable. Bytes identical to an earlier revision are
  * allowed (a restore is exactly that) and share its blob.
  */
-export function addRevision(
+export async function addRevision(
 	library: Library,
 	tabId: number,
 	bytes: Uint8Array,
 	options: AddRevisionOptions
-): Revision | null {
-	if (!library.db.prepare('SELECT 1 FROM tabs WHERE id = ?').get(tabId)) return null;
-	const file = parseFile(library, bytes);
-	return storeFile(library, file, () =>
-		insertRevision(library, tabId, file, options.source, options.note?.trim() ?? '')
+): Promise<Revision | null> {
+	if (!tabExists(library, tabId)) return null;
+	const file = await parseFile(library, bytes);
+	return storeTabFile(library, file, (facts) =>
+		// The tab may have been deleted while the file was read.
+		tabExists(library, tabId)
+			? insertRevision(library, facts, tabId, file, options.source, options.note?.trim() ?? '')
+			: null
 	);
 }
 
@@ -256,19 +271,28 @@ export function setCurrentRevision(
 	library: Library,
 	tabId: number,
 	revisionId: number
-): Revision | null {
-	const revision = getRevision(library, revisionId);
-	if (!revision || revision.tabId !== tabId) return null;
-	const tracks = readTracks(parseScore(readBlob(library.blobDir, revision.hash)).score);
-	library.db.transaction(() => {
-		const before = currentHash(library.db, tabId);
-		library.db
-			.prepare('UPDATE tabs SET current_revision_id = ?, updated_at = ? WHERE id = ?')
-			.run(revision.id, now(), tabId);
-		replaceTracks(library.db, tabId, tracks);
-		if (before) followBars(library, tabId, before, revision.hash);
-	})();
-	return revision;
+): Promise<Revision | null> {
+	const { db } = library;
+	const choose = db.transaction((facts: FileFacts) => {
+		const revision = getRevision(library, revisionId);
+		if (!revision || revision.tabId !== tabId) return null;
+		makeCurrent(library, facts, tabId, revision);
+		return revision;
+	});
+	return withFileFacts(library, choose);
+}
+
+/** Makes a stored revision the tab's current one, inside the caller's transaction. */
+function makeCurrent(library: Library, facts: FileFacts, tabId: number, revision: Revision): void {
+	const { db } = library;
+	const before = currentHash(db, tabId);
+	db.prepare('UPDATE tabs SET current_revision_id = ?, updated_at = ? WHERE id = ?').run(
+		revision.id,
+		now(),
+		tabId
+	);
+	replaceTracks(db, tabId, facts.tracks(revision.hash));
+	if (before) followBars(library, facts, tabId, before, revision.hash);
 }
 
 /** A tab's revision by its number, or null. */
@@ -291,12 +315,12 @@ export const restoreNote = (number: number) => `Restored from revision ${number}
  * becomes current. The file is the same, so the blob is shared. Returns null
  * when the tab has no revision with that number.
  */
-export function restoreRevision(
+export async function restoreRevision(
 	library: Library,
 	tabId: number,
 	number: number,
 	note = ''
-): Revision | null {
+): Promise<Revision | null> {
 	const revision = getRevisionByNumber(library, tabId, number);
 	if (!revision) return null;
 	return addRevision(library, tabId, readBlob(library.blobDir, revision.hash), {
@@ -316,51 +340,42 @@ export type DeleteRevisionResult =
  * ArchiveError, deleting nothing, when that copy fails. `current` is the tab's
  * current revision afterwards.
  */
-export function deleteRevision(
+export async function deleteRevision(
 	library: Library,
 	tabId: number,
 	number: number
-): DeleteRevisionResult {
+): Promise<DeleteRevisionResult> {
 	const { db } = library;
-	const revision = getRevisionByNumber(library, tabId, number);
-	if (!revision) return { status: 'not-found' };
-	const count = db
-		.prepare('SELECT count(*) FROM revisions WHERE tab_id = ?')
-		.pluck()
-		.get(tabId) as number;
-	if (count === 1) return { status: 'only-revision' };
-	const currentId = db
-		.prepare('SELECT current_revision_id FROM tabs WHERE id = ?')
-		.pluck()
-		.get(tabId) as number;
-	const folder = tabFolder(library, tabId)!;
-	let current = getRevision(library, currentId)!;
-	let tracks: Track[] | null = null;
-	if (currentId === revision.id) {
-		const row = db
+	const remove = db.transaction((facts: FileFacts) => {
+		const revision = getRevisionByNumber(library, tabId, number);
+		if (!revision) return { result: { status: 'not-found' } as const };
+		// What becomes current if this one is: the newest before it, else the oldest after it.
+		const next = db
 			.prepare(
 				`SELECT ${REVISION_COLUMNS} FROM revisions WHERE tab_id = ? AND id != ?
 				 ORDER BY number < ? DESC, abs(number - ?) LIMIT 1`
 			)
-			.get(tabId, revision.id, number, number) as RevisionRow;
-		current = toRevision(row);
-		tracks = readTracks(parseScore(readBlob(library.blobDir, current.hash)).score);
-	}
-	db.transaction(() => {
-		if (tracks) {
-			db.prepare('UPDATE tabs SET current_revision_id = ?, updated_at = ? WHERE id = ?').run(
-				current.id,
-				now(),
-				tabId
-			);
-			replaceTracks(db, tabId, tracks);
-			followBars(library, tabId, revision.hash, current.hash);
+			.get(tabId, revision.id, number, number) as RevisionRow | undefined;
+		if (!next) return { result: { status: 'only-revision' } as const };
+		const currentId = db
+			.prepare('SELECT current_revision_id FROM tabs WHERE id = ?')
+			.pluck()
+			.get(tabId) as number;
+		const folder = tabFolder(library, tabId)!;
+		let current: Revision;
+		if (currentId === revision.id) {
+			current = toRevision(next);
+			makeCurrent(library, facts, tabId, current);
+		} else {
+			current = getRevision(library, currentId)!;
 		}
 		db.prepare('DELETE FROM revisions WHERE id = ?').run(revision.id);
 		archiveUnreferenced(library, folder, [
 			{ name: revisionName(revision.number, revision.format), hash: revision.hash }
 		]);
-	})();
-	removeUnreferencedBlobs(library, [revision.hash]);
-	return { status: 'deleted', current };
+		return { result: { status: 'deleted', current } as const, hash: revision.hash };
+	});
+	const { result, hash } = await withFileFacts(library, remove);
+	if (hash) removeUnreferencedBlobs(library, [hash]);
+	return result;
 }

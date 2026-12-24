@@ -39,10 +39,10 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
  * move to the archive folder. 500 with the reason, deleting nothing, when one
  * cannot be archived.
  */
-export const DELETE: RequestHandler = ({ params }) => {
+export const DELETE: RequestHandler = async ({ params }) => {
 	const id = parseId(params.id);
 	if (id === null) return apiError(400, INVALID_ID);
-	const deleted = archiving(() => deleteTab(getLibrary(), id));
+	const deleted = await archiving(() => deleteTab(getLibrary(), id));
 	if (deleted instanceof Response) return deleted;
 	return deleted ? new Response(null, { status: 204 }) : apiError(404, NOT_FOUND);
 };

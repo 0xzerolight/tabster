@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build, type Rolldown } from 'vite';
 import { defineConfig, type Plugin } from 'vitest/config';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
@@ -42,6 +44,52 @@ function synthEffects(): Plugin {
 	};
 }
 
+/**
+ * `import file from './x.ts?node-worker'` gives the URL of that module as a
+ * file `new Worker(file)` of node:worker_threads can start. Vite only knows
+ * browser workers, and Node can run neither TypeScript nor the `#lib` paths:
+ * the production build makes the module an entry of the server's own build, so
+ * it lands in build/server/ and loads the production dependencies from
+ * node_modules; `vite dev` and the unit tests bundle it into Vite's cache.
+ */
+function nodeWorker(): Plugin {
+	const suffix = '?node-worker';
+	let cacheDir = '';
+	const references = new Set<string>();
+	return {
+		name: 'tabster-node-worker',
+		enforce: 'pre',
+		configResolved(config) {
+			cacheDir = config.cacheDir;
+		},
+		async load(id) {
+			if (!id.endsWith(suffix)) return;
+			const entry = id.slice(0, -suffix.length);
+			if (this.environment.mode === 'build') {
+				const reference = this.emitFile({ type: 'chunk', id: entry });
+				references.add(reference);
+				return `export default new URL(import.meta.ROLLUP_FILE_URL_${reference});`;
+			}
+			const outDir = path.join(cacheDir, 'node-worker');
+			const { output } = (await build({
+				configFile: false,
+				logLevel: 'warn',
+				build: { ssr: entry, outDir, emptyOutDir: false }
+			})) as Rolldown.RolldownOutput;
+			for (const chunk of output) {
+				if (chunk.type === 'chunk') chunk.moduleIds.forEach((module) => this.addWatchFile(module));
+			}
+			const file = pathToFileURL(path.join(outDir, output[0].fileName));
+			return `export default new URL(${JSON.stringify(file.href)});`;
+		},
+		// Vite would give the path a browser asks for; Node needs the file beside the asking one.
+		resolveFileUrl({ referenceId, relativePath }) {
+			if (!references.has(referenceId)) return;
+			return `new URL(${JSON.stringify(relativePath)}, import.meta.url).href`;
+		}
+	};
+}
+
 export default defineConfig({
 	plugins: [
 		sveltekit({
@@ -58,7 +106,8 @@ export default defineConfig({
 		// Emits alphaTab's worker and audio worklet as build chunks and copies its
 		// font and SoundFont into static/font/ and static/soundfont/ (both gitignored).
 		alphaTab(),
-		synthEffects()
+		synthEffects(),
+		nodeWorker()
 	],
 	test: {
 		expect: { requireAssertions: true },

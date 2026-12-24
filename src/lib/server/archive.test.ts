@@ -49,8 +49,8 @@ describe('names', () => {
 		expect(name).toMatch(/^audio - й+\.mp3$/);
 	});
 
-	it('names a tab’s folder by artist, title and id', () => {
-		const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+	it('names a tab’s folder by artist, title and id', async () => {
+		const result = await importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
 		if (result.status !== 'imported') throw new Error(result.status);
 		const { id } = result.tab;
 		expect(tabFolder(library, id)).toBe(`Ludwig van Beethoven - Ode to Joy (tab ${id})`);
@@ -88,8 +88,8 @@ describe('archiveUnreferenced', () => {
 		expect(bytesOf('Tab (tab 1)', 'revision 1 (2).gp')).toEqual(two.bytes);
 	});
 
-	it('leaves out blobs still referenced and blobs already gone', () => {
-		const result = importFile(library, fixtureBytes('greensleeves'), 'g.alphatex');
+	it('leaves out blobs still referenced and blobs already gone', async () => {
+		const result = await importFile(library, fixtureBytes('greensleeves'), 'g.alphatex');
 		if (result.status !== 'imported') throw new Error(result.status);
 		const used = result.tab.revision.hash;
 		const gone = hashBytes(variant('ode-to-joy', 'never stored'));

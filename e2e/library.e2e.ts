@@ -266,6 +266,28 @@ test('rejects a file that is not a tab, with the reason', async ({ page }) => {
 	await expect(entry).toContainText('Not a file alphaTab can read');
 });
 
+test('rejects a file built to take all the memory, and the server goes on', async ({ page }) => {
+	// Under 30 bytes, for a hundred million beats: the thread that reads files
+	// ends at its memory limit, which takes a while.
+	test.setTimeout(120_000);
+	const token = unique();
+	await page.goto('/');
+	await fileInput(page).setInputFiles([
+		{
+			name: 'bomb.alphatex',
+			mimeType: 'text/plain',
+			buffer: Buffer.from(`:4 3.3*100000000 // ${unique()}`)
+		},
+		tabFile('ode-to-joy', token)
+	]);
+	const entry = uploadEntry(page, 'bomb.alphatex');
+	await expect(entry).toContainText('Rejected', { timeout: 90_000 });
+	await expect(entry).toContainText('takes too much memory or time to read');
+	await expect(uploadEntry(page, 'ode-to-joy.alphatex')).toContainText('Imported', {
+		timeout: 15_000
+	});
+});
+
 test('uploads files dropped on the page', async ({ page }) => {
 	const token = unique();
 	const file = tabFile('ode-to-joy', token, 'dropped.alphatex');

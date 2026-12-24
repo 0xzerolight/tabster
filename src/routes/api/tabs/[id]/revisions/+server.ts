@@ -24,7 +24,7 @@ export const GET: RequestHandler = ({ params }) => {
  * drops it, 409 when the tab has no draft; `{ "from": "revision", "revision":
  * number, "note"?: string }` restores that revision as a copy (source
  * "restore"), 404 when there is no such revision. Answers 201 with the
- * revision.
+ * revision; 422 with the reason when a file cannot be read.
  */
 export const POST: RequestHandler = async ({ params, request }) => {
 	const id = parseId(params.id);
@@ -51,28 +51,28 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	if (note.trim().length > FIELD_MAX_LENGTH) {
 		return apiError(400, `note is longer than ${FIELD_MAX_LENGTH} characters.`);
 	}
-	if (from === 'revision') {
-		if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) {
-			return apiError(400, 'revision must be a revision number.');
-		}
-		const restored = restoreRevision(getLibrary(), id, revision, note);
-		if (!restored) return apiError(404, 'This tab has no revision with that number.');
-		return json(restored, { status: 201 });
-	}
-	if (revision !== undefined) return apiError(400, 'Unknown field "revision".');
-	let result;
+	if (from === 'draft' && revision !== undefined) return apiError(400, 'Unknown field "revision".');
+	const library = getLibrary();
 	try {
-		result = saveDraftAsRevision(getLibrary(), id, note);
+		if (from === 'revision') {
+			if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) {
+				return apiError(400, 'revision must be a revision number.');
+			}
+			const restored = await restoreRevision(library, id, revision, note);
+			if (!restored) return apiError(404, 'This tab has no revision with that number.');
+			return json(restored, { status: 201 });
+		}
+		const result = await saveDraftAsRevision(library, id, note);
+		switch (result.status) {
+			case 'no-tab':
+				return apiError(404, 'No tab with this id.');
+			case 'no-draft':
+				return apiError(409, 'This tab has no draft to save.');
+			case 'saved':
+				return json(result.revision, { status: 201 });
+		}
 	} catch (error) {
 		if (!(error instanceof ScoreRejectedError)) throw error;
 		return apiError(422, error.message);
-	}
-	switch (result.status) {
-		case 'no-tab':
-			return apiError(404, 'No tab with this id.');
-		case 'no-draft':
-			return apiError(409, 'This tab has no draft to save.');
-		case 'saved':
-			return json(result.revision, { status: 201 });
 	}
 };

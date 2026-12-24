@@ -4,7 +4,7 @@
 
 import type { Draft, Revision } from '#lib/types.js';
 import type { Library } from './library';
-import { insertRevision, now, parseFile, storeFile } from './revisions';
+import { insertRevision, now, parseFile, storeTabFile } from './revisions';
 import { ScoreRejectedError } from './score';
 
 interface DraftRow {
@@ -28,8 +28,8 @@ function toDraft(row: DraftRow): Draft {
 const NOT_GP7 = 'A draft must be a Guitar Pro 7 file (.gp), as the editor saves it.';
 
 /** Checks the size, that alphaTab reads the file, and that it is Guitar Pro 7. */
-function parseDraft(library: Library, bytes: Uint8Array) {
-	const file = parseFile(library, bytes);
+async function parseDraft(library: Library, bytes: Uint8Array) {
+	const file = await parseFile(library, bytes);
 	if (file.format !== 'gp') throw new ScoreRejectedError('unreadable', NOT_GP7);
 	return file;
 }
@@ -63,23 +63,25 @@ export function readDraft(library: Library, tabId: number): Buffer | null {
  * exist; throws ScoreRejectedError for a file that is empty, too large,
  * unreadable or not Guitar Pro 7.
  */
-export function saveDraft(library: Library, tabId: number, bytes: Uint8Array): Draft | null {
-	const tab = library.db.prepare('SELECT current_revision_id FROM tabs WHERE id = ?').get(tabId) as
-		{ current_revision_id: number } | undefined;
-	if (!tab) return null;
-	parseDraft(library, bytes);
-	library.db
-		.prepare(
+export async function saveDraft(
+	library: Library,
+	tabId: number,
+	bytes: Uint8Array
+): Promise<Draft | null> {
+	const { db } = library;
+	const currentRevision = db.prepare('SELECT current_revision_id FROM tabs WHERE id = ?').pluck();
+	if (currentRevision.get(tabId) === undefined) return null;
+	await parseDraft(library, bytes);
+	return db.transaction(() => {
+		// Read now: the tab may have changed or gone while the file was read.
+		const base = currentRevision.get(tabId) as number | undefined;
+		if (base === undefined) return null;
+		db.prepare(
 			`INSERT INTO drafts (tab_id, bytes, base_revision_id, updated_at) VALUES (?, ?, ?, ?)
 			 ON CONFLICT (tab_id) DO UPDATE SET bytes = excluded.bytes, updated_at = excluded.updated_at`
-		)
-		.run(
-			tabId,
-			Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-			tab.current_revision_id,
-			now()
-		);
-	return getDraft(library, tabId);
+		).run(tabId, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), base, now());
+		return getDraft(library, tabId);
+	})();
 }
 
 /** Drops the tab's draft; false when it had none. */
@@ -95,17 +97,25 @@ export type DraftSaveResult =
  * current and drops the draft, all at once. Throws ScoreRejectedError if the
  * stored draft can no longer be read.
  */
-export function saveDraftAsRevision(library: Library, tabId: number, note = ''): DraftSaveResult {
-	if (!library.db.prepare('SELECT 1 FROM tabs WHERE id = ?').get(tabId)) {
-		return { status: 'no-tab' };
+export async function saveDraftAsRevision(
+	library: Library,
+	tabId: number,
+	note = ''
+): Promise<DraftSaveResult> {
+	for (;;) {
+		if (!library.db.prepare('SELECT 1 FROM tabs WHERE id = ?').get(tabId)) {
+			return { status: 'no-tab' };
+		}
+		const bytes = readDraft(library, tabId);
+		if (!bytes) return { status: 'no-draft' };
+		const file = await parseDraft(library, bytes);
+		const revision = await storeTabFile(library, file, (facts) => {
+			// Another draft, or none, came while the file was read: start again.
+			if (!readDraft(library, tabId)?.equals(bytes)) return null;
+			const revision = insertRevision(library, facts, tabId, file, 'edit', note.trim());
+			library.db.prepare('DELETE FROM drafts WHERE tab_id = ?').run(tabId);
+			return revision;
+		});
+		if (revision) return { status: 'saved', revision };
 	}
-	const bytes = readDraft(library, tabId);
-	if (!bytes) return { status: 'no-draft' };
-	const file = parseDraft(library, new Uint8Array(bytes));
-	const revision = storeFile(library, file, () => {
-		const revision = insertRevision(library, tabId, file, 'edit', note.trim());
-		library.db.prepare('DELETE FROM drafts WHERE tab_id = ?').run(tabId);
-		return revision;
-	});
-	return { status: 'saved', revision };
 }

@@ -22,20 +22,23 @@ let library: Library;
 /** The fixtures these tests import (the library's filters are checked against them). */
 let tabs: Record<Exclude<Fixture, 'saints'>, Tab>;
 
-function imported(bytes: Uint8Array, filename: string): Tab {
-	const result = importFile(library, bytes, filename);
+async function imported(bytes: Uint8Array, filename: string): Promise<Tab> {
+	const result = await importFile(library, bytes, filename);
 	if (result.status !== 'imported') throw new Error(`expected an import, got ${result.status}`);
 	return result.tab;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
 	test = createTestLibrary();
 	library = test.library;
 	tabs = {
-		'ode-to-joy': imported(fixtureBytes('ode-to-joy'), 'ode.alphatex'),
-		'scarborough-fair': imported(fixtureBytes('scarborough-fair'), 'fair.alphatex'),
-		greensleeves: imported(fixtureBytes('greensleeves'), 'Traditional - Greensleeves.alphatex'),
-		'amazing-grace': imported(fixtureBytes('amazing-grace'), 'grace.alphatex')
+		'ode-to-joy': await imported(fixtureBytes('ode-to-joy'), 'ode.alphatex'),
+		'scarborough-fair': await imported(fixtureBytes('scarborough-fair'), 'fair.alphatex'),
+		greensleeves: await imported(
+			fixtureBytes('greensleeves'),
+			'Traditional - Greensleeves.alphatex'
+		),
+		'amazing-grace': await imported(fixtureBytes('amazing-grace'), 'grace.alphatex')
 	};
 });
 
@@ -152,8 +155,8 @@ describe('filterOptions', () => {
 });
 
 describe('sorting by artist', () => {
-	it('puts tabs without an artist last in both directions', () => {
-		imported(variant('greensleeves', 'no artist'), 'Untitled.alphatex');
+	it('puts tabs without an artist last in both directions', async () => {
+		await imported(variant('greensleeves', 'no artist'), 'Untitled.alphatex');
 		const artists = (dir: 'asc' | 'desc') =>
 			listTabs(library, { sort: 'artist', dir }).items.map((item) => item.artist);
 		expect(artists('asc')).toEqual([

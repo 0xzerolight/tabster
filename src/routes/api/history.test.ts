@@ -27,8 +27,8 @@ function event<E>(request: Request): E {
 
 const HISTORY_URL = 'http://localhost/api/history';
 
-function newTab(tag: string): number {
-	const result = importFile(library, variant('greensleeves', tag), `${tag}.alphatex`);
+async function newTab(tag: string): Promise<number> {
+	const result = await importFile(library, variant('greensleeves', tag), `${tag}.alphatex`);
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
@@ -49,8 +49,8 @@ const list = async () =>
 
 describe('/api/history', () => {
 	it('records opened tabs with 204 and lists them newest first', async () => {
-		const a = newTab('A');
-		const b = newTab('B');
+		const a = await newTab('A');
+		const b = await newTab('B');
 		expect((await post(JSON.stringify({ tabId: a }))).status).toBe(204);
 		expect((await post(JSON.stringify({ tabId: b }))).status).toBe(204);
 		expect((await post(JSON.stringify({ tabId: a }))).status).toBe(204);
@@ -66,7 +66,7 @@ describe('/api/history', () => {
 	});
 
 	it('clears with 204', async () => {
-		await post(JSON.stringify({ tabId: newTab('A') }));
+		await post(JSON.stringify({ tabId: await newTab('A') }));
 		const response = await DELETE(
 			event<Parameters<typeof DELETE>[0]>(new Request(HISTORY_URL, { method: 'DELETE' }))
 		);

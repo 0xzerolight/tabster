@@ -61,9 +61,9 @@ export async function readJson(request: Request): Promise<{ body: unknown } | Re
  * Runs a removal that archives its files: its result, or a 500 answer with
  * the reason when a file could not be archived (and nothing was removed).
  */
-export function archiving<T>(remove: () => T): T | Response {
+export async function archiving<T>(remove: () => T | Promise<T>): Promise<T | Response> {
 	try {
-		return remove();
+		return await remove();
 	} catch (error) {
 		if (error instanceof ArchiveError) return apiError(500, error.message);
 		throw error;

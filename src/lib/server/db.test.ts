@@ -101,8 +101,8 @@ describe('migrations', () => {
 
 	describe('ids of tabs and audio', () => {
 		/** Imports a new file; gives the tab's id. */
-		function add(library: Library, tag: string): number {
-			const result = importFile(library, variant('ode-to-joy', tag), `${tag}.alphatex`);
+		async function add(library: Library, tag: string): Promise<number> {
+			const result = await importFile(library, variant('ode-to-joy', tag), `${tag}.alphatex`);
 			if (result.status !== 'imported') throw new Error(result.status);
 			return result.tab.id;
 		}
@@ -112,16 +112,16 @@ describe('migrations', () => {
 			return result.audio.id;
 		}
 
-		it('are never handed out twice, also after a restart', () => {
+		it('are never handed out twice, also after a restart', async () => {
 			let library = openLibrary(dir);
 			try {
-				const first = add(library, 'one');
-				const newest = add(library, 'two');
+				const first = await add(library, 'one');
+				const newest = await add(library, 'two');
 				const audio = attach(library, first);
 				const cascaded = attach(library, newest);
 				// Deleting the newest tab takes the newest audio with it.
 				expect(deleteTab(library, newest)).toBe(true);
-				const third = add(library, 'three');
+				const third = await add(library, 'three');
 				const later = attach(library, first);
 				expect(third).toBeGreaterThan(newest);
 				expect(later).toBeGreaterThan(cascaded);
@@ -129,7 +129,7 @@ describe('migrations', () => {
 				for (const id of [first, third]) expect(deleteTab(library, id)).toBe(true);
 				closeLibrary(library);
 				library = openLibrary(dir);
-				const fourth = add(library, 'four');
+				const fourth = await add(library, 'four');
 				expect(fourth).toBeGreaterThan(third);
 				const last = attach(library, fourth);
 				expect(last).toBeGreaterThan(Math.max(later, audio));
@@ -140,7 +140,7 @@ describe('migrations', () => {
 			}
 		});
 
-		it('go on after those a library from before migration 11 holds, its rows untouched', () => {
+		it('go on after those a library from before migration 11 holds, its rows untouched', async () => {
 			const file = path.join(dir, 'tabster.db');
 			db = new Database(file);
 			db.pragma('foreign_keys = ON');
@@ -193,7 +193,7 @@ describe('migrations', () => {
 				expect(listTabs(library, { q: 'cafe' }).items.map((item) => item.id)).toEqual([3]);
 				library.db.prepare('DELETE FROM tabs WHERE id = 7').run();
 				library.db.prepare('DELETE FROM audio_sources WHERE id = 12').run();
-				expect(add(library, 'new')).toBe(8);
+				expect(await add(library, 'new')).toBe(8);
 				expect(attach(library, 3)).toBe(13);
 			} finally {
 				closeLibrary(library);

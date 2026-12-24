@@ -45,7 +45,8 @@ export const POST: RequestHandler = async ({ request }) => {
 		return reply({ status: 'rejected', reason: tooLargeReason(library.maxFileBytes) }, 413);
 	}
 
-	const result = importFile(library, new Uint8Array(await file.arrayBuffer()), file.name);
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	const result = await importFile(library, bytes, file.name);
 	switch (result.status) {
 		case 'imported': {
 			const { id, title, artist } = result.tab;
@@ -76,6 +77,6 @@ async function createBlank(request: Request): Promise<Response> {
 	}
 	const checked = checkNewTab(body);
 	if ('error' in checked) return apiError(400, checked.error);
-	const tab = createBlankTab(getLibrary(), checked.spec);
+	const tab = await createBlankTab(getLibrary(), checked.spec);
 	return json(tab, { status: 201, headers: { location: `/api/tabs/${tab.id}` } });
 }

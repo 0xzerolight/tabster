@@ -44,8 +44,8 @@ const json = (method: string, body: unknown, type = 'application/json'): Request
 	body: typeof body === 'string' ? body : JSON.stringify(body)
 });
 
-function newTab(tag: string): number {
-	const result = importFile(library, variant('greensleeves', tag), `${tag}.alphatex`);
+async function newTab(tag: string): Promise<number> {
+	const result = await importFile(library, variant('greensleeves', tag), `${tag}.alphatex`);
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
@@ -63,7 +63,7 @@ describe('GET/POST /api/playlists', () => {
 		expect(playlist).toMatchObject({ name: 'Set', tabCount: 0 });
 		expect(created.headers.get('location')).toBe(`/api/playlists/${playlist.id}`);
 
-		const tab = newTab('A');
+		const tab = await newTab('A');
 		addToPlaylist(library, playlist.id, tab);
 		const listed = (await (
 			await call(collection.GET, `/api/playlists?tab=${tab}`)
@@ -88,7 +88,7 @@ describe('GET/POST /api/playlists', () => {
 describe('GET/PATCH/DELETE /api/playlists/[id]', () => {
 	it('reads, renames and deletes', async () => {
 		const { id } = createPlaylist(library, 'Set');
-		const tab = newTab('A');
+		const tab = await newTab('A');
 		addToPlaylist(library, id, tab);
 		const params = { id: String(id) };
 		const read = await call(single.GET, `/api/playlists/${id}`, params);
@@ -134,7 +134,7 @@ describe('GET/PATCH/DELETE /api/playlists/[id]', () => {
 describe('/api/playlists/[id]/tabs', () => {
 	it('adds with 201, then 200 when already there; 404 for unknown playlist or tab', async () => {
 		const { id } = createPlaylist(library, 'Set');
-		const tab = newTab('A');
+		const tab = await newTab('A');
 		const params = { id: String(id) };
 		const add = () =>
 			call(entries.POST, `/api/playlists/${id}/tabs`, params, json('POST', { tabId: tab }));
@@ -164,7 +164,7 @@ describe('/api/playlists/[id]/tabs', () => {
 
 	it('moves and removes entries', async () => {
 		const { id } = createPlaylist(library, 'Set');
-		const [a, b] = [newTab('A'), newTab('B')];
+		const [a, b] = [await newTab('A'), await newTab('B')];
 		addToPlaylist(library, id, a);
 		addToPlaylist(library, id, b);
 		const params = { id: String(id), tabId: String(b) };

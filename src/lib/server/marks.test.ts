@@ -15,8 +15,8 @@ beforeEach(() => {
 
 afterEach(() => test.cleanup());
 
-function imported(bytes: Uint8Array, filename = 'upload.alphatex'): Tab {
-	const result = importFile(library, bytes, filename);
+async function imported(bytes: Uint8Array, filename = 'upload.alphatex'): Promise<Tab> {
+	const result = await importFile(library, bytes, filename);
 	if (result.status !== 'imported') throw new Error(`expected an import, got ${result.status}`);
 	return result.tab;
 }
@@ -25,8 +25,8 @@ const markedAt = (id: number, column: 'favourited_at' | 'learned_at') =>
 	library.db.prepare(`SELECT ${column} FROM tabs WHERE id = ?`).pluck().get(id) as string | null;
 
 describe('setMark', () => {
-	it('starts unmarked, then sets and clears favourite and learned independently', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('starts unmarked, then sets and clears favourite and learned independently', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		expect(tab).toMatchObject({ favourite: false, learned: false, difficulty: null });
 
 		expect(setMark(library, tab.id, 'favourite', true)).toBe(true);
@@ -37,8 +37,8 @@ describe('setMark', () => {
 		expect(getTab(library, tab.id)).toMatchObject({ favourite: false, learned: true });
 	});
 
-	it('keeps the first time when set again and leaves updated_at alone', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('keeps the first time when set again and leaves updated_at alone', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		setMark(library, tab.id, 'favourite', true);
 		const first = markedAt(tab.id, 'favourited_at');
 		expect(first).toEqual(expect.any(String));
@@ -55,9 +55,9 @@ describe('setMark', () => {
 		expect(setMark(library, 9999, 'learned', false)).toBe(false);
 	});
 
-	it('shows the marks on library rows', () => {
-		const ode = imported(fixtureBytes('ode-to-joy'));
-		const other = imported(variant('greensleeves', 'x'), 'Folk - Greensleeves.alphatex');
+	it('shows the marks on library rows', async () => {
+		const ode = await imported(fixtureBytes('ode-to-joy'));
+		const other = await imported(variant('greensleeves', 'x'), 'Folk - Greensleeves.alphatex');
 		setMark(library, ode.id, 'learned', true);
 		updateTab(library, other.id, { difficulty: 'advanced' });
 		const items = listTabs(library, { sort: 'added', dir: 'asc' }).items;
@@ -75,8 +75,8 @@ describe('setMark', () => {
 });
 
 describe('difficulty', () => {
-	it('is set and cleared through a patch', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('is set and cleared through a patch', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		expect(updateTab(library, tab.id, { difficulty: 'beginner' })!.difficulty).toBe('beginner');
 		expect(updateTab(library, tab.id, { difficulty: null })!.difficulty).toBeNull();
 	});
@@ -93,8 +93,8 @@ describe('difficulty', () => {
 		}
 	});
 
-	it('is refused by the database outside the levels', () => {
-		const tab = imported(fixtureBytes('ode-to-joy'));
+	it('is refused by the database outside the levels', async () => {
+		const tab = await imported(fixtureBytes('ode-to-joy'));
 		expect(() =>
 			library.db.prepare(`UPDATE tabs SET difficulty = 'expert' WHERE id = ?`).run(tab.id)
 		).toThrow(/CHECK/);

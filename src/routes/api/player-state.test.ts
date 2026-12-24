@@ -73,15 +73,15 @@ function tunerSettings(init?: RequestInit) {
 	);
 }
 
-function newTab(): number {
-	const result = importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
+async function newTab(): Promise<number> {
+	const result = await importFile(library, fixtureBytes('ode-to-joy'), 'ode.alphatex');
 	if (result.status !== 'imported') throw new Error(result.status);
 	return result.tab.id;
 }
 
 describe('GET/PATCH /api/tabs/[id]/state', () => {
 	it('answers the defaults, then the saved state', async () => {
-		const id = newTab();
+		const id = await newTab();
 		const before = await tabState(id);
 		expect(before.status).toBe(200);
 		expect(await before.json()).toEqual(DEFAULT_TAB_STATE);
@@ -97,7 +97,7 @@ describe('GET/PATCH /api/tabs/[id]/state', () => {
 	});
 
 	it('refuses invalid changes with the reason', async () => {
-		const id = newTab();
+		const id = await newTab();
 		const response = await tabState(id, patch({ speed: 10 }));
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({

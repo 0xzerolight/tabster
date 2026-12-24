@@ -1,12 +1,15 @@
 import * as alphaTab from '@coderline/alphatab';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readdirSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankColumn, insertColumns, refinishScore, removeColumns } from '#lib/editor/structure.js';
 import type { SyncPoint } from '#lib/types.js';
 import { attachYouTube, getAudio, updateAudio } from './audio';
-import { saveDraft, saveDraftAsRevision } from './drafts';
+import { getDraft, saveDraft, saveDraftAsRevision } from './drafts';
+import { FileFacts } from './file-facts';
 import { addRevision, deleteRevision, restoreRevision, setCurrentRevision } from './revisions';
-import { mapBars, remapSync } from './sync-remap';
-import { importFile } from './tabs';
+import { mapBars } from './bar-map';
+import { remapSync } from './sync-remap';
+import { getTab, importFile } from './tabs';
 import { createTestLibrary, fixtureBytes, fixtureText, type TestLibrary } from './testing';
 
 describe('mapBars', () => {
@@ -93,16 +96,20 @@ describe('sync points follow their bars to another revision', () => {
 	const bars = () => getAudio(context.library, tabId, audioId)!.sync.map((point) => point.bar);
 	const times = () => getAudio(context.library, tabId, audioId)!.sync.map((point) => point.time);
 
-	function save(bytes: Uint8Array) {
-		expect(saveDraft(context.library, tabId, bytes)).not.toBeNull();
-		const result = saveDraftAsRevision(context.library, tabId);
+	async function save(bytes: Uint8Array) {
+		expect(await saveDraft(context.library, tabId, bytes)).not.toBeNull();
+		const result = await saveDraftAsRevision(context.library, tabId);
 		if (result.status !== 'saved') throw new Error(result.status);
 		return result.revision;
 	}
 
-	beforeEach(() => {
+	beforeEach(async () => {
 		context = createTestLibrary();
-		const imported = importFile(context.library, fixtureBytes('ode-to-joy'), 'ode-to-joy.alphatex');
+		const imported = await importFile(
+			context.library,
+			fixtureBytes('ode-to-joy'),
+			'ode-to-joy.alphatex'
+		);
 		if (imported.status !== 'imported') throw new Error(imported.status);
 		tabId = imported.tab.id;
 		const attached = attachYouTube(context.library, tabId, 'https://youtu.be/dQw4w9WgXcQ');
@@ -113,60 +120,83 @@ describe('sync points follow their bars to another revision', () => {
 
 	afterEach(() => context.cleanup());
 
-	it('a saved draft with a bar inserted moves the points after it', () => {
+	it('a saved draft with a bar inserted moves the points after it', async () => {
 		// The upload is alphaTex and the draft Guitar Pro 7: the same bars all the same.
-		save(withBarAfter(1));
+		await save(withBarAfter(1));
 		expect(bars()).toEqual([0, 1, 3, 4, 5, 6, 7, 8]);
 		expect(times()).toEqual(POINTS.map((point) => point.time));
 	});
 
-	it('a saved draft with a bar deleted drops its point', () => {
-		save(withoutBar(2));
+	it('a saved draft with a bar deleted drops its point', async () => {
+		await save(withoutBar(2));
 		expect(bars()).toEqual([0, 1, 2, 3, 4, 5, 6]);
 		expect(times()).toEqual(POINTS.filter((point) => point.bar !== 2).map((point) => point.time));
 	});
 
-	it('a saved draft with the same bars leaves the points alone', () => {
-		save(edited(() => {}));
+	it('a saved draft with the same bars leaves the points alone', async () => {
+		await save(edited(() => {}));
 		expect(getAudio(context.library, tabId, audioId)!.sync).toEqual(POINTS);
 	});
 
-	it('a file with a sync point playback never reaches saves all the same', () => {
+	it('a file with a sync point playback never reaches saves all the same', async () => {
 		// Bar 2 plays once, so its third pass does not exist.
 		const file = `${fixtureText('ode-to-joy')}\n\\sync (0 0 0) \\sync (1 2 2000)`;
-		const revision = addRevision(context.library, tabId, new TextEncoder().encode(file), {
+		const revision = await addRevision(context.library, tabId, new TextEncoder().encode(file), {
 			source: 'upload'
 		});
 		expect(revision?.number).toBe(2);
 		expect(getAudio(context.library, tabId, audioId)!.sync).toEqual(POINTS);
 	});
 
-	it('restoring, deleting and choosing a revision each move them again', () => {
-		const second = save(withBarAfter(1));
+	it('restoring, deleting and choosing a revision each move them again', async () => {
+		const second = await save(withBarAfter(1));
 		expect(bars()).toEqual([0, 1, 3, 4, 5, 6, 7, 8]);
 		// Revision 1 again, as revision 3.
-		const third = restoreRevision(context.library, tabId, 1)!;
+		const third = (await restoreRevision(context.library, tabId, 1))!;
 		expect(bars()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
 		// Without revision 3 the current one is revision 2, with its extra bar.
-		expect(deleteRevision(context.library, tabId, third.number)).toMatchObject({
+		expect(await deleteRevision(context.library, tabId, third.number)).toMatchObject({
 			status: 'deleted',
 			current: { id: second.id }
 		});
 		expect(bars()).toEqual([0, 1, 3, 4, 5, 6, 7, 8]);
 		// A revision without the first bar: its point goes, the others move up.
-		const fourth = save(withoutBar(0));
+		const fourth = await save(withoutBar(0));
 		expect(fourth.number).toBe(4);
 		expect(bars()).toEqual([0, 1, 2, 3, 4, 5, 6]);
 		expect(times()).toEqual(POINTS.slice(1).map((point) => point.time));
 		// Deleting a revision that is not the current one changes nothing.
-		expect(deleteRevision(context.library, tabId, second.number).status).toBe('deleted');
+		expect((await deleteRevision(context.library, tabId, second.number)).status).toBe('deleted');
 		expect(bars()).toEqual([0, 1, 2, 3, 4, 5, 6]);
-		expect(setCurrentRevision(context.library, tabId, 1)?.number).toBe(1);
+		expect((await setCurrentRevision(context.library, tabId, 1))?.number).toBe(1);
 		expect(bars()).toEqual([1, 2, 3, 4, 5, 6, 7]);
 	});
 
-	it('keeps the points of every source of the tab, and of no other tab', () => {
-		const other = importFile(
+	it('moves them from the revision that is current when it is saved', async () => {
+		// The second waits for its map from revision 1 while the first is saved: on
+		// the first one's bars that map would give 0, 2, 3, 4, 5, 6.
+		await Promise.all(
+			[withBarAfter(1), withoutBar(0)].map((bytes) =>
+				addRevision(context.library, tabId, bytes, { source: 'upload' })
+			)
+		);
+		expect(bars()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+	});
+
+	it('leaves everything as it was when the map cannot be made', async () => {
+		vi.spyOn(FileFacts.prototype, 'barMap').mockImplementation(() => {
+			throw new Error('no map');
+		});
+		await expect(save(withBarAfter(1))).rejects.toThrow('no map');
+		vi.restoreAllMocks();
+		expect(getTab(context.library, tabId)!.revision.number).toBe(1);
+		expect(getDraft(context.library, tabId)).not.toBeNull();
+		expect(getAudio(context.library, tabId, audioId)!.sync).toEqual(POINTS);
+		expect(readdirSync(context.library.blobDir)).toHaveLength(1);
+	});
+
+	it('keeps the points of every source of the tab, and of no other tab', async () => {
+		const other = await importFile(
 			context.library,
 			fixtureBytes('greensleeves'),
 			'greensleeves.alphatex'
@@ -179,7 +209,7 @@ describe('sync points follow their bars to another revision', () => {
 		if (second.status !== 'attached') throw new Error(second.status);
 		updateAudio(context.library, tabId, second.audio.id, { sync: POINTS.slice(2, 4) });
 
-		save(withBarAfter(1));
+		await save(withBarAfter(1));
 		expect(bars()).toEqual([0, 1, 3, 4, 5, 6, 7, 8]);
 		expect(
 			getAudio(context.library, tabId, second.audio.id)!.sync.map((point) => point.bar)
