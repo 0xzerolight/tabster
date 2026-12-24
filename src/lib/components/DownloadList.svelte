@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import type { ResolvedPathname } from '$app/types';
 	import Icon from '#lib/components/Icon.svelte';
+	import { panelPlacement } from '#lib/components/placement.js';
 	import { EXPORTS, saveFile, type ExportFormat } from '#lib/player/export.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import { downloadName } from '#lib/filename.js';
@@ -22,6 +24,14 @@
 
 	const FORMATS = Object.entries(EXPORTS) as [ExportFormat, (typeof EXPORTS)[ExportFormat]][];
 
+	let list: HTMLUListElement;
+	const placement = panelPlacement();
+
+	// At the end of a sheet the list would open below the screen's edge.
+	onMount(() => {
+		if (placement() === 'inline') list.scrollIntoView({ block: 'nearest' });
+	});
+
 	let busy = $state<{ format: ExportFormat; progress: number } | null>(null);
 	let failure = $state<string | null>(null);
 
@@ -42,7 +52,7 @@
 	}
 </script>
 
-<ul class="menu">
+<ul class="menu" bind:this={list}>
 	{#each FORMATS as [format, info] (format)}
 		<li>
 			<button
@@ -78,6 +88,11 @@
 {/if}
 
 <style>
+	/* Scrolled into view, it keeps clear of the screen's edge. */
+	ul {
+		scroll-margin-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+	}
+
 	.note {
 		display: block;
 		padding: 0 0.5rem 0.25rem 2.125rem;

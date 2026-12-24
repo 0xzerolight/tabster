@@ -313,6 +313,45 @@ for (const { name, viewport } of sizes) {
 			await expect(player(page)).toHaveAttribute('data-editor', 'off');
 		});
 
+		test('the sheet keeps its buttons in place, shows its downloads and gives the focus back', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			const more = page.getByRole('button', { name: 'More', exact: true });
+			await more.tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+
+			// A panel opens under the row of buttons: a second tap in the same place closes it.
+			for (const [name, title] of [
+				[/^Audio source: /, 'Audio source'],
+				[/^Pitch /, 'Pitch'],
+				['Mixer', 'Mixer']
+			] as const) {
+				const button = sheet.getByRole('button', { name }).first();
+				const panel = sheet.getByRole('dialog', { name: title });
+				const before = (await button.boundingBox())!;
+				await button.tap();
+				await expect(panel).toBeVisible();
+				expect(await button.boundingBox()).toEqual(before);
+				const box = (await panel.boundingBox())!;
+				expect(box.y).toBeGreaterThanOrEqual(before.y + before.height);
+				await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
+				await expect(panel).toHaveCount(0);
+			}
+
+			await sheet.getByRole('button', { name: 'Download', exact: true }).tap();
+			await expect(sheet.getByRole('link', { name: /^Original file/ })).toBeInViewport({
+				ratio: 1
+			});
+
+			await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+			await expect(sheet).toHaveCount(0);
+			await expect(more).toBeFocused();
+		});
+
 		test('large system text: the track button shortens its name and nothing is cut off', async ({
 			page,
 			request

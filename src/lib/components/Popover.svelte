@@ -179,20 +179,19 @@
 		right: auto;
 	}
 
-	/* In a sheet: the panel opens in the flow, under its button. */
+	/* In a sheet: the panel opens in the flow, under the row of buttons its own
+	   button is in, so that no button moves. */
 	.popover:has(> .inline) {
-		flex-direction: column;
-		align-items: flex-start;
-		width: 100%;
+		display: contents;
 	}
 
 	.panel.inline {
 		position: static;
+		order: 1;
 		width: 100%;
 		min-width: 0;
 		max-width: none;
 		max-height: none;
-		margin-top: 0.375rem;
 		border-radius: var(--radius);
 		background: var(--bg);
 		box-shadow: none;

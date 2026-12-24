@@ -2,7 +2,7 @@ import { getContext, setContext } from 'svelte';
 
 /**
  * Where a Popover's panel shows: below its button (or above, in `.opens-up`);
- * in the flow under it (inside a sheet); or fixed to the window under it
+ * in the flow under its row of buttons (inside a sheet); or fixed to the window under it
  * (inside a row that scrolls sideways, which would clip it).
  */
 export type Placement = 'below' | 'inline' | 'fixed';
