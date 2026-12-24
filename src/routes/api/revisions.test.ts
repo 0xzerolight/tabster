@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useLibrary, type Library } from '#lib/server/library.js';
 import { addRevision } from '#lib/server/revisions.js';
 import { getTab, importFile } from '#lib/server/tabs.js';
-import { createTestLibrary, fixtureBytes, type TestLibrary } from '#lib/server/testing.js';
+import {
+	createTestLibrary,
+	fixtureBytes,
+	fixtureGp7,
+	type TestLibrary
+} from '#lib/server/testing.js';
 import type { Revision } from '#lib/types.js';
 import * as revisions from './tabs/[id]/revisions/+server';
 import * as one from './tabs/[id]/revisions/[number]/+server';
@@ -103,6 +108,51 @@ describe('POST /api/tabs/[id]/revisions from a revision', () => {
 		expect((await restore(tabId, { from: 'revision', revision: '1' })).status).toBe(400);
 		expect((await restore(tabId, { from: 'draft', revision: 1 })).status).toBe(400);
 		expect((await restore(9999, { from: 'revision', revision: 1 })).status).toBe(404);
+		expect(getTab(library, tabId)!.revisionCount).toBe(2);
+	});
+});
+
+describe('POST /api/tabs/[id]/revisions with a file', () => {
+	function upload(id: string | number, ...files: (Uint8Array<ArrayBuffer> | string)[]) {
+		const body = new FormData();
+		for (const file of files) {
+			body.append('file', typeof file === 'string' ? file : new File([file], 'corrected.gp'));
+		}
+		const request = new Request(`http://localhost/api/tabs/${id}/revisions`, {
+			method: 'POST',
+			body
+		});
+		return Promise.resolve(revisions.POST(event(request, { id: String(id) })));
+	}
+
+	it('stores it as the next revision of the same tab', async () => {
+		const before = getTab(library, tabId)!;
+		const bytes = fixtureGp7('greensleeves');
+		const response = await upload(tabId, bytes);
+		expect(response.status).toBe(201);
+		const revision = (await response.json()) as Revision;
+		expect(revision).toMatchObject({ number: 3, source: 'upload', format: 'gp', note: '' });
+		const tab = getTab(library, tabId)!;
+		expect(tab.revision).toEqual(revision);
+		// The tab keeps the names it has in the library.
+		expect([tab.title, tab.artist]).toEqual([before.title, before.artist]);
+		expect(new Uint8Array(await (await download(tabId, 3)).arrayBuffer())).toEqual(bytes);
+	});
+
+	it('refuses what cannot be one with the reason', async () => {
+		const shopping = await upload(tabId, new TextEncoder().encode('Milk\nEggs'));
+		expect(shopping.status).toBe(422);
+		expect(await shopping.json()).toMatchObject({
+			message: expect.stringMatching(/^Not a/) as unknown
+		});
+		expect((await upload(tabId, new Uint8Array(0))).status).toBe(422);
+		expect((await upload(tabId)).status).toBe(400);
+		expect((await upload(tabId, 'text')).status).toBe(400);
+		const file = fixtureBytes('greensleeves');
+		expect((await upload(tabId, file, file)).status).toBe(400);
+		expect((await upload(9999, file)).status).toBe(404);
+		library.maxFileBytes = 10;
+		expect((await upload(tabId, file)).status).toBe(413);
 		expect(getTab(library, tabId)!.revisionCount).toBe(2);
 	});
 });
