@@ -15,8 +15,8 @@ export interface DraftSaverOptions {
 	url: string;
 	/** Headers for each save: who saves, and what it takes the tab to be. */
 	headers?: () => Record<string, string>;
-	/** Makes the file to send. Called when the save goes out, not on every change. */
-	build: () => Uint8Array<ArrayBuffer>;
+	/** Makes the file to send, of the score as it is when called: as a save starts, not on every change. */
+	build: () => Promise<Uint8Array<ArrayBuffer>>;
 	/** Quiet time after the last change before saving, in milliseconds. */
 	delay?: number;
 	/** Wait before retrying a failed save, in milliseconds. */
@@ -89,9 +89,12 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 	async function attempt(): Promise<void> {
 		if (!dirty) return;
 		dirty = false;
+		// Taken with the score: what the tab is taken to be may be news by the time
+		// the file is written, and this score was not made over that.
+		const headers = { 'content-type': DRAFT_CONTENT_TYPE, ...options.headers?.() };
 		let body: Uint8Array<ArrayBuffer>;
 		try {
-			body = options.build();
+			body = await options.build();
 		} catch (error) {
 			fail(
 				`The draft could not be written: ${(error as Error).message}. Undo the last change to save it again.`
@@ -100,11 +103,7 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		}
 		let response: Response;
 		try {
-			response = await send(options.url, {
-				method: 'PUT',
-				headers: { 'content-type': DRAFT_CONTENT_TYPE, ...options.headers?.() },
-				body
-			});
+			response = await send(options.url, { method: 'PUT', headers, body });
 		} catch {
 			// The network: the same request may well go through later.
 			dirty = true;

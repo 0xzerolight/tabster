@@ -1,9 +1,11 @@
 // The loaded score as a Guitar Pro 7 file, for the editor's draft and the
 // Guitar Pro download: written as the file had it, not as the view shows it.
+// Writing a long song takes a while, so the draft's is done in a worker, from
+// a copy of the score (`Gp7Request`).
 
-import * as alphaTab from '@coderline/alphatab';
+import * as alphaTab from '@coderline/alphatab/core';
 import { CHOSEN_TUNING, isFretted, isStandIn } from '#lib/tunings.js';
-import { withFileNotation } from './notation';
+import { fileNotation, rememberNotation, withFileNotation, type FileNotation } from './notation';
 
 type Score = alphaTab.model.Score;
 
@@ -15,6 +17,36 @@ export function exportGp7(score: Score, settings: alphaTab.Settings): Uint8Array
 		)
 	);
 	return new Uint8Array(bytes);
+}
+
+/** All that `exportGp7` takes from a score, copied: it can be posted to a worker. */
+export interface Gp7Request {
+	/** The score and the settings as alphaTab's JsonConverter makes them. */
+	score: unknown;
+	settings: unknown;
+	notation: FileNotation;
+	/** The recording the file carries, which alphaTab's copy leaves out. */
+	audio: Uint8Array | null;
+}
+
+export function gp7Request(score: Score, settings: alphaTab.Settings): Gp7Request {
+	const { JsonConverter } = alphaTab.model;
+	return {
+		score: JsonConverter.scoreToJsObject(score),
+		settings: JsonConverter.settingsToJsObject(settings),
+		notation: fileNotation(score),
+		audio: score.backingTrack?.rawAudioFile ?? null
+	};
+}
+
+/** The file `exportGp7` makes of the score the request was made from. */
+export function writeGp7(request: Gp7Request): Uint8Array<ArrayBuffer> {
+	const { JsonConverter } = alphaTab.model;
+	const settings = JsonConverter.jsObjectToSettings(request.settings);
+	const copy = JsonConverter.jsObjectToScore(request.score, settings);
+	rememberNotation(copy, request.notation);
+	if (copy.backingTrack && request.audio) copy.backingTrack.rawAudioFile = request.audio;
+	return exportGp7(copy, settings);
 }
 
 /**

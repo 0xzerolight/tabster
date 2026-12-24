@@ -323,7 +323,7 @@
 		// The draft can be too long for a request that outlives the page, so it goes
 		// out as soon as the page is hidden: a phone closes it without asking.
 		const hide = () => {
-			if (document.visibilityState === 'hidden') void editor?.flush();
+			if (document.visibilityState === 'hidden') void editor?.flush(true);
 		};
 		window.addEventListener('pagehide', leave);
 		window.addEventListener('online', online);

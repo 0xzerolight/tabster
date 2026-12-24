@@ -4,7 +4,7 @@ import type { TabPlayer } from '#lib/player/player.svelte.js';
 import type { Draft, DraftConflict, DraftWriter, Revision } from '#lib/types.js';
 import { Editor } from './editor';
 import { EditorSession } from './session.svelte';
-import { guitarTex, loadTex } from './testing';
+import { FakeDraftWorker, guitarTex, loadTex } from './testing';
 
 // The draft's life in the editor session: saved as a revision, discarded, and
 // what the page is told when the server does not answer. The player is a
@@ -143,6 +143,7 @@ async function openSession(onchange = () => {}) {
 let server: ReturnType<typeof fakeServer>;
 beforeEach(() => {
 	vi.useFakeTimers();
+	vi.stubGlobal('Worker', FakeDraftWorker);
 	server = fakeServer();
 });
 afterEach(() => {
@@ -284,6 +285,17 @@ describe('leaving', () => {
 		server.lose('PUT');
 		session.perform('insertBarAfter');
 		expect(await session.flush()).toBe(false);
+	});
+});
+
+describe('a hidden page', () => {
+	it('sends waiting edits without the worker, which may not answer any more', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		const silent = vi.spyOn(FakeDraftWorker.prototype, 'postMessage').mockReturnValue();
+		expect(await session.flush(true)).toBe(true);
+		silent.mockRestore();
+		expect(server.draft).toBe(true);
 	});
 });
 

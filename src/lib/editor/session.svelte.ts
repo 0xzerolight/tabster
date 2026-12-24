@@ -34,6 +34,7 @@ import {
 import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
+import { DraftFile } from './draft-file';
 import { Editor, type EditorChange } from './editor';
 import {
 	barFill,
@@ -211,12 +212,16 @@ export class EditorSession {
 	/** The copied bars, kept while the editor closes and opens again. */
 	#clipboard: BarsClip | null = null;
 	#saver: DraftSaver;
+	/** Writes the draft's file, in a worker, */
+	#file = new DraftFile();
 	#unsubscribe: (() => void)[] = [];
 	/** The revision the draft was made from (id null once that revision is deleted). */
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
 	/** Who writes the draft, for the server to tell this editor from another one. */
 	#writerId = newWriterId();
 	/** `updatedAt` of the newest draft of another editor (or an earlier visit) known here. */
+	/** unless the page may go before the worker answers. */
+	#going = false;
 	#seen: string | null = null;
 	#onchange: () => void;
 	/** Whether the owner chose to open a draft made from another revision. */
@@ -285,17 +290,28 @@ export class EditorSession {
 		return this.#saver.unsaved;
 	}
 
-	/** Sends waiting edits to the draft now; true once the server has every edit. */
-	async flush(): Promise<boolean> {
+	/**
+	 * Sends waiting edits to the draft now; true once the server has every edit.
+	 * `going`: the page is hidden and may be closed at any moment, so the request
+	 * is on its way at once, whatever that takes of the page's time.
+	 */
+	async flush(going = false): Promise<boolean> {
 		if (!this.unsaved) return true;
 		// Until the owner has chosen a version, sending would only ask again.
-		return this.conflict === null && (await this.#saver.flush());
+		if (this.conflict) return false;
+		this.#going = going;
+		try {
+			return await this.#saver.flush();
+		} finally {
+			this.#going = false;
+		}
 	}
 
 	destroy(): void {
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		this.#unsubscribe = [];
 		this.#saver.destroy();
+		this.#file.close();
 		this.#player.api.customScrollHandler = undefined;
 	}
 
@@ -343,6 +359,7 @@ export class EditorSession {
 			api.render();
 		}
 		this.#attach();
+		this.#file.start();
 		this.open = true;
 		this.#holdScroll();
 		this.#update();
@@ -660,10 +677,10 @@ export class EditorSession {
 		}
 	}
 
-	#exportScore(): Uint8Array<ArrayBuffer> {
-		const score = this.#player.score;
+	async #exportScore(): Promise<Uint8Array<ArrayBuffer>> {
+		const { score, api } = this.#player;
 		if (!score) throw new Error('No tab is loaded.');
-		return exportGp7(score, this.#player.api.settings);
+		return this.#going ? exportGp7(score, api.settings) : this.#file.write(score, api.settings);
 	}
 
 	#apply(change: EditorChange | null): void {
