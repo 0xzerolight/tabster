@@ -318,6 +318,11 @@ export class TabPlayer {
 	#failed: SourceKey | null = null;
 	/** The cursor to restore once a new source is ready. */
 	#resumeTick: number | null = null;
+	/**
+	 * The cursor put back after alphaTab was told other bars (`moveLoopEnd`).
+	 * Until alphaTab says it is there, it reports the first of those bars.
+	 */
+	#putBackTick: number | null = null;
 	/** The bars, in ticks, that alphaTab was told to play since it was last handed MIDI (`#applyRange`). */
 	#toldRange: { startTick: number; endTick: number } | null = null;
 	/** The colours alphaTab draws with. */
@@ -463,6 +468,10 @@ export class TabPlayer {
 			if (!this.looping && !this.selection) this.#options.onended?.();
 		});
 		on(api.playerPositionChanged, (event) => {
+			// Any news but the jump to the first selected bar: the cursor has been put back.
+			const first = this.#toldRange?.startTick;
+			const jump = event.isSeek && first !== undefined && Math.abs(event.currentTick - first) <= 1;
+			if (!jump) this.#putBackTick = null;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
 			this.status.bar = this.#barAt(event.currentTick);
@@ -1055,7 +1064,7 @@ export class TabPlayer {
 			this.#seekTick(ticks.startTick);
 		} else if (withinRange(tick, ticks) === tick) {
 			// Being told the bars moved the cursor to the first: back to where it was.
-			this.api.tickPosition = tick;
+			this.api.tickPosition = this.#putBackTick = tick;
 		}
 		this.#drawSelection();
 		this.#saveLoop();
@@ -1187,6 +1196,7 @@ export class TabPlayer {
 		this.#followScroll(true);
 		// The cursor waiting to be restored is this one now.
 		if (this.#resumeTick !== null) this.#resumeTick = tick;
+		this.#putBackTick = null;
 		this.api.tickPosition =
 			this.selection && this.api.tickCache
 				? withinRange(tick, this.#rangeTicks(this.selection))
@@ -1199,6 +1209,7 @@ export class TabPlayer {
 	 * neither moves it on nor starts its note late.
 	 */
 	#cursorTick(): number {
+		if (this.#putBackTick !== null) return this.#putBackTick;
 		const tick = this.api.tickPosition;
 		const beat = this.api.tickCache?.findBeat(this.#trackLookup, tick);
 		return beat?.start === tick - 1 ? beat.start : tick;

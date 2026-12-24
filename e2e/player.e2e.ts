@@ -1720,8 +1720,12 @@ test('keeps the cursor among the selected bars, so the loop always comes round',
 }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
-	// Into the third bar (four quarter notes a bar), then that bar and the next.
-	for (let beat = 0; beat < 8; beat++) await page.keyboard.press('ArrowRight');
+	// Into the third bar (four quarter notes of half a second a bar), then that
+	// bar and the next. Each step starts from where the player says the cursor is.
+	for (let beat = 1; beat <= 8; beat++) {
+		await page.keyboard.press('ArrowRight');
+		await expect(player(page)).toHaveAttribute('data-time', String(beat * 500));
+	}
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await page.keyboard.press('Shift+ArrowRight');
 	await page.keyboard.press('Shift+ArrowRight');
@@ -1812,6 +1816,79 @@ test('a longer or shorter loop leaves the cursor where it is', async ({ page, re
 	await expect(player(page)).toHaveAttribute('data-time', '0');
 });
 
+test('a loop made longer between two answers of the synthesizer keeps the cursor', async ({
+	page,
+	request
+}) => {
+	// Told other bars, alphaTab's synthesizer answers twice: the cursor is on
+	// the first of them, then back where the player put it. A key press can
+	// come between the two; this presses Shift+Right right after the first.
+	await page.addInitScript(() => {
+		type Add = (
+			this: Worker,
+			type: string,
+			listener: EventListenerOrEventListenerObject,
+			options?: boolean | AddEventListenerOptions
+		) => void;
+		const add = Object.getOwnPropertyDescriptor(EventTarget.prototype, 'addEventListener')!
+			.value as Add;
+		Worker.prototype.addEventListener = function (
+			this: Worker,
+			type: string,
+			listener: EventListenerOrEventListenerObject,
+			options?: boolean | AddEventListenerOptions
+		) {
+			const heard = (event: Event) => {
+				if (typeof listener === 'function') listener.call(this, event);
+				else listener.handleEvent(event);
+				const data = (event as MessageEvent).data as {
+					cmd?: string;
+					args?: { isSeek: boolean; currentTick: number };
+				};
+				const armed = window as unknown as { pressAfterJump?: boolean };
+				if (
+					armed.pressAfterJump &&
+					data?.cmd === 'alphaSynth.positionChanged' &&
+					data.args?.isSeek &&
+					data.args.currentTick <= 1
+				) {
+					armed.pressAfterJump = false;
+					window.dispatchEvent(
+						new KeyboardEvent('keydown', {
+							key: 'ArrowRight',
+							code: 'ArrowRight',
+							shiftKey: true,
+							bubbles: true,
+							cancelable: true
+						})
+					);
+				}
+			};
+			add.call(this, type, type === 'message' ? heard : listener, options);
+		} as Add;
+	});
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+	for (const time of ['500', '1000']) {
+		await page.keyboard.press('ArrowRight');
+		await expect(player(page)).toHaveAttribute('data-time', time);
+	}
+	await page.evaluate(() => {
+		(window as unknown as { pressAfterJump: boolean }).pressAfterJump = true;
+	});
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-4');
+	await expect
+		.poll(() =>
+			page.evaluate(() => (window as unknown as { pressAfterJump: boolean }).pressAfterJump)
+		)
+		.toBe(false);
+	await expect(player(page)).toHaveAttribute('data-time', '1000');
+});
+
 test('a setting changed over a link to the next song of a playlist holds there', async ({
 	page,
 	request
@@ -1878,8 +1955,12 @@ test('remembers the mixer and the bars to loop after a reload', async ({ page, r
 	await mixer.getByRole('button', { name: 'Mute Bass' }).click();
 	await mixer.getByRole('slider', { name: 'Volume: Lead Guitar' }).fill('40');
 	await page.keyboard.press('Escape');
-	// Into the third bar (four quarter notes a bar), then that bar and the next.
-	for (let beat = 0; beat < 8; beat++) await page.keyboard.press('ArrowRight');
+	// Into the third bar (four quarter notes of half a second a bar), then that
+	// bar and the next. Each step starts from where the player says the cursor is.
+	for (let beat = 1; beat <= 8; beat++) {
+		await page.keyboard.press('ArrowRight');
+		await expect(player(page)).toHaveAttribute('data-time', String(beat * 500));
+	}
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await page.keyboard.press('Shift+ArrowRight');
 	await page.keyboard.press('Shift+ArrowRight');
