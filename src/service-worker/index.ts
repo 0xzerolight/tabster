@@ -10,13 +10,16 @@
 // changed SoundFont at install) and kept while its name stays; `data` the
 // API's answers and tab files, and `media` full copies of attached audio files
 // that played, both kept across versions. Writes are never queued: offline, they fail.
-// Deleting a tab, an attached audio or a share drops the copies it made stale.
+// Deleting a tab, an attached audio or a share drops the copies it made stale,
+// and so does the server's answer that one of them is no longer there.
 
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import {
 	cacheKey,
+	gone,
+	goneWith,
 	networkFirst,
 	offlinePage,
 	olderCaches,
@@ -116,7 +119,7 @@ async function renewPages(): Promise<void> {
 		await renew(missing, {
 			fetch: (url) => fetch(url),
 			write: (url, response) => pages.put(url, response),
-			drop: (url) => older.delete(url)
+			drop: (url) => forgetAt(new URL(url))
 		});
 	}
 }
@@ -205,10 +208,23 @@ async function olderCopy(url: URL): Promise<Response | undefined> {
 /** The time the network has to answer where a stored copy could. */
 const limit = () => new Promise<void>((resolve) => setTimeout(resolve, PATIENCE));
 
-/** Tells the pages whether Tabster answered, now or after a stored copy did. */
-function heard(event: FetchEvent, { reachable, late }: Answer): void {
+/**
+ * Acts on an answer, and on the late one behind a stored copy: tells the pages
+ * whether Tabster answered, and drops the copies of what it says is gone.
+ */
+async function heard(event: FetchEvent, url: URL, answer: Answer): Promise<void> {
+	const { response, reachable, late } = answer;
 	notify(reachable);
-	if (late) event.waitUntil(late.then((response) => response && notify(true)));
+	if (reachable && gone(response)) await forgetAt(url);
+	if (late) {
+		event.waitUntil(
+			late.then(async (response) => {
+				if (!response) return;
+				notify(true);
+				if (gone(response)) await forgetAt(url);
+			})
+		);
+	}
 }
 
 async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
@@ -222,7 +238,7 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 			write: (response) => cache.put(key, response),
 			limit
 		});
-		heard(event, answer);
+		await heard(event, url, answer);
 		if (answer.reachable && answer.response.ok) {
 			event.waitUntil((renewing ??= renewPages().then(dropOlder)));
 		}
@@ -261,7 +277,7 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 	};
 	try {
 		const answer = await networkFirst({ fetch: () => fetch(event.request), read, limit });
-		heard(event, answer);
+		await heard(event, url, answer);
 		const { response, reachable } = answer;
 		const stored = reachable ? await cache.match(key) : undefined;
 		if (reachable && response.ok && !storing.has(key) && (!stored || replaced(stored, response))) {
@@ -294,13 +310,27 @@ async function remove(request: Request, removal: Removal): Promise<Response> {
 	return response;
 }
 
+/** Drops the stored copies at an address where Tabster has nothing, and of all that is gone with it. */
+async function forgetAt(url: URL): Promise<void> {
+	const removal = goneWith(url.pathname);
+	if (removal) return forget(removal);
+	const data = pageDataUrl(url);
+	const keys = (data ? [url, data] : [url]).map(cacheKey);
+	await drop((stored) => keys.includes(stored.href));
+}
+
 async function forget(removal: Removal): Promise<void> {
-	const token = await storedShareToken(removal.tab);
+	const token = 'tab' in removal ? await storedShareToken(removal.tab) : null;
+	await drop((stored) => staleAfter(removal, stored.pathname, token));
+}
+
+/** Drops the stored copies of pages, data and audio whose address is `stale`. */
+async function drop(stale: (stored: URL) => boolean): Promise<void> {
 	const pages = (await caches.keys()).filter((name) => name.startsWith('pages-'));
 	for (const name of [DATA, MEDIA, ...pages]) {
 		const cache = await caches.open(name);
 		for (const key of await cache.keys()) {
-			if (staleAfter(removal, new URL(key.url).pathname, token)) await cache.delete(key);
+			if (stale(new URL(key.url))) await cache.delete(key);
 		}
 	}
 }
@@ -334,6 +364,10 @@ async function keep(urls: string[]): Promise<void> {
 				const response = await fetch(each, { credentials: 'same-origin' });
 				if (response.status === 200) {
 					await (await caches.open(storeFor(each))).put(cacheKey(each), response);
+				} else if (gone(response)) {
+					// Its data comes as a good answer that holds the error.
+					await forgetAt(url);
+					break;
 				}
 			} catch {
 				// Offline already: nothing to keep.

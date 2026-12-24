@@ -20,7 +20,8 @@
 //   the browser's Range requests are answered from that copy.
 // - Everything else (writes, other sites, the folder import's progress, the
 //   app's version check) passes through untouched; a delete of a tab, an
-//   attached audio or a share drops the stored copies it made stale.
+//   attached audio or a share drops the stored copies it made stale, and so
+//   does Tabster's word that one of them is no longer there.
 
 import { unreachable } from './unreachable';
 
@@ -183,7 +184,7 @@ export interface Renewal {
 	fetch(url: string): Promise<Response>;
 	/** Stores the new copy. */
 	write(url: string, response: Response): Promise<void>;
-	/** Drops the old copy of a page Tabster no longer has. */
+	/** Drops the copies of a page Tabster no longer has. */
 	drop(url: string): Promise<unknown>;
 }
 
@@ -192,9 +193,8 @@ const RENEWALS = 6;
 
 /**
  * Asks the server for stored pages again, for a new version of the app. What
- * it does not answer with a page or a "no such page" of its own (a proxy may
- * answer 404 for a stopped server) is left as it is, and so is the rest once
- * the server cannot be reached.
+ * it does not answer with a page or a "no such page" of its own (`gone`) is
+ * left as it is, and so is the rest once the server cannot be reached.
  */
 export async function renew(urls: readonly string[], io: Renewal): Promise<void> {
 	const queue = [...urls];
@@ -205,7 +205,7 @@ export async function renew(urls: readonly string[], io: Renewal): Promise<void>
 				queue.length = 0;
 			} else if (response.status === 200) {
 				await io.write(url, response).catch(() => {});
-			} else if (response.status === 404 && response.headers.has('x-sveltekit-page')) {
+			} else if (gone(response)) {
 				await io.drop(url);
 			}
 		}
@@ -298,11 +298,13 @@ export function offlinePage(path: string): string {
 </html>`;
 }
 
-/** A delete that makes stored copies stale once the server has done it. */
+/** What is no longer on the server, which makes stored copies stale. */
 export type Removal =
 	| { kind: 'tab'; tab: number }
 	| { kind: 'audio'; tab: number; audio: number }
-	| { kind: 'share'; tab: number };
+	| { kind: 'share'; tab: number }
+	/** A share known by its link alone. */
+	| { kind: 'link'; token: string };
 
 /** What a request removes on the server: a tab, an attached audio or a share; null for anything else. */
 export function removalFor(url: URL, method: string, origin: string): Removal | null {
@@ -317,13 +319,40 @@ export function removalFor(url: URL, method: string, origin: string): Removal | 
 	return null;
 }
 
+/**
+ * Whether Tabster says there is no such thing (any more): its pages carry
+ * SvelteKit's header, its other answers are JSON. A proxy may answer 404
+ * itself while the server behind it is stopped, which says nothing.
+ */
+export function gone(response: Response): boolean {
+	if (response.status !== 404 && response.status !== 410) return false;
+	const type = response.headers.get('content-type') ?? '';
+	return response.headers.has('x-sveltekit-page') || type.startsWith('application/json');
+}
+
+/** What is no longer there when Tabster has nothing at `path`; null for that address alone. */
+export function goneWith(path: string): Removal | null {
+	let match =
+		/^\/tab\/(\d+)(?:\/revisions)?$/.exec(path) ??
+		/^\/api\/tabs\/(\d+)(?:\/file|\/state)?$/.exec(path);
+	if (match) return { kind: 'tab', tab: Number(match[1]) };
+	match = /^\/api\/tabs\/(\d+)\/audio\/(\d+)(?:\/file)?$/.exec(path);
+	if (match) return { kind: 'audio', tab: Number(match[1]), audio: Number(match[2]) };
+	match = /^\/api\/tabs\/(\d+)\/share$/.exec(path);
+	if (match) return { kind: 'share', tab: Number(match[1]) };
+	match = /^\/s\/([^/]+)(?:\/file)?$/.exec(path);
+	if (match) return { kind: 'link', token: match[1] };
+	return null;
+}
+
 /** Where a tab's share link is stored (`{ token }`), which names the share's pages. */
 export const sharePath = (tab: number) => `/api/tabs/${tab}/share`;
 
 /**
  * Whether the stored copy of `path` is stale once `removal` is done: a
  * deleted tab's pages, data, files and audio; a removed audio's details and
- * files; a revoked share's link and pages. `token` is the tab's share token,
+ * files; a revoked share's link and pages, or the pages alone when only its
+ * link is known. `token` is the tab's share token,
  * when one was stored. Ids are used again, so a stale copy could otherwise
  * stand in for a new tab or audio offline.
  */
@@ -340,5 +369,7 @@ export function staleAfter(removal: Removal, path: string, token: string | null)
 			);
 		case 'share':
 			return path === sharePath(removal.tab) || shared;
+		case 'link':
+			return under(`/s/${removal.token}`);
 	}
 }

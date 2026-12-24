@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 import {
 	cacheKey,
+	gone,
+	goneWith,
 	networkFirst,
 	offlinePage,
 	olderCaches,
@@ -404,6 +406,51 @@ describe('offlinePage', () => {
 	});
 });
 
+describe('gone and goneWith', () => {
+	it('believes a 404 or 410 of Tabster itself, not one of a proxy before a stopped server', () => {
+		const answer = (status: number, headers: Record<string, string>) =>
+			gone(new Response('', { status, headers }));
+		const page = { 'x-sveltekit-page': 'true', 'content-type': 'text/html' };
+		expect(answer(404, page)).toBe(true);
+		expect(answer(410, page)).toBe(true);
+		expect(answer(404, { 'content-type': 'application/json' })).toBe(true);
+		expect(answer(404, { 'content-type': 'text/plain; charset=utf-8' })).toBe(false);
+		expect(answer(404, { 'content-type': 'text/html' })).toBe(false);
+		expect(answer(200, page)).toBe(false);
+		expect(answer(500, page)).toBe(false);
+	});
+
+	it('knows what else is gone with an address', () => {
+		const tab = { kind: 'tab', tab: 12 };
+		for (const path of [
+			'/tab/12',
+			'/tab/12/revisions',
+			'/api/tabs/12',
+			'/api/tabs/12/file',
+			'/api/tabs/12/state'
+		]) {
+			expect(goneWith(path), path).toEqual(tab);
+		}
+		const audio = { kind: 'audio', tab: 12, audio: 3 };
+		expect(goneWith('/api/tabs/12/audio/3')).toEqual(audio);
+		expect(goneWith('/api/tabs/12/audio/3/file')).toEqual(audio);
+		expect(goneWith('/api/tabs/12/share')).toEqual({ kind: 'share', tab: 12 });
+		expect(goneWith('/s/tok12')).toEqual({ kind: 'link', token: 'tok12' });
+		expect(goneWith('/s/tok12/file')).toEqual({ kind: 'link', token: 'tok12' });
+		// Only the address itself: the tab or the share may well be there.
+		for (const path of [
+			'/api/tabs/12/draft',
+			'/api/tabs/12/revisions/2/file',
+			'/tab/12/typo',
+			'/s/tok12/audio/3',
+			'/playlists/12',
+			'/'
+		]) {
+			expect(goneWith(path), path).toBeNull();
+		}
+	});
+});
+
 describe('removalFor and staleAfter', () => {
 	const removal = (path: string, method = 'DELETE') => removalFor(at(path), method, ORIGIN);
 	const stale = (done: Removal, paths: string[], token: string | null = null) =>
@@ -471,6 +518,15 @@ describe('removalFor and staleAfter', () => {
 			'/api/tabs/12/audio/3/file',
 			'/s/tok12/audio/3',
 			'/s/other/audio/3'
+		]);
+	});
+
+	it('drops the pages of a share link that no longer works', () => {
+		expect(stale({ kind: 'link', token: 'tok12' }, stored)).toEqual([
+			'/s/tok12',
+			'/s/tok12/__data.json',
+			'/s/tok12/file',
+			'/s/tok12/audio/3'
 		]);
 	});
 

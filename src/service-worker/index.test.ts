@@ -333,6 +333,65 @@ describe('attached audio', () => {
 	});
 });
 
+describe('what another browser removed', () => {
+	const audio = '/api/tabs/1/audio/5/file';
+	const everything = ['/', '/tab/1', '/tab/1/__data.json', '/api/tabs/1/file', audio];
+
+	/** Which of `paths` still open without the server. */
+	async function kept(worker: Awaited<ReturnType<typeof running>>, paths: string[]) {
+		network = offline;
+		const found: string[] = [];
+		for (const path of paths) {
+			if ((await worker.request(path).answer).type !== 'error') found.push(path);
+		}
+		return found;
+	}
+	async function opened(paths = everything) {
+		const worker = await running('1');
+		for (const path of paths) await worker.text(path);
+		return worker;
+	}
+	const missing = (headers: Record<string, string>) => (url: URL) =>
+		url.pathname === '/' ? new Response('library') : new Response('', { status: 404, headers });
+	const page = missing({ 'x-sveltekit-page': 'true' });
+
+	it('a deleted tab goes with its data, file and audio once its page is not found', async () => {
+		const worker = await opened();
+		network = page;
+		expect((await worker.request('/tab/1').answer).status).toBe(404);
+		expect(await kept(worker, everything)).toEqual(['/']);
+	});
+
+	it('and so on moving to it within the app, whose data says so in a good answer', async () => {
+		const worker = await opened();
+		network = (url) =>
+			url.pathname.endsWith('/__data.json') ? new Response('{"type":"error"}') : page(url);
+		await worker.text('/tab/1/__data.json');
+		await worker.keep([ORIGIN + '/tab/1']);
+		expect(await kept(worker, everything)).toEqual(['/']);
+	});
+
+	it('a removed audio, a revoked share and a deleted playlist go', async () => {
+		const [shared, playlist] = [['/s/tok', '/s/tok/file', '/s/tok/audio/5'], '/playlists/3'];
+		const worker = await opened([...everything, ...shared, playlist, `${playlist}/__data.json`]);
+		network = missing({ 'content-type': 'application/json' });
+		await worker.text(audio);
+		network = page;
+		await worker.text('/s/tok');
+		await worker.text(playlist);
+		expect(
+			await kept(worker, [...everything, ...shared, playlist, `${playlist}/__data.json`])
+		).toEqual(everything.filter((path) => path !== audio));
+	});
+
+	it('nothing goes on the word of a proxy whose Tabster is stopped', async () => {
+		const worker = await opened();
+		network = () => new Response('404 page not found', { status: 404 });
+		for (const path of everything) await worker.text(path);
+		expect(await kept(worker, everything)).toEqual(everything);
+	});
+});
+
 describe('a new version of the app', () => {
 	/** A server of one version of the app, whose clock moves on with every answer. */
 	let clock = Date.UTC(2026, 0, 1);
