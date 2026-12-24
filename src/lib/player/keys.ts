@@ -32,7 +32,7 @@ export type PlayerAction =
 
 /** What each action does, in the order the list of keys shows them. */
 export const PLAYER_ACTIONS: Record<PlayerAction, string> = {
-	playPause: 'Play or pause',
+	playPause: 'Play or pause; press a button you reached with Tab',
 	toLoopStart: 'Back to the start, or to the first selected bar',
 	cursorBack: 'One beat back',
 	cursorForward: 'One beat forward',

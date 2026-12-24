@@ -498,7 +498,15 @@
 		}
 	}
 
+	/**
+	 * Whether Tab moved the focus since the last click: Space then presses the
+	 * button it is on. (`:focus-visible` matches a clicked button too, from the
+	 * first key press on.)
+	 */
+	let tabbed = false;
+
 	function onkeydown(event: KeyboardEvent) {
+		if (event.key === 'Tab') tabbed = true;
 		if (event.defaultPrevented || !player) return;
 		// A modal dialog keeps its keys.
 		if (event.target instanceof Element && event.target.closest('dialog')) return;
@@ -511,6 +519,9 @@
 		}
 		const binding = bindingFor(event);
 		if (!binding) return;
+		if (binding.action === 'playPause' && tabbed && event.target instanceof HTMLButtonElement) {
+			return;
+		}
 		// Escape with focus inside a panel returns focus to the page.
 		if (binding.action === 'close' && panel && document.activeElement instanceof HTMLElement) {
 			document.activeElement.blur();
@@ -543,7 +554,7 @@
 	};
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdown={() => (tabbed = false)} />
 <svelte:document onfullscreenchange={() => (fullscreen = document.fullscreenElement === root)} />
 
 <svelte:head>

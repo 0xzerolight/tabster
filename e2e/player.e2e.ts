@@ -1354,6 +1354,24 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await expect(player(page)).toHaveAttribute('data-loop', 'off');
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Reached with Tab, the button is what Space presses, as Enter does.
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Shift+Tab');
+	await expect(page.getByRole('button', { name: 'Loop' })).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Clicked, it is not: Space plays, whatever the button did.
+	await page.getByRole('button', { name: 'Loop' }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await page.getByRole('button', { name: 'Loop' }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
 	await page.keyboard.press('Backspace');
 	await expect(player(page)).toHaveAttribute('data-time', '0');
 
