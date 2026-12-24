@@ -410,6 +410,77 @@ test('keeps the screen awake while the tab plays', async ({ page, request }) => 
 	await expect.poll(asked).toEqual(['request screen', 'release']);
 });
 
+test('media keys play and pause the tab, and the browser is told its title', async ({
+	page,
+	request
+}) => {
+	// What the page asks of the browser's media controls, which a test cannot press.
+	await page.addInitScript(() => {
+		const handlers: Record<string, (() => void) | null> = {};
+		(window as unknown as { handlers: typeof handlers }).handlers = handlers;
+		const set = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+		navigator.mediaSession.setActionHandler = (action, handler) => {
+			handlers[action] = handler as (() => void) | null;
+			set(action, handler);
+		};
+	});
+	const press = (action: 'play' | 'pause') =>
+		page.evaluate(
+			(name) => (window as unknown as { handlers: Record<string, () => void> }).handlers[name](),
+			action
+		);
+	const session = () =>
+		page.evaluate(() => {
+			const { metadata, playbackState } = navigator.mediaSession;
+			const { handlers } = window as unknown as { handlers: Record<string, unknown> };
+			return {
+				title: metadata?.title ?? null,
+				artist: metadata?.artist ?? null,
+				playbackState,
+				actions: Object.keys(handlers).filter((action) => handlers[action])
+			};
+		});
+	const tab = await upload(request, 'ode-to-joy');
+	const { artist } = (await (await request.get(`/api/tabs/${tab.id}`)).json()) as {
+		artist: string;
+	};
+	await open(page, tab.id);
+	expect(await session()).toEqual({
+		title: tab.title,
+		artist,
+		playbackState: 'paused',
+		actions: ['play', 'pause']
+	});
+
+	await press('play');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(async () => (await session()).playbackState).toBe('playing');
+	// Each key says what it wants: play again does not pause.
+	await press('play');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await press('pause');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await expect.poll(async () => (await session()).playbackState).toBe('paused');
+	await press('pause');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Another tab takes over; the library has nothing to play.
+	const other = await upload(request, 'amazing-grace');
+	await page.getByRole('link', { name: 'Library' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect.poll(session).toEqual({
+		title: null,
+		artist: null,
+		playbackState: 'none',
+		actions: []
+	});
+	await page.goto(`/?q=${encodeURIComponent(other.title)}`);
+	await page.getByRole('link', { name: other.title }).click();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect.poll(async () => (await session()).title).toBe(other.title);
+});
+
 test('shows a loading state for the sounds and an error for a file that cannot load', async ({
 	page,
 	request

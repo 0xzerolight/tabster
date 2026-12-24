@@ -48,6 +48,7 @@
 		PLAYER_ACTIONS,
 		type PlayerAction
 	} from '#lib/player/keys.js';
+	import { showPlaying, takeMediaControls } from '#lib/player/media-session.js';
 	import { fontReady, readFontFamily, readPaperColours } from '#lib/player/paper.js';
 	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
@@ -286,6 +287,11 @@
 			}
 		});
 		player = instance;
+		const playing = () => instance.status.playback === 'playing' || instance.starting;
+		const releaseControls = takeMediaControls(tab, {
+			play: () => !playing() && instance.playPause(),
+			pause: () => playing() && instance.playPause()
+		});
 		// The next song of a playlist starts by itself, once its sounds are ready.
 		if (autoplay?.()) instance.playPause();
 		editOnLoad = owner !== null && page.url.searchParams.has('edit');
@@ -339,6 +345,7 @@
 			editor?.destroy();
 			session = null;
 			fileExport.cancel();
+			releaseControls();
 			instance.destroy();
 			player = null;
 		};
@@ -398,6 +405,10 @@
 			document.removeEventListener('visibilitychange', hold);
 			void lock?.release();
 		};
+	});
+
+	$effect(() => {
+		if (player) showPlaying(player.status.playback === 'playing');
 	});
 
 	// The tab editor works on the notation, which the chords view covers.
