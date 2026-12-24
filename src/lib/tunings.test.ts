@@ -1,6 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { CHOSEN_TUNING, isFretted, STAND_IN_TUNINGS } from './tunings';
+import { tuningName } from './music';
+import { CHOSEN_TUNING, findPreset, isFretted, STAND_IN_TUNINGS, TUNING_PRESETS } from './tunings';
 
 const staff = (
 	program: number,
@@ -48,5 +49,20 @@ describe('isFretted', () => {
 		expect(
 			isFretted(staff(0, [...STAND_IN_TUNINGS.first], 0, false, 'Guitar Standard Tuning'))
 		).toBe(false);
+	});
+});
+
+describe('the six-string presets', () => {
+	it('hold the low tunings metal is played in', () => {
+		expect(findPreset([37, 42, 47, 52, 56, 61])?.name).toBe('C# standard');
+		expect(findPreset([35, 40, 45, 50, 54, 59])?.name).toBe('B standard');
+		expect(findPreset([33, 40, 45, 50, 54, 59])?.name).toBe('Drop A');
+	});
+
+	it('are named as the library names their notes', () => {
+		for (const { name, notes } of TUNING_PRESETS[6]) {
+			if (name.startsWith('Bass')) continue;
+			expect(tuningName(notes)?.toLowerCase(), name).toBe(name.toLowerCase());
+		}
 	});
 });

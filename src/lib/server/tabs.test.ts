@@ -17,7 +17,6 @@ import {
 	countTabs,
 	createBlankTab,
 	deleteTab,
-	ftsQuery,
 	getCurrentFile,
 	getTab,
 	importFile,
@@ -292,6 +291,41 @@ describe('listTabs', () => {
 	const titles = (query: Parameters<typeof listTabs>[1]) =>
 		listTabs(library, query).items.map((item) => item.title);
 
+	it('finds a word anywhere in the title, artist or album', async () => {
+		await imported(variant('greensleeves', 'a'), 'RADWIMPS - 前前前世.alphatex');
+		await imported(variant('greensleeves', 'b'), 'Lynyrd - Freebird.alphatex');
+		expect(titles({ q: '前世' })).toEqual(['前前前世']);
+		expect(titles({ q: 'wimps 前' })).toEqual(['前前前世']);
+		expect(titles({ q: 'BIRD' })).toEqual(['Freebird']);
+		// Not across the end of one name and the start of the next.
+		expect(titles({ q: 'birdlynyrd' })).toEqual([]);
+	});
+
+	it('finds full-width names, and names whose accents are apart as in files from a Mac', async () => {
+		const mac = 'カ\u3099ラス';
+		await imported(variant('greensleeves', 'a'), 'Band - ＡＢＣの歌.alphatex');
+		const { id, title } = await imported(variant('greensleeves', 'b'), `Bjo\u0308rk - ${mac}.gp`);
+		expect(title).toBe('ガラス');
+		await imported(variant('greensleeves', 'c'), 'Band - カラス.alphatex');
+		for (const q of ['ABC', 'ＡＢＣ', 'abc の歌']) expect(titles({ q }), q).toEqual(['ＡＢＣの歌']);
+		for (const q of ['ガラス', mac, 'ｶﾞﾗｽ', 'björk', 'bjork']) {
+			expect(titles({ q }), q).toEqual(['ガラス']);
+		}
+		expect(titles({ artist: 'Bjo\u0308rk' })).toEqual(['ガラス']);
+		// An edit stores and finds them the same way.
+		const patch = validatePatch({ title: `${mac} 2`, album: 'ΑΣΜΑ' });
+		if ('error' in patch) throw new Error(patch.error);
+		expect(updateTab(library, id, patch.patch)?.title).toBe('ガラス 2');
+		expect(titles({ q: 'ガラス 2' })).toEqual(['ガラス 2']);
+		expect(titles({ q: 'ΑΣ' })).toEqual(['ガラス 2']);
+	});
+
+	it('takes punctuation in a search as the end of a word', async () => {
+		await imported(variant('greensleeves', 'a'), 'AC DC - Back in Black.alphatex');
+		expect(titles({ q: 'AC/DC "back"' })).toEqual(['Back in Black']);
+		expect(titles({ q: "%_'" })).toHaveLength(6);
+	});
+
 	it('finds tabs by word prefix across title, artist and album', () => {
 		expect(titles({ q: 'beet' })).toEqual(['Für Elise', 'Ode to Joy']);
 		expect(titles({ q: 'ban' })).toEqual(['Apple Tree', 'Banana Boat']);
@@ -452,14 +486,6 @@ describe('listTabs', () => {
 			instruments: ['Guitar', 'Bass', 'Drums'],
 			tuning: 'E Standard'
 		});
-	});
-});
-
-describe('ftsQuery', () => {
-	it('quotes each word as a prefix term', () => {
-		expect(ftsQuery('beet ode')).toBe('"beet"* "ode"*');
-		expect(ftsQuery('AC/DC "back"')).toBe('"AC"* "DC"* "back"*');
-		expect(ftsQuery('  -*" ')).toBeNull();
 	});
 });
 

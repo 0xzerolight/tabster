@@ -5,7 +5,7 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import LocalTime from '#lib/components/LocalTime.svelte';
 	import RevisionCompare from '#lib/components/RevisionCompare.svelte';
-	import { MAX_FILE_BYTES, tooLargeReason } from '#lib/limits.js';
+	import { tooLargeReason } from '#lib/limits.js';
 	import { ACCEPTED_FILES } from '#lib/upload.js';
 	import type { ApiError, Revision, RevisionSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
@@ -81,9 +81,9 @@
 		const input = event.currentTarget;
 		const file = input.files?.[0];
 		if (!file) return;
-		if (file.size > MAX_FILE_BYTES) {
+		if (file.size > data.maxFileBytes) {
 			message = '';
-			problem = tooLargeReason();
+			problem = tooLargeReason(data.maxFileBytes);
 		} else {
 			const body = new FormData();
 			body.append('file', file);

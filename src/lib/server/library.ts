@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { MAX_FILE_BYTES } from '#lib/limits.js';
 import { openDatabase, type Db } from './db';
+import { clearLeftovers } from './leftovers';
 
 export interface Library {
 	db: Db;
@@ -23,12 +24,15 @@ export interface LibraryOptions {
 	importDir?: string | null;
 }
 
-/** Opens `<dataDir>/tabster.db` (migrating it) and `<dataDir>/blobs/`, creating both if needed. */
+/**
+ * Opens `<dataDir>/tabster.db` (migrating it) and `<dataDir>/blobs/`, creating
+ * both if needed, and clears away what a crash left there.
+ */
 export function openLibrary(dataDir: string, options: LibraryOptions = {}): Library {
 	const blobDir = path.join(dataDir, 'blobs');
 	mkdirSync(blobDir, { recursive: true });
 	const db = openDatabase(path.join(dataDir, 'tabster.db'));
-	return {
+	const library: Library = {
 		db,
 		dataDir,
 		blobDir,
@@ -36,6 +40,8 @@ export function openLibrary(dataDir: string, options: LibraryOptions = {}): Libr
 		maxFileBytes: options.maxFileBytes ?? MAX_FILE_BYTES,
 		importDir: options.importDir ? path.resolve(options.importDir) : null
 	};
+	clearLeftovers(library);
+	return library;
 }
 
 export function closeLibrary(library: Library): void {

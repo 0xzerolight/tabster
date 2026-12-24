@@ -2,22 +2,31 @@
 // time signatures and tempo. Shared by the server (track metadata, checks) and
 // the browser (labels, forms); no alphaTab here, so the library page stays light.
 
-/** Pitch-class spelling of note names, as alphaTab spells them. */
-const NOTE_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
-
-/** Pitch-class spelling of tuning roots, as guitarists say them: "C# Standard", "Drop C#". */
-const ROOT_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+/** A note on its own, and the root of a tuning, as guitarists mostly say them: "C#", "Eb". */
+const ROOTS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
 const pitchClass = (midi: number) => ((midi % 12) + 12) % 12;
 
 /** MIDI note number to a note name with octave: 40 is "E2", 63 is "Eb4". */
 export function noteName(midi: number): string {
-	return `${NOTE_NAMES[pitchClass(midi)]}${Math.floor(midi / 12) - 1}`;
+	return spell(midi, ROOTS);
+}
+
+const spell = (midi: number, names: string[]) =>
+	`${names[pitchClass(midi)]}${Math.floor(midi / 12) - 1}`;
+
+/** The MIDI note number of a note name with octave, spelt with a sharp or a flat; NaN for other text. */
+export function noteNumber(name: string): number {
+	const letter = noteLetter(name);
+	const step = Math.max(SHARPS.indexOf(letter), FLATS.indexOf(letter));
+	return step === -1 ? NaN : (Number(name.slice(letter.length)) + 1) * 12 + step;
 }
 
 /** A pitch class (or any MIDI note) as guitarists name tuning roots and chords: "C#", "Eb", "F#". */
 export function pitchClassName(midi: number): string {
-	return ROOT_NAMES[pitchClass(midi)];
+	return ROOTS[pitchClass(midi)];
 }
 
 /** Strips the octave: "Eb4" is "Eb". */
@@ -28,62 +37,83 @@ export function noteLetter(name: string): string {
 interface TuningShape {
 	/** Semitones between neighbouring strings, lowest pair first. */
 	intervals: number[];
-	/** Names the tuning from its strings (lowest first). */
-	name: (strings: number[]) => string;
+	/** The string the tuning is named after, counted from the lowest. */
+	root: number | ((lowest: number) => number);
+	/** The tuning's name from its root's, and its strings' letters. */
+	name: (root: string, letters: string[]) => string;
 }
 
-const root = pitchClassName;
+const standard = (root: string) => `${root} Standard`;
+const drop = (root: string) => `Drop ${root}`;
+const open = (root: string) => `Open ${root}`;
 
 // "Standard" is named after the string that plays the part of a guitar's low E
 // (the second string of a 5-string bass or a 7-string guitar), so a 7-string in
 // standard tuning is "E Standard" like a 6-string.
-const standard = (eString: number) => (strings: number[]) => `${root(strings[eString])} Standard`;
-const drop = (strings: number[]) => `Drop ${root(strings[0])}`;
-
 const SHAPES: TuningShape[] = [
-	{ intervals: [5, 5, 5], name: standard(0) },
+	{ intervals: [5, 5, 5], root: 0, name: standard },
 	// B E A D G, or E A D G C (a bass with a high C): from about a bass's low E
 	// upwards the lowest string is the E string itself.
-	{
-		intervals: [5, 5, 5, 5],
-		name: (strings) => standard(strings[0] >= 26 ? 0 : 1)(strings)
-	},
-	{ intervals: [5, 5, 5, 5, 5], name: standard(1) },
-	{ intervals: [5, 5, 5, 4, 5], name: standard(0) },
-	{ intervals: [5, 5, 5, 5, 4, 5], name: standard(1) },
-	{ intervals: [5, 5, 5, 5, 5, 4, 5], name: standard(2) },
-	{ intervals: [7, 5, 5], name: drop },
-	{ intervals: [7, 5, 5, 5], name: drop },
-	{ intervals: [7, 5, 5, 4, 5], name: drop },
-	{ intervals: [7, 5, 5, 5, 4, 5], name: drop },
-	{ intervals: [7, 5, 5, 5, 5, 4, 5], name: drop },
+	{ intervals: [5, 5, 5, 5], root: (lowest) => (lowest >= 26 ? 0 : 1), name: standard },
+	{ intervals: [5, 5, 5, 5, 5], root: 1, name: standard },
+	{ intervals: [5, 5, 5, 4, 5], root: 0, name: standard },
+	{ intervals: [5, 5, 5, 5, 4, 5], root: 1, name: standard },
+	{ intervals: [5, 5, 5, 5, 5, 4, 5], root: 2, name: standard },
+	{ intervals: [5, 5, 5, 5, 5, 5, 4, 5], root: 3, name: standard },
+	{ intervals: [5, 5, 5, 5, 5, 5, 5, 4, 5], root: 4, name: standard },
+	{ intervals: [7, 5, 5], root: 0, name: drop },
+	{ intervals: [7, 5, 5, 5], root: 0, name: drop },
+	{ intervals: [7, 5, 5, 4, 5], root: 0, name: drop },
+	{ intervals: [7, 5, 5, 5, 4, 5], root: 0, name: drop },
+	{ intervals: [7, 5, 5, 5, 5, 4, 5], root: 0, name: drop },
 	// DADGAD and its transpositions, named by their letters.
-	{
-		intervals: [7, 5, 5, 2, 5],
-		name: (strings) => strings.map((midi) => NOTE_NAMES[pitchClass(midi)]).join('')
-	},
+	{ intervals: [7, 5, 5, 2, 5], root: 0, name: (_, letters) => letters.join('') },
 	// Open D (D A D F# A D), Open E, ...
-	{ intervals: [7, 5, 4, 3, 5], name: (strings) => `Open ${root(strings[0])}` },
+	{ intervals: [7, 5, 4, 3, 5], root: 0, name: open },
 	// Open G (D G D G B D), Open A, ...
-	{ intervals: [5, 7, 5, 4, 3], name: (strings) => `Open ${root(strings[1])}` },
+	{ intervals: [5, 7, 5, 4, 3], root: 1, name: open },
 	// Open C (C G C G C E)
-	{ intervals: [7, 5, 7, 5, 4], name: (strings) => `Open ${root(strings[0])}` }
+	{ intervals: [7, 5, 7, 5, 4], root: 0, name: open }
 ];
 
-/**
- * A human name for a tuning given as MIDI notes from the lowest string to the
- * highest: "E Standard", "Eb Standard", "Drop D", "DADGAD", "Open G". Null when
- * the tuning is not one of the recognised shapes.
- */
-export function tuningName(strings: number[]): string | null {
-	if (strings.length < 2) return null;
+/** The shape of a tuning and the name of its root; null when it is not a recognised one. */
+function shapeOf(strings: readonly number[]): { shape: TuningShape; root: string } | null {
 	const intervals = strings.slice(1).map((midi, index) => midi - strings[index]);
 	const shape = SHAPES.find(
 		(candidate) =>
 			candidate.intervals.length === intervals.length &&
 			candidate.intervals.every((interval, index) => interval === intervals[index])
 	);
-	return shape ? shape.name(strings) : null;
+	if (!shape) return null;
+	const at = typeof shape.root === 'number' ? shape.root : shape.root(strings[0]);
+	return { shape, root: pitchClassName(strings[at]) };
+}
+
+/**
+ * Names the notes of a tuning (its strings as MIDI notes, lowest first) with
+ * their octave, spelt as its own name is: all sharps in Drop C#, all flats in
+ * Eb Standard. A root without either goes by its key: D, E, A and B have
+ * sharps, C, F and G flats. A tuning without a name has notes as on their own.
+ */
+export function tuningNoteName(strings: readonly number[]): (midi: number) => string {
+	const root = shapeOf(strings)?.root;
+	const names = !root ? ROOTS : /#|^[DEAB]$/.test(root) ? SHARPS : FLATS;
+	return (midi) => spell(midi, names);
+}
+
+/**
+ * A human name for a tuning given as MIDI notes from the lowest string to the
+ * highest: "E Standard", "Eb Standard", "Drop D", "DADGAD", "Open G". Null when
+ * the tuning is not one of the recognised shapes.
+ */
+export function tuningName(strings: readonly number[]): string | null {
+	const found = shapeOf(strings);
+	if (!found) return null;
+	const name = tuningNoteName(strings);
+	return found.shape.name(
+		found.root,
+		strings.map((midi) => noteLetter(name(midi)))
+	);
 }
 
 /** The General MIDI program names, by program number. */

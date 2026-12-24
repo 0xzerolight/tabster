@@ -10,7 +10,7 @@
 import type { Revision, RevisionSource, ScoreFormat, Track } from '#lib/types.js';
 import { archiveUnreferenced, revisionName, tabFolder, unreferencedHashes } from './archive';
 import { deleteBlob, hashBytes, readBlob, writeBlob } from './blobs';
-import type { Db } from './db';
+import { nextId, type Db } from './db';
 import { withFileFacts, type FileFacts } from './file-facts';
 import type { Library } from './library';
 import { checkSize, type ScoreFile } from './score';
@@ -185,8 +185,8 @@ export function insertRevision(
 		.get(tabId) as number;
 	const row = db
 		.prepare(
-			`INSERT INTO revisions (tab_id, number, hash, size, format, source, note, tempo, bar_count, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO revisions (id, tab_id, number, hash, size, format, source, note, tempo, bar_count, created_at)
+			 VALUES (${nextId('revisions')}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 RETURNING ${REVISION_COLUMNS}`
 		)
 		.get(
