@@ -657,8 +657,10 @@ test('adds hits to a drum track with a key and saves them as a revision', async 
 		/Bar 1 · Beat 1 ·\s+Snare · No hit/
 	);
 
-	// A snare on the first beat, beside its kick.
-	const before = await heads(page).count();
+	// A snare on the first beat, beside its kick. The fixture has 28 quarter-note
+	// kicks and snares; while the page is being drawn again there are none to count.
+	const before = 28;
+	await expect(heads(page)).toHaveCount(before);
 	await redraw(page, () => page.keyboard.press('x'));
 	await expect(player(page)).toHaveAttribute('data-caret-hit', 'yes');
 	await expect(heads(page)).toHaveCount(before + 1);
