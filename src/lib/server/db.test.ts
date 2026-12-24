@@ -182,7 +182,13 @@ describe('migrations', () => {
 			const library = openLibrary(dir);
 			try {
 				expect(library.db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
-				expect(contents(library.db)).toEqual(before);
+				// Migration 12 gives drafts a column, empty for a draft from before it.
+				const after = before.map((rows, table) =>
+					kept[table] === 'drafts'
+						? rows.map((row) => ({ ...(row as object), writer: null }))
+						: rows
+				);
+				expect(contents(library.db)).toEqual(after);
 				expect(library.db.pragma('foreign_key_check')).toEqual([]);
 				expect(listTabs(library, { q: 'cafe' }).items.map((item) => item.id)).toEqual([3]);
 				library.db.prepare('DELETE FROM tabs WHERE id = 7').run();
