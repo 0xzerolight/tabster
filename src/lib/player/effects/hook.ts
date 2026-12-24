@@ -193,6 +193,8 @@ export class Effects {
 	readonly #hall: Reverb;
 	readonly #limiter: Limiter;
 	readonly #buses = new Map<number, Bus>();
+	/** Whether anything has gone through them since they were last cleared. */
+	#sounded = false;
 	/** The channel each channel's track gathers on (BUS_CONTROLLER). */
 	readonly #gathers = new Map<number, number>();
 	/** The seconds the string of each channel's next note has rung (AGE_CONTROLLER). */
@@ -230,9 +232,12 @@ export class Effects {
 	/**
 	 * Forgets every sound still ringing, and starts every sweep and turning
 	 * speaker anew: playback goes on elsewhere, and sounds the same from there
-	 * every time.
+	 * every time. alphaTab seeks in as many silent blocks as there are events on
+	 * the way: there is something to forget at the first alone.
 	 */
 	clear(): void {
+		if (!this.#sounded) return;
+		this.#sounded = false;
 		this.#reverb.clear();
 		this.#hall.clear();
 		this.#limiter.clear();
@@ -278,6 +283,7 @@ export class Effects {
 
 	/** Adds the buses, the room's answer to them and the limiter to a block alphaTab has filled. */
 	mix(synth: Synth, out: Float32Array, offset: number, frames: number): void {
+		this.#sounded = true;
 		if (this.#send.length < 2 * frames) {
 			this.#send = new Float32Array(2 * frames);
 			this.#hallSend = new Float32Array(2 * frames);

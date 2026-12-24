@@ -17,8 +17,9 @@ import {
 	song,
 	soundFile
 } from '../testing';
-import { effectsOf, installEffects, silentOutput } from './hook';
+import { effectsOf, installEffects, silentOutput, type Effects } from './hook';
 import { CEILING } from './limiter';
+import { Reverb } from './reverb';
 
 // The effects inside alphaTab's synthesizer, with Tabster's SoundFont: these
 // and the hook-*.test.ts beside them (apart, so that they run side by side)
@@ -92,6 +93,55 @@ describe('the synthesizer’s effects', () => {
 		const after = new Float32Array(2 * 64 * 50);
 		for (let at = 0; at < after.length; at += 128) synthesizer.synthesize(after, at, 64);
 		expect(peak(after)).toBe(0);
+	});
+
+	it('are wiped once for a seek, however many blocks it takes, and sound the same after it', () => {
+		// A guitar through its amp and an electric piano through its chorus, in the room and the hall.
+		const { score, settings } = song(`\\tempo 120
+\\track "Piano" { instrument 4 }
+\\staff { score }
+:1 (C4 E4 G4 C5) | (C4 E4 G4 C5) | (C4 E4 G4 C5) | (C4 E4 G4 C5) |
+\\track "Harp" { instrument 46 }
+\\staff { score }
+:1 C3 | G2 | C3 | G2 |
+${GUITAR}:2 5.3 7.3 | 5.3 7.3 | 5.3 7.3 | 5.3 7.3 |`);
+		const wipes = vi.spyOn(Reverb.prototype, 'clear');
+		/** What plays for a while, then after a seek ahead and one back; `always` wipes for every block of a seek. */
+		const seeking = (always: boolean) => {
+			const { synth, played } = livePlayer();
+			for (const [index, file] of soundFilesFor(new Set([4, 30, 46]), new Set()).entries())
+				synth.loadSoundFont(soundFile(file), index > 0);
+			synth.loadMidiFile(songMidi(score, settings, SOUNDS).midi);
+			const { synthesizer } = synth as unknown as { synthesizer: Parameters<Effects['mix']>[0] };
+			const effects = effectsOf(synthesizer);
+			if (always) {
+				const wipe = effects.clear.bind(effects);
+				effects.clear = () => {
+					// Something has sounded since the last wipe: silence.
+					effects.mix(synthesizer, new Float32Array(2 * 64), 0, 64);
+					wipe();
+				};
+			}
+			return [undefined, 3 * 3840, 2 * 3840].map((tick) => {
+				wipes.mockClear();
+				if (tick !== undefined) {
+					synth.pause();
+					synth.tickPosition = tick;
+				}
+				const count = wipes.mock.calls.length;
+				return { count, audio: played(20) };
+			});
+		};
+		const once = seeking(false);
+		const every = seeking(true);
+		wipes.mockRestore();
+		// The room and the hall, each once.
+		expect(once.slice(1).map(({ count }) => count)).toEqual([2, 2]);
+		for (const { count } of every.slice(1)) expect(count).toBeGreaterThan(20);
+		for (const [index, { audio }] of once.entries()) {
+			expect(peak(audio)).toBeGreaterThan(0.05);
+			expect(audio).toEqual(every[index].audio);
+		}
 	});
 
 	it('sound the same in the player’s synthesizer as in an export', () => {
