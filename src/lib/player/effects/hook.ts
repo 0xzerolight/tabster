@@ -16,7 +16,7 @@
 // alphaTab has no extension point for this: it wraps methods of its internal
 // synthesizer (a TinySoundFont port) and voice classes, found through a
 // synthesizer made for the purpose. `installEffects` fails if one is missing,
-// and hook.test.ts plays through all of them, so an alphaTab update that
+// and hook*.test.ts play through all of them, so an alphaTab update that
 // renames one cannot pass unnoticed.
 //
 // It runs wherever the synthesizer does: alphaTab's player worker (vite.config.ts
