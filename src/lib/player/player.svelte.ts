@@ -1462,7 +1462,8 @@ export class TabPlayer {
 	/**
 	 * Real audio over before the tab is ends the pass as the tab's own end does,
 	 * which alphaTab never reaches then: the loop comes round, or it stops at
-	 * the start and the page hears that the song ended.
+	 * the start and the page hears that the song ended. Play with the cursor past
+	 * the audio's end is that end too.
 	 */
 	#mediaEnded(media: Media): void {
 		if (this.api.playerState !== alphaTab.synth.PlayerState.Playing) return;
@@ -1553,8 +1554,10 @@ export class TabPlayer {
 				status.mediaTime = Math.round(Math.max(0, time));
 			},
 			play: () => {
-				media.play();
 				this.#startTicker(media);
+				// Past the media's end nothing is left to play; asked to, it would start over.
+				if (media.duration > 0 && status.mediaTime >= media.duration) this.#mediaEnded(media);
+				else media.play();
 			},
 			pause: () => {
 				media.pause();

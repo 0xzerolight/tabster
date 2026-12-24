@@ -559,6 +559,41 @@ test('a recording shorter than the tab loops, and stops at the start, at its own
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
+test('Play past the end of a recording is the end of the song, not its start', async ({
+	page,
+	request
+}) => {
+	// 5 seconds of the tab's 16: a click further on puts the cursor past it.
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Short', 5);
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	const { x, y, width, height } = (await page.locator('.at-cursor-bar').boundingBox())!;
+	const past = async () => {
+		await page.mouse.click(x + width * 4.5, y + height / 2);
+		await expect.poll(() => number(page, 'time')).toBeGreaterThan(5000);
+	};
+
+	await past();
+	await watchBars(page);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	expect(await number(page, 'media-time')).toBe(0);
+	expect(await seenBars(page)).toEqual([0]);
+
+	// With the loop on, playing goes on from bar 1.
+	await past();
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-bar', '1', { timeout: 10_000 });
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('in a playlist the next song starts when a recording ends before its tab', async ({
 	page,
 	request
