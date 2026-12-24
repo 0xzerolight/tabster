@@ -832,6 +832,38 @@ async function fromMenu(
 	await redraw(page, () => dialog.getByRole('button', { name: 'Apply' }).click());
 }
 
+test('Space plays after a dialog filled in with Tab and Enter', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const bar = editorBar(page).getByRole('button', { name: 'Bar', exact: true });
+	const menu = page.getByRole('dialog', { name: 'Bar', exact: true });
+
+	await bar.click();
+	await menu.getByRole('button', { name: 'Tempo…' }).click();
+	const tempo = page.getByRole('dialog', { name: 'Tempo' });
+	await tempo.getByRole('spinbutton').fill('150');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await expect(tempo.getByRole('button', { name: 'Apply' })).toBeFocused();
+	await redraw(page, () => page.keyboard.press('Enter'));
+	await expect(player(page)).toHaveAttribute('data-caret-tempo', '150');
+	await expect(bar).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(menu).toBeHidden();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Reached with Tab on the page itself, the button is what Space presses.
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Shift+Tab');
+	await expect(bar).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(menu).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('writes first and second endings, a triplet feel and a quintuplet, kept in the saved revision', async ({
 	page,
 	request
