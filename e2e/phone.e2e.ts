@@ -294,6 +294,14 @@ for (const { name, viewport } of sizes) {
 			await other.getByRole('button', { name: 'Staccato', exact: true }).tap();
 			await expect(player(page)).toHaveAttribute('data-caret-techniques', /staccato/);
 
+			// The last row of the Bar menu, and the dialog it opens.
+			await tools.getByRole('button', { name: 'Bar', exact: true }).tap();
+			await page.getByRole('button', { name: 'Chord name…' }).tap();
+			const chord = page.getByRole('dialog', { name: 'Chord name' });
+			await chord.getByRole('textbox').fill('Am7');
+			await chord.getByRole('button', { name: 'Apply' }).tap();
+			await expect(page.locator('.alphatab').getByText('Am7', { exact: true })).toHaveCount(1);
+
 			await pad.getByRole('button', { name: 'Delete the note' }).tap();
 			await expect(player(page)).toHaveAttribute('data-caret-fret', '');
 			expect(await overflow(page)).toBe(0);

@@ -506,6 +506,20 @@ test('inserts and deletes bars, and sets time signature, tempo and repeats', asy
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
 });
 
+/** Applies a dialog of the Bar or Track menu, filled in by `fill`. */
+async function fromMenu(
+	page: Page,
+	menu: 'Bar' | 'Track',
+	item: string,
+	fill: (dialog: Locator) => Promise<unknown>
+) {
+	await editorBar(page).getByRole('button', { name: menu, exact: true }).click();
+	await page.getByRole('dialog', { name: menu }).getByRole('button', { name: item }).click();
+	const dialog = page.getByRole('dialog', { name: item.replace('…', '') });
+	await fill(dialog);
+	await redraw(page, () => dialog.getByRole('button', { name: 'Apply' }).click());
+}
+
 test('writes first and second endings, a triplet feel and a quintuplet, kept in the saved revision', async ({
 	page,
 	request
@@ -513,13 +527,8 @@ test('writes first and second endings, a triplet feel and a quintuplet, kept in 
 	const id = await upload(request);
 	await open(page, id);
 	await enterEditor(page);
-	const barDialog = async (item: string, fill: (dialog: Locator) => Promise<unknown>) => {
-		await editorBar(page).getByRole('button', { name: 'Bar', exact: true }).click();
-		await page.getByRole('dialog', { name: 'Bar' }).getByRole('button', { name: item }).click();
-		const dialog = page.getByRole('dialog', { name: item.replace('…', '') });
-		await fill(dialog);
-		await redraw(page, () => dialog.getByRole('button', { name: 'Apply' }).click());
-	};
+	const barDialog = (item: string, fill: (dialog: Locator) => Promise<unknown>) =>
+		fromMenu(page, 'Bar', item, fill);
 	const drawnText = (text: RegExp) => notation(page).locator('text', { hasText: text });
 	const row = page.locator('.rhythm text');
 
@@ -553,6 +562,57 @@ test('writes first and second endings, a triplet feel and a quintuplet, kept in 
 	await expect(player(page)).toHaveAttribute('data-caret-repeat', 'end:2 ending:1');
 	await expect(editorBar(page).getByText('Triplet feel')).toBeVisible();
 	await expect(drawnText(/^2\. $/)).toHaveCount(1);
+});
+
+test('names a section and a chord and writes lyrics, kept in the saved revision', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const drawnText = (text: string) => notation(page).getByText(text, { exact: true });
+	const words = page.locator('.lyrics text');
+
+	await fromMenu(page, 'Bar', 'Section name…', (dialog) =>
+		dialog.getByRole('textbox').fill('Theme & more')
+	);
+	await expect(drawnText('Theme & more')).toHaveCount(1);
+	await fromMenu(page, 'Bar', 'Chord name…', (dialog) => dialog.getByRole('textbox').fill('Cadd9'));
+	await expect(drawnText('Cadd9')).toHaveCount(1);
+	// The dialog starts with what is there; changed, it is another chord.
+	await fromMenu(page, 'Bar', 'Chord name…', async (dialog) => {
+		await expect(dialog.getByRole('textbox')).toHaveValue('Cadd9');
+		await dialog.getByRole('textbox').fill('C/G');
+	});
+	await expect(drawnText('Cadd9')).toHaveCount(0);
+
+	await fromMenu(page, 'Track', 'Lyrics…', async (dialog) => {
+		await dialog.getByRole('textbox', { name: 'Line 1' }).fill('Joy-ful _ sing');
+		await dialog.getByRole('button', { name: 'Add a line' }).click();
+		const second = dialog.getByRole('textbox', { name: 'Line 2' });
+		await second.fill('la '.repeat(500));
+		await expect(dialog.getByRole('status')).toContainText('no note left');
+		await second.fill('Glad-ly');
+		await expect(dialog.getByRole('status')).toHaveCount(0);
+		await dialog.getByRole('spinbutton', { name: 'Line 2 from bar' }).fill('2');
+	});
+	await expect(words).toHaveText(['Joy-', 'ful', 'sing', 'Glad-', 'ly']);
+
+	await saveAndReopen(page, id);
+	await expect(drawnText('Theme & more')).toHaveCount(1);
+	await expect(drawnText('C/G')).toHaveCount(1);
+	await expect(words).toHaveText(['Joy-', 'ful', 'sing', 'Glad-', 'ly']);
+
+	// The chords view reads them as well.
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	await page.getByRole('button', { name: 'Chords view' }).click();
+	const sheet = page.getByRole('region', { name: 'Chords view' });
+	await expect(sheet.getByRole('heading', { name: 'Theme & more' })).toBeVisible();
+	await expect(sheet.getByText('C/G', { exact: true }).first()).toBeVisible();
+	await expect(sheet.getByText('Joyful sing')).toBeVisible();
 });
 
 test('creates a new blank tab, types notes into it and saves a revision', async ({

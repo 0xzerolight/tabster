@@ -15,6 +15,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
+import { detectChords } from '#lib/player/chords.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
 import type { Draft, Revision, Tab } from '#lib/types.js';
@@ -30,6 +31,7 @@ import {
 	type Beat,
 	type Duration
 } from './model';
+import { chordName, lyricsOf, wordsLeft, type LyricsText } from './names';
 import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
@@ -53,6 +55,8 @@ export interface CaretView {
 	fill: BarFill;
 	/** The techniques on the caret's note and beat ("hammer", "slide:shift"...; see techniques.ts). */
 	techniques: string[];
+	/** The name of the chord over the caret's beat; '' without one. */
+	chord: string;
 	/** The caret's bar: time signature, tempo, repeats, endings and feel. */
 	barInfo: BarInfo;
 }
@@ -352,6 +356,35 @@ export class EditorSession {
 		this.#apply(change);
 	}
 
+	// What the dialogs for names and words start with.
+
+	/** The chord "Detect chords" hears from the caret's beat on, while it is on; '' without one. */
+	detectedChord(): string {
+		const { staff, score, caret } = this.#editor ?? {};
+		if (!staff || !score || !caret || !this.#player.preferences.detectChords) return '';
+		const start = beatAt(staff, caret).playbackStart;
+		const heard = detectChords(score).find(
+			(mark) => mark.bar === caret.bar && mark.start === start
+		);
+		return heard?.name ?? '';
+	}
+
+	get barCount(): number {
+		return this.#editor?.score.masterBars.length ?? 0;
+	}
+
+	/** The lines of the caret's track's lyrics. */
+	lyrics(): LyricsText[] {
+		const staff = this.#editor?.staff;
+		return staff ? lyricsOf(staff) : [];
+	}
+
+	/** How many syllables of a line of lyrics would find no note. */
+	wordsLeft(line: LyricsText): number {
+		const staff = this.#editor?.staff;
+		return staff ? wordsLeft(staff, line) : 0;
+	}
+
 	/** Stores the draft as the tab's next revision, with an optional note. */
 	async saveRevision(note = ''): Promise<boolean> {
 		if (!this.hasDraft || this.busy) return false;
@@ -565,6 +598,7 @@ export class EditorSession {
 				rest: !beat.isEmpty && beat.notes.length === 0,
 				fill: barFill(staff.bars[caret.bar]),
 				techniques: techniquesOf(beat, note),
+				chord: chordName(beat),
 				barInfo: barInfo(editor.score, caret.bar)
 			};
 		}

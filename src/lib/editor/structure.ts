@@ -12,6 +12,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { TEMPO_LIMITS, validTimeSignature, type TimeSignature } from '#lib/music.js';
 import type { Caret } from './caret';
+import { sectionName } from './names';
 import {
 	clearDerived,
 	emptyBeat,
@@ -535,6 +536,8 @@ export interface BarInfo {
 	/** The passes of its repeat the ending that starts here is for, from 1; empty when none does. */
 	endings: number[];
 	feel: alphaTab.model.TripletFeel;
+	/** The name of the section that starts here; '' when none does. */
+	section: string;
 }
 
 export function barInfo(score: Score, bar: number): BarInfo {
@@ -548,6 +551,7 @@ export function barInfo(score: Score, bar: number): BarInfo {
 		repeatStart: masterBar.isRepeatStart,
 		repeatCount: masterBar.repeatCount,
 		endings: endingsOf(masterBar),
-		feel: masterBar.tripletFeel
+		feel: masterBar.tripletFeel,
+		section: sectionName(masterBar)
 	};
 }

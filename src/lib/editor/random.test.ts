@@ -9,6 +9,7 @@ import { isFretted, STAND_IN_TUNINGS, standardTuning } from '#lib/tunings.js';
 import { EDITOR_ACTIONS, performAction, type ActionInput, type EditorAction } from './actions';
 import { Editor } from './editor';
 import type { Score, Staff } from './model';
+import { chordName, lyricsOf } from './names';
 import { barInfo, TRIPLET_FEELS } from './structure';
 import { HARMONICS, SLIDES, techniquesOf, TREMOLOS, TRILLS } from './techniques';
 import { describeStaff, guitarTex, loadTex, reopened, saved, serialised } from './testing';
@@ -78,6 +79,19 @@ class Player {
 				return { value: this.#pick(TRIPLET_FEELS).feel };
 			case 'endings':
 				return { variant: this.#pick([[], [1], [2], [1, 3]]) };
+			case 'section':
+				return { variant: this.#pick(['', 'Verse', 'Chorus']) };
+			case 'chordName':
+				return { variant: this.#pick(['', 'Am', 'C', 'G7/B']) };
+			case 'lyrics':
+				return {
+					variant: this.#pick(['', 'one two', 'hel-lo _ my+old friend'])
+						.split(' _ ')
+						.map((text) => ({
+							text,
+							startBar: this.#below(bars)
+						}))
+				};
 			case 'slide':
 				return { variant: this.#pick(SLIDES).kind };
 			case 'harmonic':
@@ -174,8 +188,12 @@ function song(score: Score): string[] {
 				track.staves.map((staff) => [
 					staff.capo,
 					notesOf(staff),
+					lyricsOf(staff),
 					staff.bars.map((bar) => [
-						bar.voices[0].beats.map((beat) => beat.notes.map((note) => techniquesOf(beat, note))),
+						bar.voices[0].beats.map((beat) => [
+							chordName(beat),
+							beat.notes.map((note) => techniquesOf(beat, note))
+						]),
 						bar.sustainPedals
 							.filter((mark) => mark.pedalType !== Pedal.Hold)
 							.map((mark) => [mark.pedalType, mark.ratioPosition])

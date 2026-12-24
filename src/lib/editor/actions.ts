@@ -4,6 +4,7 @@
 
 import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
+import type { LyricsText } from './names';
 import type { TimeSignature } from '#lib/music.js';
 import type {
 	AccentKind,
@@ -126,6 +127,18 @@ export const EDITOR_ACTIONS = {
 	tripletFeel: {
 		label: 'Triplet feel',
 		run: (editor, { value = 0 }) => editor.setTripletFeel(value)
+	},
+	section: {
+		label: 'Section name',
+		run: (editor, { variant }) => editor.setSection(variant as string)
+	},
+	chordName: {
+		label: 'Chord name',
+		run: (editor, { variant }) => editor.setChord(variant as string)
+	},
+	lyrics: {
+		label: 'Lyrics',
+		run: (editor, { variant }) => editor.setLyrics(variant as LyricsText[])
 	},
 	copy: {
 		label: 'Copy the selected bars (or this bar)',

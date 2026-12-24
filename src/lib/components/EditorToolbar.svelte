@@ -7,6 +7,7 @@
 	import { editorKeyLabel } from '#lib/editor/keys.js';
 	import { TUPLETS } from '#lib/editor/commands.js';
 	import { DURATION_NAMES, DURATIONS } from '#lib/editor/model.js';
+	import { MAX_CHORD_NAME, MAX_SECTION_NAME } from '#lib/editor/names.js';
 	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
 	import { MAX_ENDING, MAX_REPEAT_COUNT, TRIPLET_FEELS } from '#lib/editor/structure.js';
 	import { DENOMINATORS, MAX_NUMERATOR, TEMPO_LIMITS } from '#lib/music.js';
@@ -21,6 +22,7 @@
 	import { checkTrackSpec, type TrackSpec } from '#lib/editor/tracks.js';
 	import { GM_PROGRAMS } from '#lib/music.js';
 	import { standardTuning } from '#lib/tunings.js';
+	import LyricsDialog from './LyricsDialog.svelte';
 	import TrackFields from './TrackFields.svelte';
 
 	// The tab editor's bar, shown under the header while the editor is open:
@@ -61,7 +63,9 @@
 		tempo: 'Tempo',
 		repeat: 'Repeat end',
 		endings: 'Alternate ending',
-		feel: 'Triplet feel'
+		feel: 'Triplet feel',
+		section: 'Section name',
+		chord: 'Chord name'
 	} as const;
 	type BarDialog = keyof typeof BAR_DIALOGS;
 
@@ -74,6 +78,11 @@
 	/** The passes the ending is for. */
 	let endings = $state<number[]>([]);
 	let feel = $state(0);
+	/** The section's name, or the chord's. */
+	let name = $state('');
+	/** The chord "Detect chords" hears at the caret. */
+	let detected = $state('');
+	let lyricsShown = $state(false);
 	/** The track dialog that is open: add, settings, instrument change or delete. */
 	let trackDialog = $state<'add' | 'edit' | 'instrument' | 'delete' | null>(null);
 	let trackForm = $state<TrackSpec>({ name: '', instrument: 25, tuning: [], capo: 0 });
@@ -133,6 +142,8 @@
 			endings = [...info.endings];
 			feel = info.feel;
 		}
+		detected = which === 'chord' ? session.detectedChord() : '';
+		name = which === 'section' ? (info?.section ?? '') : session.caret?.chord || detected;
 		barDialog = which;
 	}
 
@@ -148,6 +159,10 @@
 			session.perform('endings', { variant: $state.snapshot(endings) });
 		} else if (barDialog === 'feel') {
 			session.perform('tripletFeel', { value: feel });
+		} else if (barDialog === 'section') {
+			session.perform('section', { variant: name });
+		} else if (barDialog === 'chord') {
+			session.perform('chordName', { variant: name });
 		}
 		barDialog = null;
 	}
@@ -319,7 +334,7 @@
 				{onclose}
 				label="Bar"
 				kind="ghost"
-				hint="Bars: insert, delete, time signature, tempo, repeats, endings, triplet feel"
+				hint="Bars: insert, delete, time signature, tempo, repeats, endings, triplet feel, section and chord names"
 			>
 				{#snippet button()}
 					Bar
@@ -394,6 +409,21 @@
 					>
 						Triplet feel…
 					</button>
+					<hr class="menu-rule" />
+					<button
+						type="button"
+						aria-pressed={caret.barInfo.section !== ''}
+						onclick={() => openBarDialog('section')}
+					>
+						Section name…
+					</button>
+					<button
+						type="button"
+						aria-pressed={caret.chord !== ''}
+						onclick={() => openBarDialog('chord')}
+					>
+						Chord name…
+					</button>
 				</div>
 			</Popover>
 		</div>
@@ -406,7 +436,7 @@
 			{onclose}
 			label="Track"
 			kind="ghost"
-			hint="Tracks: add one, its settings, an instrument change, delete it"
+			hint="Tracks: add one, its settings, an instrument change, its lyrics, delete it"
 		>
 			{#snippet button()}
 				Track
@@ -422,6 +452,16 @@
 					onclick={() => openTrackDialog('instrument')}
 				>
 					Instrument change…
+				</button>
+				<button
+					type="button"
+					disabled={!session.editable}
+					onclick={() => {
+						onclose();
+						lyricsShown = true;
+					}}
+				>
+					Lyrics…
 				</button>
 				<hr class="menu-rule" />
 				<button
@@ -1002,6 +1042,22 @@
 						{/each}
 					</select>
 				</label>
+			{:else if barDialog === 'section'}
+				<label class="field">
+					Section that starts at bar {caret?.bar}
+					<input type="text" maxlength={MAX_SECTION_NAME} placeholder="Verse" bind:value={name} />
+				</label>
+				<p class="hint">Leave it empty for no section.</p>
+			{:else if barDialog === 'chord'}
+				<label class="field">
+					Chord at bar {caret?.bar}, beat {caret?.beat}
+					<input type="text" maxlength={MAX_CHORD_NAME} placeholder="Am7" bind:value={name} />
+				</label>
+				<p class="hint">
+					{#if detected && !caret?.chord}“{detected}” is what Detect chords hears here.{/if}
+					Leave it empty for no chord. Once a tab names a chord itself, the chords view shows its own
+					names only.
+				</p>
 			{:else}
 				<label class="field">
 					Times played, repeat ending at bar {caret?.bar}
@@ -1019,6 +1075,10 @@
 			</div>
 		</form>
 	</Dialog>
+{/if}
+
+{#if lyricsShown}
+	<LyricsDialog {session} onclose={() => (lyricsShown = false)} />
 {/if}
 
 {#if trackDialog && session.track}
