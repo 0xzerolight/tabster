@@ -30,7 +30,7 @@ import {
 } from './model';
 import type { BarRange } from '#lib/player/loop.js';
 import { clearBarsStep, copyBars, pasteStep, type BarsClip } from './clipboard';
-import { captureBars, restoreBars, type BarsSnapshot } from './snapshot';
+import { captureBars, putBars, restoreBars, type BarsSnapshot } from './snapshot';
 import {
 	addTrackStep,
 	deleteTrackStep,
@@ -95,20 +95,52 @@ class BarsEdit implements HistoryEntry {
 	}
 }
 
-/** A change to the score's shape: the step (structure.ts) and the carets around it. */
+/** Copies of the bars a step touches and of those `LINK_REACH` around them, per staff. */
+function captureTouched({ touches }: ScoreStep): Map<Staff, BarsSnapshot> {
+	const copies = new Map<Staff, BarsSnapshot>();
+	if (!touches) return copies;
+	for (const staff of touches.staves) {
+		const from = Math.max(0, touches.first - LINK_REACH);
+		const to = Math.min(staff.bars.length - 1, touches.last + LINK_REACH);
+		copies.set(staff, captureBars(staff, from, to));
+	}
+	return copies;
+}
+
+/** Takes a step back: the shape first, then the beats, whose bars are numbered as before it. */
+function takeBack(
+	score: Score,
+	settings: Settings | null,
+	step: ScoreStep,
+	before: Map<Staff, BarsSnapshot>
+): void {
+	step.revert();
+	for (const [staff, bars] of before) putBars(staff, bars);
+	refinishScore(score, settings);
+}
+
+/**
+ * A change to the score's shape: the step (structure.ts), copies of the bars it
+ * touches from before it, and the carets around it.
+ */
 class ScoreEdit implements HistoryEntry {
 	constructor(
 		readonly score: Score,
 		readonly settings: Settings | null,
 		readonly step: ScoreStep,
+		readonly before: Map<Staff, BarsSnapshot>,
 		readonly caretBefore: Caret,
 		readonly caretAfter: Caret
 	) {}
 
 	undo(): Change {
-		this.step.revert();
-		refinishScore(this.score, this.settings);
-		return { firstBar: this.step.firstBar, caret: this.caretBefore, tracks: this.step.tracks };
+		takeBack(this.score, this.settings, this.step, this.before);
+		// The bars put back are drawn again too: what is on screen refers to their old beats.
+		const firstBar = Math.min(
+			this.step.firstBar,
+			...[...this.before.values()].map((bars) => bars.first)
+		);
+		return { firstBar, caret: this.caretBefore, tracks: this.step.tracks };
 	}
 
 	redo(): Change {
@@ -255,16 +287,18 @@ export class Editor {
 		this.#forgetDigit();
 		if (!step) return null;
 		const caretBefore = this.caret;
+		const before = captureTouched(step);
 		try {
 			step.apply();
 			refinishScore(this.score, this.#settings);
 		} catch (error) {
-			step.revert();
-			refinishScore(this.score, this.#settings);
+			takeBack(this.score, this.#settings, step, before);
 			throw error;
 		}
 		this.caret = this.#settle(step.caret ?? this.caret);
-		this.history.push(new ScoreEdit(this.score, this.#settings, step, caretBefore, this.caret));
+		this.history.push(
+			new ScoreEdit(this.score, this.#settings, step, before, caretBefore, this.caret)
+		);
 		return { firstBar: step.firstBar, caret: this.caret, tracks: step.tracks };
 	}
 

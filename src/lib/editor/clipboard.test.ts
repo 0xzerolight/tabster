@@ -19,6 +19,19 @@ const everything = (score: Score) =>
 
 const bars = (score: Score, track = 0) => describeScore(score, track).split(' | ');
 
+/** Draws the first track without a page; the error, if there is one. */
+function draw(score: Score): Error | null {
+	const settings = new alphaTab.Settings();
+	settings.core.engine = 'svg';
+	settings.core.enableLazyLoading = false;
+	const renderer = new alphaTab.rendering.ScoreRenderer(settings);
+	renderer.width = 900;
+	let problem: Error | null = null;
+	renderer.error.on((error) => (problem = error));
+	renderer.renderScore(score, [0]);
+	return problem;
+}
+
 describe('copy and paste bars', () => {
 	it('pastes the selected bars over the caret bar and those after it, and undoes it', () => {
 		const editor = ode();
@@ -119,6 +132,24 @@ describe('copy and paste bars', () => {
 		expect(first.voices).toHaveLength(2);
 		editor.undo();
 		expect(first.voices).toHaveLength(1);
+	});
+
+	it('pastes slurred notes without half a slur, which standard notation cannot draw', () => {
+		const editor = editorFor(guitarTex(':4 3.1{slur s1} 5.1 7.1{slur s1} r | :1 r | :1 r'));
+		const staff = editor.score.tracks[0].staves[0];
+		staff.showStandardNotation = true;
+		editor.copyBars(null);
+		at(editor, 1).pasteBars();
+		expect(draw(editor.score)).toBeNull();
+		expect(staff.bars[1].voices[0].beats[2].notes[0].isSlurDestination).toBe(false);
+
+		// The copied bar keeps its slur, also when it is cut and that is undone.
+		const slur = () => staff.bars[0].voices[0].beats[0].notes[0].slurDestination;
+		at(editor, 0).cutBars(null);
+		editor.undo();
+		expect(slur()).toBe(staff.bars[0].voices[0].beats[2].notes[0]);
+		expect(slur()?.isSlurDestination).toBe(true);
+		expect(draw(editor.score)).toBeNull();
 	});
 
 	it('cannot copy or paste in a drum track', () => {

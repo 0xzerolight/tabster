@@ -40,6 +40,8 @@ const NOTE_LINKS = new Set([
 	'hammerPullDestination',
 	'slurOrigin',
 	'slurDestination',
+	// Set again where a slur is linked; alone it breaks standard notation.
+	'isSlurDestination',
 	'slideTarget',
 	'slideOrigin',
 	'tieOrigin',
@@ -144,10 +146,10 @@ export function captureBars(staff: Staff, first: number, last: number): BarsSnap
 }
 
 /**
- * Puts the snapshot's bars back into the staff (as fresh copies, so the
- * snapshot can be restored again) and finishes the staff.
+ * Puts the snapshot's beats back into the staff's bars, as fresh copies, so the
+ * snapshot can be put back again. The staff still has to be finished.
  */
-export function restoreBars(staff: Staff, snapshot: BarsSnapshot, settings: Settings | null): void {
+export function putBars(staff: Staff, snapshot: BarsSnapshot): void {
 	snapshot.bars.forEach((voices, offset) => {
 		const bar = staff.bars[snapshot.first + offset];
 		voices.forEach((beats, voiceIndex) => {
@@ -164,5 +166,10 @@ export function restoreBars(staff: Staff, snapshot: BarsSnapshot, settings: Sett
 		destination.slurOrigin = origin;
 		destination.isSlurDestination = true;
 	}
+}
+
+/** Puts the snapshot's bars back into the staff and finishes it. */
+export function restoreBars(staff: Staff, snapshot: BarsSnapshot, settings: Settings | null): void {
+	putBars(staff, snapshot);
 	refinish(staff, settings);
 }

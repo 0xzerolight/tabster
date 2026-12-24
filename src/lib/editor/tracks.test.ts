@@ -120,13 +120,11 @@ describe('edit a track', () => {
 		editor.undo();
 
 		// Four strings: the notes on strings 5 and 6 are gone, the rest stay.
-		const notes = staff.bars[0].voices[0].beats.map((beat) => beat.notes[0]);
 		editor.editTrack({ name: '', instrument: 24, tuning: [50, 55, 59, 64], capo: 0 });
 		expect(describeScore(editor.score)).toBe('4:r, 4:r, 4:2.4, 4:1.3 | 1:3.1');
 		editor.undo();
 		expect(describeScore(editor.score)).toBe(before);
 		expect(staff.tuning).toEqual([64, 59, 55, 50, 45, 40]);
-		expect(staff.bars[0].voices[0].beats.map((beat) => beat.notes[0])).toEqual(notes);
 	});
 
 	it('renames a drum track without touching its kit', () => {
