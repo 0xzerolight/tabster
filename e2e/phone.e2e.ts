@@ -285,6 +285,25 @@ for (const { name, viewport } of sizes) {
 			await pad.getByRole('button', { name: 'Delete the note' }).tap();
 			await expect(player(page)).toHaveAttribute('data-caret-fret', '');
 			expect(await overflow(page)).toBe(0);
+
+			// Undo and Redo are in reach without scrolling the tools.
+			await tools.evaluate((row) => (row.scrollLeft = 0));
+			const undo = page.getByRole('button', { name: 'Undo', exact: true });
+			const redo = page.getByRole('button', { name: 'Redo', exact: true });
+			await expect(undo).toBeInViewport({ ratio: 1 });
+			await expect(redo).toBeInViewport({ ratio: 1 });
+			await undo.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+			await redo.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-fret', '');
+
+			// Done, on the editor's first line, is the way out.
+			const done = page.getByRole('button', { name: 'Done', exact: true });
+			const doneBox = await done.boundingBox();
+			const toolbar = await page.locator('.editor').boundingBox();
+			expect(doneBox!.y - toolbar!.y).toBeLessThan(12);
+			await done.tap();
+			await expect(player(page)).toHaveAttribute('data-editor', 'off');
 		});
 
 		test('the library is a list whose filters fold away, and a tab opens from it', async ({
