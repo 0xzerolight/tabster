@@ -1670,6 +1670,64 @@ test('a longer or shorter loop leaves the cursor where it is', async ({ page, re
 	await expect(player(page)).toHaveAttribute('data-time', '0');
 });
 
+test('a setting changed over a link to the next song of a playlist holds there', async ({
+	page,
+	request
+}) => {
+	const ode = await upload(request, 'ode-to-joy');
+	const grace = await upload(request, 'amazing-grace');
+	const created = await request.post('/api/playlists', { data: { name: `Set ${unique()}` } });
+	expect(created.status()).toBe(201);
+	const { id: playlist } = (await created.json()) as { id: number };
+	for (const tab of [ode, grace]) {
+		const added = await request.post(`/api/playlists/${playlist}/tabs`, {
+			data: { tabId: tab.id }
+		});
+		expect(added.ok()).toBe(true);
+	}
+	const metronome = page.getByRole('button', { name: 'Metronome' });
+	const saved = () =>
+		page.waitForResponse(
+			(response) =>
+				response.request().method() === 'PATCH' &&
+				new URL(response.url()).pathname === '/api/preferences/player'
+		);
+
+	await page.goto(`/tab/${ode.id}?playlist=${playlist}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	// The next song's page is loaded as the pointer reaches its link.
+	const next = page.getByRole('navigation', { name: 'Playlist' }).getByRole('link', {
+		name: /^Next: /
+	});
+	const loaded = page.waitForResponse((response) =>
+		response.url().includes(`/tab/${grace.id}/__data.json`)
+	);
+	await next.hover();
+	await (await loaded).finished();
+	const on = saved();
+	await page.keyboard.press('n');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+	await on;
+	await next.click();
+	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}\\?`));
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+
+	// Once saved it is the server's, which another browser may change.
+	const off = saved();
+	await page.keyboard.press('n');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'false');
+	await off;
+	await page.getByRole('link', { name: 'Library' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	expect(
+		(await request.patch('/api/preferences/player', { data: { metronome: true } })).status()
+	).toBe(200);
+	await page.getByRole('link', { name: ode.title }).click();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('remembers the mixer and the bars to loop after a reload', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

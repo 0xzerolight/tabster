@@ -1,3 +1,14 @@
+<script module lang="ts">
+	import type { PlayerPreferences } from '#lib/player/state.js';
+
+	/**
+	 * Preferences changed in the player on the page, or in the last one until the
+	 * server has them: the next tab's page may have been loaded before (as the
+	 * pointer reached its link), so its player starts with these on top.
+	 */
+	let changedPreferences: Partial<PlayerPreferences> = {};
+</script>
+
 <script lang="ts">
 	import { onMount, untrack, type Snippet } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -43,7 +54,6 @@
 		VOLUME_LIMITS,
 		type Layout,
 		type Notation,
-		type PlayerPreferences,
 		type TabState
 	} from '#lib/player/state.js';
 	import type { AudioSource, Draft, SyncPoint, Tab } from '#lib/types.js';
@@ -110,6 +120,11 @@
 		autoplay,
 		onended
 	}: Props = $props();
+
+	// Taken now: the player before this one, which clears them, goes after this is made.
+	const firstPreferences = untrack(() =>
+		owner ? { ...startPreferences, ...changedPreferences } : startPreferences
+	);
 
 	// The player exists once mounted (alphaTab needs the DOM). $state.raw holds
 	// the reference only: the instance and its AlphaTabApi are never proxied.
@@ -235,11 +250,15 @@
 			element,
 			viewport,
 			state: startState,
-			preferences: startPreferences,
+			preferences: firstPreferences,
 			paper: readPaperColours(viewport),
 			font,
 			saveState: (patch) => states?.save(patch),
-			savePreferences: (patch) => preferences?.save(patch),
+			savePreferences: (patch) => {
+				if (!preferences) return;
+				changedPreferences = { ...changedPreferences, ...patch };
+				preferences.save(patch);
+			},
 			audio: untrack(() => audio),
 			audioHref,
 			youtube: (videoId, events) => new YouTubeMedia(videoId, video, events),
@@ -278,7 +297,10 @@
 		// Leaving or closing the page sends what is still waiting.
 		const flush = (leaving = true) => {
 			void states?.flush(leaving);
-			void preferences?.flush(leaving);
+			const sent = changedPreferences;
+			void preferences?.flush(leaving).then(() => {
+				if (player !== instance && changedPreferences === sent) changedPreferences = {};
+			});
 			for (const saver of syncSavers.values()) void saver.flush(leaving);
 		};
 		const leave = () => flush();
