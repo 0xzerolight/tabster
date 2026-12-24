@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
+	import { openModal } from '#lib/components/modal.js';
 	import { placePanels } from '#lib/components/placement.js';
 
 	// A modal sheet along the bottom of a small screen, for controls that do
@@ -21,10 +22,7 @@
 
 	placePanels(() => 'inline');
 
-	onMount(() => {
-		dialog.showModal();
-		return () => dialog.close();
-	});
+	onMount(() => openModal(dialog));
 </script>
 
 <dialog

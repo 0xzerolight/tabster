@@ -89,6 +89,35 @@ test('Escape closes the Add tabs and Appearance menus, back on their buttons', a
 	}
 });
 
+test('a closed dialog gives the focus back to the button, or the menu, it came from', async ({
+	page
+}) => {
+	const token = unique();
+	await page.goto('/');
+	await fileInput(page).setInputFiles(tabFile('ode-to-joy', token));
+	await expect(uploadEntry(page, 'ode-to-joy.alphatex')).toContainText('Imported');
+
+	const edit = page.getByRole('button', { name: `Edit Ode to Joy ${token}` });
+	for (const close of ['Escape', 'Cancel']) {
+		await edit.press('Enter');
+		const dialog = page.getByRole('dialog', { name: 'Edit tab' });
+		await expect(dialog).toBeVisible();
+		if (close === 'Escape') await page.keyboard.press('Escape');
+		else await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
+		await expect(dialog).toHaveCount(0);
+		await expect(edit).toBeFocused();
+	}
+
+	// The menu's row is gone with its menu: the menu's button stands in for it.
+	const menu = page.getByRole('button', { name: 'Add tabs', exact: true });
+	await menu.press('Enter');
+	await page.getByRole('button', { name: 'New blank tab…' }).press('Enter');
+	await expect(page.getByRole('dialog', { name: 'New tab' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'New tab' })).toHaveCount(0);
+	await expect(menu).toBeFocused();
+});
+
 test('sorts the table by title', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');

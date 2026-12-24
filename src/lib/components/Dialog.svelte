@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
+	import { openModal } from '#lib/components/modal.js';
 
 	interface Props {
 		/** The dialog's heading. */
@@ -14,10 +15,7 @@
 	let dialog: HTMLDialogElement;
 
 	// Mounted means open: the parent renders the dialog only while it is wanted.
-	onMount(() => {
-		dialog.showModal();
-		return () => dialog.close();
-	});
+	onMount(() => openModal(dialog));
 </script>
 
 <dialog

@@ -52,6 +52,12 @@
 		if (open && placement() !== 'inline' && !root.contains(event.target as Node)) onclose();
 	}
 
+	// A row that closes the panel goes with it: the focus moves to the button, so
+	// that a dialog the row opened has somewhere to give the focus back to.
+	$effect.pre(() => {
+		if (!open && root?.querySelector('.panel')?.contains(document.activeElement)) trigger.focus();
+	});
+
 	// Caught on its way down from the window, wherever the focus is: this key press
 	// closes the panel and nothing else, so the page's own key handlers must find it
 	// already handled. Escape in a modal dialog is the dialog's (an inline panel's sheet too).
