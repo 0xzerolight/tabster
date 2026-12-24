@@ -3,7 +3,7 @@
 	import { panelPlacement } from '#lib/components/placement.js';
 
 	// A button that opens a small non-modal panel below it. The parent owns
-	// `open` (so keys can open and close it too); a click outside closes it.
+	// `open` (so keys can open and close it too); a click outside or Escape closes it.
 
 	interface Props {
 		/** The panel's accessible name ("Tracks", "Mixer"). */
@@ -43,12 +43,25 @@
 
 	const id = $props.id();
 	let root: HTMLDivElement;
+	let trigger: HTMLButtonElement;
 	const placement = panelPlacement();
 
 	// An inline panel covers nothing, so it stays: closing it as a finger goes
 	// down would move what is below it, and the tap would land on another control.
 	function onpointerdown(event: PointerEvent) {
 		if (open && placement() !== 'inline' && !root.contains(event.target as Node)) onclose();
+	}
+
+	// Caught on its way down from the window, wherever the focus is: this key press
+	// closes the panel and nothing else, so the page's own key handlers must find it
+	// already handled. Escape in a modal dialog is the dialog's (an inline panel's sheet too).
+	function onkeydowncapture(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+		if (!open || placement() === 'inline') return;
+		if (event.target instanceof Element && event.target.closest('dialog')) return;
+		event.preventDefault();
+		onclose();
+		trigger.focus();
 	}
 
 	const MARGIN = 8;
@@ -80,10 +93,11 @@
 	}
 </script>
 
-<svelte:window {onpointerdown} />
+<svelte:window {onpointerdown} {onkeydowncapture} />
 
 <div class="popover" bind:this={root}>
 	<button
+		bind:this={trigger}
 		type="button"
 		class={[kind !== 'framed' && kind, icon && 'icon']}
 		aria-expanded={open}

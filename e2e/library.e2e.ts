@@ -70,6 +70,25 @@ test('uploads files through the page, lists them and searches them', async ({ pa
 	await expect(page.getByText(`No tabs match “${token} nomatch”.`)).toBeVisible();
 });
 
+test('Escape closes the Add tabs and Appearance menus, back on their buttons', async ({ page }) => {
+	await page.goto('/');
+	for (const name of ['Add tabs', 'Appearance']) {
+		const button = page.getByRole('button', { name, exact: true });
+		const menu = page.getByRole('dialog', { name, exact: true });
+		// From inside the menu, and once Tab has moved on past it.
+		for (const place of [menu.getByRole('button').first(), page.getByRole('link').last()]) {
+			await expect(async () => {
+				await button.press('Enter');
+				await expect(menu).toBeVisible({ timeout: 1000 });
+			}).toPass();
+			await place.focus();
+			await page.keyboard.press('Escape');
+			await expect(menu).toHaveCount(0);
+			await expect(button).toBeFocused();
+		}
+	}
+});
+
 test('sorts the table by title', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');
