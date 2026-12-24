@@ -209,6 +209,8 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **The editor no longer opens an older copy of a tab as the current one.** On a slow connection, saving could undo a revision made on another device. Tabster now asks you to reload the page first.
 - **A page opened from an old copy on a slow connection updates itself.** It used to stay old, and could say that alphaTab could not read the file. With the editor open it stays as it is.
 - **Detect chords repeated a chord the file already names.** A file that writes Abm no longer gets an extra G#m a bar later.
+- **Changing the speed or going back during the count-in no longer stops the song from starting.** The count-in starts again, at the new speed, and the song follows from where the cursor is.
+- **Deleting a soloed track no longer silences the others.** The tab plays on with the tracks that are left.
 
 ## [1.0.0] - 2026-12-18
 
