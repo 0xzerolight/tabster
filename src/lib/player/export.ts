@@ -7,7 +7,7 @@ import type { Mp3Request, Mp3Response } from './mp3';
 import { exportGp7 } from './gp7';
 import type { TabPlayer } from './player.svelte';
 import type { SynthChunk, SynthMix, SynthRequest, SynthResponse } from './synth-export';
-import { encodeWav } from './wav';
+import { toPcm16, wavHeader } from './wav';
 
 export type ExportFormat = 'gp' | 'midi' | 'wav' | 'mp3';
 
@@ -18,8 +18,15 @@ export interface ExportInfo {
 	type: string;
 	/** Whether the synthesizer must be ready (its SoundFont is used). */
 	needsAudio: boolean;
-	/** Makes the file; `progress` gets 0 to 1 for slow formats. */
-	build: (player: TabPlayer, progress: (done: number) => void) => Promise<Uint8Array<ArrayBuffer>>;
+	/**
+	 * Makes the file, in parts that follow each other. A slow format tells
+	 * `progress` how far it is, 0 to 1, and stops with an error on `signal`.
+	 */
+	build: (
+		player: TabPlayer,
+		progress: (done: number) => void,
+		signal: AbortSignal
+	) => Promise<BlobPart[]>;
 }
 
 /** The sample rate of WAV and MP3 downloads. */
@@ -34,9 +41,9 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		build: (player) => {
 			const score = requireScore(player);
 			// The file keeps its own sync points, not an attached source's.
-			return Promise.resolve(
+			return Promise.resolve([
 				player.withFileSyncPoints(() => exportGp7(score, player.api.settings))
-			);
+			]);
 		}
 	},
 	midi: {
@@ -53,7 +60,7 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 				player.api.settings,
 				handler
 			).generate();
-			return Promise.resolve(new Uint8Array(midi.toBinary()));
+			return Promise.resolve([new Uint8Array(midi.toBinary())]);
 		}
 	},
 	wav: {
@@ -61,13 +68,16 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		extension: 'wav',
 		type: 'audio/wav',
 		needsAudio: true,
-		build: async (player, progress) => {
-			const chunks: Float32Array[] = [];
-			for await (const chunk of synthAudio(player)) {
-				chunks.push(chunk.samples);
+		build: async (player, progress, signal) => {
+			// Each chunk is made 16-bit as it comes: a long song's floats are never all held.
+			const chunks: Uint8Array<ArrayBuffer>[] = [];
+			let samples = 0;
+			for await (const chunk of synthAudio(player, signal)) {
+				chunks.push(toPcm16(chunk.samples));
+				samples += chunk.samples.length;
 				progress(done(chunk));
 			}
-			return encodeWav(chunks, { sampleRate: WAV_SAMPLE_RATE, channels: 2 });
+			return [wavHeader(samples, { sampleRate: WAV_SAMPLE_RATE, channels: 2 }), ...chunks];
 		}
 	},
 	mp3: {
@@ -76,11 +86,12 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 		type: 'audio/mpeg',
 		needsAudio: true,
 		// The WAV's audio, encoded in a worker while it renders; progress counts encoded chunks.
-		build: async (player, progress) => {
-			const encoder = new Mp3Job(WAV_SAMPLE_RATE, progress);
+		build: async (player, progress, signal) => {
+			const encoder = new Mp3Job(WAV_SAMPLE_RATE, progress, signal);
 			try {
-				for await (const chunk of synthAudio(player)) encoder.add(chunk.samples, done(chunk));
-				return await encoder.finish();
+				for await (const chunk of synthAudio(player, signal))
+					encoder.add(chunk.samples, done(chunk));
+				return [await encoder.finish()];
 			} finally {
 				encoder.close();
 			}
@@ -98,8 +109,9 @@ class Mp3Job {
 	#ends: number[] = [];
 	#result: Promise<Uint8Array<ArrayBuffer>>;
 
-	constructor(sampleRate: number, progress: (done: number) => void) {
+	constructor(sampleRate: number, progress: (done: number) => void, signal: AbortSignal) {
 		this.#result = new Promise((resolve, reject) => {
+			signal.addEventListener('abort', () => reject(signal.reason as Error));
 			this.#worker.onmessage = (event: MessageEvent<Mp3Response>) => {
 				const message = event.data;
 				if (message.type === 'encoded') progress(Math.min(1, this.#ends[message.chunks - 1] ?? 0));
@@ -149,9 +161,9 @@ function requireScore(player: TabPlayer) {
  * mutes, solos, pitch shift and master volume, without the metronome. The
  * speed is the file's: alphaTab's export has no speed option.
  */
-async function* synthAudio(player: TabPlayer): AsyncGenerator<SynthChunk> {
+async function* synthAudio(player: TabPlayer, signal: AbortSignal): AsyncGenerator<SynthChunk> {
 	const score = requireScore(player);
-	const job = new SynthJob();
+	const job = new SynthJob(signal);
 	try {
 		await job.ask({
 			type: 'start',
@@ -201,7 +213,8 @@ class SynthJob {
 		null;
 	#failure: Error | null = null;
 
-	constructor() {
+	constructor(signal: AbortSignal) {
+		signal.addEventListener('abort', () => this.#fail(signal.reason as Error));
 		this.#worker.onmessage = (event: MessageEvent<SynthResponse>) => {
 			const answer = event.data;
 			if (answer.type === 'error') this.#fail(new Error(answer.message));
@@ -237,9 +250,9 @@ class SynthJob {
 	}
 }
 
-/** Hands bytes to the browser as a download. */
-export function saveFile(bytes: Uint8Array<ArrayBuffer>, filename: string, type: string): void {
-	const url = URL.createObjectURL(new Blob([bytes], { type }));
+/** Hands a file, in parts, to the browser as a download. */
+export function saveFile(parts: BlobPart[], filename: string, type: string): void {
+	const url = URL.createObjectURL(new Blob(parts, { type }));
 	const link = document.createElement('a');
 	link.href = url;
 	link.download = filename;

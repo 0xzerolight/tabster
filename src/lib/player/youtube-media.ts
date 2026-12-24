@@ -186,7 +186,10 @@ export class YouTubeMedia implements Media {
 	set rate(value: number) {
 		this.#rate = snapRate(value, this.#rates);
 		const player = this.#player;
-		if (!player || player.getPlaybackRate() === this.#rate) return;
+		if (!player) return;
+		// The rate it says it plays at is an old one while a request waits.
+		const last = this.#requested.at(-1) ?? player.getPlaybackRate();
+		if (last === this.#rate) return;
 		this.#requested.push(this.#rate);
 		player.setPlaybackRate(this.#rate);
 	}

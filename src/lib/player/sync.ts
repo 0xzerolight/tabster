@@ -201,6 +201,12 @@ export function removePoint(points: readonly SyncPoint[], key: string): SyncPoin
 	return points.filter((point) => syncKey(point) !== key);
 }
 
+/** Whether two lists have the same points, in any order. */
+export function sameSync(a: readonly SyncPoint[], b: readonly SyncPoint[]): boolean {
+	const times = new Map(b.map((point) => [syncKey(point), point.time]));
+	return a.length === b.length && a.every((point) => times.get(syncKey(point)) === point.time);
+}
+
 /** When bar 1 (its first time) starts in the audio: its point's time, or 0. */
 export function barOneTime(points: readonly SyncPoint[]): number {
 	return points.find((point) => point.bar === 0 && point.occurrence === 0)?.time ?? 0;

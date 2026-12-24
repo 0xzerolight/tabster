@@ -113,6 +113,16 @@ async function choose(page: Page, label: string | RegExp) {
 		.click();
 }
 
+/** The downloads, which the More menu shows in place of its rows. */
+async function openDownloads(page: Page) {
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'More' })
+		.getByRole('button', { name: 'Download' })
+		.click();
+	return page.getByRole('dialog', { name: 'Download' });
+}
+
 test.beforeEach(async ({ request }) => {
 	const response = await request.patch('/api/preferences/player', {
 		data: { metronome: false, countIn: false, layout: 'page', zoom: 100, audioVolume: 100 }
@@ -190,11 +200,70 @@ test('attaches an audio file, plays the tab against it and back on the synth', a
 	await expect(player(page)).toHaveAttribute('data-bar', '1');
 	await expect(page.getByRole('button', { name: 'Count-in', exact: true })).toBeEnabled();
 	await expect(page.getByRole('slider', { name: 'Audio volume' })).toHaveCount(0);
+	const again = await openDownloads(page);
+	await expect(again.getByText('The whole song at 100% speed')).toHaveCount(2);
+	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(paused + 300);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('a running audio download shows outside the menu, is cancelled there and says why it failed', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	await open(page, tab.id);
+	// The workers that render the song, which cannot get on without its sounds.
+	const rendering = () =>
+		page.workers().filter((worker) => worker.url().includes('synth-export')).length;
+	await page.route('**/sounds/*.sf3', () => {});
+	await (await openDownloads(page)).getByRole('button', { name: 'WAV audio (.wav)' }).click();
+	const making = page.getByText('Making the WAV audio file… 0%');
+	await expect(making).toBeVisible();
+	await expect.poll(rendering).toBe(1);
+
+	// The menu closes; the download goes on, and the menu still knows of it.
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'Download' })).toHaveCount(0);
+	await expect(making).toBeVisible();
+	const menu = await openDownloads(page);
+	await expect(menu.getByText('Making… 0%')).toBeVisible();
+	await expect(menu.getByRole('button', { name: 'MP3 audio (.mp3)' })).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await expect(making).toHaveCount(0);
+	await expect.poll(rendering).toBe(0);
+
+	// What went wrong shows there too, with the menu closed.
+	await page.unroute('**/sounds/*.sf3');
+	let fail = () => {};
+	const failing = new Promise<void>((resolve) => (fail = resolve));
+	await page.route('**/sounds/*.sf3', async (route) => {
+		await failing;
+		await route.fulfill({ status: 500 });
+	});
+	await (await openDownloads(page)).getByRole('button', { name: 'MP3 audio (.mp3)' }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByText('Making the MP3 audio file… 0%')).toBeVisible();
+	fail();
+	const failure = page.getByRole('alert');
+	await expect(failure).toContainText('The MP3 audio file could not be made:');
+	await expect.poll(rendering).toBe(0);
+	await failure.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(failure).toHaveCount(0);
+
+	// Leaving the tab stops it.
+	await page.unroute('**/sounds/*.sf3');
+	await page.route('**/sounds/*.sf3', () => {});
+	await (await openDownloads(page)).getByRole('button', { name: 'WAV audio (.wav)' }).click();
+	await expect.poll(rendering).toBe(1);
+	await page.keyboard.press('Escape');
+	await page.getByRole('link', { name: 'Library', exact: true }).click();
+	await expect(player(page)).toHaveCount(0);
+	await expect.poll(rendering).toBe(0);
 });
 
 test('remembers the source, and the editor plays the synth', async ({ page, request }) => {
@@ -384,6 +453,51 @@ test('syncs the audio: bar 1, points marked while listening, nudged and deleted'
 	await expect(player(page)).toHaveAttribute('data-sync-count', '1');
 });
 
+test('Undo in the sync editor takes back each change, the last one first', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	const url = `/api/tabs/${tab.id}/audio/${audio.id}`;
+	const saved = async () => ((await (await request.get(url)).json()) as Attached).sync;
+	const placed = [
+		{ bar: 0, occurrence: 0, time: 500 },
+		{ bar: 1, occurrence: 0, time: 2400 },
+		{ bar: 2, occurrence: 0, time: 4600 }
+	];
+	expect((await request.patch(url, { data: { sync: placed } })).status()).toBe(200);
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Sync', exact: true }).click();
+	const editor = page.getByRole('region', { name: 'Sync editor' });
+	const undo = editor.getByRole('button', { name: 'Undo' });
+	await expect(undo).toBeDisabled();
+
+	// "Bar 1 starts now" pressed in bar 5 leaves none of the points before it.
+	const bar = await page.locator('.at-cursor-bar').boundingBox();
+	await page.mouse.click(bar!.x + bar!.width * 4.5, bar!.y + bar!.height / 2);
+	await expect.poll(() => number(page, 'media-time')).toBeGreaterThan(6000);
+	await editor.getByRole('button', { name: 'Bar 1 starts now' }).click();
+	await expect(player(page)).toHaveAttribute('data-sync-count', '1');
+	await expect.poll(async () => (await saved()).length).toBe(1);
+	const barOne = editor.getByRole('spinbutton', { name: 'Bar 1 starts at (seconds)' });
+	const marked = Number(await barOne.inputValue());
+	await editor.getByRole('button', { name: 'Bar 1 later' }).click();
+	await expect(barOne).toHaveValue((marked + 0.01).toFixed(3));
+	// Typing the time it has is no change.
+	await barOne.fill(String(marked + 0.01));
+	await barOne.press('Enter');
+
+	await undo.click();
+	await expect(barOne).toHaveValue(marked.toFixed(3));
+	await undo.click();
+	await expect(player(page)).toHaveAttribute('data-sync-count', '3');
+	await expect(barOne).toHaveValue('0.500');
+	await expect(undo).toBeDisabled();
+	await expect.poll(saved).toEqual(placed);
+});
+
 test('sync points follow their bars into a revision saved from the editor', async ({
 	page,
 	request
@@ -559,6 +673,41 @@ test('a recording shorter than the tab loops, and stops at the start, at its own
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
+test('Play past the end of a recording is the end of the song, not its start', async ({
+	page,
+	request
+}) => {
+	// 5 seconds of the tab's 16: a click further on puts the cursor past it.
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Short', 5);
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	const { x, y, width, height } = (await page.locator('.at-cursor-bar').boundingBox())!;
+	const past = async () => {
+		await page.mouse.click(x + width * 4.5, y + height / 2);
+		await expect.poll(() => number(page, 'time')).toBeGreaterThan(5000);
+	};
+
+	await past();
+	await watchBars(page);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	expect(await number(page, 'media-time')).toBe(0);
+	expect(await seenBars(page)).toEqual([0]);
+
+	// With the loop on, playing goes on from bar 1.
+	await past();
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-bar', '1', { timeout: 10_000 });
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('in a playlist the next song starts when a recording ends before its tab', async ({
 	page,
 	request
@@ -582,6 +731,33 @@ test('in a playlist the next song starts when a recording ends before its tab', 
 		timeout: 15_000
 	});
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
+});
+
+test('the cursor stays when the source changes again before the last one is ready', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	// A synth whose sounds do not arrive is never ready.
+	await page.route('**/sounds/*.sf3', () => {});
+	await open(page, tab.id);
+	const bar = await page.locator('.at-cursor-bar').boundingBox();
+	await page.mouse.click(bar!.x + bar!.width * 2.5, bar!.y + bar!.height / 2);
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	const time = await number(page, 'time');
+	expect(time).toBeGreaterThanOrEqual(4000);
+
+	await choose(page, 'Synth');
+	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
+	await choose(page, 'Original');
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await expect(player(page)).toHaveAttribute('data-time', String(time));
+	await expect(player(page)).toHaveAttribute('data-media-time', String(time));
 });
 
 test('a new sound for a track leaves the audio where it is', async ({ page, request }) => {
