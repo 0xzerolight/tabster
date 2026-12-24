@@ -153,6 +153,14 @@ test('opens a tab from the library', async ({ page }) => {
 test('an unknown tab answers 404', async ({ page }) => {
 	const response = await page.goto('/tab/999999999');
 	expect(response?.status()).toBe(404);
+	await expect(page).toHaveTitle('Not found · Tabster');
+	await expect(page.getByText('No tab with this id.')).toBeVisible();
+	// The player's page has no header: the error page has the way back.
+	await page.getByRole('link', { name: 'Library', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Library', exact: true })).toBeVisible();
+
+	expect((await page.goto('/no-such-page'))?.status()).toBe(404);
+	await expect(page.getByText('There is no page at this address.')).toBeVisible();
 });
 
 test('edits a title', async ({ page }) => {
