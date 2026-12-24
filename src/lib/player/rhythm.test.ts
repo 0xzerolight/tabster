@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	beamCount,
-	beamGroup,
+	beamGroups,
 	cutOff,
 	RHYTHM,
 	rhythmRow,
@@ -19,22 +19,30 @@ const beat = (x: number, start: number, duration: number, more: Partial<RhythmBe
 	tupletGroup: -1,
 	...more
 });
-const bar = (beats: RhythmBeat[], group = 960): RhythmBar => ({ bottom: 100, group, beats });
+const bar = (beats: RhythmBeat[], groups = [960]): RhythmBar => ({ bottom: 100, groups, beats });
 
 /** The row's top and the stems' ends at 100% zoom, under a staff that ends at 100. */
 const TOP = 100 + RHYTHM.gap;
 const END = TOP + RHYTHM.stem;
 
-describe('beamCount and beamGroup', () => {
+describe('beamCount and beamGroups', () => {
 	it('counts the beams of a note value', () => {
 		expect([1, 2, 4, 8, 16, 32, 64].map(beamCount)).toEqual([0, 0, 0, 1, 2, 3, 4]);
 	});
 
 	it('beams a quarter together, a dotted quarter in compound time', () => {
-		expect(beamGroup(4, 4)).toBe(960);
-		expect(beamGroup(3, 4)).toBe(960);
-		expect(beamGroup(3, 8)).toBe(960);
-		for (const numerator of [6, 9, 12]) expect(beamGroup(numerator, 8)).toBe(1440);
+		for (const numerator of [2, 3, 4, 5]) expect(beamGroups(numerator, 4)).toEqual([960]);
+		expect(beamGroups(2, 2)).toEqual([960]);
+		expect(beamGroups(2, 8)).toEqual([960]);
+		for (const numerator of [3, 6, 9, 12]) expect(beamGroups(numerator, 8)).toEqual([1440]);
+		for (const numerator of [3, 6, 9, 12]) expect(beamGroups(numerator, 16)).toEqual([720]);
+	});
+
+	it('beams an odd metre in its uneven groups', () => {
+		expect(beamGroups(5, 8)).toEqual([1440, 960]);
+		expect(beamGroups(7, 8)).toEqual([1920, 1440]);
+		expect(beamGroups(5, 16)).toEqual([720, 480]);
+		expect(beamGroups(7, 16)).toEqual([960, 720]);
 	});
 });
 
@@ -74,7 +82,15 @@ describe('rhythmRow', () => {
 	it('beams three eighths together in 6/8', () => {
 		const eighths = [0, 480, 960].map((start, index) => beat(10 + index * 20, start, 8));
 		const y = END - RHYTHM.beam / 2;
-		expect(rhythmRow([bar(eighths, 1440)], 1).beams).toBe(`M10 ${y}H50`);
+		expect(rhythmRow([bar(eighths, [1440])], 1).beams).toBe(`M10 ${y}H50`);
+	});
+
+	it('goes on with the metre’s groups in a bar that holds too much', () => {
+		const eighths = [0, 1, 2, 3, 4, 5, 6].map((at) => beat(at * 20, at * 480, 8));
+		const y = END - RHYTHM.beam / 2;
+		expect(rhythmRow([bar(eighths, [1440, 960])], 1).beams).toBe(
+			`M0 ${y}H40M60 ${y}H80M100 ${y}H120`
+		);
 	});
 
 	it('adds a second beam for sixteenths, a stub where only one note has it', () => {

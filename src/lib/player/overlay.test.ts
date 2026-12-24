@@ -197,6 +197,41 @@ describe('readOverlay', () => {
 		expect(beamed(`\\ac :16 3.3 ${notes(7, '{tu 7}')} | :1 3.3 |`)).toEqual([1, 7]);
 	});
 
+	it('beams the odd metres and the sixteenth ones as alphaTab does', () => {
+		const bar = (count: number, unit: number, more = 1) =>
+			beamed(`\\ts (${count} ${unit}) :${unit * more} ${notes(count * more)} |`);
+		expect(bar(3, 8)).toEqual([3]);
+		expect(bar(5, 8)).toEqual([3, 2]);
+		expect(bar(7, 8)).toEqual([4, 3]);
+		expect(bar(7, 8, 2)).toEqual([8, 6]);
+		expect(bar(8, 8)).toEqual([3, 3, 2]);
+		expect(bar(3, 16)).toEqual([3]);
+		expect(bar(5, 16)).toEqual([3, 2]);
+		expect(bar(6, 16)).toEqual([3, 3]);
+		expect(bar(7, 16)).toEqual([4, 3]);
+		expect(bar(12, 16)).toEqual([3, 3, 3, 3]);
+	});
+
+	it('beams by the groups the file sets, in the metre they are set for', () => {
+		const riff = `\\ts (7 8) \\beaming (8 2 2 3) :8 ${notes(7)}`;
+		expect(beamed(`${riff} |`)).toEqual([2, 2, 3]);
+		expect(beamed(`${riff} | :16 ${notes(14)} |`, 1)).toEqual([4, 4, 6]);
+		// Another metre has its own beats; the groups come back with theirs.
+		expect(beamed(`${riff} | \\ts (4 4) ${notes(8)} |`, 1)).toEqual([2, 2, 2, 2]);
+		expect(beamed(`${riff} | \\ts (4 4) ${notes(8)} | \\ts (7 8) ${notes(7)} |`, 2)).toEqual([
+			2, 2, 3
+		]);
+		const waltz = `\\ts (6 8) \\beaming (8 2 4) :8 ${notes(6)} | \\ts (3 4) ${notes(6)} |`;
+		expect(beamed(waltz)).toEqual([2, 4]);
+		expect(beamed(waltz, 1)).toEqual([2, 2, 2]);
+		// Groups that do not fill the bar say nothing of it.
+		expect(beamed(`\\ts (7 8) \\beaming (8 2 2) :8 ${notes(7)} |`)).toEqual([4, 3]);
+		// With groups for two note values, the bar's shortest note picks.
+		const two = '\\ts (4 4) \\beaming (8 4 4) \\beaming (16 4 4 4 4)';
+		expect(beamed(`${two} :8 ${notes(8)} |`)).toEqual([4, 4]);
+		expect(beamed(`${two} :16 ${notes(16)} |`)).toEqual([4, 4, 4, 4]);
+	});
+
 	it('has no words without a staff to take them from', () => {
 		const score = load();
 		applyNotation(score, 'tab');
