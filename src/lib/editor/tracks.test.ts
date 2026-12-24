@@ -74,6 +74,20 @@ describe('add a track', () => {
 		expect(editor.score.tracks[3].index).toBe(3);
 	});
 
+	it('gives each of many tracks MIDI channels of its own, past sixteen too', () => {
+		const editor = ode();
+		while (editor.score.tracks.length < 11) editor.addTrack(DISTORTION);
+		const channels = editor.score.tracks
+			.filter((track) => !track.staves[0].isPercussion)
+			.flatMap(({ playbackInfo }) => [playbackInfo.primaryChannel, playbackInfo.secondaryChannel]);
+		expect(new Set(channels).size).toBe(20);
+		expect(channels).not.toContain(9);
+		// The file keeps them.
+		expect(
+			roundTrip(editor.score).tracks.map((track) => track.playbackInfo.secondaryChannel)
+		).toEqual(editor.score.tracks.map((track) => track.playbackInfo.secondaryChannel));
+	});
+
 	it('survives a Guitar Pro 7 round trip with instrument, tuning and capo', () => {
 		const editor = ode();
 		editor.addTrack({ ...DISTORTION, name: 'Rhythm', instrument: 33, tuning: standardTuning(5) });
