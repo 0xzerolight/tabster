@@ -76,6 +76,22 @@ async function redraw(page: Page, action: () => Promise<unknown>) {
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 }
 
+/** Presses Play by `press` and says where playback began: `attribute` as it turns to playing. */
+async function playedFrom(page: Page, press: () => Promise<unknown>, attribute = 'data-time') {
+	await player(page).evaluate((element, name) => {
+		(window as unknown as { began: Promise<number> }).began = new Promise((resolve) => {
+			const observer = new MutationObserver(() => {
+				if (element.getAttribute('data-playback') !== 'playing') return;
+				observer.disconnect();
+				resolve(Number(element.getAttribute(name)));
+			});
+			observer.observe(element, { attributes: true, attributeFilter: ['data-playback'] });
+		});
+	}, attribute);
+	await press();
+	return page.evaluate(() => (window as unknown as { began: Promise<number> }).began);
+}
+
 /**
  * Whether each of the page's workers (alphaTab's renderer and its
  * synthesizer's) carries Tabster's effects (src/lib/player/effects/hook.ts):
@@ -330,6 +346,20 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 });
 
 /** The pack that holds the piano of the Frère Jacques fixture. */
+test('leaving a tab before its file arrives stops fetching it', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	const file = `/api/tabs/${tab.id}/file`;
+	await page.goto('/');
+	// The file never arrives.
+	await page.route(`**${file}`, () => {});
+	const asked = page.waitForRequest(`**${file}`);
+	await page.getByRole('link', { name: tab.title }).click();
+	await asked;
+	const dropped = page.waitForEvent('requestfailed', (failed) => failed.url().endsWith(file));
+	await page.goBack();
+	await dropped;
+});
+
 const KEYS = PACKS.find((pack) => pack.programs.includes(0))!.file;
 
 /** The files of Tabster's sounds the page asks for from now on, by path. */
@@ -557,6 +587,36 @@ test('a drum track plays the kit it is told to, from a file fetched for it; its 
 	await open(page, await uploaded('Drums (jazz kit)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'jazz');
 	expect([...asked].sort()).toEqual([jazz, SOUNDFONT].sort());
+});
+
+test('a new sound for a track keeps the cursor where it is', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const first = await barBox(page);
+	await page.mouse.click(first.x + first.width * 2.5, first.y + first.height / 2);
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	const time = await number(page, 'time');
+	expect(time).toBeGreaterThanOrEqual(4000);
+	const playPause = (name: 'Play' | 'Pause') =>
+		page.getByRole('button', { name, exact: true }).click();
+	const choose = async (kit: string) => {
+		await page.getByRole('button', { name: /^Track:/ }).click();
+		await page
+			.getByRole('dialog', { name: 'Tracks' })
+			.getByRole('combobox', { name: 'Sound of Drums' })
+			.selectOption({ label: kit });
+		await page.keyboard.press('Escape');
+		await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	};
+	// A kit whose file has yet to be fetched, then one the synthesizer has.
+	await choose('Brush kit');
+	expect(await playedFrom(page, () => playPause('Play'))).toBe(time);
+	await playPause('Pause');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	const paused = await number(page, 'time');
+	await choose('Standard kit');
+	expect(await playedFrom(page, () => playPause('Play'))).toBeGreaterThanOrEqual(paused - 5);
+	await playPause('Pause');
 });
 
 test('changes the playback speed', async ({ page, request }) => {
@@ -1702,6 +1762,112 @@ test('keeps the cursor among the selected bars, so the loop always comes round',
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await expect(player(page)).toHaveAttribute('data-selection', '');
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
+});
+
+test('a longer or shorter loop leaves the cursor where it is', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '500');
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '1000');
+	for (const [key, bars] of [
+		['Shift+ArrowRight', '1-3'],
+		['Shift+ArrowRight', '1-4'],
+		['Shift+ArrowLeft', '1-3']
+	]) {
+		await page.keyboard.press(key);
+		await expect(player(page)).toHaveAttribute('data-selection', bars);
+		await expect(player(page)).toHaveAttribute('data-time', '1000');
+	}
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBe(1000);
+
+	// While it plays, too: it goes on in the second bar, not again through the first.
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	await player(page).evaluate((element) => {
+		const times: number[] = [];
+		(window as unknown as { times: number[] }).times = times;
+		new MutationObserver(() => times.push(Number(element.getAttribute('data-time')))).observe(
+			element,
+			{ attributes: true, attributeFilter: ['data-time'] }
+		);
+	});
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-4');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	const times = await page.evaluate(() => (window as unknown as { times: number[] }).times);
+	// (alphaTab reports the first bar's start in passing.)
+	expect(times.filter((time) => time > 0 && time < 1900)).toEqual([]);
+
+	// A loop that ends before the cursor starts again from its first bar.
+	await page.keyboard.press('Shift+ArrowLeft');
+	await page.keyboard.press('Shift+ArrowLeft');
+	await page.keyboard.press('Shift+ArrowLeft');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-1');
+	await expect(player(page)).toHaveAttribute('data-time', '0');
+});
+
+test('a setting changed over a link to the next song of a playlist holds there', async ({
+	page,
+	request
+}) => {
+	const ode = await upload(request, 'ode-to-joy');
+	const grace = await upload(request, 'amazing-grace');
+	const created = await request.post('/api/playlists', { data: { name: `Set ${unique()}` } });
+	expect(created.status()).toBe(201);
+	const { id: playlist } = (await created.json()) as { id: number };
+	for (const tab of [ode, grace]) {
+		const added = await request.post(`/api/playlists/${playlist}/tabs`, {
+			data: { tabId: tab.id }
+		});
+		expect(added.ok()).toBe(true);
+	}
+	const metronome = page.getByRole('button', { name: 'Metronome' });
+	const saved = () =>
+		page.waitForResponse(
+			(response) =>
+				response.request().method() === 'PATCH' &&
+				new URL(response.url()).pathname === '/api/preferences/player'
+		);
+
+	await page.goto(`/tab/${ode.id}?playlist=${playlist}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	// The next song's page is loaded as the pointer reaches its link.
+	const next = page.getByRole('navigation', { name: 'Playlist' }).getByRole('link', {
+		name: /^Next: /
+	});
+	const loaded = page.waitForResponse((response) =>
+		response.url().includes(`/tab/${grace.id}/__data.json`)
+	);
+	await next.hover();
+	await (await loaded).finished();
+	const on = saved();
+	await page.keyboard.press('n');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+	await on;
+	await next.click();
+	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}\\?`));
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+
+	// Once saved it is the server's, which another browser may change.
+	const off = saved();
+	await page.keyboard.press('n');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'false');
+	await off;
+	await page.getByRole('link', { name: 'Library' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	expect(
+		(await request.patch('/api/preferences/player', { data: { metronome: true } })).status()
+	).toBe(200);
+	await page.getByRole('link', { name: ode.title }).click();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('remembers the mixer and the bars to loop after a reload', async ({ page, request }) => {

@@ -68,6 +68,22 @@ async function editFirstBar(page: Page) {
 	await expect(fret(page, 12)).toHaveCount(1);
 }
 
+/** Presses Play by `press` and says where playback began: `attribute` as it turns to playing. */
+async function playedFrom(page: Page, press: () => Promise<unknown>, attribute = 'data-time') {
+	await player(page).evaluate((element, name) => {
+		(window as unknown as { began: Promise<number> }).began = new Promise((resolve) => {
+			const observer = new MutationObserver(() => {
+				if (element.getAttribute('data-playback') !== 'playing') return;
+				observer.disconnect();
+				resolve(Number(element.getAttribute(name)));
+			});
+			observer.observe(element, { attributes: true, attributeFilter: ['data-playback'] });
+		});
+	}, attribute);
+	await press();
+	return page.evaluate(() => (window as unknown as { began: Promise<number> }).began);
+}
+
 async function revisionOf(request: APIRequestContext, id: number) {
 	const response = await request.get(`/api/tabs/${id}`);
 	expect(response.status()).toBe(200);
@@ -128,6 +144,66 @@ test('edits a note, undoes and redoes it, and keeps the draft over a reload', as
 		.toBeGreaterThan(0);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('plays an edit from the caret, with bars selected too', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	// Bar 5, beat 4 (9.5 s in): the seventh 3 of the lead guitar.
+	const edit = async (digit: string) => {
+		await redraw(page, () => page.keyboard.press(digit));
+		await expect(player(page)).toHaveAttribute('data-caret', '5:4:1');
+		await expect(player(page)).toHaveAttribute('data-caret-fret', digit);
+	};
+	await fret(page, 3).nth(6).click();
+	await edit('7');
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBeGreaterThanOrEqual(9490);
+
+	// An edit while it plays stops it, at the caret as well.
+	await edit('8');
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	await expect(player(page)).toHaveAttribute('data-time', '9500');
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBeGreaterThanOrEqual(9490);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+
+	// Bars 5 and 6 selected (from 8 s in): from the caret, not from the first of them.
+	const state = await request.patch(`/api/tabs/${id}/state`, {
+		data: { loop: { start: 4, end: 5 }, looping: true }
+	});
+	expect(state.status()).toBe(200);
+	await open(page, id);
+	await expect(player(page)).toHaveAttribute('data-selection', '5-6');
+	await enterEditor(page);
+	await fret(page, 8).click();
+	await edit('9');
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBeGreaterThanOrEqual(9490);
+});
+
+test('undo shows the track it changes', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await redraw(page, () => page.keyboard.press('7'));
+	await expect(fret(page, 7)).toHaveCount(1);
+	await page.getByRole('button', { name: /Track:/ }).click();
+	await redraw(page, () =>
+		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click()
+	);
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-track', '1');
+	await expect(fret(page, 7)).toHaveCount(0);
+
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-track', '0');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '0');
+	await expect(page.locator('.caret-beat')).toBeVisible();
+	// What is typed next is on the track shown.
+	await redraw(page, () => page.keyboard.press('9'));
+	await expect(fret(page, 9)).toHaveCount(1);
 });
 
 test('a draft made from another revision asks before it opens', async ({ page, request }) => {

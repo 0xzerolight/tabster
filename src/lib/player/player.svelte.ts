@@ -318,6 +318,8 @@ export class TabPlayer {
 	#failed: SourceKey | null = null;
 	/** The cursor to restore once a new source is ready. */
 	#resumeTick: number | null = null;
+	/** The bars, in ticks, that alphaTab was told to play since it was last handed MIDI (`#applyRange`). */
+	#toldRange: { startTick: number; endTick: number } | null = null;
 	/** The colours alphaTab draws with. */
 	#paper: PaperColours;
 	/** The score's detected chords, worked out when first shown after a load or an edit. */
@@ -328,6 +330,8 @@ export class TabPlayer {
 	#holdTrack = false;
 	/** Set by `load` until the song's MIDI is there: the cursor has yet to go to the remembered bars. */
 	#opened = false;
+	/** Set by `destroy`: a file or a choice that comes later (the page was left) does nothing. */
+	#destroyed = false;
 	/** Measures the words under the staff (see `#drawOverlay`). */
 	#ruler: CanvasRenderingContext2D | null = null;
 	/** The room left under a tab staff for its rhythm row (`#leaveRoom`), at 100% zoom. */
@@ -418,6 +422,8 @@ export class TabPlayer {
 		});
 		// Technique sounds and ringing strings (realism.ts), before the synthesizer gets the MIDI.
 		on(api.midiLoad, (midi) => {
+			// The synthesizer forgets its playback range with the MIDI before.
+			this.#toldRange = null;
 			if (api.score && api.tickCache)
 				rewriteMidi(midi, api.score, api.tickCache, SOUNDS, this.trackSounds);
 			this.#soundFiles = soundFilesFor(programsOf(midi), kitsOf(midi));
@@ -529,11 +535,12 @@ export class TabPlayer {
 		this.state.sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
 		this.#saveTracks();
 		if (this.score) this.#readScore(this.score);
-		this.api.loadMidiForScore();
+		this.#reloadMidi();
 	}
 
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
 	load(bytes: Uint8Array, format: ScoreFormat): void {
+		if (this.#destroyed) return;
 		let score: Score;
 		try {
 			score = parseScore(bytes, format, this.api.settings);
@@ -569,10 +576,12 @@ export class TabPlayer {
 
 	/**
 	 * Redraws after the score was changed in place and regenerates the audio;
-	 * the mixer, pitch and selection are applied again once the audio is ready.
+	 * the mixer, pitch and selection are applied again once the audio is ready,
+	 * and the cursor stays where it is.
 	 * `hints` lets alphaTab redraw only from the first changed bar. After tracks
-	 * were added, removed or changed, `track` is the one to show: the whole
-	 * score is drawn again and each track keeps its own mixer settings.
+	 * were added, removed or changed, or a track that is not shown was, `track`
+	 * is the one to show: the whole score is drawn again and each track keeps
+	 * its own mixer settings.
 	 */
 	refresh(hints?: alphaTab.rendering.RenderHints, track?: number): void {
 		const score = this.score;
@@ -592,10 +601,11 @@ export class TabPlayer {
 		this.#leaveRoom(score);
 		if (track !== undefined || target !== shown) this.api.renderTracks([target]);
 		else this.api.render(hints);
-		this.api.loadMidiForScore();
+		this.#reloadMidi();
 	}
 
 	destroy(): void {
+		this.#destroyed = true;
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		this.#unsubscribe = [];
 		this.#closeMedia();
@@ -1008,8 +1018,8 @@ export class TabPlayer {
 		const changed = !sameRange(range, this.selection);
 		this.selection = range;
 		this.#applyRange();
-		if (range && changed) {
-			if (!this.looping) this.setLooping(true);
+		if (range) {
+			if (changed && !this.looping) this.setLooping(true);
 			this.#seekTick(this.#rangeTicks(range).startTick);
 		}
 		this.#drawSelection();
@@ -1036,11 +1046,16 @@ export class TabPlayer {
 		const range = moveLoopEnd(this.selection, this.status.bar, delta, this.status.barCount);
 		if (!range || sameRange(range, this.selection)) return;
 		const fresh = this.selection === null;
+		const tick = this.#cursorTick();
 		this.selection = range;
 		this.#applyRange();
+		const ticks = this.#rangeTicks(range);
 		if (fresh) {
 			if (!this.looping) this.setLooping(true);
-			this.#seekTick(this.#rangeTicks(range).startTick);
+			this.#seekTick(ticks.startTick);
+		} else if (withinRange(tick, ticks) === tick) {
+			// Being told the bars moved the cursor to the first: back to where it was.
+			this.api.tickPosition = tick;
 		}
 		this.#drawSelection();
 		this.#saveLoop();
@@ -1170,10 +1185,36 @@ export class TabPlayer {
 	/** Moves the cursor; with bars selected it stays among them (see `withinRange`). */
 	#seekTick(tick: number): void {
 		this.#followScroll(true);
+		// The cursor waiting to be restored is this one now.
+		if (this.#resumeTick !== null) this.#resumeTick = tick;
 		this.api.tickPosition =
 			this.selection && this.api.tickCache
 				? withinRange(tick, this.#rangeTicks(this.selection))
 				: tick;
+	}
+
+	/**
+	 * Where the cursor is. alphaTab reports one tick past it: on a beat, where
+	 * every jump goes, that is the beat's start, so putting the cursor back
+	 * neither moves it on nor starts its note late.
+	 */
+	#cursorTick(): number {
+		const tick = this.api.tickPosition;
+		const beat = this.api.tickCache?.findBeat(this.#trackLookup, tick);
+		return beat?.start === tick - 1 ? beat.start : tick;
+	}
+
+	/**
+	 * Generates the MIDI of the loaded score again. alphaTab stops and goes to
+	 * the start with new MIDI; once it has it (what it is asked after comes
+	 * after), the cursor goes back to where it was.
+	 */
+	#reloadMidi(): void {
+		const tick = this.#resumeTick ?? this.#cursorTick();
+		this.api.loadMidiForScore();
+		this.#applyRange();
+		if (this.status.audio !== 'ready') this.#resumeTick = tick;
+		this.#seekTick(tick);
 	}
 
 	/**
@@ -1198,16 +1239,28 @@ export class TabPlayer {
 		});
 	}
 
+	/**
+	 * Tells alphaTab the selected bars, once for each MIDI: being told moves the
+	 * cursor to the first of them. Told through its player, because the API's own
+	 * setter also marks them in the notation (hidden here), and throws while the
+	 * notation of a score just loaded or edited is still being drawn.
+	 */
 	#applyRange(): void {
-		if (!this.selection || !this.api.tickCache) {
-			this.api.playbackRange = null;
+		const { player, tickCache } = this.api;
+		if (!player || !tickCache) return;
+		if (!this.selection) {
+			this.#toldRange = null;
+			player.playbackRange = tickCache.playbackRange = null;
 			return;
 		}
 		const ticks = this.#rangeTicks(this.selection);
+		const told = this.#toldRange;
+		if (told?.startTick === ticks.startTick && told.endTick === ticks.endTick) return;
+		this.#toldRange = ticks;
 		const range = new alphaTab.synth.PlaybackRange();
 		range.startTick = ticks.startTick;
 		range.endTick = ticks.endTick;
-		this.api.playbackRange = range;
+		player.playbackRange = tickCache.playbackRange = range;
 	}
 
 	/** Track list, mixer channels and bar count from a new or changed score. */
@@ -1310,6 +1363,7 @@ export class TabPlayer {
 
 	/** Moves playback to the source that should play, keeping the cursor where it is. */
 	#switch(): void {
+		if (this.#destroyed) return;
 		const target = this.#targetSource();
 		if (target === this.source) return;
 		if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
