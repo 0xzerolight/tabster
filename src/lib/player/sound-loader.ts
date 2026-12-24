@@ -14,7 +14,7 @@ export interface SoundLoaderIo {
 	fetch(url: string, progress: (fraction: number) => void): Promise<Uint8Array>;
 	/** Hands a file to the synthesizer: `append` adds it to those it has, else it replaces them. */
 	load(bytes: Uint8Array, append: boolean): void;
-	/** How much of the files being fetched has arrived, from 0 to 1. */
+	/** How much of the files being fetched has arrived: 1 once all of it has. */
 	progress(fraction: number): void;
 	/** A file could not be fetched. */
 	failed(error: Error): void;
@@ -68,7 +68,7 @@ export class SoundLoader {
 				this.#io.fetch(file, (fraction) => {
 					if (!current()) return;
 					this.#arriving.set(file, fraction);
-					this.#report();
+					this.#io.progress(this.arrived);
 				})
 			)
 		);
@@ -85,7 +85,10 @@ export class SoundLoader {
 				this.#claimed = this.#claimed.filter((file) => !missing.includes(file));
 				this.#io.failed(error as Error);
 			} finally {
-				if (current()) for (const file of missing) this.#arriving.delete(file);
+				if (current()) {
+					for (const file of missing) this.#arriving.delete(file);
+					this.#io.progress(this.arrived);
+				}
 			}
 		});
 	}
@@ -104,10 +107,11 @@ export class SoundLoader {
 		);
 	}
 
-	#report(): void {
+	/** How much of the files being fetched has arrived, from 0 to 1 (nothing left to fetch). */
+	get arrived(): number {
 		const fractions = [...this.#arriving.values()];
-		if (fractions.length === 0) return;
-		this.#io.progress(fractions.reduce((sum, fraction) => sum + fraction, 0) / fractions.length);
+		if (fractions.length === 0) return 1;
+		return fractions.reduce((sum, fraction) => sum + fraction, 0) / fractions.length;
 	}
 }
 

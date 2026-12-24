@@ -200,8 +200,6 @@
 	// `?edit` (where a new blank tab lands) opens the editor once the tab is ready;
 	// set in onMount, before the editor exists.
 	let editOnLoad = false;
-	/** The player starts by itself once its sounds are ready (the next song of a playlist). */
-	let playOnLoad = false;
 
 	onMount(() => {
 		let dispose = () => {};
@@ -270,7 +268,8 @@
 			}
 		});
 		player = instance;
-		playOnLoad = autoplay?.() ?? false;
+		// The next song of a playlist starts by itself, once its sounds are ready.
+		if (autoplay?.()) instance.playPause();
 		editOnLoad = owner !== null && page.url.searchParams.has('edit');
 		const editor = owner
 			? new EditorSession({
@@ -327,15 +326,6 @@
 		if (!editOnLoad || !current || player?.status.phase !== 'ready') return;
 		editOnLoad = false;
 		untrack(() => void current.enter());
-	});
-
-	$effect(() => {
-		const current = player;
-		if (!playOnLoad || current?.status.phase !== 'ready' || current.status.audio !== 'ready') {
-			return;
-		}
-		playOnLoad = false;
-		untrack(() => current.playPause());
 	});
 
 	// Attached, renamed or removed audio (the page's data again). After a saved
@@ -905,13 +895,14 @@
 {/if}
 
 {#snippet playButton(current: TabPlayer)}
-	{@const playing = current.status.playback === 'playing'}
+	{@const { phase, audio, playback } = current.status}
+	{@const playing = playback === 'playing' || current.starting}
 	<button
 		type="button"
 		class="play"
 		aria-label={playing ? 'Pause' : 'Play'}
 		title={`Play or pause (${keyLabel('playPause')}); ${keyLabel('toLoopStart')} goes back to the start`}
-		disabled={current.status.audio !== 'ready'}
+		disabled={audio === 'error' || (audio === 'loading' && phase === 'error')}
 		onclick={() => current.playPause()}
 	>
 		<Icon name={playing ? 'pause' : 'play'} size={18} />
@@ -934,8 +925,10 @@
 		<!-- A tab that could not be loaded gets no sounds; the notation's place says why. -->
 	{:else if current.status.audio === 'loading'}
 		<span class="audio" role="status">
-			{#if current.onSynth}
-				Loading sounds… {Math.round(current.status.soundFont * 100)}%
+			{#if current.onSynth && current.status.soundFont === 1}
+				Preparing sounds…
+			{:else if current.onSynth}
+				Loading sounds… {Math.floor(current.status.soundFont * 100)}%
 			{:else}
 				Loading the audio…
 			{/if}

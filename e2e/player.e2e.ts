@@ -322,10 +322,9 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 	await page.goto(`/tab/${tab.id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(page.getByText(/Loading sounds…/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
 	release();
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
-	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+	await expect(page.getByText(/Loading sounds…/)).toHaveCount(0);
 
 	await page.route('**/api/tabs/*/file', (route) => route.fulfill({ status: 500, body: 'broken' }));
 	await page.reload();
@@ -346,6 +345,46 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 });
 
 /** The pack that holds the piano of the Frère Jacques fixture. */
+test('Play while the sounds load starts the tab once they are ready', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(`**${SOUNDFONT}`, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/tab/${tab.id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
+	const play = page.getByRole('button', { name: 'Play', exact: true });
+	const pause = page.getByRole('button', { name: 'Pause', exact: true });
+	// Asked for by key or button, and taken back the same way.
+	await page.keyboard.press('Space');
+	await expect(pause).toBeEnabled();
+	await pause.click();
+	await play.click();
+	await expect(pause).toBeEnabled();
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	// What the dock says from here on.
+	await page.locator('.dock').evaluate((dock) => {
+		const said: string[] = [];
+		(window as unknown as { said: string[] }).said = said;
+		new MutationObserver(() => {
+			const text = dock.querySelector('.audio')?.textContent?.trim() ?? '';
+			if (text !== said.at(-1)) said.push(text);
+		}).observe(dock, { subtree: true, childList: true, characterData: true });
+	});
+	release();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Downloaded, the sounds are still made ready for a while: it does not look stuck.
+	const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+	expect(said.slice(-2)).toEqual(['Preparing sounds…', '']);
+	expect(said).not.toContain('Loading sounds… 100%');
+});
+
 test('leaving a tab before its file arrives stops fetching it', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	const file = `/api/tabs/${tab.id}/file`;
@@ -412,7 +451,7 @@ test('waits for every file of a tab’s sounds, whichever arrives first', async 
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	// The pack is here, the file every song loads is not: nothing to play yet.
 	await expect(page.getByText(/Loading sounds…/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
 	release();
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await page.getByRole('button', { name: 'Play', exact: true }).click();

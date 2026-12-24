@@ -106,7 +106,7 @@ export interface PlayerStatus {
 	phase: 'loading' | 'ready' | 'error';
 	/** The synthesizer: loading (SoundFont, MIDI), ready to play, or failed. */
 	audio: 'loading' | 'ready' | 'error';
-	/** SoundFont download progress, 0 to 1. */
+	/** SoundFont download progress: 1 once it is over, and only the decoding is left. */
 	soundFont: number;
 	/** What went wrong, for the page to show; null when nothing has. */
 	error: string | null;
@@ -257,6 +257,11 @@ export class TabPlayer {
 	state = $state<TabState>({ ...DEFAULT_TAB_STATE });
 	/** The track drawn: the chosen one, or while auto-switch stands in for it, another. */
 	shown = $state(0);
+	/**
+	 * Play was asked for (by the reader, or the page for a playlist's next song)
+	 * before the sounds were there: it starts by itself once they are (`#start`).
+	 */
+	starting = $state(false);
 	/** Whether the notation scrolls with the cursor during playback (`#followScroll`). */
 	followsScroll = $state(true);
 	/** Remembered for every tab. */
@@ -407,6 +412,7 @@ export class TabPlayer {
 			load: (bytes, append) => api.loadSoundFont(bytes, append),
 			progress: (fraction) => (this.status.soundFont = fraction),
 			failed: (error) => {
+				this.starting = false;
 				this.status.audio = 'error';
 				this.status.error = error.message;
 			}
@@ -424,6 +430,7 @@ export class TabPlayer {
 			this.status.soundFont = 1;
 			this.#applyPlayback();
 			this.#resume();
+			this.#start();
 		});
 		// Technique sounds and ringing strings (realism.ts), before the synthesizer gets the MIDI.
 		on(api.midiLoad, (midi) => {
@@ -458,6 +465,7 @@ export class TabPlayer {
 		});
 		on(api.playerStateChanged, (event) => {
 			const playing = event.state === alphaTab.synth.PlayerState.Playing;
+			if (playing && this.status.audio === 'ready') this.starting = false;
 			// Play follows the cursor again, wherever the reader had scrolled to.
 			if (playing && this.status.playback !== 'playing') this.#followScroll(true);
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
@@ -486,8 +494,10 @@ export class TabPlayer {
 			this.#drawSelection();
 			this.#drawChords();
 			this.#drawOverlay();
+			this.#start();
 		});
 		on(api.error, (error) => {
+			this.starting = false;
 			if (this.status.phase === 'loading') this.status.phase = 'error';
 			else if (this.status.audio === 'loading') this.status.audio = 'error';
 			this.status.error = error.message || 'alphaTab could not load or play this tab.';
@@ -579,6 +589,7 @@ export class TabPlayer {
 
 	/** Shows a loading failure instead of the notation. */
 	fail(message: string): void {
+		this.starting = false;
 		this.status.phase = 'error';
 		this.status.error = message;
 	}
@@ -623,8 +634,29 @@ export class TabPlayer {
 
 	// Transport
 
+	/**
+	 * Plays or pauses. Before the sounds are there it only takes note, and plays
+	 * once they are; asked again until then, it does not.
+	 */
 	playPause(): void {
-		if (this.status.audio === 'ready') this.api.playPause();
+		const { audio, phase } = this.status;
+		if (this.starting) {
+			this.starting = false;
+			// Already told to play, the synthesizer may be about to.
+			if (audio === 'ready') this.api.pause();
+		} else if (audio === 'ready') {
+			this.api.playPause();
+		} else if (audio === 'loading' && phase !== 'error') {
+			this.starting = true;
+			// Safari lets a page sound only from within a key press or a click: this one.
+			this.api.player?.output.activate();
+		}
+	}
+
+	/** Starts what was asked for, once the notation and the sounds are there. */
+	#start(): void {
+		if (this.starting && this.status.phase === 'ready' && this.status.audio === 'ready')
+			this.api.play();
 	}
 
 	/** Backspace: to the start of the selection, or of the song. */
@@ -1421,7 +1453,7 @@ export class TabPlayer {
 		this.#sounds.need(this.#soundFiles);
 		if (this.#sounds.complete) return;
 		this.status.audio = 'loading';
-		this.status.soundFont = 0;
+		this.status.soundFont = this.#sounds.arrived;
 	}
 
 	#openMedia(key: SourceKey): void {
@@ -1524,6 +1556,7 @@ export class TabPlayer {
 		if (speed !== this.state.speed) this.setSpeed(speed);
 		this.#applyPlayback();
 		this.#resume();
+		this.#start();
 	}
 
 	/** alphaTab's side of the media: it plays, pauses, seeks and sets rate and volume. */

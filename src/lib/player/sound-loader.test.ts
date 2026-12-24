@@ -153,5 +153,18 @@ describe('SoundLoader', () => {
 		loader.need(['core', 'keys']);
 		// Each fetch reported half of its file.
 		expect(progress.at(-1)).toBe(0.5);
+		expect(loader.arrived).toBe(0.5);
+	});
+
+	it('tells when all of them have, and still does when the song asks again', async () => {
+		const { loader, progress, arrive } = harness();
+		loader.need(['core']);
+		expect(progress.at(-1)).toBe(0.5);
+		await arrive('core');
+		// The synthesizer has yet to load it.
+		expect(progress.at(-1)).toBe(1);
+		loader.need(['core']);
+		expect(loader.complete).toBe(false);
+		expect(loader.arrived).toBe(1);
 	});
 });
