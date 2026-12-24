@@ -179,6 +179,9 @@ export function moveHits(beat: Beat, from: readonly Articulation[], track: Track
 	}
 }
 
+/** The list of a new drum track: a whole kit. */
+export const kitArticulations = () => KIT.map((id) => articulationOf(String(id)));
+
 /**
  * How far below the top of a bar's box a piece's line is. alphaTab gives a
  * percussion staff room for five lines and centres fewer in it.

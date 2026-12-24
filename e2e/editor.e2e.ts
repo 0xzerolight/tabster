@@ -835,6 +835,70 @@ test('adds a track, changes its settings and instrument, deletes tracks, and und
 	expect(score.tracks.map((track) => track.name)).toEqual(['Lead Guitar', 'Bass']);
 });
 
+test('adds a drum track to a tab and plays it', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await editorBar(page).getByRole('button', { name: 'Track', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'Track' })
+		.getByRole('button', { name: 'Add track…' })
+		.click();
+	const add = page.getByRole('dialog', { name: 'Add track' });
+	await add.getByRole('combobox', { name: 'Instrument' }).selectOption({ label: 'Drums' });
+	await expect(add.getByRole('combobox', { name: 'Tuning' })).toHaveCount(0);
+	await add.getByRole('textbox', { name: 'Track name' }).fill('Brushes');
+	await redraw(page, () => add.getByRole('button', { name: 'Add track' }).click());
+	await expect(player(page)).toHaveAttribute('data-track-count', '4');
+	await expect(player(page)).toHaveAttribute('data-track', '3');
+	await expect(player(page)).toHaveAttribute('data-editable', 'yes');
+	await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+
+	await redraw(page, () => page.keyboard.press('x'));
+	await expect(heads(page)).toHaveCount(1);
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', /^1:2:/);
+	await page.keyboard.press('ArrowUp');
+	await redraw(page, () => page.keyboard.press('x'));
+	await expect(heads(page)).toHaveCount(2);
+
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready');
+	const from = Number(await player(page).getAttribute('data-time'));
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect
+		.poll(async () => Number(await player(page).getAttribute('data-time')))
+		.toBeGreaterThan(from);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	const draft = await request.get(`/api/tabs/${id}/draft`);
+	const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(
+		new Uint8Array(await draft.body())
+	);
+	expect(score.tracks[3].name).toBe('Brushes');
+	expect(score.tracks[3].isPercussion).toBe(true);
+	const { beats } = score.tracks[3].staves[0].bars[0].voices[0];
+	expect(beats.map((beat) => beat.notes.map((note) => note.realValue))).toEqual([[38], [48]]);
+});
+
+test('starts a new tab with drums', async ({ page }) => {
+	const title = `Beat ${unique()}`;
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Add tabs' }).click();
+	await page.getByRole('button', { name: 'New blank tab…' }).click();
+	const form = page.getByRole('dialog', { name: 'New tab' });
+	await form.getByRole('textbox', { name: 'Title' }).fill(title);
+	await form.getByRole('combobox', { name: 'Instrument' }).selectOption({ label: 'Drums' });
+	await form.getByRole('button', { name: 'Create' }).click();
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+	await redraw(page, () => page.keyboard.press('x'));
+	await expect(heads(page)).toHaveCount(1);
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+});
+
 test('a track keeps its mixer channel and its sound while a draft has other tracks than the revision', async ({
 	page,
 	request

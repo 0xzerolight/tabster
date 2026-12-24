@@ -8,7 +8,7 @@
 	import Dialog from './Dialog.svelte';
 	import TrackFields from './TrackFields.svelte';
 
-	// "New tab" on the library page: a title, one fretted track, the opening
+	// "New tab" on the library page: a title, one track, the opening
 	// tempo and time signature. The server makes the tab with a few empty bars
 	// as revision 1, and the tab opens in the editor.
 

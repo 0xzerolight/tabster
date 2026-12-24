@@ -414,7 +414,7 @@ export class Editor {
 		return this.change(pasteStep(this.score, staff, this.caret, this.clipboard));
 	}
 
-	/** Adds a fretted track after the others, the caret on it. */
+	/** Adds a fretted or a drum track after the others, the caret on it. */
 	addTrack(spec: TrackSpec): Change | null {
 		return this.change(addTrackStep(this.score, spec));
 	}

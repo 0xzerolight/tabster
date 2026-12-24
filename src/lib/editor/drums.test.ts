@@ -1,5 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it, vi } from 'vitest';
+import { fixtureText } from '#lib/server/testing.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import { drawn } from '#lib/player/testing.js';
 import { EDITOR_ACTIONS, performAction, type ActionInput, type EditorAction } from './actions';
@@ -17,6 +18,7 @@ import {
 	saved,
 	serialised
 } from './testing';
+import { blankScore, checkTrackSpec, type TrackSpec } from './tracks';
 
 const drums = (bars: string) => editorFor(drumTex(bars));
 
@@ -175,7 +177,7 @@ const INPUTS: Partial<Record<EditorAction, ActionInput>> = {
 	timeSignature: { variant: { numerator: 3, denominator: 4 } },
 	tempo: { value: 90 },
 	repeatEnd: { value: 2 },
-	addTrack: { variant: { name: 'Bass', instrument: 33, tuning: [28, 33, 38, 43], capo: 0 } },
+	addTrack: { variant: { name: '', instrument: 0, tuning: [], capo: 0, drums: true } },
 	editTrack: { variant: { name: 'Kit', instrument: 0, tuning: [], capo: 0 } },
 	instrumentChange: { variant: 30 }
 };
@@ -263,6 +265,61 @@ describe('bars copied to another drum track', () => {
 		expect(other.percussionArticulations).toHaveLength(4);
 		editor.undo();
 		expect(serialised(editor.score)).toBe(before);
+	});
+});
+
+describe('a new drum track', () => {
+	const spec: TrackSpec = { name: '', instrument: 0, tuning: [], capo: 0, drums: true };
+
+	it('has a kit, the drum channel and an empty bar in every bar, also after a save', () => {
+		const editor = editorFor(fixtureText('ode-to-joy'));
+		editor.addTrack(spec);
+		expect(editor.editable).toBe(true);
+		expect(editor.caret).toMatchObject({ track: 3, bar: 0, beat: 0, piece: '38' });
+		editor.run('hit');
+		for (const score of [editor.score, saved(editor.score)]) {
+			const track = score.tracks[3];
+			expect(track.name).toBe('Drums');
+			expect(track.isPercussion).toBe(true);
+			expect(track.playbackInfo.primaryChannel).toBe(9);
+			expect(track.playbackInfo.secondaryChannel).toBe(9);
+			expect(track.staves[0].bars).toHaveLength(8);
+			expect(track.staves[0].bars[0].clef).toBe(alphaTab.model.Clef.Neutral);
+			expect(track.staves[0].showStandardNotation).toBe(true);
+			expect(track.percussionArticulations).toHaveLength(23);
+			expect(describeScore(score, 3)).toMatch(/^4:38 \|/);
+		}
+	});
+
+	it('plays its hits on the drum channel, as notes of its own track', () => {
+		const editor = editorFor(fixtureText('ode-to-joy'));
+		editor.addTrack(spec);
+		editor.run('hit');
+		const midi = new alphaTab.midi.MidiFile();
+		const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(midi, true);
+		new alphaTab.midi.MidiFileGenerator(editor.score, new alphaTab.Settings(), handler).generate();
+		const notes = midi.events
+			.filter((event) => event instanceof alphaTab.midi.NoteOnEvent)
+			.filter((event) => event.track === 3);
+		expect(notes.map(({ tick, channel, noteKey }) => [tick, channel, noteKey])).toEqual([
+			[0, 9, 38]
+		]);
+	});
+
+	it('is a track a new tab can start with', () => {
+		expect(checkTrackSpec({ drums: true, name: ' Kit ', instrument: 25, tuning: [1] })).toEqual({
+			spec: { ...spec, name: 'Kit' }
+		});
+		expect(checkTrackSpec({ drums: 'yes' })).toHaveProperty('error');
+		const score = blankScore({
+			title: 'Beat',
+			artist: '',
+			track: spec,
+			tempo: 100,
+			timeSignature: { numerator: 4, denominator: 4 }
+		});
+		expect(saved(score).tracks[0].isPercussion).toBe(true);
+		expect(saved(score).tracks[0].staves[0].bars).toHaveLength(4);
 	});
 });
 

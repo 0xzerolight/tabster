@@ -875,6 +875,7 @@
 					bind:spec={trackForm}
 					stringed={track.fretted}
 					instrumentShown={!track.percussion}
+					drumsOffered={false}
 				/>
 				{#if track.fretted && trackForm.tuning.length < track.spec.tuning.length}
 					<p class="hint">

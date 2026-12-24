@@ -94,6 +94,10 @@ class Player {
 				return { variant: { start, end: start + this.#below(3) } };
 			}
 			case 'addTrack':
+				if (this.#below(3) === 0) {
+					return { variant: { name: '', instrument: 0, tuning: [], capo: 0, drums: true } };
+				}
+			// falls through
 			case 'editTrack':
 				return {
 					variant: {
