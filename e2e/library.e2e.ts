@@ -254,6 +254,142 @@ test('edits a title', async ({ page }) => {
 	await expect(rows(page)).toContainText('Lady Greensleeves');
 });
 
+test('selects rows, a range with Shift, all of them; another search clears it', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['A', 'B', 'C', 'D']);
+	await page.goto(`/?q=${token}&sort=title`);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	const box = (name: string) => page.getByRole('checkbox', { name: `Select ${name} ${token}` });
+	const all = page.getByRole('checkbox', { name: 'Select all shown' });
+
+	await expect(async () => {
+		await box('A').check();
+		await expect(bar).toContainText('1 selected', { timeout: 1000 });
+	}).toPass();
+	await box('C').click({ modifiers: ['Shift'] });
+	await expect(bar).toContainText('3 selected');
+	await expect(box('B')).toBeChecked();
+	await expect(box('D')).not.toBeChecked();
+	expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
+	expect(await all.evaluate((input: HTMLInputElement) => input.indeterminate)).toBe(true);
+
+	await box('B').press('Space');
+	await expect(bar).toContainText('2 selected');
+	await all.click();
+	await expect(bar).toContainText('4 selected');
+	await bar.getByRole('button', { name: 'Clear the selection' }).click();
+	await expect(bar).toHaveCount(0);
+	await expect(all).not.toBeChecked();
+
+	await all.click();
+	await expect(bar).toContainText('4 selected');
+	await searchFor(page, `${token} A`);
+	await expect(rows(page)).toHaveCount(1);
+	await expect(bar).toHaveCount(0);
+	await expect(box('A')).not.toBeChecked();
+});
+
+test('sets the artist and the difficulty of several tabs, naming the ones that failed', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const [first, second, third] = await seed(request, token, ['First', 'Second', 'Third']);
+	await request.patch(`/api/tabs/${first}`, { data: { artist: 'Betthoven', album: 'Ninth' } });
+	await page.goto(`/?q=${token}&sort=title`);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	await expect(async () => {
+		await page.getByRole('checkbox', { name: 'Select all shown' }).check();
+		await expect(bar).toContainText('3 selected', { timeout: 1000 });
+	}).toPass();
+
+	// Only the field that was changed is sent.
+	await bar.getByRole('button', { name: 'Set artist/album' }).click();
+	const details = page.getByRole('dialog', { name: 'Set artist and album' });
+	await expect(details.getByRole('button', { name: 'Save' })).toBeDisabled();
+	await expect(details.getByLabel('Artist')).toHaveAttribute('placeholder', 'Several artists');
+	await details.getByLabel('Artist').fill(`Beethoven ${token}`);
+	await details.getByRole('button', { name: 'Save' }).click();
+	await expect(details).toHaveCount(0);
+	await expect(bar).toContainText('3 tabs changed.');
+	for (const row of await rows(page).all()) await expect(row).toContainText(`Beethoven ${token}`);
+	expect(await (await request.get(`/api/tabs/${first}`)).json()).toMatchObject({ album: 'Ninth' });
+
+	// One of them is gone meanwhile: the others are changed, it is named.
+	expect((await request.delete(`/api/tabs/${second}`)).status()).toBe(204);
+	await expect(bar).toContainText('3 selected');
+	await bar.getByRole('button', { name: 'Set difficulty' }).click();
+	const difficulty = page.getByRole('dialog', { name: 'Set difficulty' });
+	await difficulty.getByLabel('Difficulty').selectOption('advanced');
+	await difficulty.getByRole('button', { name: 'Save' }).click();
+	await expect(bar).toContainText('2 tabs changed, 1 failed:');
+	await expect(bar.getByRole('listitem')).toHaveText([`“Second ${token}”: No tab with this id.`]);
+	await expect(bar).toContainText('2 selected');
+	await expect(rows(page).filter({ hasText: 'Advanced' })).toHaveCount(2);
+	expect(await (await request.get(`/api/tabs/${third}`)).json()).toMatchObject({
+		difficulty: 'advanced'
+	});
+});
+
+test('adds several tabs to a playlist and deletes several after asking', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ids = await seed(request, token, ['First', 'Second', 'Third']);
+	await request.post('/api/playlists', { data: { name: `Other ${token}` } });
+	await page.goto(`/?q=${token}&sort=title`);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	for (const name of ['First', 'Third']) {
+		const box = page.getByRole('checkbox', { name: `Select ${name} ${token}` });
+		await expect(async () => {
+			await box.check();
+			await expect(bar).toContainText(name === 'First' ? '1 selected' : '2 selected', {
+				timeout: 1000
+			});
+		}).toPass();
+	}
+
+	const add = page.getByRole('dialog', { name: 'Add to playlist' });
+	await bar.getByRole('button', { name: 'Add to playlist' }).click();
+	await add.getByRole('combobox').selectOption('new');
+	await add.getByRole('textbox').fill(`Set ${token}`);
+	await add.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(bar).toContainText(`2 tabs added to “Set ${token}”.`);
+	const playlists = (await (await request.get('/api/playlists')).json()) as {
+		id: number;
+		name: string;
+	}[];
+	const { id } = playlists.find(({ name }) => name === `Set ${token}`)!;
+	const held = (await (await request.get(`/api/playlists/${id}`)).json()) as {
+		items: { id: number }[];
+	};
+	expect(held.items.map((item) => item.id)).toEqual([ids[0], ids[2]]);
+
+	// The bar counts while the requests go out one after another.
+	await page.route(/\/api\/tabs\/\d+$/, async (route) => {
+		await expect(bar).toContainText('Deleting: ');
+		await expect(bar.getByRole('button', { name: 'Delete' })).toBeDisabled();
+		await route.continue();
+	});
+	await bar.getByRole('button', { name: 'Delete' }).click();
+	const ask = page.getByRole('dialog', { name: 'Delete tabs?' });
+	await expect(ask).toContainText('2 tabs and all their revisions');
+	await ask.getByRole('button', { name: 'Cancel' }).click();
+	await expect(rows(page)).toHaveCount(3);
+	await bar.getByRole('button', { name: 'Delete' }).click();
+	await ask.getByRole('button', { name: 'Delete 2 tabs' }).click();
+	await expect(bar).toContainText('2 tabs deleted.');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page)).toContainText(`Second ${token}`);
+	await expect(bar).not.toContainText('selected');
+	await bar.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(bar).toHaveCount(0);
+});
+
 test('a tuning stays on one line beside a long title', async ({ page, request }) => {
 	const token = unique();
 	await seed(request, token, ['A very long title '.repeat(12)]);
