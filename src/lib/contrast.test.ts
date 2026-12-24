@@ -5,6 +5,14 @@ import { describe, expect, it } from 'vitest';
 // src/app.css in both themes and with every highlight colour.
 
 const css = readFileSync(new URL('../app.css', import.meta.url), 'utf8');
+const tuner = readFileSync(new URL('../routes/tuner/+page.svelte', import.meta.url), 'utf8');
+
+/** The colour token a rule of the tuner's own styles gives a property, if it does. */
+function tunerToken(selector: string, property: string): string | undefined {
+	const start = tuner.indexOf(`\t${selector} {`);
+	const rule = start < 0 ? '' : tuner.slice(start, tuner.indexOf('}', start));
+	return new RegExp(`\\t${property}: var\\(--([\\w-]+)\\)`).exec(rule)?.[1];
+}
 
 type Colour = [number, number, number];
 
@@ -61,4 +69,22 @@ describe.each(['light', 'dark'] as const)('the %s theme', (theme) => {
 		expect(contrast(colours[`${name}-text`], accent)).toBeGreaterThanOrEqual(4.5);
 		expect(contrast(colours[`${name}-text`], hover)).toBeGreaterThanOrEqual(4.5);
 	});
+
+	it.each(['blue', 'green', 'rust'])(
+		'a held string of the tuner, which lies on the page itself, is readable in %s',
+		(name) => {
+			/** The colour of a token, `accent` being the highlight colour. */
+			const colour = (token: string) => colours[token.replace('accent', name)];
+			const held = ".strings button[aria-pressed='true']";
+			const back = colour(tunerToken('.strings li', 'background') ?? 'bg');
+			const note = colour(tunerToken(held, 'color') ?? 'accent');
+			const number = colour(tunerToken(`${held} .number`, 'color') ?? 'text-3');
+			const soft = over(colour('accent'), back, 0.14);
+			const pointed = over(colour('accent'), back, 0.22);
+			for (const tint of [soft, pointed]) {
+				expect(contrast(note, tint)).toBeGreaterThanOrEqual(4.5);
+				expect(contrast(number, tint)).toBeGreaterThanOrEqual(4.5);
+			}
+		}
+	);
 });
