@@ -132,7 +132,7 @@
 					<td class="wide">
 						{#if item.artist}{@render artistLink(item.artist, 'artist')}{/if}
 					</td>
-					<td class="wide">{item.tuning ?? '–'}</td>
+					<td class="wide tuning">{item.tuning ?? '–'}</td>
 					<td class="wide">{item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : '–'}</td>
 					<td class="wide added">
 						<LocalTime value={item.createdAt} />
@@ -238,8 +238,12 @@
 		text-decoration: none;
 	}
 
+	.tuning,
 	.added {
 		white-space: nowrap;
+	}
+
+	.added {
 		font-variant-numeric: tabular-nums;
 	}
 

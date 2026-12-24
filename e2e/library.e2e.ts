@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,27 @@ async function searchFor(page: Page, text: string) {
 	await expect(page).toHaveURL(
 		new RegExp(`[?&]q=${encodeURIComponent(text).replace(/%20/g, '\\+')}`)
 	);
+}
+
+/** Tabs named "First …", "Second …" with the token, made through the API; their ids in that order. */
+async function seed(request: APIRequestContext, token: string, names: string[]) {
+	const ids: number[] = [];
+	for (const name of names) {
+		const response = await request.post('/api/tabs', {
+			multipart: {
+				file: {
+					name: 'tab.alphatex',
+					mimeType: 'text/plain',
+					buffer: Buffer.from(
+						fixture('ode-to-joy').replace(/\\title "[^"]*"/, `\\title "${name} ${token}"`)
+					)
+				}
+			}
+		});
+		expect(response.status()).toBe(201);
+		ids.push(((await response.json()) as { id: number }).id);
+	}
+	return ids;
 }
 
 test('uploads files through the page, lists them and searches them', async ({ page }) => {
@@ -231,6 +252,19 @@ test('edits a title', async ({ page }) => {
 
 	await page.reload();
 	await expect(rows(page)).toContainText('Lady Greensleeves');
+});
+
+test('a tuning stays on one line beside a long title', async ({ page, request }) => {
+	const token = unique();
+	await seed(request, token, ['A very long title '.repeat(12)]);
+	await page.goto(`/?q=${token}`);
+	const tuning = rows(page).getByText('E Standard', { exact: true });
+	const lines = await tuning.evaluate((cell) => {
+		const range = document.createRange();
+		range.selectNodeContents(cell);
+		return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
+	});
+	expect(lines).toBe(1);
 });
 
 test('deletes a tab after confirming, keeping its file in the archive', async ({ page }) => {
