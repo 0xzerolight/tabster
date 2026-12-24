@@ -9,8 +9,10 @@ export interface MediaEvents {
 	onready(): void;
 	/** It started playing: asked to, or from its own controls. */
 	onplay(): void;
-	/** It stopped: asked to, from its own controls, at its end, or refused to start. */
+	/** It stopped: asked to, from its own controls, or refused to start. */
 	onpause(): void;
+	/** It reached its end, playing or by a seek, and stands still there. */
+	onended(): void;
 	/** It cannot play at all; the message says why, for the page to show. */
 	onerror(message: string): void;
 	/** Its rate changed from its own controls (YouTube's settings menu). */
@@ -73,7 +75,9 @@ export class AudioFileMedia implements Media {
 			],
 			// A pause and a play in quick succession: only the state it is in counts.
 			['play', () => !element.paused && events.onplay()],
-			['pause', () => element.paused && events.onpause()],
+			// At its end the element pauses too, just before it says it ended.
+			['pause', () => element.paused && !element.ended && events.onpause()],
+			['ended', () => events.onended()],
 			[
 				'error',
 				() => {

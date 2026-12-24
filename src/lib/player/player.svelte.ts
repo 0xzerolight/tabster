@@ -464,6 +464,8 @@ export class TabPlayer {
 			this.#follow();
 		});
 		onEvent(api.postRenderFinished, () => {
+			// Without a song (it is still loading, or could not be) a resize draws nothing.
+			if (!api.score) return;
 			this.status.phase = 'ready';
 			this.status.renderCount++;
 			this.#drawSelection();
@@ -619,7 +621,7 @@ export class TabPlayer {
 
 	/** Left/Right: the cursor to the previous or next beat of the shown track. */
 	moveCursor(direction: -1 | 1): void {
-		const found = this.api.tickCache?.findBeat(this.#trackLookup, this.api.tickPosition);
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
 		if (!found) return;
 		const target =
 			direction > 0 ? (found.nextBeat?.beat ?? found.beat.nextBeat) : found.beat.previousBeat;
@@ -629,7 +631,7 @@ export class TabPlayer {
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
 	moveLine(direction: -1 | 1): void {
 		const lookup = this.api.boundsLookup;
-		const found = this.api.tickCache?.findBeat(this.#trackLookup, this.api.tickPosition);
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
 		if (!lookup || !found) return;
 		const bar = found.beat.voice.bar.index;
 		const bounds =
@@ -646,7 +648,7 @@ export class TabPlayer {
 		if (!target) return;
 		const beat =
 			lookup.findMasterBarByIndex(target.bar)?.findBeatAtPos(target.x) ??
-			this.score?.tracks[this.state.track]?.staves[0]?.bars[target.bar]?.voices[0]?.beats[0];
+			this.score?.tracks[this.shown]?.staves[0]?.bars[target.bar]?.voices[0]?.beats[0];
 		if (!beat) return;
 		this.seekToBeat(beat);
 		this.#reveal(lookup.findMasterBarByIndex(target.bar)?.staffSystemBounds?.realBounds);
@@ -1372,6 +1374,9 @@ export class TabPlayer {
 				if (this.#media !== media) return;
 				if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
 			},
+			onended: () => {
+				if (this.#media === media) this.#mediaEnded(media);
+			},
 			onerror: (message) => {
 				if (this.#media !== media) return;
 				this.sourceNotice = `${message} The synth plays instead.`;
@@ -1387,6 +1392,25 @@ export class TabPlayer {
 		const media = this.#createMedia(key, events);
 		this.#media = media;
 		this.#mediaReady = false;
+	}
+
+	/**
+	 * Real audio over before the tab is ends the pass as the tab's own end does,
+	 * which alphaTab never reaches then: the loop comes round, or it stops at
+	 * the start and the page hears that the song ended.
+	 */
+	#mediaEnded(media: Media): void {
+		if (this.api.playerState !== alphaTab.synth.PlayerState.Playing) return;
+		if (this.looping) {
+			this.api.tickPosition = this.selection ? this.#rangeTicks(this.selection).startTick : 0;
+			// Selected bars that start past the audio's end have nothing to repeat.
+			if (this.status.mediaTime < media.duration) {
+				media.play();
+				return;
+			}
+		}
+		this.api.stop();
+		if (!this.looping && !this.selection) this.#options.onended?.();
 	}
 
 	#createMedia(key: SourceKey, events: MediaEvents): Media {

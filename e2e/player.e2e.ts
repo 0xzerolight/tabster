@@ -29,9 +29,13 @@ interface Uploaded {
 	text: string;
 }
 
-async function upload(request: APIRequestContext, name: Fixture): Promise<Uploaded> {
+async function upload(
+	request: APIRequestContext,
+	name: Fixture,
+	change = (text: string) => text
+): Promise<Uploaded> {
 	const token = unique();
-	const text = fixture(name).replace(/\\title "([^"]*)"/, `\\title "$1 ${token}"`);
+	const text = change(fixture(name)).replace(/\\title "([^"]*)"/, `\\title "$1 ${token}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
 			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
@@ -309,6 +313,18 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 
 	await page.route('**/api/tabs/*/file', (route) => route.fulfill({ status: 500, body: 'broken' }));
 	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'error');
+	await expect(page.getByRole('alert')).toContainText('The tab file could not be loaded');
+	// No sounds are on their way then: the dock does not say they load, on a phone neither.
+	await expect(page.getByText(/Loading sounds…/)).toHaveCount(0);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(page.locator('.player.compact')).toBeVisible();
+	await expect(page.getByText(/Loading sounds…/)).toHaveCount(0);
+	await expect(page.locator('.readout')).toHaveCount(0);
+	// The narrower notation is drawn anew, a moment after the resize: the error stays.
+	await expect
+		.poll(() => page.locator('.alphatab').evaluate((element) => element.clientWidth))
+		.toBeLessThanOrEqual(390);
 	await expect(player(page)).toHaveAttribute('data-status', 'error');
 	await expect(page.getByRole('alert')).toContainText('The tab file could not be loaded');
 });
@@ -1380,6 +1396,55 @@ test('auto-switch shows another guitar while the chosen one rests, during playba
 	expect(
 		((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { track: number }).track
 	).toBe(0);
+});
+
+test('auto-switch: M, Alt+M, Left and Right act on the track shown', async ({ page, request }) => {
+	// The rhythm guitar strums quarters in bars 3 and 4, where the lead guitar rests a whole bar.
+	const tab = await upload(request, 'saints', (text) =>
+		text
+			.replace(':1 (3.5 2.4 0.3 1.2 0.1) |', ':4 (3.5 2.4) (3.5 2.4) (3.5 2.4) (3.5 2.4) |')
+			.replace(' :1 (0.4 2.3 1.2 2.1) |', ' :4 (0.4 2.3) (0.4 2.3) (0.4 2.3) (0.4 2.3) |')
+	);
+	const kept = await request.patch('/api/preferences/player', { data: { autoSwitch: true } });
+	expect(kept.status()).toBe(200);
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-shown-track', '1', { timeout: 10_000 });
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await expect(player(page)).toHaveAttribute('data-shown-track', '1');
+	await expect(player(page)).toHaveAttribute('data-track', '0');
+
+	// Bar 3 starts at 3 s, a beat is 375 ms: Left to its start, then beat by beat.
+	await expect
+		.poll(async () => {
+			const time = await number(page, 'time');
+			if (time > 3000) await page.keyboard.press('ArrowLeft');
+			return time;
+		})
+		.toBe(3000);
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '3375');
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '3750');
+	await page.keyboard.press('ArrowLeft');
+	await expect(player(page)).toHaveAttribute('data-time', '3375');
+	await expect(player(page)).toHaveAttribute('data-shown-track', '1');
+
+	await page.keyboard.press('m');
+	await page.keyboard.press('Alt+m');
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	for (const action of ['Mute', 'Solo']) {
+		await expect(mixer.getByRole('button', { name: `${action} Rhythm Guitar` })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(mixer.getByRole('button', { name: `${action} Lead Guitar` })).toHaveAttribute(
+			'aria-pressed',
+			'false'
+		);
+	}
 });
 
 test('prints through alphaTab’s print view', async ({ page, request }) => {

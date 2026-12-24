@@ -140,7 +140,8 @@ export class YouTubeMedia implements Media {
 						onStateChange: ({ data }) => {
 							if (this.#destroyed) return;
 							if (data === PLAYING) events.onplay();
-							else if (data === PAUSED || data === ENDED) events.onpause();
+							else if (data === PAUSED) events.onpause();
+							else if (data === ENDED) events.onended();
 						},
 						onPlaybackRateChange: ({ data }) => {
 							if (this.#destroyed) return;
