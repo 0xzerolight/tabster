@@ -272,6 +272,13 @@
 		color: var(--accent);
 	}
 
+	/* The row is tinted already: a second tint would dull the words on it. */
+	.comparing .badge,
+	.comparing [aria-pressed='true'],
+	.comparing [aria-pressed='true']:hover:not(:disabled) {
+		background: var(--surface);
+	}
+
 	.date,
 	.size {
 		white-space: nowrap;

@@ -24,20 +24,20 @@
 	--border-strong: #c2c7cd;
 	--text: #1a1c1f;
 	--text-2: #596068;
-	--text-3: #8a9098;
+	--text-3: #62686f;
 	--danger: #c43c2c;
 	--ok: #17804f;
 	--shadow: 0 8px 28px #1a1c1f24, 0 1px 2px #1a1c1f1f;
 	--backdrop: #1a1c1f59;
 
 	/* The highlight colours to choose from, each with its hover and the text on it. */
-	--blue: #2563eb;
+	--blue: #205ce1;
 	--blue-hover: #1d54d1;
 	--blue-text: #ffffff;
-	--green: #0d8a63;
-	--green-hover: #0a7955;
+	--green: #097552;
+	--green-hover: #075f43;
 	--green-text: #ffffff;
-	--rust: #b2481e;
+	--rust: #ae451c;
 	--rust-hover: #9c3d17;
 	--rust-text: #ffffff;
 
@@ -68,7 +68,7 @@
 	--border-strong: #41454d;
 	--text: #e8eaed;
 	--text-2: #a6abb3;
-	--text-3: #737981;
+	--text-3: #959ba3;
 	--danger: #f0705f;
 	--ok: #4cc38a;
 	--shadow: 0 8px 28px #00000073, 0 1px 2px #0000004d;
@@ -309,6 +309,7 @@ button[aria-pressed='true'] {
 
 button[aria-pressed='true']:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--accent) 22%, transparent);
+	color: var(--accent-hover);
 }
 
 /* One choice of a few: buttons side by side on a shared track. */
