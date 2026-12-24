@@ -7,12 +7,14 @@
 // pitch classes are matched against chord shapes; the lowest note is the
 // bass: a chord on another of its notes is "D/F#", over a note outside it
 // "C/D". Notes that fit no shape are dropped, the briefest first, so a
-// passing melody note does not hide the chord. A stretch with fewer than two
+// passing melody note does not hide the chord, and a brief low note between
+// longer ones is no bass (`bassPitch`). A stretch with fewer than two
 // pitch classes (a melody alone, a rest) has no chord; two make a chord only
 // as a power chord.
 
 import type * as alphaTab from '@coderline/alphatab';
 import { pitchClassName } from '#lib/music.js';
+import { relabel } from './labels';
 
 type Score = alphaTab.model.Score;
 
@@ -69,6 +71,8 @@ const OVER_BASS_COST = 1.25;
 const DROPPED_COST = 10;
 /** How many notes may be left out as passing notes. */
 const MAX_DROPPED = 2;
+/** A low note sounding for no more than this share of a stretch may be a passing note. */
+const PASSING_SHARE = 0.25;
 
 const pitchClass = (midi: number) => ((midi % 12) + 12) % 12;
 
@@ -93,11 +97,16 @@ function* shapesOf(classes: ReadonlySet<number>): Generator<{ root: number; shap
 	}
 }
 
-/** The chord the notes make, or null: see the top of this file. */
-export function nameChord(notes: readonly Sounding[]): string | null {
+/**
+ * The chord the notes make, or null: see the top of this file. `lowest` is
+ * the pitch that is the bass; without it, the lowest of all.
+ */
+export function nameChord(
+	notes: readonly Sounding[],
+	lowest = Math.min(...notes.filter((note) => note.weight > 0).map((note) => note.pitch))
+): string | null {
 	const sounding = notes.filter((note) => note.weight > 0);
 	if (!sounding.length) return null;
-	const lowest = Math.min(...sounding.map((note) => note.pitch));
 	const bass = pitchClass(lowest);
 	const weights = new Map<number, number>();
 	for (const note of sounding) {
@@ -107,7 +116,7 @@ export function nameChord(notes: readonly Sounding[]): string | null {
 	const total = sounding.reduce((sum, note) => sum + note.weight, 0);
 	// Whether the bass note's pitch class sounds only in the bass (so a chord can sit over it).
 	const bassAlone = sounding.every(
-		(note) => pitchClass(note.pitch) !== bass || note.pitch === lowest
+		(note) => pitchClass(note.pitch) !== bass || note.pitch <= lowest
 	);
 	// Passing notes are left out first: the briefest that are not the bass.
 	const droppable = [...weights.keys()]
@@ -189,12 +198,49 @@ function placedNotes(score: Score): Placed[][] {
 	return bars;
 }
 
+/** For how long any of the notes sounds from `from` to `to`; two at once count once. */
+function covered(notes: readonly Placed[], from: number, to: number): number {
+	let time = 0;
+	let reached = from;
+	for (const note of [...notes].sort((a, b) => a.start - b.start)) {
+		const end = Math.min(to, note.end);
+		if (end <= reached) continue;
+		time += end - Math.max(reached, note.start);
+		reached = end;
+	}
+	return time;
+}
+
+/**
+ * The bass of a stretch: its lowest pitch, but for passing notes. Those are
+ * brief, come after the stretch has begun and lie within an octave of a higher
+ * note that is not brief or was there first. Where every note is brief (an
+ * arpeggio), or the rest is far above, a late low note is the bass.
+ */
+function bassPitch(notes: readonly Placed[], from: number, to: number): number {
+	const pitches = [...new Set(notes.map((note) => note.pitch))].sort((a, b) => a - b);
+	const lasting = new Set<number>();
+	const leading = new Set<number>();
+	for (const pitch of pitches) {
+		const same = notes.filter((note) => note.pitch === pitch);
+		if (covered(same, from, to) > (to - from) * PASSING_SHARE) lasting.add(pitch);
+		if (same.some((note) => note.start <= from)) leading.add(pitch);
+	}
+	const [lowest] = pitches;
+	if (!lasting.size) return lowest;
+	const bass = pitches.find((pitch) => lasting.has(pitch) || leading.has(pitch))!;
+	return bass - lowest <= 12 ? bass : lowest;
+}
+
 function nameStretch(notes: readonly Placed[], from: number, to: number): string | null {
+	const sounding = notes.filter((note) => note.start < to && note.end > from);
+	if (!sounding.length) return null;
 	return nameChord(
-		notes.map((note) => ({
+		sounding.map((note) => ({
 			pitch: note.pitch,
-			weight: Math.max(0, Math.min(to, note.end) - Math.max(from, note.start))
-		}))
+			weight: Math.min(to, note.end) - Math.max(from, note.start)
+		})),
+		bassPitch(sounding, from, to)
 	);
 }
 
@@ -258,13 +304,16 @@ export function suggestedChords(
 		.map((entry) => entry.mark);
 }
 
-/** The chord names written on a track, in order (from its first staff that has any). */
+/**
+ * The chord names written on a track, in order (from its first staff that has
+ * any), with "#" and "b" for the music signs Guitar Pro writes.
+ */
 export function trackChords(track: alphaTab.model.Track): ChordMark[] {
 	for (const staff of track.staves) {
 		const marks: ChordMark[] = [];
 		for (const bar of staff.bars) {
 			for (const beat of bar.voices[0]?.beats ?? []) {
-				const name = beat.chord?.name.trim();
+				const name = relabel(beat.chord?.name.trim() ?? '');
 				if (name) marks.push({ bar: bar.index, start: beat.playbackStart, name });
 			}
 		}

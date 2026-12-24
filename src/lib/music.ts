@@ -42,7 +42,12 @@ const drop = (strings: number[]) => `Drop ${root(strings[0])}`;
 
 const SHAPES: TuningShape[] = [
 	{ intervals: [5, 5, 5], name: standard(0) },
-	{ intervals: [5, 5, 5, 5], name: standard(1) },
+	// B E A D G, or E A D G C (a bass with a high C): from about a bass's low E
+	// upwards the lowest string is the E string itself.
+	{
+		intervals: [5, 5, 5, 5],
+		name: (strings) => standard(strings[0] >= 26 ? 0 : 1)(strings)
+	},
 	{ intervals: [5, 5, 5, 5, 5], name: standard(1) },
 	{ intervals: [5, 5, 5, 4, 5], name: standard(0) },
 	{ intervals: [5, 5, 5, 5, 4, 5], name: standard(1) },

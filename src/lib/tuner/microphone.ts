@@ -30,26 +30,35 @@ export async function listen(
 		// The tuner wants the string as it sounds, not a voice call's processing.
 		audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
 	});
-	const context = new AudioContext();
-	const source = context.createMediaStreamSource(stream);
-	const analyser = context.createAnalyser();
-	analyser.fftSize = frameSize(context.sampleRate);
-	source.connect(analyser);
-	await context.resume();
-	const frame = new Float32Array(analyser.fftSize);
-	let request = 0;
-	const tick = () => {
-		analyser.getFloatTimeDomainData(frame);
-		onframe(frame, context.sampleRate);
+	let opened: AudioContext | null = null;
+	const release = () => {
+		for (const track of stream.getTracks()) track.stop();
+		void opened?.close();
+	};
+	try {
+		const context = (opened = new AudioContext());
+		const source = context.createMediaStreamSource(stream);
+		const analyser = context.createAnalyser();
+		analyser.fftSize = frameSize(context.sampleRate);
+		source.connect(analyser);
+		await context.resume();
+		const frame = new Float32Array(analyser.fftSize);
+		let request = 0;
+		const tick = () => {
+			analyser.getFloatTimeDomainData(frame);
+			onframe(frame, context.sampleRate);
+			request = requestAnimationFrame(tick);
+		};
 		request = requestAnimationFrame(tick);
-	};
-	request = requestAnimationFrame(tick);
-	return {
-		stop() {
-			cancelAnimationFrame(request);
-			source.disconnect();
-			for (const track of stream.getTracks()) track.stop();
-			void context.close();
-		}
-	};
+		return {
+			stop() {
+				cancelAnimationFrame(request);
+				source.disconnect();
+				release();
+			}
+		};
+	} catch (error) {
+		release();
+		throw error;
+	}
 }

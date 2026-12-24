@@ -94,6 +94,49 @@ describe('detectChords', () => {
 		]);
 	});
 
+	/** A guitar holding a chord all bar, over a bass track (alphaTex, string 4 = E1). */
+	const overBass = (chord: string, bass: string) =>
+		load(`\\ts (4 4)
+\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:1 ${chord} |
+\\track "Bass" { instrument electricbassfinger }
+\\staff { tabs }
+\\tuning (G2 D2 A1 E1)
+${bass} |`);
+
+	it('keeps a slash chord over a bass note that is held, starts the stretch or comes back', () => {
+		// E1 held for the second half; for its last quarter; short on the beat; off the beat, twice.
+		expect(detect(overBass(OPEN.C, ':2 3.3 0.4'))).toEqual(['1:C', '1.5:C/E']);
+		expect(detect(overBass(OPEN.C, ':2 3.3 :4 3.3 0.4'))).toEqual(['1:C', '1.5:C/E']);
+		expect(detect(overBass(OPEN.C, ':2 3.3 :8 0.4 r r r'))).toEqual(['1:C', '1.5:C/E']);
+		expect(detect(overBass(OPEN.C, ':2 3.3 :8 r 0.4 r 0.4'))).toEqual(['1:C', '1.5:C/E']);
+	});
+
+	it('keeps the bass of an arpeggio that reaches it late', () => {
+		expect(detect(guitar(':8 0.3 3.5 1.2 0.1 0.3 3.5 1.2 0.1 |'))).toEqual(['1:C']);
+		// The melody held over it is no bass.
+		const score = load(`\\ts (4 4)
+\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:2 0.1 0.1 |
+\\track "Picking" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+:8 r 3.5 0.3 1.2 r 3.5 0.3 1.2 |`);
+		expect(detect(score)).toEqual(['1:C']);
+	});
+
+	it('is not renamed by a brief passing note in the bass', () => {
+		// F1 on the last eighth; E1, a note of the chord, on the last sixteenth.
+		expect(detect(overBass(OPEN.C, ':4 3.3 3.3 3.3 :8 3.3 1.4'))).toEqual(['1:C']);
+		expect(detect(overBass(OPEN.C, ':4 3.3 3.3 3.3 :8 3.3 :16 3.3 0.4'))).toEqual(['1:C']);
+		// A strummed G that ends on the open low E.
+		expect(detect(guitar(`:4 ${OPEN.G} ${OPEN.G} ${OPEN.G} :8 ${OPEN.G} 0.6 |`))).toEqual(['1:G']);
+	});
+
 	it('ignores drums and keeps whole bars of odd metres whole', () => {
 		const score = load(`\\ts (3 4)
 \\track "Guitar" { instrument acousticguitarsteel }
@@ -181,6 +224,25 @@ describe('storedChords and chordChanges', () => {
 		const score = load(fixtureText('amazing-grace'));
 		expect(trackChords(score.tracks[0]).map((mark) => mark.name)).toEqual(['G', 'C', 'D7', 'G']);
 		expect(trackChords(load(fixtureText('saints')).tracks[1])).toEqual([]);
+	});
+
+	it('reads the music signs Guitar Pro writes in chord names as # and b', () => {
+		const score = load(fixtureText('amazing-grace'));
+		const names = ['F\u266Fm', 'B\u266D', 'F\u266Fm/C\u266F', 'G'];
+		const chords = score.tracks[0].staves[0].bars
+			.flatMap((bar) => bar.voices[0].beats)
+			.filter((beat) => beat.chord);
+		let index = 0;
+		for (const name of names) {
+			const chord = new alphaTab.model.Chord();
+			chord.name = name;
+			const beat = chords[index++];
+			beat.chordId = name;
+			beat.voice.bar.staff.addChord(name, chord);
+		}
+		const read = trackChords(score.tracks[0]).map((mark) => mark.name);
+		expect(read).toEqual(['F#m', 'Bb', 'F#m/C#', 'G']);
+		expect(read.map((name) => transposeChord(name, -2))).toEqual(['Em', 'Ab', 'Em/B', 'F']);
 	});
 
 	it('suggests detected chords where the track names none, as changes from its own', () => {

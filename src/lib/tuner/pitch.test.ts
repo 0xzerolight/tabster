@@ -66,6 +66,7 @@ describe('frameSize', () => {
 			expect(size & (size - 1)).toBe(0);
 			expect(size).toBeGreaterThanOrEqual((2 * rate) / MIN_FREQUENCY);
 		}
+		expect(frameSize(44100)).toBe(4096);
 		expect(frameSize(48000)).toBe(4096);
 	});
 });
@@ -156,6 +157,16 @@ describe('detectPitch', () => {
 		}
 	});
 
+	it('finds a low A tuned flat and the low G# of a 10-string', () => {
+		for (const rate of [44100, 48000]) {
+			for (const frequency of [27.3, 26.5, 25.96]) {
+				const found = detectPitch(tone(frequency, PLUCKED, { rate }), rate);
+				expect(found, `${frequency} Hz at ${rate}`).not.toBeNull();
+				expect(Math.abs(cents(found!.frequency, frequency))).toBeLessThan(1);
+			}
+		}
+	});
+
 	it('still finds a tone under some noise', () => {
 		const found = detectPitch(add(tone(196, PLUCKED), noise(0.03)), RATE);
 		expect(Math.abs(cents(found!.frequency, 196))).toBeLessThan(2);
@@ -171,6 +182,8 @@ describe('detectPitch', () => {
 
 	it('gives no pitch for a hum below the lowest note', () => {
 		expect(detectPitch(tone(15), RATE)).toBeNull();
+		// Just below it, where the dip is still falling at the longest period searched.
+		expect(detectPitch(tone(MIN_FREQUENCY * 0.995), RATE)).toBeNull();
 	});
 
 	it('ignores a DC offset', () => {

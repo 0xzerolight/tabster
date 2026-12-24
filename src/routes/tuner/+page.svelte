@@ -50,6 +50,8 @@
 	/** The steady frequency heard, or null. */
 	let frequency = $state<number | null>(null);
 	let listening: Listening | null = null;
+	/** Whether the page has been left, perhaps while the browser asks for the microphone. */
+	let left = false;
 	let saver: Saver<TunerSettings> | null = null;
 
 	let note = $derived(frequency === null ? null : nearestNote(frequency, settings.reference));
@@ -72,6 +74,7 @@
 		return () => {
 			window.removeEventListener('pagehide', flush);
 			flush();
+			left = true;
 			stop();
 		};
 	});
@@ -102,9 +105,14 @@
 		failure = '';
 		const smoother = createSmoother();
 		try {
-			listening = await listen((frame, sampleRate) => {
+			const opened = await listen((frame, sampleRate) => {
 				frequency = smoother.push(detectPitch(frame, sampleRate)?.frequency ?? null);
 			});
+			if (left) {
+				opened.stop();
+				return;
+			}
+			listening = opened;
 			phase = 'listening';
 		} catch (error) {
 			phase = 'error';

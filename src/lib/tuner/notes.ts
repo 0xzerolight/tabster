@@ -76,6 +76,12 @@ export function tuneText(cents: number): string {
 /** A string's number as guitarists count them: 1 is the highest. */
 export const stringNumber = (index: number, count: number) => count - index;
 
+/** This many frames in a row must agree on a new pitch before the reading moves to it. */
+const NEW_PITCH_FRAMES = 3;
+
+/** Whether two frequencies are more than a semitone apart. */
+const apart = (a: number, b: number) => Math.abs(12 * Math.log2(a / b)) > 1;
+
 export interface Smoother {
 	/** Adds a frame's frequency (null: no pitch in it); answers the steady reading, or null. */
 	push(frequency: number | null): number | null;
@@ -84,11 +90,14 @@ export interface Smoother {
 /**
  * Steadies the readings: the median of the last `size` frequencies, so one
  * stray frame (a harmonic as the string is plucked) does not move the
- * display. A frequency more than a semitone from the median starts afresh (a
- * new string), and after `hold` frames without a pitch the reading is gone.
+ * display. Frequencies more than a semitone from the median start afresh (a
+ * new string) once a few in a row agree, and after `hold` frames without a
+ * pitch the reading is gone.
  */
 export function createSmoother(size = 5, hold = 6): Smoother {
 	let recent: number[] = [];
+	/** The latest frames in a row that agree on a pitch away from the reading. */
+	let fresh: number[] = [];
 	let misses = 0;
 	const median = () => {
 		const sorted = [...recent].sort((a, b) => a - b);
@@ -97,12 +106,21 @@ export function createSmoother(size = 5, hold = 6): Smoother {
 	return {
 		push(frequency) {
 			if (frequency === null) {
+				fresh = [];
 				misses++;
 				if (misses >= hold) recent = [];
 				return recent.length ? median() : null;
 			}
 			misses = 0;
-			if (recent.length && Math.abs(12 * Math.log2(frequency / median())) > 1) recent = [];
+			if (recent.length && apart(frequency, median())) {
+				if (fresh.length && apart(frequency, fresh[0])) fresh = [];
+				fresh.push(frequency);
+				if (fresh.length < NEW_PITCH_FRAMES) return median();
+				recent = fresh;
+				fresh = [];
+				return median();
+			}
+			fresh = [];
 			recent.push(frequency);
 			if (recent.length > size) recent.shift();
 			return median();

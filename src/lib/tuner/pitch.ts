@@ -8,8 +8,11 @@
 // and running sums of squares (the energy terms), so a frame of a few
 // thousand samples costs well under a millisecond, even on a phone.
 
-/** The lowest pitch looked for: A0, below a 5-string bass's low B (30.9 Hz). */
-export const MIN_FREQUENCY = 27.5;
+/**
+ * The lowest pitch looked for: below a 10-string's G#0 (26 Hz) and a bass's
+ * low A (27.5 Hz) tuned flat, in the same 4096 samples at 44.1 and 48 kHz.
+ */
+export const MIN_FREQUENCY = 24;
 /** The highest pitch looked for: about C7, above any open string. */
 export const MAX_FREQUENCY = 2100;
 /** YIN's dip threshold: a lag counts as the period below it (the paper uses 0.1 to 0.15). */
@@ -70,7 +73,8 @@ export function detectPitch(samples: ArrayLike<number>, sampleRate: number): Pit
 			break;
 		}
 	}
-	if (tau < 0) return null;
+	// Still falling at the longest lag, the dip is that of a lower pitch.
+	if (tau < 0 || tau === tauMax) return null;
 
 	const period = tau + parabolicOffset(difference, tau);
 	const frequency = sampleRate / period;

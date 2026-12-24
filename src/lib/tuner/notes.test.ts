@@ -81,11 +81,23 @@ describe('createSmoother', () => {
 		expect(smoother.push(110.1)).toBe(110.1);
 	});
 
-	it('starts afresh on a new string', () => {
+	it('keeps the reading through a stray octave', () => {
+		const smoother = createSmoother();
+		const heard = [82.4, 82.4, 82.4, 164.8, 82.4, 164.8, 164.8, 82.4, 164.8];
+		expect(heard.map((frequency) => smoother.push(frequency))).toEqual(heard.map(() => 82.4));
+	});
+
+	it('starts afresh on a new string once three frames in a row agree on it', () => {
 		const smoother = createSmoother();
 		smoother.push(110);
 		smoother.push(110);
-		expect(smoother.push(147)).toBe(147);
+		expect([147, 147.2, 147.1].map((frequency) => smoother.push(frequency))).toEqual([
+			110, 110, 147.1
+		]);
+		// Strays that do not agree with each other are no new string.
+		expect([294, 98, 294, 98].map((frequency) => smoother.push(frequency))).toEqual([
+			147.1, 147.1, 147.1, 147.1
+		]);
 	});
 
 	it('holds the reading through a few frames without pitch, then lets it go', () => {
