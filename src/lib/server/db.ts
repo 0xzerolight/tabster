@@ -1,5 +1,7 @@
 import Database from 'better-sqlite3';
+import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from './blobs';
 
 export type Db = Database.Database;
 
@@ -37,10 +39,50 @@ export const MIGRATIONS = loadMigrations(
 	import.meta.glob<string>('./migrations/*.sql', { query: '?raw', import: 'default', eager: true })
 );
 
+/** Writes a consistent copy of the open database to a file, whole or not at all. */
+export function copyDatabase(db: Db, target: string): void {
+	replaceFile(target, (temporary) => {
+		db.prepare('VACUUM INTO ?').run(temporary);
+	});
+}
+
+/** "tabster.before-migration-013.db": the library as it was before migration 13. */
+const copyName = (stem: string, version: number | string) =>
+	`${stem}.before-migration-${String(version).padStart(3, '0')}.db`;
+
+/**
+ * Keeps the database as it is in a copy beside it, for going back to the
+ * version of Tabster that made it. Returns what removes the older copies, for
+ * when the migrations went through: until then the owner may need one of them.
+ */
+function keepCopy(db: Db, version: number): () => void {
+	const { dir, name } = path.parse(db.name);
+	const copy = path.join(dir, copyName(name, version));
+	try {
+		copyDatabase(db, copy);
+	} catch (error) {
+		throw new Error(
+			`The library was not updated and is as it was: a copy of it could not be written to ${copy} ` +
+				`(${error instanceof Error ? error.message : String(error)}). ` +
+				'Make sure the folder can be written to and the disk has room, then start Tabster again.',
+			{ cause: error }
+		);
+	}
+	return () => {
+		for (const file of readdirSync(dir)) {
+			const other = /\.before-migration-(\d+)\.db$/.exec(file)?.[1];
+			if (other && file === copyName(name, other) && Number(other) !== version) {
+				rmSync(path.join(dir, file));
+			}
+		}
+	};
+}
+
 /**
  * Brings the database up to the newest migration. `PRAGMA user_version` holds
  * the number of the last migration applied; each migration runs in its own
- * transaction together with the version bump. Returns the resulting version.
+ * transaction together with the version bump. A database that already holds a
+ * library is copied first. Returns the resulting version.
  */
 export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 	const current = db.pragma('user_version', { simple: true }) as number;
@@ -50,6 +92,8 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 			`The database is at schema version ${current}, newer than this version of Tabster knows (${latest})`
 		);
 	}
+	if (current === latest) return latest;
+	const dropOlderCopies = current > 0 ? keepCopy(db, current + 1) : () => {};
 	for (const migration of migrations) {
 		if (migration.version <= current) continue;
 		db.transaction(() => {
@@ -57,6 +101,7 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 			db.pragma(`user_version = ${migration.version}`);
 		})();
 	}
+	dropOlderCopies();
 	return latest;
 }
 

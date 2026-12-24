@@ -27,15 +27,15 @@ export function blobPath(blobDir: string, hash: string): string {
 }
 
 /**
- * Writes the file beside its final name, flushes it and renames it into
- * place, so a crash never leaves a truncated file under that name.
+ * Has `write` make the file beside its final name, flushes it and renames it
+ * into place, so a crash never leaves a truncated file under that name.
  */
-export function writeFileAtomic(target: string, bytes: Uint8Array): void {
+export function replaceFile(target: string, write: (temporary: string) => void): void {
 	const temporary = path.join(path.dirname(target), `.${randomUUID()}.tmp`);
 	try {
-		const fd = openSync(temporary, 'wx');
+		write(temporary);
+		const fd = openSync(temporary, 'r+');
 		try {
-			writeFileSync(fd, bytes);
 			fsyncSync(fd);
 		} finally {
 			closeSync(fd);
@@ -45,6 +45,11 @@ export function writeFileAtomic(target: string, bytes: Uint8Array): void {
 		rmSync(temporary, { force: true });
 		throw error;
 	}
+}
+
+/** Writes the bytes to the file, whole or not at all. */
+export function writeFileAtomic(target: string, bytes: Uint8Array): void {
+	replaceFile(target, (temporary) => writeFileSync(temporary, bytes, { flag: 'wx' }));
 }
 
 /** Stores the bytes under their hash unless that file exists already. */

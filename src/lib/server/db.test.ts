@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -162,6 +162,71 @@ describe('migrations', () => {
 		expect(() => migrate(db!, steps)).toThrow();
 		expect(db.pragma('user_version', { simple: true })).toBe(1);
 		expect(tables(db)).toEqual(['a']);
+	});
+
+	describe('the copy written before a migration', () => {
+		const steps = loadMigrations({
+			'./migrations/001-a.sql': 'CREATE TABLE a (x);',
+			'./migrations/002-b.sql': 'INSERT INTO a VALUES (2);',
+			'./migrations/003-c.sql': 'INSERT INTO a VALUES (3);'
+		});
+		const files = () => readdirSync(dir).sort();
+		/** The version and the rows of a copy. */
+		function read(file: string) {
+			const copy = new Database(path.join(dir, file), { readonly: true });
+			try {
+				return {
+					version: copy.pragma('user_version', { simple: true }),
+					rows: copy.prepare('SELECT x FROM a').pluck().all()
+				};
+			} finally {
+				copy.close();
+			}
+		}
+
+		it('is what the library was, beside it, the latest one only', () => {
+			db = new Database(path.join(dir, 'tabster.db'));
+			db.pragma('journal_mode = WAL');
+			migrate(db, steps.slice(0, 1));
+			db.exec('INSERT INTO a VALUES (1)');
+			migrate(db, steps.slice(0, 1));
+			// A new library has nothing to keep, one that is up to date neither.
+			expect(files().filter((name) => name.includes('before'))).toEqual([]);
+
+			migrate(db, steps.slice(0, 2));
+			expect(read('tabster.before-migration-002.db')).toEqual({ version: 1, rows: [1] });
+			migrate(db, steps);
+			expect(files().filter((name) => !name.startsWith('tabster.db'))).toEqual([
+				'tabster.before-migration-003.db'
+			]);
+			expect(read('tabster.before-migration-003.db')).toEqual({ version: 2, rows: [1, 2] });
+		});
+
+		it('of an earlier start stays until the migrations went through', () => {
+			db = new Database(path.join(dir, 'tabster.db'));
+			migrate(db, steps.slice(0, 1));
+			const broken = { version: 3, name: '003-c.sql', sql: 'THIS IS NOT SQL;' };
+			// The first start gets as far as version 2, the second fails there again.
+			for (let start = 0; start < 2; start++) {
+				expect(() => migrate(db!, [...steps.slice(0, 2), broken])).toThrow(/syntax/);
+			}
+			expect(read('tabster.before-migration-002.db')).toEqual({ version: 1, rows: [] });
+			migrate(db, steps);
+			expect(files()).toEqual(['tabster.before-migration-003.db', 'tabster.db']);
+		});
+
+		it('is needed: without it nothing is migrated', () => {
+			db = new Database(path.join(dir, 'tabster.db'));
+			migrate(db, steps.slice(0, 1));
+			// A folder in its place, which no file can replace.
+			const inTheWay = path.join(dir, 'tabster.before-migration-002.db');
+			mkdirSync(path.join(inTheWay, 'x'), { recursive: true });
+			expect(() => migrate(db!, steps)).toThrow(
+				/^The library was not updated and is as it was: .*tabster\.before-migration-002\.db/
+			);
+			expect(db.pragma('user_version', { simple: true })).toBe(1);
+			expect(files()).toEqual(['tabster.before-migration-002.db', 'tabster.db']);
+		});
 	});
 
 	it('refuses a database newer than the code', () => {
