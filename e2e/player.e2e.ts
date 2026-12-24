@@ -1306,6 +1306,11 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await page.keyboard.press('l');
 	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'false');
 	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	// But Space, which a slider has no use for.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog', { name: 'Playback speed' })).toBeHidden();
 

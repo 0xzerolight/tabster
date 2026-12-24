@@ -123,6 +123,17 @@ describe('bindingFor', () => {
 		expect(action('l', { target: { tagName: 'BUTTON' } })).toBe('loop');
 	});
 
+	it('plays or pauses from a slider, which keeps every other key', () => {
+		const slider = { tagName: 'INPUT', type: 'range' };
+		expect(action(' ', { target: slider })).toBe('playPause');
+		for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'l', 'Backspace']) {
+			expect(action(key, { target: slider }), key).toBeUndefined();
+		}
+		// A box to tick or to type in has a use for Space.
+		expect(action(' ', { target: { tagName: 'INPUT', type: 'checkbox' } })).toBeUndefined();
+		expect(action(' ', { target: { tagName: 'INPUT', type: 'text' } })).toBeUndefined();
+	});
+
 	it('ignores keys while an input method is composing', () => {
 		expect(action('n', { isComposing: true })).toBeUndefined();
 	});
