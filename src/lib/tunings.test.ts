@@ -1,11 +1,18 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { isFretted, STAND_IN_TUNINGS } from './tunings';
+import { CHOSEN_TUNING, isFretted, STAND_IN_TUNINGS } from './tunings';
 
-const staff = (program: number, tuning: number[], index = 0, isPercussion = false) => ({
+const staff = (
+	program: number,
+	tuning: number[],
+	index = 0,
+	isPercussion = false,
+	tuningName = ''
+) => ({
 	index,
 	isPercussion,
 	tuning,
+	tuningName,
 	track: { playbackInfo: { program } }
 });
 
@@ -34,5 +41,12 @@ describe('isFretted', () => {
 		expect(isFretted(staff(105, [62, 59, 55, 50, 67]))).toBe(true);
 		expect(isFretted(staff(0, [64, 59, 55, 50, 45, 38]))).toBe(true);
 		expect(isFretted(staff(0, [...STAND_IN_TUNINGS.first], 1))).toBe(true);
+	});
+
+	it('is a staff in the same tuning when the owner chose it', () => {
+		expect(isFretted(staff(0, [...STAND_IN_TUNINGS.first], 0, false, CHOSEN_TUNING))).toBe(true);
+		expect(
+			isFretted(staff(0, [...STAND_IN_TUNINGS.first], 0, false, 'Guitar Standard Tuning'))
+		).toBe(false);
 	});
 });

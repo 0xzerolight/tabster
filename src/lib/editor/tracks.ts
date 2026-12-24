@@ -12,7 +12,9 @@ import {
 	type TimeSignature
 } from '#lib/music.js';
 import {
+	CHOSEN_TUNING,
 	isBassProgram,
+	isStandIn,
 	MAX_CAPO,
 	MAX_STRINGS,
 	MIN_STRINGS,
@@ -86,9 +88,15 @@ export function freeChannels(score: Score): [number, number] {
 	return [free[0], free[1]];
 }
 
-/** A tuning (highest string first) named as alphaTab knows it ("Guitar Standard Tuning"...). */
-function namedTuning(notes: number[]): alphaTab.model.Tuning {
-	const tuning = new alphaTab.model.Tuning('', notes, false);
+/**
+ * The tuning of a spec, named as alphaTab knows it ("Guitar Standard Tuning"...),
+ * or so that it is not taken for the one of a staff without strings.
+ */
+function namedTuning(spec: TrackSpec): alphaTab.model.Tuning {
+	// alphaTab lists strings from the highest; the spec has them lowest first.
+	const notes = [...spec.tuning].reverse();
+	const name = isStandIn(spec.instrument, notes, 0) ? CHOSEN_TUNING : '';
+	const tuning = new alphaTab.model.Tuning(name, notes, false);
 	tuning.finish();
 	return tuning;
 }
@@ -99,8 +107,7 @@ export function applyTrackSpec(track: Track, spec: TrackSpec): void {
 	track.shortName = '';
 	track.playbackInfo.program = spec.instrument;
 	const staff = track.staves[0];
-	// alphaTab lists strings from the highest; the spec has them lowest first.
-	staff.stringTuning = namedTuning([...spec.tuning].reverse());
+	staff.stringTuning = namedTuning(spec);
 	staff.capo = spec.capo;
 	staff.displayTranspositionPitch = isGuitarProgram(spec.instrument) ? -12 : 0;
 }
@@ -334,7 +341,7 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 		? {
 				name: spec.name || instrumentName(spec.instrument, false),
 				program: spec.instrument,
-				tuning: namedTuning([...spec.tuning].reverse()),
+				tuning: namedTuning(spec),
 				capo: spec.capo,
 				displayTranspositionPitch: isGuitarProgram(spec.instrument) ? -12 : 0
 			}

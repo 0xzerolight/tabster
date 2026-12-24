@@ -14,6 +14,7 @@ const staffOf = (program: number, isPercussion: boolean, tuning: number[]) => ({
 	index: 0,
 	isPercussion,
 	tuning,
+	tuningName: '',
 	track: { playbackInfo: { program } }
 });
 const guitar = staffOf(25, false, [64, 59, 55, 50, 45, 40]);

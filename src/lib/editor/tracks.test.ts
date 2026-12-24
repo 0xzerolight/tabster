@@ -3,9 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import { standardTuning } from '#lib/tunings.js';
 import type { Editor } from './editor';
-import type { Score } from './model';
-import { describeScore, describeStaff, editorFor, guitarTex } from './testing';
-import { checkTrackSpec, instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
+import { editableStaff, type Score } from './model';
+import { describeScore, describeStaff, editorFor, guitarTex, loadTex } from './testing';
+import {
+	blankScore,
+	checkTrackSpec,
+	instrumentChangeAt,
+	trackSpecOf,
+	type TrackSpec
+} from './tracks';
 
 const ode = () => editorFor(fixtureText('ode-to-joy'));
 
@@ -99,6 +105,55 @@ describe('add a track', () => {
 			tuning: standardTuning(5),
 			capo: 2
 		});
+	});
+});
+
+describe('a tuning chosen for an instrument that is not a guitar or a bass', () => {
+	const six = standardTuning(6);
+	const track = (instrument: number): TrackSpec => ({
+		name: 'T',
+		instrument,
+		tuning: six,
+		capo: 0
+	});
+
+	it('makes a new track or tab on any instrument editable, after a save as well', () => {
+		// Piano, violin, choir, lead, sitar, banjo.
+		for (const instrument of [0, 40, 52, 80, 104, 105]) {
+			const editor = ode();
+			editor.addTrack(track(instrument));
+			expect(editor.editable).toBe(true);
+			const spec = { title: 'T', artist: '', tempo: 120 };
+			const blank = blankScore({
+				...spec,
+				track: track(instrument),
+				timeSignature: { numerator: 4, denominator: 4 }
+			});
+			for (const score of [editor.score, roundTrip(editor.score), roundTrip(roundTrip(blank))]) {
+				const last = score.tracks.at(-1)!;
+				expect(editableStaff(last)).toBe(last.staves[0]);
+				expect(trackSpecOf(last)).toEqual(track(instrument));
+			}
+		}
+	});
+
+	it('keeps a guitar editable when its instrument becomes another one', () => {
+		const editor = editorFor(guitarTex(':1 3.1'));
+		const spec = trackSpecOf(editor.score.tracks[0]);
+		editor.editTrack({ ...spec, instrument: 81 });
+		for (const score of [editor.score, roundTrip(editor.score)]) {
+			expect(editableStaff(score.tracks[0])).not.toBeNull();
+		}
+		expect(editor.typeDigit(5, 0)).not.toBeNull();
+	});
+
+	it('leaves a piano without strings alone, before and after a save', () => {
+		const piano = loadTex(
+			'\\track "Piano" { instrument acousticgrandpiano } \\staff { score } :1 C4'
+		);
+		for (const score of [piano, roundTrip(piano), roundTrip(roundTrip(piano))]) {
+			expect(editableStaff(score.tracks[0])).toBeNull();
+		}
 	});
 });
 
