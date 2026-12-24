@@ -37,7 +37,7 @@ describe('set fret', () => {
 		expect(describeScore(editor.score)).toBe('4:5.1, 4:-5.1, 4:r, 4:r | 1:e');
 		editor.run('setFret', 3);
 		at(editor, 0, 1).run('setFret', 7);
-		expect(describeScore(editor.score)).toBe('4:5.1, 4:7.1, 4:r, 4:r | 1:3.1');
+		expect(describeScore(editor.score)).toBe('4:5.1, 4:7.1, 4:r, 4:r | 4:3.1');
 	});
 
 	it('does nothing for the fret the note has or one out of range', () => {
@@ -257,7 +257,95 @@ describe('insert and delete beat', () => {
 		expect(describeScore(editor.score)).toBe('1:e | 1:r');
 		expect(editor.run('deleteBeat')).toBeNull();
 		editor.run('insertBeat');
-		expect(describeScore(editor.score)).toBe('4:r | 1:r');
+		expect(describeScore(editor.score)).toBe('1:r | 1:r');
+	});
+});
+
+describe('the rhythm in use', () => {
+	const last = (editor: Editor) => describeScore(editor.score).split(' | ').at(-1);
+
+	it('is that of the first note in an empty bar', () => {
+		const editor = at(editorFor(guitarTex(':8 5.1 5.1 5.1 5.1 5.1 5.1 5.1 5.1 | r')), 0, 7);
+		at(editor, 1, 0).cutBars(null);
+		at(editor, 0, 7).move('right');
+		expect(editor.rhythm).toMatchObject({ duration: 8, dots: 0 });
+		editor.run('setFret', 3);
+		expect(last(editor)).toBe('8:3.1');
+		editor.move('right');
+		expect(last(editor)).toBe('8:3.1, 8:r');
+		editor.undo();
+		editor.undo();
+		expect(last(editor)).toBe('1:e');
+		editor.redo();
+		expect(last(editor)).toBe('8:3.1');
+	});
+
+	it('goes on with a dot and a triplet', () => {
+		const editor = editorFor(guitarTex(':4 5.1 | r'));
+		editor.run('setDuration', Duration.Eighth);
+		editor.run('triplet');
+		for (let beat = 0; beat < 3; beat++) editor.move('right');
+		expect(describeScore(editor.score)).toMatch(/^8t:5\.1, 8t:r, 8t:r, 8t:r \|/);
+		editor.run('triplet');
+		editor.run('dot');
+		editor.move('right');
+		expect(describeScore(editor.score)).toMatch(/8t:r, 8d:r, 8d:r \|/);
+		// The same for a tied note, a rest and an inserted beat.
+		editor.insertBar('after');
+		editor.run('tie');
+		expect(describeScore(editor.score).split(' | ')[1]).toBe('8d:-5.1');
+		editor.insertBar('after');
+		editor.run('rest');
+		expect(describeScore(editor.score).split(' | ')[2]).toBe('8d:r');
+		editor.insertBar('after');
+		editor.run('insertBeat');
+		editor.run('insertBeat');
+		expect(describeScore(editor.score).split(' | ')[3]).toBe('8d:r, 8d:r');
+	});
+
+	it('is changed from in an empty bar, as the toolbar shows it', () => {
+		const editor = editorFor(guitarTex(':8 5.1 r r r r r r r'));
+		editor.run('dot');
+		for (const [name, bar] of [
+			['shorter', '16d:r'],
+			['dot', '16:r'],
+			['triplet', '16t:r']
+		] as const) {
+			editor.insertBar('after');
+			editor.run(name);
+			expect(describeScore(editor.score).split(' | ')[editor.caret.bar]).toBe(bar);
+		}
+		// A whole rest chosen here counts, unlike one the caret only passes.
+		editor.insertBar('after');
+		editor.run('triplet');
+		editor.run('setDuration', Duration.Whole);
+		editor.insertBar('after');
+		expect(editor.rhythm).toMatchObject({ duration: 1, tupletNumerator: -1 });
+	});
+
+	it('is what fits when the bar has less time left, and stays for the next bar', () => {
+		const editor = at(editorFor(guitarTex(':4 5.1 {d} 5.1 {d} | 7.1 r r r')), 0, 1);
+		editor.move('right');
+		expect(describeScore(editor.score)).toMatch(/^4d:5\.1, 4d:5\.1, 4:r \|/);
+		editor.insertBar('after');
+		editor.run('setFret', 3);
+		expect(describeScore(editor.score).split(' | ')[1]).toBe('4d:3.1');
+		// Seven in the time of four add up in fractions of a tick.
+		const seven = at(editorFor(guitarTex('\\ts 1 4 :16 {tu 7} 1.1 1.1 1.1 1.1 1.1 1.1')), 0, 5);
+		seven.move('right');
+		const beats = seven.score.tracks[0].staves[0].bars[0].voices[0].beats;
+		expect(beats[6]).toMatchObject({ duration: 16, tupletNumerator: 7, tupletDenominator: 4 });
+		expect(barFill(beats[6].voice.bar)).toBe('full');
+	});
+
+	it('follows the caret over notes, not over bars of rest', () => {
+		const editor = editorFor(guitarTex(':8 5.1 5.1 5.1 5.1 5.1 5.1 5.1 5.1 | :1 r | :2 3.1 3.1'));
+		at(editor, 0, 7).move('right');
+		editor.insertBar('after');
+		expect(editor.rhythm).toMatchObject({ duration: 8 });
+		editor.move('right');
+		editor.insertBar('after');
+		expect(editor.rhythm).toMatchObject({ duration: 2 });
 	});
 });
 

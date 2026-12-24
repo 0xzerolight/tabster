@@ -326,7 +326,7 @@ describe('instrument, volume and balance changes stay with the bar', () => {
 		expect(describeScore(editor.score)).toBe('1:3.1 | 1:e | 1:7.1');
 		expect(instrumentChangeAt(editor.score.tracks[0], 1)).toBe(30);
 		editor.run('insertBeat');
-		expect(describeScore(editor.score)).toBe('1:3.1 | 4:r | 1:7.1');
+		expect(describeScore(editor.score)).toBe('1:3.1 | 1:r | 1:7.1');
 		expect(instrumentChangeAt(editor.score.tracks[0], 1)).toBe(30);
 	});
 

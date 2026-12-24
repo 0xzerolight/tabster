@@ -63,7 +63,7 @@ describe('add a track', () => {
 
 		// The new track takes notes like any other.
 		editor.typeDigit(5, 0);
-		expect(describeScore(editor.score, 3).split(' | ')[0]).toBe('1:5.1');
+		expect(describeScore(editor.score, 3).split(' | ')[0]).toBe('4:5.1');
 
 		editor.undo();
 		editor.undo();

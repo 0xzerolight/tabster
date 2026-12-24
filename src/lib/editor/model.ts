@@ -68,13 +68,24 @@ export function durationTicks(duration: number): number {
 	return duration < 0 ? whole * -duration : whole / duration;
 }
 
+/** The length of a beat as written: its duration, dots and tuplet. */
+export type Rhythm = Pick<Beat, 'duration' | 'dots' | 'tupletNumerator' | 'tupletDenominator'>;
+
+/** A duration without dots or tuplet (alphaTab writes "no tuplet" as -1). */
+export function plainRhythm(duration: Duration): Rhythm {
+	return { duration, dots: 0, tupletNumerator: -1, tupletDenominator: -1 };
+}
+
+export function rhythmOf(beat: Rhythm): Rhythm {
+	const { duration, dots, tupletNumerator, tupletDenominator } = beat;
+	return { duration, dots, tupletNumerator, tupletDenominator };
+}
+
 /**
- * Ticks a beat lasts as written: duration, dots and tuplet. Not rounded: seven
- * notes of a septuplet add up to their whole only with their fractions.
+ * Ticks a beat lasts as written. Not rounded: seven notes of a septuplet add
+ * up to their whole only with their fractions.
  */
-export function beatTicks(
-	beat: Pick<Beat, 'duration' | 'dots' | 'tupletNumerator' | 'tupletDenominator'>
-) {
+export function beatTicks(beat: Rhythm) {
 	let ticks = durationTicks(beat.duration);
 	if (beat.dots === 1) ticks *= 1.5;
 	else if (beat.dots === 2) ticks *= 1.75;
@@ -133,10 +144,23 @@ export function longestFitting(ticks: number, limit: Duration): Duration | null 
 	return null;
 }
 
-/** A rest of the given duration. */
-export function restBeat(duration: Duration): Beat {
+/**
+ * The rhythm of a beat added to the end of a bar: the one in use when the bar
+ * has that much time left, otherwise the longest plain duration that fits, no
+ * longer than it; null when none does.
+ */
+export function rhythmThatFits(bar: Bar, inUse: Rhythm): Rhythm | null {
+	const free = freeTicks(bar);
+	// Whole ticks, as the bar's time is counted: the last note of a septuplet fits.
+	if (Math.round(beatTicks(inUse)) <= free) return inUse;
+	const duration = longestFitting(free, inUse.duration);
+	return duration === null ? null : plainRhythm(duration);
+}
+
+/** A rest of the given rhythm. */
+export function restBeat(rhythm: Rhythm): Beat {
 	const beat = new alphaTab.model.Beat();
-	beat.duration = duration;
+	Object.assign(beat, rhythmOf(rhythm));
 	beat.isEmpty = false;
 	return beat;
 }

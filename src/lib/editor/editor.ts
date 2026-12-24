@@ -6,6 +6,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import {
+	beatAt,
 	caretDown,
 	caretLeft,
 	caretOn,
@@ -23,7 +24,9 @@ import {
 	editableStaff,
 	ensureBeats,
 	refinish,
+	rhythmOf,
 	type Beat,
+	type Rhythm,
 	type Score,
 	type Settings,
 	type Staff
@@ -171,9 +174,11 @@ export interface EditorChange {
 export class Editor {
 	readonly score: Score;
 	readonly history = new History();
-	caret: Caret;
 	/** Bars copied or cut, for pasting. */
 	clipboard: BarsClip | null = null;
+	#caret: Caret;
+	/** The rhythm last used: of the last beat the caret was on, or the last one chosen. */
+	#rhythm: Rhythm | null = null;
 	#settings: Settings | null;
 	#digit: FretEntry | null = null;
 	#digitEdit: HistoryEntry | null = null;
@@ -182,8 +187,36 @@ export class Editor {
 		this.score = score;
 		this.#settings = settings;
 		// Not on any track yet: setTrack starts the caret on the top line of the first beat.
-		this.caret = { track: -1, bar: 0, beat: 0, string: 1 };
+		this.#caret = { track: -1, bar: 0, beat: 0, string: 1 };
 		this.setTrack(track);
+	}
+
+	get caret(): Caret {
+		return this.#caret;
+	}
+
+	/** The rhythm in use follows the caret, but not over empty bars and bars of rest. */
+	set caret(caret: Caret) {
+		this.#caret = caret;
+		const beat = this.#beat;
+		if (beat && !beat.isFullBarRest) this.#useRhythm(beat);
+	}
+
+	/** The beat under the caret; null when the track cannot be edited. */
+	get #beat(): Beat | null {
+		const staff = this.staff;
+		return staff && beatAt(staff, this.#caret);
+	}
+
+	#useRhythm(beat: Beat): void {
+		if (beat.isEmpty || beat.graceType !== alphaTab.model.GraceType.None) return;
+		this.#rhythm = rhythmOf(beat);
+	}
+
+	/** The rhythm of the caret's beat; in an empty bar, the one its first beat will get. */
+	get rhythm(): Rhythm | null {
+		const beat = this.#beat;
+		return beat && rhythmOf(beat.isEmpty ? (this.#rhythm ?? beat) : beat);
 	}
 
 	/** The staff the caret is on, or null when the track cannot be edited (drums, no strings). */
@@ -215,7 +248,9 @@ export class Editor {
 	/** What a command would work on now; null when the track cannot be edited. */
 	target(): Target | null {
 		const staff = this.staff;
-		return staff ? target(this.score, staff, this.caret, this.#settings) : null;
+		if (!staff) return null;
+		const rhythm = this.#rhythm ?? rhythmOf(beatAt(staff, this.caret));
+		return target(this.score, staff, this.caret, this.#settings, rhythm);
 	}
 
 	/**
@@ -250,7 +285,7 @@ export class Editor {
 				next = caretLeft(staff, this.caret);
 				break;
 			case 'right':
-				next = caretRight(staff, this.caret);
+				next = caretRight(staff, this.caret, this.#rhythm ?? beatAt(staff, this.caret));
 				break;
 			case 'up':
 				next = caretUp(staff, this.caret);
@@ -438,7 +473,9 @@ export class Editor {
 		const outcome = command.run(target, arg);
 		if (!outcome) return null;
 		refinish(staff, this.#settings);
-		this.caret = clampCaret(staff, outcome.caret ?? this.caret);
+		this.#caret = clampCaret(staff, outcome.caret ?? this.caret);
+		// A rest added on the way is only as long as the bar has room for.
+		if (name !== 'appendBeat') this.#useRhythm(beatAt(staff, this.caret));
 		const entry = new BarsEdit(
 			staff,
 			this.#settings,

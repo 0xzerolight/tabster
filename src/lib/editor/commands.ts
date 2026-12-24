@@ -17,17 +17,17 @@ import {
 	DURATIONS,
 	Duration,
 	emptyBeat,
-	freeTicks,
 	insertBeat,
-	longestFitting,
 	MAX_FRET,
 	newNote,
 	noteOn,
 	removeBeat,
 	restBeat,
+	rhythmThatFits,
 	type Bar,
 	type Beat,
 	type Note,
+	type Rhythm,
 	type Score,
 	type Settings,
 	type Staff,
@@ -47,6 +47,8 @@ export interface Target {
 	beat: Beat;
 	/** The note on the caret's string, if the beat has one. */
 	note: Note | null;
+	/** The rhythm in use: what new beats get, an empty bar's first beat among them. */
+	rhythm: Rhythm;
 }
 
 /** false: nothing changed. Otherwise the caret afterwards (unchanged when left out). */
@@ -58,7 +60,13 @@ export interface Command<A = void> {
 	bars?(target: Target, arg: A): [number, number];
 }
 
-export function target(score: Score, staff: Staff, caret: Caret, settings: Settings | null) {
+export function target(
+	score: Score,
+	staff: Staff,
+	caret: Caret,
+	settings: Settings | null,
+	rhythm: Rhythm
+) {
 	const bar = staff.bars[caret.bar];
 	const beat = beatAt(staff, caret);
 	return {
@@ -69,7 +77,8 @@ export function target(score: Score, staff: Staff, caret: Caret, settings: Setti
 		bar,
 		voice: bar.voices[0],
 		beat,
-		note: noteOn(beat, caret.string)
+		note: noteOn(beat, caret.string),
+		rhythm
 	} satisfies Target;
 }
 
@@ -101,12 +110,19 @@ function handOverChanges(from: Beat, to: Beat | null): void {
 	to.automations.unshift(...handed);
 }
 
-function setDuration({ beat }: Target, duration: Duration): Outcome {
+/** Makes the placeholder of an empty bar a real beat, of the rhythm in use. */
+function fillEmpty({ beat, rhythm }: Target): void {
+	if (!beat.isEmpty) return;
+	Object.assign(beat, rhythm);
+	beat.isEmpty = false;
+}
+
+function setDuration(target: Target, duration: Duration): Outcome {
+	const { beat } = target;
 	if (!DURATIONS.includes(duration)) return false;
 	if (beat.duration === duration && !beat.isEmpty) return false;
+	fillEmpty(target);
 	beat.duration = duration;
-	// An empty bar's placeholder becomes a real rest of that length.
-	beat.isEmpty = false;
 	return {};
 }
 
@@ -117,10 +133,16 @@ export function stepDuration(duration: Duration, direction: 1 | -1): Duration {
 	return DURATIONS[Math.min(DURATIONS.length - 1, Math.max(0, index + direction))];
 }
 
+const step = (target: Target, direction: 1 | -1) => {
+	const { duration } = target.beat.isEmpty ? target.rhythm : target.beat;
+	return setDuration(target, stepDuration(duration, direction));
+};
+
 export const COMMANDS = {
 	/** Sets the fret on the caret's string, adding the note if there is none; a tied note is untied. */
 	setFret: {
-		run({ beat, note, caret }, fret: number) {
+		run(target, fret: number) {
+			const { beat, note, caret } = target;
 			if (!Number.isInteger(fret) || fret < 0 || fret > MAX_FRET) return false;
 			if (note) {
 				if (note.fret === fret && !note.isTieDestination) return false;
@@ -131,9 +153,9 @@ export const COMMANDS = {
 					note.harmonicValue = naturalHarmonicValue(fret);
 				}
 			} else {
+				fillEmpty(target);
 				beat.addNote(newNote(caret.string, fret));
 			}
-			beat.isEmpty = false;
 			return {};
 		}
 	} satisfies Command<number>,
@@ -152,29 +174,31 @@ export const COMMANDS = {
 
 	/** Halves the duration (Guitar Pro's +): quarter to eighth. */
 	shorter: {
-		run: (target) => setDuration(target, stepDuration(target.beat.duration, 1))
+		run: (target) => step(target, 1)
 	} satisfies Command,
 
 	/** Doubles the duration (Guitar Pro's −): quarter to half. */
 	longer: {
-		run: (target) => setDuration(target, stepDuration(target.beat.duration, -1))
+		run: (target) => step(target, -1)
 	} satisfies Command,
 
 	/** Dots the beat, or removes its dot. */
 	dot: {
-		run({ beat }) {
+		run(target) {
+			const { beat } = target;
+			fillEmpty(target);
 			beat.dots = beat.dots > 0 ? 0 : 1;
-			beat.isEmpty = false;
 			return {};
 		}
 	} satisfies Command,
 
 	/** Makes the beat a rest: its notes are removed. */
 	rest: {
-		run({ beat }) {
+		run(target) {
+			const { beat } = target;
 			if (beat.notes.length === 0 && !beat.isEmpty) return false;
 			for (const note of [...beat.notes]) beat.removeNote(note);
-			beat.isEmpty = false;
+			fillEmpty(target);
 			return {};
 		}
 	} satisfies Command,
@@ -185,7 +209,8 @@ export const COMMANDS = {
 	 * Nothing happens when there is no previous note to tie to.
 	 */
 	tie: {
-		run({ beat, note, caret }) {
+		run(target) {
+			const { beat, note, caret } = target;
 			if (note?.isTieDestination) {
 				note.isTieDestination = false;
 				return {};
@@ -197,8 +222,8 @@ export const COMMANDS = {
 			} else {
 				const tied = newNote(caret.string, origin.fret);
 				tied.isTieDestination = true;
+				fillEmpty(target);
 				beat.addNote(tied);
-				beat.isEmpty = false;
 			}
 			return {};
 		}
@@ -206,7 +231,9 @@ export const COMMANDS = {
 
 	/** Makes the beat part of a triplet (three in the time of two), or a plain beat again. */
 	triplet: {
-		run({ beat }) {
+		run(target) {
+			const { beat } = target;
+			fillEmpty(target);
 			if (beat.hasTuplet) {
 				beat.tupletNumerator = -1;
 				beat.tupletDenominator = -1;
@@ -214,16 +241,14 @@ export const COMMANDS = {
 				beat.tupletNumerator = 3;
 				beat.tupletDenominator = 2;
 			}
-			beat.isEmpty = false;
 			return {};
 		}
 	} satisfies Command,
 
-	/** Inserts a rest of the caret beat's length before it; the caret moves onto the new rest. */
+	/** Inserts a rest of the rhythm in use before the caret's beat; the caret moves onto it. */
 	insertBeat: {
-		run({ voice, beat, caret }) {
-			const rest = restBeat(beat.isEmpty ? Duration.Quarter : beat.duration);
-			if (!beat.isEmpty) rest.dots = beat.dots;
+		run({ voice, beat, caret, rhythm }) {
+			const rest = restBeat(rhythm);
 			insertBeat(voice, caret.beat, rest);
 			if (beat.isEmpty) {
 				removeBeat(voice, beat);
@@ -250,14 +275,14 @@ export const COMMANDS = {
 	} satisfies Command,
 
 	/**
-	 * Adds a rest after the bar's last beat that fills as much of the free time
-	 * as it can, no longer than the caret beat; the caret moves onto it.
+	 * Adds a rest of the rhythm in use after the bar's last beat, or one that
+	 * fits the time left; the caret moves onto it.
 	 */
 	appendBeat: {
-		run({ bar, voice, beat, caret }) {
-			const duration = longestFitting(freeTicks(bar), beat.duration);
-			if (duration === null) return false;
-			voice.addBeat(restBeat(duration));
+		run({ bar, voice, caret, rhythm }) {
+			const fitting = rhythmThatFits(bar, rhythm);
+			if (!fitting) return false;
+			voice.addBeat(restBeat(fitting));
 			return { caret: { ...caret, beat: voice.beats.length - 1 } };
 		}
 	} satisfies Command,

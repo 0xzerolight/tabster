@@ -1,7 +1,7 @@
 // The editor's caret: a place in the first voice of one track's staff. Moving
 // it is pure arithmetic on the score; nothing here changes the model.
 
-import { freeTicks, longestFitting, stringCount, type Beat, type Staff } from './model';
+import { rhythmThatFits, stringCount, type Beat, type Rhythm, type Staff } from './model';
 
 export interface Caret {
 	/** The track's index in the score. */
@@ -62,14 +62,14 @@ export function caretLeft(staff: Staff, caret: Caret): Caret {
 /**
  * The caret one beat to the right: the next beat of the bar. From the last
  * beat of a bar with time left in it, 'append' (Guitar Pro moves on to the
- * free space there; the editor adds a rest to fill it); from the last beat of
- * a full bar, or one with less time left than any rest takes, the first beat of
+ * free space there; the editor adds a rest of the rhythm in use); from the last
+ * beat of a full bar, or one with less time left than any rest takes, the first beat of
  * the next bar. It stays at the end of the score.
  */
-export function caretRight(staff: Staff, caret: Caret): Caret | 'append' {
+export function caretRight(staff: Staff, caret: Caret, rhythm: Rhythm): Caret | 'append' {
 	const beats = staff.bars[caret.bar].voices[0].beats;
 	if (caret.beat < beats.length - 1) return { ...caret, beat: caret.beat + 1 };
-	const rest = longestFitting(freeTicks(staff.bars[caret.bar]), beats[caret.beat].duration);
+	const rest = rhythmThatFits(staff.bars[caret.bar], rhythm);
 	if (rest !== null && !beats.every((beat) => beat.isEmpty)) return 'append';
 	if (caret.bar === staff.bars.length - 1) return caret;
 	return { ...caret, bar: caret.bar + 1, beat: 0 };
