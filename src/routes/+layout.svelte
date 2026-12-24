@@ -233,13 +233,23 @@
 			padding-inline: 0.75rem;
 		}
 
-		/* The note takes a line of its own under the links. */
+		/* The note takes a line of its own under the links; what stands beside it in
+		   .end stays on the first line, at the right. */
 		header:has(.insecure) {
 			flex-wrap: wrap;
 		}
 
+		header:has(.insecure) .end {
+			display: contents;
+		}
+
+		.end:has(.insecure) > :global(.popover) {
+			margin-left: auto;
+		}
+
 		.insecure {
 			order: 1;
+			flex-basis: 100%;
 		}
 	}
 </style>

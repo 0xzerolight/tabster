@@ -319,8 +319,17 @@ test('over plain http at another address there is no offline use and no install,
 	await expect(page.getByRole('button', { name: 'Install app' })).toHaveCount(0);
 	await expect(note).toBeVisible();
 
-	// On a phone the player has the whole screen: the note stays out of its way.
+	// On a phone the note has a line of its own: the theme button stays at the top right.
 	await page.setViewportSize({ width: 390, height: 844 });
+	const themeButton = (await page
+		.getByRole('button', { name: 'Appearance', exact: true })
+		.boundingBox())!;
+	const tuner = (await page.getByRole('link', { name: 'Tuner' }).boundingBox())!;
+	expect(themeButton.x + themeButton.width).toBeGreaterThan(370);
+	expect(themeButton.y).toBeLessThan(tuner.y + tuner.height);
+	expect((await note.boundingBox())!.y).toBeGreaterThanOrEqual(themeButton.y + themeButton.height);
+
+	// There the player has the whole screen: the note stays out of its way.
 	await page.goto(`${insecure}/tab/${tab.id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(note).toBeHidden();
