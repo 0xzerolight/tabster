@@ -113,6 +113,16 @@ async function choose(page: Page, label: string | RegExp) {
 		.click();
 }
 
+/** The downloads, which the More menu shows in place of its rows. */
+async function openDownloads(page: Page) {
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page
+		.getByRole('dialog', { name: 'More' })
+		.getByRole('button', { name: 'Download' })
+		.click();
+	return page.getByRole('dialog', { name: 'Download' });
+}
+
 test.beforeEach(async ({ request }) => {
 	const response = await request.patch('/api/preferences/player', {
 		data: { metronome: false, countIn: false, layout: 'page', zoom: 100, audioVolume: 100 }
@@ -190,6 +200,9 @@ test('attaches an audio file, plays the tab against it and back on the synth', a
 	await expect(player(page)).toHaveAttribute('data-bar', '1');
 	await expect(page.getByRole('button', { name: 'Count-in', exact: true })).toBeEnabled();
 	await expect(page.getByRole('slider', { name: 'Audio volume' })).toHaveCount(0);
+	const again = await openDownloads(page);
+	await expect(again.getByText('The whole song at 100% speed')).toHaveCount(2);
+	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(paused + 300);

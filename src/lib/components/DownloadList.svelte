@@ -55,8 +55,12 @@
 				<Icon name="download" />
 				{info.label} (.{info.extension})
 			</button>
-			{#if info.needsAudio && !player.onSynth}
-				<span class="muted note">Made with the synth: choose it as the source</span>
+			{#if info.needsAudio}
+				<span class="muted note">
+					{player.onSynth
+						? 'The whole song at 100% speed'
+						: 'Made with the synth: choose it as the source'}
+				</span>
 			{/if}
 			{#if busy?.format === format}
 				<span class="muted note" role="status">
