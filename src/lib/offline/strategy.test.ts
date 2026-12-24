@@ -9,6 +9,7 @@ import {
 	precacheList,
 	rangeResponse,
 	removalFor,
+	replaced,
 	staleAfter,
 	strategyFor,
 	type Removal
@@ -211,6 +212,21 @@ describe('networkFirst', () => {
 		await expect(
 			networkFirst({ ...store(), fetch: () => Promise.reject(new TypeError('Failed to fetch')) })
 		).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('replaced', () => {
+	const tagged = (etag: string | null) => new Response('', { headers: etag ? { etag } : {} });
+
+	it('tells another file by its entity tag, which a proxy may have made weak', () => {
+		expect(replaced(tagged('"old"'), tagged('"new"'))).toBe(true);
+		expect(replaced(tagged('"same"'), tagged('"same"'))).toBe(false);
+		expect(replaced(tagged('"same"'), tagged('W/"same"'))).toBe(false);
+	});
+
+	it('takes the copy for the same file where one has no tag', () => {
+		expect(replaced(tagged(null), tagged('"new"'))).toBe(false);
+		expect(replaced(tagged('"old"'), tagged(null))).toBe(false);
 	});
 });
 

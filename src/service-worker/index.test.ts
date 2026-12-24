@@ -234,3 +234,18 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		expect(await worker.text('/api/tabs/1/audio/6/file')).toBe('Bad Gateway');
 	});
 });
+
+describe('attached audio', () => {
+	it('a recording replaced under the same address replaces its stored copy', async () => {
+		const audio = '/api/tabs/1/audio/5/file';
+		const recording = (name: string) => () =>
+			new Response(name, { headers: { etag: `"${name}"`, 'content-type': 'audio/mpeg' } });
+		const worker = await running('1');
+		network = recording('wrong song');
+		await worker.text(audio);
+		network = recording('right song');
+		expect(await worker.text(audio)).toBe('right song');
+		network = offline;
+		expect(await worker.text(audio)).toBe('right song');
+	});
+});

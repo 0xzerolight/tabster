@@ -14,8 +14,8 @@
 //   stale; the copy from the last visit only when the network fails or a proxy
 //   answers for a stopped server.
 // - Attached audio files: the network first; a full copy is stored the first
-//   time one plays, and offline the browser's Range requests are answered
-//   from that copy.
+//   time one plays (and again when another file took its address), and offline
+//   the browser's Range requests are answered from that copy.
 // - Everything else (writes, other sites, the folder import's progress, the
 //   app's version check) passes through untouched; a delete of a tab, an
 //   attached audio or a share drops the stored copies it made stale.
@@ -138,6 +138,17 @@ export async function networkFirst(
 		await io.write(response.clone()).catch(() => {});
 	}
 	return { response, from: 'network', reachable: true };
+}
+
+/**
+ * Whether the server now has another file than the stored copy under the same
+ * address: their entity tags (a file's content hash) differ. A proxy that
+ * rewrites answers may mark a tag weak (`W/`), which says nothing here.
+ */
+export function replaced(stored: Response, answer: Response): boolean {
+	const tag = (response: Response) => response.headers.get('etag')?.replace(/^W\//, '');
+	const [old, now] = [tag(stored), tag(answer)];
+	return old !== undefined && now !== undefined && old !== now;
 }
 
 /**

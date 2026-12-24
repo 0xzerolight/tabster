@@ -22,6 +22,7 @@ import {
 	precacheList,
 	rangeResponse,
 	removalFor,
+	replaced,
 	sharePath,
 	staleAfter,
 	strategyFor,
@@ -150,7 +151,8 @@ const storing = new Set<string>();
 /**
  * Attached audio: the network (with the browser's Range requests) while the
  * server answers, and the first time a file plays a full copy is stored in the
- * background; offline, Range requests are answered from that copy.
+ * background, in place of the copy of another file under the same address;
+ * offline, Range requests are answered from that copy.
  */
 async function media(event: FetchEvent, url: URL): Promise<Response> {
 	const key = cacheKey(url);
@@ -158,8 +160,11 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 	const response = await fetch(event.request).catch(() => null);
 	if (response && !unreachable(response.status)) {
 		notify(true);
-		if (response.ok && !storing.has(key) && !(await cache.match(key))) {
+		const stored = await cache.match(key);
+		if (response.ok && !storing.has(key) && (!stored || replaced(stored, response))) {
 			storing.add(key);
+			// Never to be played again, even where the new file cannot be stored.
+			if (stored) await cache.delete(key);
 			event.waitUntil(
 				fetch(key)
 					.then((whole) => (whole.status === 200 ? cache.put(key, whole) : undefined))
