@@ -1,15 +1,21 @@
 // Helpers for the tests of the player's MIDI (realism.ts, bends.ts): the MIDI
 // alphaTab's player makes for a one-track alphaTex tab, rewritten as playback
-// rewrites it, and what the synthesizer then plays. And, for the tests of what
+// rewrites it, and what the synthesizer then plays. For the tests of what
 // the page draws over the notation, where alphaTab puts the bars and beats.
+// And for the tests of its effects (effects/hook*.test.ts): songs rendered
+// with Tabster's sounds.
 
 import * as alphaTab from '@coderline/alphatab';
-import type { TrackSound } from './banks';
+import { readFileSync } from 'node:fs';
+import { DRUM_CHANNEL, DRUM_TRACKS, type TrackSound } from './banks';
 import { BEND_CENTRE, SEMITONE, WHEEL_CENTRE, WHEEL_SEMITONE } from './bends';
+import { silentOutput } from './effects/hook';
 import { lyricLines, lyricStaff } from './lyrics';
 import { readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay';
 import { applyLettering, HIDDEN_ELEMENTS } from './paper';
 import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
+import { SOUNDFONT, SOUNDS as TABSTER_SOUNDS } from './sound-set';
+import { songExporter, type SongExporter } from './synth-export';
 
 const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103], legato: [104] };
 
@@ -119,7 +125,10 @@ ${notes}`;
 /** Each note as the synthesizer plays it: when, which key, how hard, with which bank and program, until when. */
 export function played(midi: alphaTab.midi.MidiFile) {
 	const banks = new Map<number, number>();
+	/** By channel, and for drums by track: each drum track has a channel of its own there. */
 	const programs = new Map<number, number>();
+	const lane = ({ channel, track }: { channel: number; track: number }) =>
+		channel === DRUM_CHANNEL ? DRUM_TRACKS + track : channel;
 	const notes: {
 		tick: number;
 		key: number;
@@ -130,8 +139,7 @@ export function played(midi: alphaTab.midi.MidiFile) {
 		channel: number;
 	}[] = [];
 	for (const event of midi.events) {
-		if (event instanceof alphaTab.midi.ProgramChangeEvent)
-			programs.set(event.channel, event.program);
+		if (event instanceof alphaTab.midi.ProgramChangeEvent) programs.set(lane(event), event.program);
 		else if (event instanceof alphaTab.midi.ControlChangeEvent) {
 			// As alphaTab's synthesizer reads bank selects: coarse alone, or coarse * 128 + fine.
 			const state = banks.get(event.channel) ?? 0;
@@ -146,7 +154,7 @@ export function played(midi: alphaTab.midi.MidiFile) {
 				key: event.noteKey,
 				velocity: event.noteVelocity,
 				bank: (banks.get(event.channel) ?? 0) & 2047,
-				program: programs.get(event.channel) ?? 0,
+				program: programs.get(lane(event)) ?? 0,
 				end: -1,
 				channel: event.channel
 			});
@@ -253,3 +261,129 @@ export function drawn(
 	const lookup = alphaTab.rendering.BoundsLookup.fromJson(renderer.boundsLookup!.toJson(), score)!;
 	return { lookup, overlay: readOverlay(lookup, { scale: 1, room, lyrics, wordWidth }) };
 }
+
+// --- Sound -------------------------------------------------------------------
+
+export const SAMPLE_RATE = 44100;
+
+const soundFiles = new Map<string, Uint8Array>();
+
+/** One of the files the app serves its sounds from (sound-files.ts), read once. */
+export function soundFile(url: string): Uint8Array {
+	let bytes = soundFiles.get(url);
+	if (!bytes) {
+		bytes = new Uint8Array(readFileSync(new URL(`../../../static${url}`, import.meta.url)));
+		soundFiles.set(url, bytes);
+	}
+	return bytes;
+}
+
+/** Every track at full volume and its own pitch. */
+export const MIX = {
+	sampleRate: SAMPLE_RATE,
+	masterVolume: 1,
+	trackVolume: new Map<number, number>(),
+	trackPitch: new Map<number, number>()
+};
+
+/** A distorted guitar's track, up to its bars. */
+export const GUITAR = `\\track "Guitar" { instrument 30 }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+`;
+const BASS = `\\track "Bass" { instrument 33 }
+\\staff { tabs }
+\\tuning (G2 D2 A1 E1)
+`;
+/** A bar of a guitar over a bass, a bent note among the guitar's. */
+export const DUO = `\\tempo 120
+${GUITAR}:4 (0.6 2.5 2.4) 5.3{b (0 4)} (3.6 5.5) r |
+${BASS}:4 0.4 0.4 3.4 r |`;
+/** The same, the guitar an acoustic one: no amp, so nothing but the effects' own doing changes its sound. */
+export const ACOUSTIC_DUO = DUO.replace('instrument 30', 'instrument 25');
+
+export function song(alphaTex: string) {
+	const settings = new alphaTab.Settings();
+	return { settings, score: alphaTab.importer.ScoreLoader.loadAlphaTex(alphaTex, settings) };
+}
+
+/** A tab rendered as a download is, with the sounds every song loads; `dry` leaves out the room and the limiter. */
+export function exporterOf(alphaTex: string, dry = false, volume = 1): SongExporter {
+	const { score, settings } = song(alphaTex);
+	return songExporter(
+		score,
+		settings,
+		[soundFile(SOUNDFONT)],
+		{ ...MIX, masterVolume: volume },
+		TABSTER_SOUNDS,
+		{ dry }
+	);
+}
+
+export function join(chunks: Float32Array[]): Float32Array {
+	const out = new Float32Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+	let at = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, at);
+		at += chunk.length;
+	}
+	return out;
+}
+
+/** Everything an exporter has left to render: interleaved stereo. */
+export function rendered(exporter: SongExporter): Float32Array {
+	const chunks: Float32Array[] = [];
+	for (let chunk = exporter.render(500); chunk; chunk = exporter.render(500)) {
+		chunks.push(chunk.samples);
+	}
+	return join(chunks);
+}
+
+/**
+ * alphaTab's player synthesizer, and what it plays from where it is to the
+ * end: a request for each buffer the output has room for, as the player's
+ * worker makes them. `heard` tells it that the output has played them.
+ */
+export function livePlayer() {
+	const chunks: Float32Array[] = [];
+	let ready = () => {};
+	let request = () => {};
+	let samplesPlayed: (frames: number) => void = () => {};
+	const none = { on: () => () => {}, off: () => {} };
+	const output = {
+		...silentOutput(SAMPLE_RATE),
+		ready: { ...none, on: (handler: () => void) => ((ready = handler), () => {}) },
+		sampleRequest: { ...none, on: (handler: () => void) => ((request = handler), () => {}) },
+		samplesPlayed: {
+			...none,
+			on: (handler: (frames: number) => void) => ((samplesPlayed = handler), () => {})
+		},
+		addSamples: (samples: Float32Array) => chunks.push(samples)
+	} as unknown as alphaTab.synth.ISynthOutput;
+	const synth = new alphaTab.synth.AlphaSynth(output, 500);
+	ready();
+	/** What it plays from now on, for so many buffers at most. */
+	const played = (buffers = Infinity) => {
+		const from = chunks.length;
+		if (!synth.play()) throw new Error('alphaTab does not play.');
+		do request();
+		while (chunks[chunks.length - 1].length > 0 && chunks.length - from < buffers);
+		return join(chunks.slice(from));
+	};
+	const heard = (audio: Float32Array) => samplesPlayed(audio.length / 2);
+	return { synth, played, heard };
+}
+
+export const peak = (audio: Float32Array) =>
+	audio.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+
+/** The farthest two sounds are apart at any sample. */
+export function farthest(a: Float32Array, b: Float32Array): number {
+	let most = 0;
+	for (let i = 0; i < Math.min(a.length, b.length); i++)
+		most = Math.max(most, Math.abs(a[i] - b[i]));
+	return most;
+}
+
+/** One side of interleaved stereo (0 left, 1 right). */
+export const side = (audio: Float32Array, which: number) => audio.filter((_, i) => i % 2 === which);

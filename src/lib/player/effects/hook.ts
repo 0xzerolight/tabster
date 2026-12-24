@@ -4,6 +4,8 @@
 // (voicings.ts: a chorus, an organ's rotating speaker), sends the buses to
 // one room and one hall (reverb.ts) and limits the sum (limiter.ts). The
 // metronome and the count-in stay as alphaTab plays them.
+// It gives each drum track a channel of its own, which alphaTab plays all on
+// one: their volumes, mutes, solos and kits are theirs alone (banks.ts).
 // It also starts the SoundFont's legato sounds past the pick, and a hammered
 // or pulled note as far into its sample as its string has rung (banks.ts).
 //
@@ -16,7 +18,7 @@
 // alphaTab has no extension point for this: it wraps methods of its internal
 // synthesizer (a TinySoundFont port) and voice classes, found through a
 // synthesizer made for the purpose. `installEffects` fails if one is missing,
-// and hook.test.ts plays through all of them, so an alphaTab update that
+// and hook*.test.ts play through all of them, so an alphaTab update that
 // renames one cannot pass unnoticed.
 //
 // It runs wherever the synthesizer does: alphaTab's player worker (vite.config.ts
@@ -25,13 +27,22 @@
 // alphaTab it is handed.
 
 import type * as AlphaTab from '@coderline/alphatab';
-import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
+import {
+	AGE_CONTROLLER,
+	BANKS,
+	DRUM_CHANNEL,
+	DRUM_TRACKS,
+	LEGATO_AGE,
+	LEGATO_SKIP,
+	MAX_TAKES
+} from '../banks';
 import { TRIMS } from '../sound-set';
 import { Amp, type AmpSettings } from './amp';
 import { Chorus } from './chorus';
 import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
+import { Tail } from './tail';
 import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
 
 /** The part of alphaTab this needs: its main module or its core one. */
@@ -87,6 +98,13 @@ interface Channel {
 	mixVolume: number;
 }
 
+/** A MIDI event for the synthesizer: those of a channel say which, those of a program change its program. */
+interface MidiEvent {
+	track: number;
+	channel?: number;
+	program?: number;
+}
+
 /** alphaTab's TinySoundFont, as far as this reaches into it. */
 interface Synth {
 	outSampleRate: number;
@@ -103,6 +121,8 @@ interface Synth {
 		offset: number,
 		frames: number
 	) => unknown;
+	synthesize: (buffer: Float32Array, offset: number, frames: number) => unknown;
+	processMidiMessage: (this: Synth, event: MidiEvent) => void;
 	channelMidiControl: (this: Synth, channel: number, controller: number, value: number) => void;
 	noteOn: (this: Synth, preset: number, key: number, velocity: number) => void;
 	loadPresets: (this: Synth, ...args: unknown[]) => void;
@@ -117,10 +137,34 @@ interface Synth {
 /** alphaTab's player (its AlphaSynth), as far as this reaches into it. */
 interface Player {
 	synthesizer: Synth;
+	sequencer: {
+		/** Whether it plays the song, not the count-in. */
+		isPlayingMain: boolean;
+		/** Whether all of it has been made: the output plays the last of it half a second later. */
+		isFinished: boolean;
+		isLooping: boolean;
+		/** The bars to play, when not all. */
+		mainPlaybackRange: unknown;
+		currentEndTick: number;
+	};
+	output: { addSamples: (samples: Float32Array) => void };
+	/** `PLAYING` or paused. */
+	state: number;
+	/** Where in the song the output is. */
+	tickPosition: number;
+	/** The samples the output has yet to play. */
+	_notPlayedSamples: number;
+	/** The output has room for a buffer. */
+	onSampleRequest: (this: Player) => void;
+	/** The output has played some: is the song over? */
+	checkForFinish: (this: Player) => void;
+	pause: (this: Player) => void;
 	/** Stopped, or its song over: it goes back to the start. */
 	stop: (this: Player) => void;
 }
 
+/** alphaTab's `PlayerState.Playing`: this imports nothing of alphaTab's but types. */
+const PLAYING = 1;
 /** alphaTab's bank for drum kits. */
 const PERCUSSION_BANK = 128;
 /** What a bus is told apart by, beside its channel: its program, or this for a kit. */
@@ -148,6 +192,8 @@ class Bus {
 	ringing = 0;
 	/** With an amp: whether its track is muted. */
 	muted = false;
+	/** With an amp: whether it holds nothing, its track not being heard. */
+	resting = false;
 	readonly channel: number;
 	readonly voicing: Voicing;
 	readonly amp: Amp | null;
@@ -193,6 +239,8 @@ export class Effects {
 	readonly #hall: Reverb;
 	readonly #limiter: Limiter;
 	readonly #buses = new Map<number, Bus>();
+	/** Whether anything has gone through them since they were last cleared. */
+	#sounded = false;
 	/** The channel each channel's track gathers on (BUS_CONTROLLER). */
 	readonly #gathers = new Map<number, number>();
 	/** The seconds the string of each channel's next note has rung (AGE_CONTROLLER). */
@@ -230,9 +278,12 @@ export class Effects {
 	/**
 	 * Forgets every sound still ringing, and starts every sweep and turning
 	 * speaker anew: playback goes on elsewhere, and sounds the same from there
-	 * every time.
+	 * every time. alphaTab seeks in as many silent blocks as there are events on
+	 * the way: there is something to forget at the first alone.
 	 */
 	clear(): void {
+		if (!this.#sounded) return;
+		this.#sounded = false;
 		this.#reverb.clear();
 		this.#hall.clear();
 		this.#limiter.clear();
@@ -278,6 +329,7 @@ export class Effects {
 
 	/** Adds the buses, the room's answer to them and the limiter to a block alphaTab has filled. */
 	mix(synth: Synth, out: Float32Array, offset: number, frames: number): void {
+		this.#sounded = true;
 		if (this.#send.length < 2 * frames) {
 			this.#send = new Float32Array(2 * frames);
 			this.#hallSend = new Float32Array(2 * frames);
@@ -332,8 +384,23 @@ export class Effects {
 		else bus.ringing -= frames;
 		bus.used = false;
 		if (bus.buffer.length < 2 * frames) bus.buffer = new Float32Array(2 * frames);
-		if (this.#mono.length < frames) this.#mono = new Float64Array(frames);
 		const buffer = bus.buffer;
+		const channel = synth._channels?.channelList[bus.channel];
+		const decibels = synth.globalGainDb + (channel?.gainDb ?? 0);
+		const gain =
+			bus.muted || decibels <= SILENT
+				? 0
+				: 10 ** (decibels / 20) * (channel?.mixVolume ?? 1) * bus.trim;
+		if (gain === 0) {
+			// Nobody hears it: the amp, by far the most work there is, rests until somebody does.
+			buffer.fill(0, 0, 2 * frames);
+			bus.ringing = 0;
+			if (!bus.resting) amp.clear();
+			bus.resting = true;
+			return;
+		}
+		bus.resting = false;
+		if (this.#mono.length < frames) this.#mono = new Float64Array(frames);
 		const mono = this.#mono;
 		// Its voices played into the left half alone.
 		for (let i = 0; i < frames; i++) {
@@ -342,12 +409,6 @@ export class Effects {
 		}
 		amp.run(mono, frames);
 
-		const channel = synth._channels?.channelList[bus.channel];
-		const decibels = synth.globalGainDb + (channel?.gainDb ?? 0);
-		const gain =
-			bus.muted || decibels <= SILENT
-				? 0
-				: 10 ** (decibels / 20) * (channel?.mixVolume ?? 1) * bus.trim;
 		const pan = Math.max(-0.5, Math.min(0.5, channel?.panOffset ?? 0));
 		const left = gain * Math.sqrt(0.5 - pan);
 		const right = gain * Math.sqrt(0.5 + pan);
@@ -385,6 +446,7 @@ const PROGRAMS = new WeakMap<object, Map<number, { program: number; kit: boolean
 function patchSynth(proto: Synth): void {
 	for (const method of [
 		'_fillWorkingBuffer',
+		'processMidiMessage',
 		'channelMidiControl',
 		'noteOn',
 		'loadPresets',
@@ -414,6 +476,20 @@ function patchSynth(proto: Synth): void {
 		}
 		effects.mix(this, buffer, offset, frames);
 		return processed;
+	};
+
+	// Each drum track on a channel of its own (banks.ts `DRUM_TRACKS`), where the
+	// mixer reaches it alone and its hits are no other track's.
+	const processMessage = proto.processMidiMessage;
+	proto.processMidiMessage = function (this: Synth, event) {
+		if (event.channel !== DRUM_CHANNEL) {
+			processMessage.call(this, event);
+			return;
+		}
+		const channel = DRUM_TRACKS + event.track;
+		// alphaTab would take the program for a melodic one there.
+		if (event.program !== undefined) this.channelSetPresetNumber(channel, event.program, true);
+		else processMessage.call(this, Object.create(event, { channel: { value: channel } }));
 	};
 
 	const control = proto.channelMidiControl;
@@ -471,17 +547,74 @@ function patchSynth(proto: Synth): void {
 	};
 }
 
+/** What each player that has come to the end of its song has yet to play: its effects dying away. */
+const TAILS = new WeakMap<object, Tail>();
+/** The blocks a player makes for one request. */
+const REQUEST = 32;
+
 /**
- * Has a stopped player, or one whose song is over, start anew, as one that
+ * The end of the song a player has made to the last bar; null before that,
+ * and while it plays bars over again or some bars alone, which end where the
+ * next pass starts.
+ */
+function tailOf(player: Player): Tail | null {
+	const { isPlayingMain, isFinished, isLooping, mainPlaybackRange } = player.sequencer;
+	if (!isPlayingMain || !isFinished || isLooping || mainPlaybackRange) {
+		TAILS.delete(player);
+		return null;
+	}
+	let tail = TAILS.get(player);
+	if (!tail) TAILS.set(player, (tail = new Tail(player.synthesizer.outSampleRate)));
+	return tail;
+}
+
+/**
+ * Lets the last chord's echo die away at the end of the song, as a download
+ * does (tail.ts): alphaTab's player falls silent with the last bar. The song
+ * is over, for the page and for a playlist, once that has been heard; the
+ * cursor and the time wait at the end of the last bar meanwhile.
+ *
+ * And has a stopped player, or one whose song is over, start anew, as one that
  * seeks back does. alphaTab sets its time to the start before it seeks there,
  * so that seek finds nothing to do, and the next play would begin with the
- * last one's room, sweeps, bent channels and dying voices. An export has no
- * player to stop: its effects ring on after the song (synth-export.ts).
+ * last one's room, sweeps, bent channels and dying voices.
  */
 function patchPlayer(proto: Player): void {
-	if (typeof proto.stop !== 'function') {
-		throw new Error("alphaTab's player has no stop: Tabster's effects need updating.");
+	for (const method of ['onSampleRequest', 'checkForFinish', 'pause', 'stop'] as const) {
+		if (typeof proto[method] !== 'function') {
+			throw new Error(`alphaTab's player has no ${method}: Tabster's effects need updating.`);
+		}
 	}
+	const request = proto.onSampleRequest;
+	proto.onSampleRequest = function (this: Player) {
+		const tail = this.state === PLAYING ? tailOf(this) : null;
+		if (!tail || tail.over) {
+			request.call(this);
+			return;
+		}
+		const samples = tail.render(this.synthesizer, REQUEST);
+		this._notPlayedSamples += samples.length;
+		this.output.addSamples(samples);
+	};
+
+	const checkForFinish = proto.checkForFinish;
+	proto.checkForFinish = function (this: Player) {
+		// Not before the output was given all of the tail, however fast it plays.
+		if (tailOf(this)?.over ?? true) checkForFinish.call(this);
+	};
+
+	const pause = proto.pause;
+	proto.pause = function (this: Player) {
+		// Paused while only the echo is left, the song is over: Play starts it again.
+		if (
+			this.state === PLAYING &&
+			tailOf(this) &&
+			this.tickPosition >= this.sequencer.currentEndTick
+		)
+			this.stop();
+		else pause.call(this);
+	};
+
 	const stop = proto.stop;
 	proto.stop = function (this: Player) {
 		this.synthesizer.synthesizeSilent(64);

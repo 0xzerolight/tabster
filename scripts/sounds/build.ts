@@ -22,7 +22,7 @@
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { format, resolveConfig } from 'prettier';
@@ -2541,19 +2541,19 @@ async function install(
 		bytes,
 		name: `${pack ?? CORE}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.sf3`
 	}));
-	rmSync(SOUNDS, { recursive: true, force: true });
-	mkdirSync(SOUNDS, { recursive: true });
-	for (const { name, bytes } of named) writeFileSync(path.join(SOUNDS, name), bytes);
-	writeFileSync(
-		path.join(SOUNDS, 'CREDITS.txt'),
-		credits(
-			recipe,
-			named.map((file) => file.name)
-		)
+	// What can fail comes first (a licence may have to be fetched): until all is there, the app keeps its old sounds.
+	const notes = credits(
+		recipe,
+		named.map((file) => file.name)
 	);
+	const licences: { name: string; bytes: Uint8Array }[] = [];
 	for (const id of usedSources(recipe)) {
 		const licence = SOURCES[id].licenceFile;
-		if (licence) copyFileSync(await sourceFile(id, licence), path.join(SOUNDS, licenceName(id)));
+		if (licence)
+			licences.push({
+				name: licenceName(id),
+				bytes: readFileSync(await sourceFile(id, licence))
+			});
 	}
 	const packs = named.flatMap(({ pack, name }) =>
 		pack === null ? [] : [{ file: `/sounds/${name}`, ...recipe.packs![pack] }]
@@ -2575,10 +2575,17 @@ export const TRIMS: Record<number, number> = ${JSON.stringify(trims)};
 /** Each program's sounds beyond its own: the banks of its takes and technique sounds, which realism.ts switches to. */
 export const SOUNDS: SoundTable = ${JSON.stringify(sounds)};
 `;
-	writeFileSync(
-		SOUND_SET,
-		await format(source, { ...(await resolveConfig(SOUND_SET)), filepath: SOUND_SET })
-	);
+	const soundSet = await format(source, {
+		...(await resolveConfig(SOUND_SET)),
+		filepath: SOUND_SET
+	});
+
+	rmSync(SOUNDS, { recursive: true, force: true });
+	mkdirSync(SOUNDS, { recursive: true });
+	for (const { name, bytes } of [...named, ...licences])
+		writeFileSync(path.join(SOUNDS, name), bytes);
+	writeFileSync(path.join(SOUNDS, 'CREDITS.txt'), notes);
+	writeFileSync(SOUND_SET, soundSet);
 	for (const { name, bytes } of named)
 		console.log(`static/sounds/${name}: ${(bytes.length / 1e6).toFixed(1)} MB`);
 }

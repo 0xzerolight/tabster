@@ -1,7 +1,8 @@
 import * as alphaTab from '@coderline/alphatab';
+import { closeSync, openSync, readdirSync, readSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { KITS } from './banks';
-import { kitsOf, programsOf } from './realism';
+import { kitsOf, programsOf, type ProgramSounds } from './realism';
 import { SOUND_FILES, soundFilesFor, type SoundPack } from './sound-files';
 import { PACKS, SOUNDFONT, SOUNDS } from './sound-set';
 import { songMidi } from './synth-export';
@@ -51,6 +52,90 @@ describe('soundFilesFor', () => {
 		const packed = PACKS.flatMap((pack) => pack.kits ?? []).sort((a, b) => a - b);
 		const kits = Object.values(KITS).filter((program) => program !== KITS.standard);
 		expect(packed).toEqual(kits.sort((a, b) => a - b));
+	});
+});
+
+/** alphaTab's bank for drum kits. */
+const PERCUSSION_BANK = 128;
+
+/** The sounds a file holds, as "bank/program": read from the list at its end, past the samples. */
+function soundsIn(url: string): string[] {
+	const file = openSync(new URL(`../../../static${url}`, import.meta.url), 'r');
+	const read = (at: number, length: number) => {
+		const bytes = Buffer.alloc(length);
+		readSync(file, bytes, 0, length, at);
+		return bytes;
+	};
+	/** The place and size of a chunk among those between two places; a list's chunks start past its name. */
+	const chunk = (name: string, from: number, to: number) => {
+		for (let at = from; at < to;) {
+			const head = read(at, 12);
+			const size = head.readUInt32LE(4);
+			const list = head.toString('latin1', 0, 4) === 'LIST';
+			if (head.toString('latin1', list ? 8 : 0, list ? 12 : 4) === name)
+				return { at: at + (list ? 12 : 8), end: at + 8 + size };
+			at += 8 + size + (size % 2);
+		}
+		throw new Error(`${url} has no ${name}.`);
+	};
+	try {
+		const records = chunk('pdta', 12, 8 + read(4, 4).readUInt32LE(0));
+		const { at, end } = chunk('phdr', records.at, records.end);
+		const presets = read(at, end - at);
+		// 38 bytes each: a name of 20, the program, the bank. The last only ends the list.
+		return Array.from(
+			{ length: presets.length / 38 - 1 },
+			(_, i) => `${presets.readUInt16LE(i * 38 + 22)}/${presets.readUInt16LE(i * 38 + 20)}`
+		);
+	} finally {
+		closeSync(file);
+	}
+}
+
+describe('the sound files', () => {
+	const held = new Map(SOUND_FILES.map((file) => [file, soundsIn(file)]));
+	/** The banks sound-set.ts lists for a program. */
+	const listed = ({ banks, extras }: ProgramSounds) =>
+		[...Object.values(banks), ...Object.values(extras ?? {}).map((extra) => extra.banks)].flat();
+
+	it('are those sound-set.ts names, and no others', () => {
+		const served = readdirSync(new URL('../../../static/sounds', import.meta.url));
+		expect(served.filter((name) => name.endsWith('.sf3')).sort()).toEqual(
+			SOUND_FILES.map((file) => file.replace('/sounds/', '')).sort()
+		);
+	});
+
+	it('hold every program and kit once, in the file sound-set.ts says', () => {
+		const own = (file: string, bank: number) =>
+			held
+				.get(file)!
+				.filter((sound) => sound.startsWith(`${bank}/`))
+				.map((sound) => Number(sound.split('/')[1]))
+				.sort((a, b) => a - b);
+		for (const pack of PACKS) {
+			expect(own(pack.file, 0)).toEqual([...pack.programs].sort((a, b) => a - b));
+			expect(own(pack.file, PERCUSSION_BANK)).toEqual(pack.kits ?? []);
+		}
+		const packed = new Set(PACKS.flatMap((pack) => pack.programs));
+		expect(own(SOUNDFONT, 0)).toEqual(
+			Array.from({ length: 128 }, (_, program) => program).filter((program) => !packed.has(program))
+		);
+		expect(own(SOUNDFONT, PERCUSSION_BANK)).toContain(KITS.standard);
+	});
+
+	it('hold every bank sound-set.ts lists for a program, and none it does not: a missing one is silent', () => {
+		for (const [program, sounds] of Object.entries(SOUNDS)) {
+			const file = PACKS.find((pack) => pack.programs.includes(Number(program)))?.file ?? SOUNDFONT;
+			const banks = held
+				.get(file)!
+				.map((sound) => sound.split('/'))
+				.filter(([bank, preset]) => preset === program && Number(bank) !== PERCUSSION_BANK)
+				.map(([bank]) => Number(bank));
+			expect(
+				banks.sort((a, b) => a - b),
+				`program ${program}`
+			).toEqual([...new Set(listed(sounds))].sort((a, b) => a - b));
+		}
 	});
 });
 
@@ -106,9 +191,9 @@ describe('kitsOf', () => {
 		return kitsOf(songMidi(score, settings, SOUNDS, { 0: told }).midi);
 	};
 
-	it('reads the kit a drum track says, and the one it is told to play', () => {
+	it('reads the kit a drum track says, or the one it is told to play in its place', () => {
 		// alphaTab changes an alphaTex drum track to program 25 at its first beat, which is no kit's.
 		expect(kits()).toEqual(new Set([0, 25]));
-		expect(kits('brush')).toEqual(new Set([0, 25, KITS.brush]));
+		expect(kits('brush')).toEqual(new Set([KITS.brush]));
 	});
 });
