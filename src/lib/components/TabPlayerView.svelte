@@ -38,6 +38,7 @@
 	import { editorBindingFor } from '#lib/editor/keys.js';
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
+	import { connection } from '#lib/offline/connection.svelte.js';
 	import { EXPORTS } from '#lib/player/export.js';
 	import { FileExport } from '#lib/player/file-export.svelte.js';
 	import {
@@ -315,6 +316,7 @@
 		fetch(fileHref, { signal: loading.signal })
 			.then(async (response) => {
 				if (!response.ok) throw new Error(`the server answered ${response.status}`);
+				editor?.received(response);
 				return new Uint8Array(await response.arrayBuffer());
 			})
 			.then(
@@ -420,6 +422,12 @@
 
 	$effect(() => {
 		if (player) showPlaying(player.status.playback === 'playing');
+	});
+
+	// A page opened from an old stored copy loads itself again, but not under the editor.
+	$effect(() => {
+		connection.editing = session?.open ?? false;
+		return () => (connection.editing = false);
 	});
 
 	// The tab editor works on the notation, which the chords view covers.

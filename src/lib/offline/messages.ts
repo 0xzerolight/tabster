@@ -7,8 +7,10 @@
  */
 export type ServiceWorkerRequest = { type: 'keep'; urls: string[] } | { type: 'reachable' };
 
-/** Worker → pages: whether the server answers, when that changes or a page asked. */
-export interface ServiceWorkerNotice {
-	type: 'reachable';
-	value: boolean;
-}
+/**
+ * Worker → pages: whether the server answers, when that changes or a page
+ * asked; or that `page` (its address as `cacheKey` writes it) was opened from a
+ * stored copy and the server has now answered with another one.
+ */
+export type ServiceWorkerNotice =
+	{ type: 'reachable'; value: boolean } | { type: 'outdated'; page: string };

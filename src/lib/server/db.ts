@@ -81,9 +81,11 @@ function keepCopy(db: Db, version: number): () => void {
 
 /**
  * Brings the database up to the newest migration. `PRAGMA user_version` holds
- * the number of the last migration applied; each migration runs in its own
- * transaction together with the version bump. A database that already holds a
- * library is copied first. Returns the resulting version.
+ * the number of the last migration applied. All that are missing run in one
+ * transaction together with the version bump: when one fails, the database
+ * stays at the version it had, and the next start tries again from there. A
+ * database that already holds a library is copied first. Returns the resulting
+ * version.
  */
 export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 	const current = db.pragma('user_version', { simple: true }) as number;
@@ -95,13 +97,10 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 	}
 	if (current === latest) return latest;
 	const dropOlderCopies = current > 0 ? keepCopy(db, current + 1) : () => {};
-	for (const migration of migrations) {
-		if (migration.version <= current) continue;
-		db.transaction(() => {
-			db.exec(migration.sql);
-			db.pragma(`user_version = ${migration.version}`);
-		})();
-	}
+	db.transaction(() => {
+		for (const { version, sql } of migrations) if (version > current) db.exec(sql);
+		db.pragma(`user_version = ${latest}`);
+	})();
 	dropOlderCopies();
 	return latest;
 }

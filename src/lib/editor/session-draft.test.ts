@@ -11,7 +11,18 @@ import { FakeDraftWorker, guitarTex, loadTex } from './testing';
 // stand-in that only holds a score.
 
 const revision = (number: number, source: Revision['source']) =>
-	({ id: number, tabId: 1, number, source, format: source === 'edit' ? 'gp' : 'gp5' }) as Revision;
+	({
+		id: number,
+		tabId: 1,
+		number,
+		hash: `${number}`,
+		source,
+		format: source === 'edit' ? 'gp' : 'gp5'
+	}) as Revision;
+
+/** A revision's file, its hash as the entity tag. */
+const fileOf = (number: number) =>
+	new Response(new Uint8Array(1), { headers: { etag: `"${number}"` } });
 
 /** A server with one tab: its draft, and the revisions made from it. */
 function fakeServer() {
@@ -19,6 +30,8 @@ function fakeServer() {
 	let current = revision(1, 'upload');
 	let last = 1;
 	let clock = 0;
+	/** The revision whose file is answered: a stored copy may be an older one's. */
+	let copy: number | null = null;
 	/** Loses requests of a method: before the server acts on them, or its answer. */
 	const lost: { method: string | null; when: 'request' | 'answer' } = {
 		method: null,
@@ -72,7 +85,7 @@ function fakeServer() {
 			current = revision(++last, 'edit');
 			return Response.json(current, { status: 201 });
 		}
-		if (url.endsWith('/file')) return new Response(new Uint8Array(1));
+		if (url.endsWith('/file')) return fileOf(copy ?? current.number);
 		return Response.json({ id: 1, revision: current });
 	};
 	vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -86,6 +99,9 @@ function fakeServer() {
 		lose(method: string | null, when: 'request' | 'answer' = 'request') {
 			Object.assign(lost, { method, when });
 		},
+		details: () => draft && detailsOf(draft),
+		/** The file comes from an older copy from now on. */
+		answerFrom: (number: number) => (copy = number),
 		get draft() {
 			return draft !== null;
 		},
@@ -106,7 +122,7 @@ function fakeServer() {
 	};
 }
 
-async function openSession(onchange = () => {}) {
+async function openSession(onchange = () => {}, file = fileOf(1), draft: Draft | null = null) {
 	const event = { on: () => () => {} };
 	const player = {
 		score: loadTex(guitarTex('3.1 | 5.1')),
@@ -133,9 +149,10 @@ async function openSession(onchange = () => {}) {
 		tabId: 1,
 		revision: revision(1, 'upload'),
 		lastRevisionNumber: 1,
-		draft: null,
+		draft,
 		onchange
 	});
+	session.received(file);
 	await session.enter();
 	return Object.assign(session, { loaded: player.load });
 }
@@ -271,6 +288,46 @@ describe('saving a revision', () => {
 		expect(await session.saveRevision()).toBe(false);
 		expect(session.error).toMatch(/could not be saved/);
 		expect(session.revision.number).toBe(1);
+	});
+});
+
+describe('an older copy of the tab’s file', () => {
+	it('is not opened in the editor: a save would undo the revisions after it', async () => {
+		const session = await openSession(() => {}, fileOf(7));
+		expect(session.open).toBe(false);
+		expect(session.error).toMatch(/Reload the page/);
+		// A proxy may change the tag, or take it away.
+		for (const etag of ['W/"1-gzip"', null]) {
+			session.received(new Response('', { headers: etag ? { etag } : {} }));
+			await session.enter();
+			expect(session.open).toBe(true);
+			expect(session.error).toBeNull();
+			await session.close();
+		}
+	});
+
+	it('does not matter with a draft: that is what is edited and saved', async () => {
+		server.draftElsewhere();
+		const session = await openSession(() => {}, fileOf(7), server.details());
+		expect(session).toMatchObject({ open: true, source: 'draft' });
+		expect(await session.saveRevision()).toBe(true);
+		await session.close();
+		await session.enter();
+		expect(session.open).toBe(true);
+	});
+
+	it('closes the editor when it comes for the revision after a discarded draft', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		expect(await session.saveRevision()).toBe(true);
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		server.answerFrom(1);
+		expect(await session.discardDraft()).toBe(true);
+		expect(session).toMatchObject({ open: false, hasDraft: false, source: 'revision' });
+		expect(session.error).toMatch(/Reload the page/);
+		await session.enter();
+		expect(session.open).toBe(false);
 	});
 });
 

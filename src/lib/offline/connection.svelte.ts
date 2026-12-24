@@ -4,6 +4,7 @@
 // installing) exist only in a secure context: HTTPS or localhost.
 
 import type { ServiceWorkerNotice, ServiceWorkerRequest } from './messages';
+import { cacheKey } from './strategy';
 import { unreachable } from './unreachable';
 
 /** Chromium's install prompt (not in TypeScript's DOM types). */
@@ -29,6 +30,10 @@ class Connection {
 	install = $state.raw<InstallPrompt | null>(null);
 	/** Not a secure context: say (until dismissed) that offline use and installing need one. */
 	insecureNote = $state(false);
+	/** The tab editor is open: the page stays as it is. */
+	editing = false;
+	/** The page last heard of as opened from an old copy. */
+	#outdated = '';
 
 	get online(): boolean {
 		return this.network && this.server;
@@ -64,7 +69,12 @@ class Connection {
 		if (window.isSecureContext && 'serviceWorker' in navigator) {
 			const workers = navigator.serviceWorker;
 			const onmessage = (event: MessageEvent<ServiceWorkerNotice>) => {
-				if (event.data?.type === 'reachable') this.server = event.data.value;
+				const notice = event.data;
+				if (notice?.type === 'reachable') this.server = notice.value;
+				if (notice?.type === 'outdated') {
+					this.#outdated = notice.page;
+					this.renew();
+				}
 			};
 			workers.addEventListener('message', onmessage);
 			cleanups.push(() => workers.removeEventListener('message', onmessage));
@@ -102,6 +112,15 @@ class Connection {
 			if (matchMedia('(display-mode: standalone)').matches) protect();
 		}
 		return () => cleanups.forEach((cleanup) => cleanup());
+	}
+
+	/**
+	 * Loads the page again where it shows an old copy and the server has answered
+	 * with another. Called on every move within the app too: the answer can
+	 * come before the page shows.
+	 */
+	renew(): void {
+		if (!this.editing && this.#outdated === cacheKey(new URL(location.href))) location.reload();
 	}
 
 	/** Hides the plain-http note for good in this browser. */

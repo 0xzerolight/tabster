@@ -183,13 +183,37 @@ describe('migrations', () => {
 		]);
 	});
 
-	it('rolls back a failing migration together with its version bump', () => {
+	it('all run at once on a library of any earlier version, as they do one by one', () => {
+		const schema = (database: Db) =>
+			database.prepare('SELECT type, name, sql FROM sqlite_schema ORDER BY name').all();
+		db = openDatabase(path.join(dir, 'new.db'));
+		const newest = schema(db);
+		for (const start of MIGRATIONS.slice(0, -1)) {
+			db.close();
+			db = connect(path.join(dir, `${start.version}.db`));
+			for (const { version } of MIGRATIONS.slice(0, start.version)) {
+				migrate(db, MIGRATIONS.slice(0, version));
+				if (ROWS[version]) db.exec(ROWS[version]);
+			}
+			expect(migrate(db), start.name).toBe(MIGRATIONS.length);
+			expect(schema(db), start.name).toEqual(newest);
+			expect(db.pragma('foreign_key_check'), start.name).toEqual([]);
+			expect(db.pragma('integrity_check', { simple: true }), start.name).toBe('ok');
+			expect(db.prepare('SELECT id FROM tabs ORDER BY id').pluck().all(), start.name).toEqual([
+				3, 7
+			]);
+		}
+	});
+
+	it('rolls back every migration of an update when one fails, and the version', () => {
 		db = new Database(path.join(dir, 'plain.db'));
 		const steps = loadMigrations({
 			'./migrations/001-a.sql': 'CREATE TABLE a (x);',
-			'./migrations/002-broken.sql': 'CREATE TABLE b (x); THIS IS NOT SQL;'
+			'./migrations/002-b.sql': 'CREATE TABLE b (x);',
+			'./migrations/003-broken.sql': 'CREATE TABLE c (x); THIS IS NOT SQL;'
 		});
-		expect(() => migrate(db!, steps)).toThrow();
+		migrate(db, steps.slice(0, 1));
+		expect(() => migrate(db!, steps)).toThrow(/syntax/);
 		expect(db.pragma('user_version', { simple: true })).toBe(1);
 		expect(tables(db)).toEqual(['a']);
 	});
@@ -232,17 +256,19 @@ describe('migrations', () => {
 			expect(read('tabster.before-migration-003.db')).toEqual({ version: 2, rows: [1, 2] });
 		});
 
-		it('of an earlier start stays until the migrations went through', () => {
+		it('of an update that failed is the only one, for the next try too', () => {
 			db = new Database(path.join(dir, 'tabster.db'));
 			migrate(db, steps.slice(0, 1));
+			db.exec('INSERT INTO a VALUES (1)');
 			const broken = { version: 3, name: '003-c.sql', sql: 'THIS IS NOT SQL;' };
-			// The first start gets as far as version 2, the second fails there again.
 			for (let start = 0; start < 2; start++) {
 				expect(() => migrate(db!, [...steps.slice(0, 2), broken])).toThrow(/syntax/);
+				expect(db.pragma('user_version', { simple: true })).toBe(1);
+				expect(files()).toEqual(['tabster.before-migration-002.db', 'tabster.db']);
 			}
-			expect(read('tabster.before-migration-002.db')).toEqual({ version: 1, rows: [] });
 			migrate(db, steps);
-			expect(files()).toEqual(['tabster.before-migration-003.db', 'tabster.db']);
+			expect(files()).toEqual(['tabster.before-migration-002.db', 'tabster.db']);
+			expect(read('tabster.before-migration-002.db')).toEqual({ version: 1, rows: [1] });
 		});
 
 		it('is needed: without it nothing is migrated', () => {

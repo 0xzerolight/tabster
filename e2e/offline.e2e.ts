@@ -1,6 +1,11 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { createServer, request as httpRequest } from 'node:http';
+import {
+	createServer,
+	request as httpRequest,
+	type IncomingMessage,
+	type ServerResponse
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
@@ -92,13 +97,31 @@ async function storedLike(page: Page, prefix: string): Promise<boolean> {
 }
 
 /**
- * A reverse proxy before the server: it answers 502 itself while `down`, and
- * passes the service worker off as the one of the app's version `release`.
+ * A reverse proxy before the server: it answers 502 itself while `down`,
+ * passes the service worker off as the one of the app's version `release`, and
+ * holds requests for the path `slow` back until `answer()`.
  */
 async function startProxy(target: string) {
 	const { hostname, port } = new URL(target);
-	const proxy = { origin: '', down: false, release: '' };
+	const held: (() => void)[] = [];
+	const proxy = {
+		origin: '',
+		down: false,
+		release: '',
+		slow: '',
+		answer: () => {
+			proxy.slow = '';
+			for (const pass of held.splice(0)) pass();
+		}
+	};
 	const server = createServer((incoming, outgoing) => {
+		if (proxy.slow && proxy.slow === incoming.url?.split('?')[0]) {
+			held.push(() => handle(incoming, outgoing));
+			return;
+		}
+		handle(incoming, outgoing);
+	});
+	const handle = (incoming: IncomingMessage, outgoing: ServerResponse) => {
 		if (proxy.down) {
 			outgoing.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad Gateway</h1>');
 			return;
@@ -122,7 +145,7 @@ async function startProxy(target: string) {
 		});
 		onward.on('error', () => outgoing.destroy());
 		incoming.pipe(onward);
-	});
+	};
 	await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 	proxy.origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 	return Object.assign(proxy, {
@@ -296,6 +319,120 @@ test('a page opened from its stored copy says so, though it asks for nothing aft
 	await expect(offlineNotice(page)).toHaveCount(0);
 });
 
+test('a page opened from its copy on a slow network loads itself again when the answer is another', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	const tab = await upload(request);
+	const path = `/tab/${tab.id}`;
+	await using proxy = await startProxy(baseURL!);
+	await page.goto(proxy.origin + path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	const heading = (title: string) => page.getByRole('heading', { name: title, exact: true });
+	const rename = async (title: string) => {
+		const response = await request.patch(`/api/tabs/${tab.id}`, { data: { title } });
+		expect(response.status()).toBe(200);
+		return title;
+	};
+	/** Opens the page while its answer is held back; marks the document that shows. */
+	const openSlowly = async (shown: string) => {
+		proxy.slow = path;
+		await page.goto(proxy.origin + path);
+		await ready(page);
+		await expect(heading(shown)).toBeVisible();
+		await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
+	};
+	const first = page.locator('html[data-first]');
+
+	const second = await rename(`${tab.title} second`);
+	await openSlowly(tab.title);
+	proxy.answer();
+	await expect(heading(second)).toBeVisible();
+	await expect(first).toHaveCount(0);
+	await ready(page);
+
+	/** When the server sent the copy that is stored. */
+	const sent = () =>
+		page.evaluate(
+			async (url) => (await caches.match(url))?.headers.get('date'),
+			proxy.origin + path
+		);
+	/** Lets the answer come: it is stored, and the worker has told the page what there is to tell. */
+	const answered = async () => {
+		const before = await sent();
+		proxy.answer();
+		await expect.poll(sent).not.toBe(before);
+		await page.evaluate(async () => {
+			const { serviceWorker } = navigator;
+			const told = new Promise((done) =>
+				serviceWorker.addEventListener('message', done, { once: true })
+			);
+			serviceWorker.controller!.postMessage({ type: 'reachable' });
+			await told;
+		});
+	};
+
+	// The same page again: nothing happens.
+	await openSlowly(second);
+	await answered();
+	await expect(first).toHaveCount(1);
+
+	// With the editor open the page stays as it is.
+	await rename(`${tab.title} third`);
+	await openSlowly(second);
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await answered();
+	await expect(first).toHaveCount(1);
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+});
+
+test('a tab opened within the app from old data loads itself again, so its sync points are the newest', async ({
+	page,
+	request,
+	baseURL
+}) => {
+	const tab = await upload(request);
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: { file: { name: 'take.wav', mimeType: 'audio/wav', buffer: wav(30) }, label: 'Take' }
+	});
+	const audio = `/api/tabs/${tab.id}/audio/${((await attached.json()) as { id: number }).id}`;
+	/** Another device moves where bar 1 starts. */
+	const sync = async (time: number) => {
+		const data = { sync: [{ bar: 0, occurrence: 0, time }] };
+		expect((await request.patch(audio, { data })).status()).toBe(200);
+	};
+	await sync(100);
+	const source = audio.replace(/.*\//, 'audio:');
+	await request.patch(`/api/tabs/${tab.id}/state`, { data: { source } });
+	const [search, data] = [
+		`/?q=${encodeURIComponent(tab.title)}`,
+		`/tab/${tab.id}/__data.json`
+	] as const;
+	await using proxy = await startProxy(baseURL!);
+	const link = page.getByRole('link', { name: tab.title });
+	await page.goto(proxy.origin + search);
+	await expect.poll(() => stored(page, [search]), { timeout: 20_000 }).toBe(true);
+	await link.click();
+	await ready(page);
+	await expect.poll(() => stored(page, [data]), { timeout: 20_000 }).toBe(true);
+	await page.goto(proxy.origin + search);
+
+	await sync(5000);
+	proxy.slow = data;
+	await link.click();
+	await ready(page);
+	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
+	proxy.answer();
+	await expect(page.locator('html[data-first]')).toHaveCount(0);
+	await ready(page);
+	await page.getByRole('button', { name: 'Sync', exact: true }).click();
+	const start = page.getByRole('spinbutton', { name: 'Bar 1 starts at (seconds)' });
+	await expect(start).toHaveValue('5.000');
+});
+
 test('an update of the app keeps the tabs opened before it for offline use', async ({
 	page,
 	context,
@@ -393,7 +530,15 @@ test('the header shows what the offline copies take, and clears them', async ({
 	await appearance.click();
 	// The SoundFont alone is about 30 MB.
 	await expect.poll(megabytes).toBeGreaterThan(25);
-	await row.getByRole('button', { name: 'Clear' }).click();
+	// Away from the server they are all there is: nothing would bring them back.
+	const clear = row.getByRole('button', { name: 'Clear' });
+	const hint = row.getByText('Can be cleared once Tabster can be reached again');
+	await context.setOffline(true);
+	await expect(hint).toBeVisible();
+	await expect(clear).toBeDisabled();
+	await context.setOffline(false);
+	await expect(hint).toHaveCount(0);
+	await clear.click();
 	await expect(row.getByRole('status')).toContainText('Cleared');
 
 	// The app and its sounds stay, and what is opened from now on is kept.

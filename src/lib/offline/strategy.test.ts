@@ -9,7 +9,9 @@ import {
 	offlinePage,
 	olderCaches,
 	onlySearched,
+	outdated,
 	pageDataUrl,
+	pageOf,
 	parseRange,
 	precacheList,
 	rangeResponse,
@@ -76,6 +78,7 @@ describe('strategyFor', () => {
 		expect(strategyFor(new URL('https://www.youtube.com/iframe_api'), 'GET', ORIGIN)).toBe('pass');
 		expect(strategy('/api/import-folder')).toBe('pass');
 		expect(strategy('/api/backup')).toBe('pass');
+		expect(strategy('/api/tabs/12/draft')).toBe('pass');
 		expect(strategy('/_app/version.json')).toBe('pass');
 		expect(strategy('/_app/env.js')).toBe('pass');
 		expect(strategy('/healthz')).toBe('pass');
@@ -122,6 +125,16 @@ describe('pageDataUrl', () => {
 		]) {
 			expect(pageDataUrl(at(path)), path).toBeNull();
 		}
+	});
+});
+
+describe('pageOf', () => {
+	it('is the page a data request is for, and a page itself', () => {
+		for (const path of ['/', '/?q=ode', '/tab/12', '/tab/12?playlist=3']) {
+			expect(pageOf(pageDataUrl(at(path))!)?.href, path).toBe(at(path).href);
+			expect(pageOf(at(path))?.href, path).toBe(at(path).href);
+		}
+		expect(pageOf(at('/api/tabs/12/file'))).toBeNull();
 	});
 });
 
@@ -278,6 +291,38 @@ describe('networkFirst', () => {
 		await expect(
 			networkFirst({ ...store(), fetch: () => Promise.reject(new TypeError('Failed to fetch')) })
 		).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('outdated', () => {
+	const page = (body: string, status = 200) =>
+		new Response(body, { status, headers: { 'x-sveltekit-page': 'true' } });
+
+	it('is a page whose late answer reads differently than the copy it was opened from', async () => {
+		expect(await outdated(page('old'), page('new'), page('new'))).toBe(true);
+		expect(await outdated(page('same'), page('same'), page('same'))).toBe(false);
+	});
+
+	it('is a page that is no longer there', async () => {
+		expect(await outdated(page('old'), page('no such tab', 404), undefined)).toBe(true);
+	});
+
+	it('is not one whose answer was not stored: loading it again could bring the same copy', async () => {
+		expect(await outdated(page('old'), page('new'), page('old'))).toBe(false);
+		expect(await outdated(page('old'), page('new'), undefined)).toBe(false);
+		expect(await outdated(page('old'), page('failed', 500), page('old'))).toBe(false);
+	});
+
+	it('compares the parts of a page’s data that both answers hold', async () => {
+		const data = (...nodes: unknown[]) => Response.json({ type: 'data', nodes });
+		const node = (value: unknown) => ({ type: 'data', data: [value], uses: {} });
+		const skip = { type: 'skip' };
+		const compare = (copy: Response, now: Response) => outdated(copy, now.clone(), now);
+		expect(await compare(data(node(1), node(2)), data(skip, node(3)))).toBe(true);
+		expect(await compare(data(node(1), node(2)), data(skip, node(2)))).toBe(false);
+		expect(await compare(data(skip, null, node(2)), data(node(1), null, node(2)))).toBe(false);
+		// A tab that is no longer there: its data comes as a good answer that holds the error.
+		expect(await compare(data(node(1), node(2)), data(skip, { type: 'error' }))).toBe(true);
 	});
 });
 

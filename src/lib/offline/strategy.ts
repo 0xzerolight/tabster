@@ -14,14 +14,16 @@
 //   the network fails or does not answer within `PATIENCE`, or a proxy answers
 //   for a stopped server. A new version of the app asks for the stored
 //   pages again, since each belongs to the build that rendered it; one it could
-//   not get stays, with the old build, until it can.
+//   not get stays, with the old build, until it can. A page opened from its copy
+//   loads itself again when the late answer is another page.
 // - Attached audio files: the network first; a full copy is stored the first
 //   time one plays (and again when another file took its address), and offline
 //   the browser's Range requests are answered from that copy.
 // - Everything else (writes, other sites, the folder import's progress, the
-//   backup, the app's version check) passes through untouched; a delete of a tab, an
-//   attached audio or a share drops the stored copies it made stale, and so
-//   does Tabster's word that one of them is no longer there.
+//   backup, the editor's drafts, the app's version check) passes through
+//   untouched; a delete of a tab, an attached audio or a share drops the stored
+//   copies it made stale, and so does Tabster's word that one of them is no
+//   longer there.
 
 import { unreachable } from './unreachable';
 
@@ -37,8 +39,12 @@ const STATIC_FILES = [
 /** Attached audio files: the owner's and a shared page's. */
 const MEDIA = [/^\/api\/tabs\/\d+\/audio\/\d+\/file$/, /^\/s\/[^/]+\/audio\/\d+$/];
 
-/** Requests that must always reach the server; the backup would be stored whole. */
+/**
+ * Requests that must always reach the server: the backup would be stored
+ * whole, and an old copy of a draft, edited, would be saved over the newer one.
+ */
 const LIVE = [
+	/^\/api\/tabs\/\d+\/draft$/,
 	/^\/api\/import-folder$/,
 	/^\/api\/backup$/,
 	/^\/_app\/version\.json$/,
@@ -96,6 +102,13 @@ export function pageDataUrl(url: URL): URL | null {
 	data.hash = '';
 	data.pathname = `${path.endsWith('/') ? path : `${path}/`}__data.json`;
 	return data;
+}
+
+/** The page a request is for: the page itself or its data; null for anything else. */
+export function pageOf(url: URL): URL | null {
+	const page = new URL(url);
+	page.pathname = url.pathname.replace(/\/__data\.json$/, '') || '/';
+	return pageDataUrl(page) && page;
 }
 
 /**
@@ -180,6 +193,40 @@ export async function networkFirst(io: NetworkFirst): Promise<Answer> {
 	const response = await network;
 	if (unreachable(response.status)) return { response, from: 'network', reachable: false };
 	return { response: await store(response), from: 'network', reachable: true };
+}
+
+/**
+ * Whether a page opened from a stored `copy` (of itself or of its data) is out
+ * of date, now that the server's `late` answer came: the page is gone, or what
+ * is `stored` for it since reads differently. An answer that was not stored (an
+ * error, a full disk) does not count: loading the page again could bring the
+ * same copy.
+ */
+export async function outdated(
+	copy: Response,
+	late: Response,
+	stored: Response | undefined
+): Promise<boolean> {
+	if (gone(late)) return true;
+	if (!stored) return false;
+	const [was, now] = [await copy.text(), await stored.text()];
+	const json = stored.headers.get('content-type')?.startsWith('application/json');
+	return json ? otherData(was, now) : was !== now;
+}
+
+/** A page's data as SvelteKit sends it: a part for each layout and the page, `skip` for one not asked for. */
+interface PageData {
+	nodes?: ({ type: string; data?: unknown } | null)[];
+}
+
+/** Whether a part that both answers hold differs. */
+function otherData(was: string, now: string): boolean {
+	const [old, fresh] = [was, now].map((text) => (JSON.parse(text) as PageData).nodes ?? []);
+	return old.some((node, index) => {
+		const other = fresh[index];
+		if (!node || !other || node.type === 'skip' || other.type === 'skip') return false;
+		return node.type !== other.type || JSON.stringify(node.data) !== JSON.stringify(other.data);
+	});
 }
 
 /**
