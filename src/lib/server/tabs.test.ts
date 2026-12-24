@@ -10,6 +10,7 @@ import { ArchiveError } from './archive';
 import { attachAudioFile } from './audio';
 import { hashBytes } from './blobs';
 import { recordOpened } from './history';
+import { contentDisposition } from './http';
 import type { Library } from './library';
 import { addRevision, restoreRevision } from './revisions';
 import {
@@ -249,6 +250,14 @@ describe('getCurrentFile', () => {
 		expect(getCurrentFile(library, 9999)).toBeNull();
 		expect(downloadName('A/B: "C"', '', 'gp')).toBe('A B C.gp');
 	});
+
+	it('names a file whose name is cut at an emoji without cutting the emoji in half', () => {
+		const tab = imported(variant('greensleeves', 'long'));
+		updateTab(library, tab.id, { title: `${'a'.repeat(199)}🎸 and more`, artist: '' });
+		const file = getCurrentFile(library, tab.id)!;
+		expect(file.filename).toBe(`${'a'.repeat(199)}🎸.alphatex`);
+		expect(contentDisposition(file.filename)).toContain(`${'a'.repeat(199)}%F0%9F%8E%B8.alphatex`);
+	});
 });
 
 describe('listTabs', () => {
@@ -309,6 +318,49 @@ describe('listTabs', () => {
 		expect(titles({ sort: 'added', dir: 'asc' })).toEqual(songs.map(([title]) => title));
 		expect(titles({ sort: 'added', dir: 'desc' })).toEqual(songs.map(([title]) => title).reverse());
 		expect(titles({})).toEqual(songs.map(([title]) => title).reverse());
+	});
+
+	it('sorts names with accents where their plain letters would be', () => {
+		for (const [title, artist] of [
+			['Ärzte', 'Édith Piaf'],
+			['Zebra', 'Zappa'],
+			['café', 'Øystein'],
+			['Cafe', 'edwin'],
+			['Łódź', 'Pugliese']
+		]) {
+			imported(variant('greensleeves', title), `${artist} - ${title}.alphatex`);
+		}
+		const byTitle = [
+			'Apple Tree',
+			'Ärzte',
+			'Banana Boat',
+			// The same letters: in the order they were added.
+			'café',
+			'Cafe',
+			'Cherry Waltz',
+			'Für Elise',
+			'Łódź',
+			'Ode to Joy',
+			'Zebra'
+		];
+		expect(titles({ sort: 'title', dir: 'asc' })).toEqual(byTitle);
+		expect(titles({ sort: 'title', dir: 'desc' })).toEqual(byTitle.toReversed());
+		expect(
+			listTabs(library, { sort: 'artist', dir: 'asc' }).items.map((item) => item.artist)
+		).toEqual([
+			'Accordion Club',
+			'Bluegrass Band',
+			'Calypso Crew',
+			'Édith Piaf',
+			'edwin',
+			'Ludwig van Beethoven',
+			'Ludwig van Beethoven',
+			'Øystein',
+			'Pugliese',
+			'Zappa'
+		]);
+		// None is rated, so the title decides.
+		expect(titles({ sort: 'difficulty', dir: 'asc' })).toEqual(byTitle);
 	});
 
 	it('sorts by last opened, tabs never opened last in both directions', () => {

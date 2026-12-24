@@ -52,12 +52,44 @@ export function revokeShare(library: Library, tabId: number): boolean {
 	return library.db.prepare('DELETE FROM shares WHERE tab_id = ?').run(tabId).changes > 0;
 }
 
-/** The tab a live token opens; null for an unknown, revoked or malformed token. */
+/**
+ * The tab a live token opens; null for an unknown, revoked or malformed token.
+ * Whoever has the link reads all of it, so it holds only what the player
+ * shows: the owner's note, marks and dates are left blank.
+ */
 export function sharedTab(library: Library, token: string): Tab | null {
 	if (!TOKEN_PATTERN.test(token)) return null;
 	const tabId = library.db
 		.prepare('SELECT tab_id FROM shares WHERE token = ?')
 		.pluck()
 		.get(token) as number | undefined;
-	return tabId === undefined ? null : getTab(library, tabId);
+	const tab = tabId === undefined ? null : getTab(library, tabId);
+	if (!tab) return null;
+	const { revision } = tab;
+	return {
+		id: tab.id,
+		title: tab.title,
+		artist: tab.artist,
+		album: tab.album,
+		tracks: tab.tracks,
+		revision: {
+			id: revision.id,
+			tabId: revision.tabId,
+			number: revision.number,
+			hash: revision.hash,
+			size: revision.size,
+			format: revision.format,
+			tempo: revision.tempo,
+			barCount: revision.barCount,
+			source: 'upload',
+			note: '',
+			createdAt: ''
+		},
+		revisionCount: 1,
+		createdAt: '',
+		updatedAt: '',
+		difficulty: null,
+		favourite: false,
+		learned: false
+	};
 }

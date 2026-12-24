@@ -21,7 +21,7 @@ export function exportGp7(score: Score, settings: alphaTab.Settings): Uint8Array
  * fails on such a point. The points stay on the score, so undo brings them
  * back into play.
  */
-function withPlayedSyncPoints<T>(score: Score, work: () => T): T {
+export function withPlayedSyncPoints<T>(score: Score, work: () => T): T {
 	const all = score.exportFlatSyncPoints();
 	if (all.length === 0) return work();
 	const key = (bar: number, occurrence: number) => `${bar}:${occurrence}`;

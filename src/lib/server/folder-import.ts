@@ -67,7 +67,8 @@ const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Imports the files of a scan into the library, updating `job` as it goes. */
 async function importFiles(library: Library, root: string, scan: FolderScan, job: FolderImport) {
-	const entries: FolderImportEntry[] = [...scan.unreadable];
+	// On the job from the start: an import that stops still says what it refused.
+	const entries: FolderImportEntry[] = (job.entries = [...scan.unreadable]);
 	job.rejected = entries.length;
 	for (const relative of scan.files) {
 		job.current = relative;
@@ -81,7 +82,6 @@ async function importFiles(library: Library, root: string, scan: FolderScan, job
 		job.done++;
 		await nextTurn();
 	}
-	job.entries = entries;
 }
 
 /** Imports one file; null when it became a new tab, otherwise what happened. */
@@ -137,7 +137,8 @@ export async function runFolderImport(
 		job.state = 'done';
 	} catch (error) {
 		job.state = 'failed';
-		job.error = `The import stopped: ${(error as Error).message}`;
+		const at = job.current === null ? '' : ` at “${job.current}”`;
+		job.error = `The import stopped${at}: ${(error as Error).message}`;
 		job.entries ??= [];
 	} finally {
 		job.current = null;
