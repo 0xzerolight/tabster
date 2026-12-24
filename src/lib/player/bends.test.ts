@@ -440,6 +440,27 @@ describe('rewriteMidi: whammy bar', () => {
 		expect(between(midi, 6 * Q, 8 * Q)).toEqual([[62], [62]]);
 	});
 
+	it('holds a bend through the tie to a dive', () => {
+		// The bend goes on over both notes, a semitone up at the tie; the bar only moves the channel.
+		const midi = rewrittenMidi(30, ':2 5.3{b (0 4)} -.3{tbe (0 0 60 -8)} |');
+		const curve = pitchCurve(midi, 2 * Q - Q / 16, 2 * Q + Q / 16);
+		expect(Math.min(...curve)).toBeGreaterThan(60.9);
+		expect(Math.max(...curve)).toBeLessThan(61.03);
+		const shaken = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{v} -.3{tbe (0 0 60 -8)} r |');
+		expect(Math.min(...pitchCurve(shaken, Q, 2 * Q + 8))).toBeGreaterThan(61.9);
+		const pushed = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{v} -.3{tbe (0 -4 60 0)} r |');
+		expect(pitchesAt(pushed, 2 * Q)[0]).toBeCloseTo(60, 1);
+		expect(pitchesAt(pushed, 3 * Q - 4)[0]).toBeCloseTo(62, 0);
+	});
+
+	it('holds a bend through the tie to a dive on every string of a chord', () => {
+		const midi = rewrittenMidi(30, ':2 (5.3{b (0 4)} 5.4{b (0 4)}) (-.3 -.4){tbe (0 0 60 -8)} |');
+		for (const [low, high] of [2 * Q - 8, 2 * Q, 2 * Q + 8].map((tick) => pitchesAt(midi, tick))) {
+			expect([low, high]).toEqual([expect.closeTo(56, 0), expect.closeTo(61, 0)]);
+			expect(Math.min(low - 55, high - 60)).toBeGreaterThan(0.8);
+		}
+	});
+
 	it('slides to a dive from a note of the same key as the one before it', () => {
 		const midi = rewrittenMidi(30, ':4 5.3 5.3{sl} 7.3{tbe (0 0 60 -8)} 5.3 |');
 		expect([Q / 2, Q, Q + Q / 4].map((tick) => pitchesAt(midi, tick))).toEqual([[60], [60], [60]]);

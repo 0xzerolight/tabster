@@ -263,6 +263,11 @@ class Lanes {
 			);
 	}
 
+	/** Keeps a bend from being taken as any note's. */
+	leave(bend: NoteBendEvent): void {
+		this.#taken.add(bend);
+	}
+
 	/**
 	 * A note's bends on a lane, from `start` to `end`. Where another note of
 	 * the lane starts in between, it stops: at that tick, alphaTab wrote this
@@ -323,6 +328,14 @@ function moveToBentChannel(
 			waiting.delete(lane);
 		}
 	}
+}
+
+/** A note of a chain where it is played: from when to when, and its key. */
+interface Link {
+	link: Note;
+	starts: number;
+	ends: number;
+	key: number;
 }
 
 /** While a beat bends a channel: from the first of its bends to its end. */
@@ -522,25 +535,36 @@ export function rewriteBends(
 		const seeds = [track.index, note.isStringed ? note.string : -on.noteKey, on.tick - tickShift];
 		let shake: Shake | null = null;
 		let bar: BarLookup | null = headBar;
+		const links: Link[] = [];
 		for (const [i, link] of chain.entries()) {
 			if (i > 0) bar = bar && barOf(bar, link);
 			if (!bar) break;
 			const starts = bar.start + link.beat.playbackStart + tickShift;
 			const ends = starts + link.beat.playbackDuration;
+			const key = i === 0 ? on.noteKey : link.calculateRealValue(false, true);
+			links.push({ link, starts, ends, key });
+			if (!link.beat.hasWhammyBar || link.hasBend || restruck(link)) continue;
+			// alphaTab starts the note's own bend where the bar stands.
+			const off = (link.beat.whammyBarPoints![0].value / 2) * SEMITONE;
+			const lane = laneOf(secondaryChannel, key);
+			const own = lanes.first(lane, i === 0 ? on.tick : starts, ends, BEND_CENTRE + off);
+			if (!own) continue;
+			if (i > 0) {
+				// A note carried on to keeps the bend it came with.
+				lanes.leave(own);
+				replaced.add(own);
+			} else if (movesBar(link.beat)) {
+				// The channel starts there too: the note must not add it again.
+				own.value = BEND_CENTRE;
+			}
+		}
+		for (const [i, { link, starts, ends, key }] of links.entries()) {
 			if (bendsChannel(link.beat)) {
 				// A bar pushed from the start is bent a tick early.
 				const first = channelBends.find(
 					({ channel, tick }) => channel === secondaryChannel && tick >= starts - 1
 				);
 				if (first) bendings.push({ channel: secondaryChannel, from: first.tick, to: ends });
-			}
-			const key = i === 0 ? on.noteKey : link.calculateRealValue(false, true);
-			if (movesBar(link.beat) && !link.hasBend && link.beat.whammyBarPoints![0].value !== 0) {
-				// The channel starts where the bar stands: the note's own bend must not add it again.
-				const off = (link.beat.whammyBarPoints![0].value / 2) * SEMITONE;
-				const lane = laneOf(secondaryChannel, key);
-				const own = lanes.first(lane, i === 0 ? on.tick : starts, ends, BEND_CENTRE + off);
-				if (own) own.value = BEND_CENTRE;
 			}
 			const kind = bendsOf(link);
 			let start: number;
