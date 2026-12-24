@@ -89,6 +89,34 @@ test('Escape closes the Add tabs and Appearance menus, back on their buttons', a
 	}
 });
 
+test('About Tabster, in the Appearance menu, names the version, the source and the credits', async ({
+	page,
+	request
+}) => {
+	const { version } = JSON.parse(
+		readFileSync(new URL('../package.json', import.meta.url), 'utf8')
+	) as { version: string };
+	await page.goto('/my');
+	const about = page.getByRole('dialog', { name: 'About Tabster' });
+	await expect(async () => {
+		await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+		await page.getByRole('button', { name: 'About Tabster' }).click({ timeout: 1000 });
+	}).toPass();
+	await expect(about).toContainText(`Version ${version}.`);
+	await expect(about.getByRole('link', { name: 'Source code' })).toHaveAttribute(
+		'href',
+		'https://github.com/0xzerolight/tabster'
+	);
+	for (const name of ['alphaTab', 'LAME', 'Inter', 'Bravura']) {
+		await expect(about.getByRole('link', { name })).toBeVisible();
+	}
+	const credits = await about.getByRole('link', { name: 'The sounds' }).getAttribute('href');
+	const sounds = await request.get(new URL(credits!, page.url()).href);
+	expect(await sounds.text()).toContain("Tabster's sounds");
+	await page.keyboard.press('Escape');
+	await expect(about).toHaveCount(0);
+});
+
 test('sorts the table by title', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');
