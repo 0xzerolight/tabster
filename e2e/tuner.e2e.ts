@@ -62,6 +62,7 @@ test.use({
 const tuner = (page: Page) => page.getByRole('region', { name: 'Tuner' });
 const value = async (page: Page, name: string) =>
 	(await tuner(page).getAttribute(`data-${name}`)) ?? '';
+const strings = (page: Page) => tuner(page).getByRole('list', { name: 'Strings' });
 const cents = async (page: Page) => Number(await value(page, 'cents'));
 /** The cents the tone is off G3 against a reference pitch. */
 const expected = (reference: number) =>
@@ -90,10 +91,10 @@ test('names the note the microphone hears, its string and how far off it is', as
 	await expect(tuner(page)).toHaveAttribute('data-string', '3');
 	await expect.poll(() => cents(page)).toBeGreaterThanOrEqual(expected(440) - 2);
 	await expect.poll(() => cents(page)).toBeLessThanOrEqual(expected(440) + 2);
-	await expect(tuner(page).getByRole('status')).toHaveText(/^\s*(7|8|9|10|11) cents sharp\s*$/);
-	await expect(
-		tuner(page).getByRole('list', { name: 'Strings' }).locator('[aria-current]')
-	).toHaveText(/G3/);
+	await expect(tuner(page).getByRole('status')).toHaveText(
+		/^G3, string 3, (7|8|9|10|11) cents sharp$/
+	);
+	await expect(strings(page).locator('[aria-current]')).toHaveText(/G3/);
 
 	// Chromatic: the nearest note, no string.
 	await page.getByRole('button', { name: 'Chromatic' }).click();
@@ -107,7 +108,7 @@ test('names the note the microphone hears, its string and how far off it is', as
 	await reference.press('Enter');
 	await expect.poll(() => cents(page)).toBeLessThanOrEqual(expected(442) + 2);
 	await expect.poll(() => cents(page)).toBeGreaterThanOrEqual(expected(442) - 2);
-	await expect(tuner(page).getByRole('status')).toHaveText('In tune');
+	await expect(tuner(page).getByRole('status')).toHaveText('G3, In tune');
 	await expect
 		.poll(async () => (await (await request.get('/api/preferences/tuner')).json()) as unknown)
 		.toEqual({ reference: 442, mode: 'chromatic', tuning: [40, 45, 50, 55, 59, 64] });
@@ -115,6 +116,45 @@ test('names the note the microphone hears, its string and how far off it is', as
 	await page.getByRole('button', { name: 'Stop' }).click();
 	await expect(tuner(page)).toHaveAttribute('data-state', 'idle');
 	await expect(tuner(page)).toHaveAttribute('data-note', '');
+});
+
+test('tells a screen reader the reading at most about once a second', async ({ page }) => {
+	// A microphone whose pitch wanders all the time.
+	await page.addInitScript(() => {
+		navigator.mediaDevices.getUserMedia = () => {
+			const context = new AudioContext();
+			const oscillator = new OscillatorNode(context, { frequency: 196 });
+			const wander = new OscillatorNode(context, { frequency: 0.5 });
+			const depth = new GainNode(context, { gain: 4 });
+			wander.connect(depth).connect(oscillator.frequency);
+			const out = context.createMediaStreamDestination();
+			oscillator.connect(out);
+			oscillator.start();
+			wander.start();
+			return Promise.resolve(out.stream);
+		};
+	});
+	await page.goto('/tuner');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page).getByRole('status')).toHaveText(/cents (flat|sharp)/, {
+		timeout: 10_000
+	});
+	await expect(tuner(page).locator('[aria-live]')).toHaveCount(0);
+	const times = await tuner(page)
+		.getByRole('status')
+		.evaluate(
+			(status) =>
+				new Promise<number[]>((resolve) => {
+					const at: number[] = [];
+					new MutationObserver(() => {
+						at.push(performance.now());
+						if (at.length === 4) resolve(at);
+					}).observe(status, { childList: true, characterData: true, subtree: true });
+				})
+		);
+	for (let index = 1; index < times.length; index++) {
+		expect(times[index] - times[index - 1]).toBeGreaterThan(900);
+	}
 });
 
 test('lets the microphone go when the page is left while the browser asks for it', async ({
@@ -170,9 +210,14 @@ test('opens from the player on the shown track’s tuning', async ({ page, reque
 	const tuning = page.getByLabel('Tuning');
 	await expect(tuning).toHaveValue('tab');
 	await expect(tuning.locator('option:checked')).toHaveText(/DADGAD/);
-	await expect(tuner(page).getByRole('list', { name: 'Strings' }).getByRole('listitem')).toHaveText(
-		[/D2/, /A2/, /D3/, /G3/, /A3/, /D4/]
-	);
+	await expect(strings(page).getByRole('listitem')).toHaveText([
+		/D2/,
+		/A2/,
+		/D3/,
+		/G3/,
+		/A3/,
+		/D4/
+	]);
 	await page.getByRole('button', { name: 'Start tuner' }).click();
 	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
 	await expect(tuner(page)).toHaveAttribute('data-string', '3');

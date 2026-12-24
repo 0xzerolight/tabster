@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { createSaver, type Saver } from '#lib/player/persist.js';
+	import { createAnnouncer } from '#lib/tuner/announcer.js';
 	import { listen, microphoneProblem, type Listening } from '#lib/tuner/microphone.js';
 	import {
 		createSmoother,
@@ -63,6 +64,18 @@
 	/** Cents off the target: the nearest string, or in chromatic mode the nearest note. */
 	let cents = $derived(string ? string.cents : (note?.cents ?? null));
 	let inTune = $derived(cents !== null && Math.abs(cents) <= IN_TUNE_CENTS);
+	let advice = $derived(
+		cents !== null ? tuneText(cents) : phase === 'listening' ? 'Play a string' : ''
+	);
+	/** The reading in words, and what a screen reader has been told of it. */
+	let reading = $derived.by(() => {
+		if (cents === null || !note) return advice;
+		if (!string) return `${note.name}, ${advice}`;
+		return `${noteName(string.midi)}, string ${stringNumber(string.index, tuning.notes.length)}, ${advice}`;
+	});
+	let announced = $state('');
+	const announcer = createAnnouncer((text) => (announced = text));
+	$effect(() => announcer.update(reading));
 
 	onMount(() => {
 		problem = microphoneProblem();
@@ -76,6 +89,7 @@
 			flush();
 			left = true;
 			stop();
+			announcer.stop();
 		};
 	});
 
@@ -209,7 +223,7 @@
 			</div>
 
 			<div class="display" class:quiet={frequency === null} class:in-tune={inTune}>
-				<p class="target" aria-live="polite">
+				<p class="target">
 					{#if string}
 						<span class="name">{noteName(string.midi)}</span>
 						<span class="detail">String {stringNumber(string.index, tuning.notes.length)}</span>
@@ -239,13 +253,8 @@
 						></span>
 					{/if}
 				</div>
-				<p class="advice" role="status">
-					{#if cents === null}
-						{phase === 'listening' ? 'Play a string' : ' '}
-					{:else}
-						{tuneText(cents)}
-					{/if}
-				</p>
+				<p class="advice">{advice}</p>
+				<p class="visually-hidden" role="status">{announced}</p>
 				<p class="heard muted">
 					{#if frequency !== null && note}
 						Hearing {note.name}, {frequency.toFixed(1)} Hz
