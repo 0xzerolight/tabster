@@ -110,6 +110,15 @@ interface Synth {
 	channelSetPresetNumber: (this: Synth, channel: number, program: number, kit?: boolean) => boolean;
 	/** Going back in the song: every voice ended, every channel as new. */
 	resetSoft: (this: Synth) => void;
+	/** A block that is not heard: every voice killed. */
+	synthesizeSilent: (this: Synth, frames: number) => void;
+}
+
+/** alphaTab's player (its AlphaSynth), as far as this reaches into it. */
+interface Player {
+	synthesizer: Synth;
+	/** Stopped, or its song over: it goes back to the start. */
+	stop: (this: Player) => void;
 }
 
 /** alphaTab's bank for drum kits. */
@@ -380,7 +389,8 @@ function patchSynth(proto: Synth): void {
 		'noteOn',
 		'loadPresets',
 		'channelSetPresetNumber',
-		'resetSoft'
+		'resetSoft',
+		'synthesizeSilent'
 	] as const) {
 		if (typeof proto[method] !== 'function') {
 			throw new Error(`alphaTab's synthesizer has no ${method}: Tabster's effects need updating.`);
@@ -458,6 +468,25 @@ function patchSynth(proto: Synth): void {
 		patchVoice(Object.getPrototypeOf(this._voices[0]) as Voice);
 		soften(this, preset, velocity);
 		if (rung > 0 && velocity > 0) older(this, preset, rung);
+	};
+}
+
+/**
+ * Has a stopped player, or one whose song is over, start anew, as one that
+ * seeks back does. alphaTab sets its time to the start before it seeks there,
+ * so that seek finds nothing to do, and the next play would begin with the
+ * last one's room, sweeps, bent channels and dying voices. An export has no
+ * player to stop: its effects ring on after the song (synth-export.ts).
+ */
+function patchPlayer(proto: Player): void {
+	if (typeof proto.stop !== 'function') {
+		throw new Error("alphaTab's player has no stop: Tabster's effects need updating.");
+	}
+	const stop = proto.stop;
+	proto.stop = function (this: Player) {
+		this.synthesizer.synthesizeSilent(64);
+		this.synthesizer.resetSoft();
+		stop.call(this);
 	};
 }
 
@@ -600,13 +629,12 @@ function patchVoice(proto: Voice): void {
  * then on plays through them. Doing it again changes nothing.
  */
 export function installEffects(alphaTab: Core): void {
-	const probe = new alphaTab.synth.AlphaSynth(silentOutput(44100), 0) as unknown as {
-		synthesizer: Synth;
-	};
+	const probe = new alphaTab.synth.AlphaSynth(silentOutput(44100), 0) as unknown as Player;
 	const proto = Object.getPrototypeOf(probe.synthesizer) as Synth;
 	if (PATCHED.has(proto)) return;
 	PATCHED.add(proto);
 	patchSynth(proto);
+	patchPlayer(Object.getPrototypeOf(probe) as Player);
 	// For the browser tests: this worker's synthesizer plays through the effects.
 	(globalThis as { tabsterEffects?: boolean }).tabsterEffects = true;
 }

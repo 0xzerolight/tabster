@@ -76,28 +76,36 @@ function rendered(exporter: SongExporter): Float32Array {
 /**
  * alphaTab's player synthesizer, and what it plays from where it is to the
  * end: a request for each buffer the output has room for, as the player's
- * worker makes them.
+ * worker makes them. `heard` tells it that the output has played them.
  */
 function livePlayer() {
 	const chunks: Float32Array[] = [];
 	let ready = () => {};
 	let request = () => {};
+	let samplesPlayed: (frames: number) => void = () => {};
 	const none = { on: () => () => {}, off: () => {} };
 	const output = {
 		...silentOutput(SAMPLE_RATE),
 		ready: { ...none, on: (handler: () => void) => ((ready = handler), () => {}) },
 		sampleRequest: { ...none, on: (handler: () => void) => ((request = handler), () => {}) },
+		samplesPlayed: {
+			...none,
+			on: (handler: (frames: number) => void) => ((samplesPlayed = handler), () => {})
+		},
 		addSamples: (samples: Float32Array) => chunks.push(samples)
 	} as unknown as alphaTab.synth.ISynthOutput;
 	const synth = new alphaTab.synth.AlphaSynth(output, 500);
 	ready();
-	const played = () => {
+	/** What it plays from now on, for so many buffers at most. */
+	const played = (buffers = Infinity) => {
+		const from = chunks.length;
 		expect(synth.play()).toBe(true);
 		do request();
-		while (chunks[chunks.length - 1].length > 0);
-		return join(chunks);
+		while (chunks[chunks.length - 1].length > 0 && chunks.length - from < buffers);
+		return join(chunks.slice(from));
 	};
-	return { synth, played };
+	const heard = (audio: Float32Array) => samplesPlayed(audio.length / 2);
+	return { synth, played, heard };
 }
 
 const peak = (audio: Float32Array) =>
@@ -188,6 +196,43 @@ describe('the synthesizer’s effects', () => {
 		expect(live.length).toBeGreaterThan(SAMPLE_RATE);
 		expect(peak(live)).toBeGreaterThan(0.05);
 		expect(live).toEqual(exported.subarray(0, live.length));
+	});
+
+	it('start anew on the next play, whether the song was stopped or played to its end', () => {
+		// Strings in the hall, and a guitar through its amp whose whammy bar dives
+		// and stays down; both rest in the first bar and sound to the very end.
+		const { score, settings } = song(`\\tempo 120
+\\track "Strings" { instrument 49 }
+\\staff { score }
+:1 r | (C4 E4 G4 C5) | (C4 E4 G4 C5) |
+${GUITAR}:1 r | 5.3{tbe (0 0 60 -12)} | :2 5.3{v} 5.3{b (0 4)} |`);
+		const { midi } = songMidi(score, settings, SOUNDS);
+		const { synth, played, heard } = livePlayer();
+		const files = soundFilesFor(new Set([30, 49]), new Set());
+		files.forEach((file, index) =>
+			synth.loadSoundFont(
+				new Uint8Array(readFileSync(new URL(`../../../../static${file}`, import.meta.url))),
+				index > 0
+			)
+		);
+		synth.loadMidiFile(midi);
+
+		const first = played();
+		const rest = 2 * 2 * SAMPLE_RATE;
+		expect(peak(first.subarray(0, rest))).toBe(0);
+		expect(peak(first)).toBeGreaterThan(0.05);
+		heard(first);
+		expect(synth.state).toBe(alphaTab.synth.PlayerState.Paused);
+		const second = played();
+		expect(second.length).toBe(first.length);
+		// But for what a voice alphaTab uses again keeps of its filter.
+		expect(farthest(second, first)).toBeLessThan(1e-6);
+
+		heard(second);
+		// Stopped in the dive.
+		expect(peak(played(65))).toBeGreaterThan(0.05);
+		synth.stop();
+		expect(farthest(played(), first)).toBeLessThan(1e-6);
 	});
 
 	it('are put in once, however often they are installed', () => {
