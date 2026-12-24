@@ -3,7 +3,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { tooLargeReason } from '#lib/limits.js';
-import { instrumentName, noteName, tuningName } from '#lib/music.js';
+import { instrumentName, tuningName, tuningNoteName } from '#lib/music.js';
 import { isFretted } from '#lib/tunings.js';
 import type { ScoreFormat, Track } from '#lib/types.js';
 
@@ -197,7 +197,7 @@ export function readTracks(score: Score): Track[] {
 			instrument,
 			isPercussion,
 			stringCount: strings.length,
-			tuning: strings.map(noteName),
+			tuning: strings.map(tuningNoteName(strings)),
 			tuningName: tuningName(strings),
 			capo: staff?.capo ?? 0
 		};

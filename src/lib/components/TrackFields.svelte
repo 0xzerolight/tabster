@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { TrackSpec } from '#lib/editor/tracks.js';
-	import { GM_PROGRAMS, instrumentName, noteName } from '#lib/music.js';
+	import { GM_PROGRAMS, instrumentName, tuningNoteName } from '#lib/music.js';
 	import {
 		findPreset,
 		isBassProgram,
@@ -79,6 +79,9 @@
 		custom = false;
 	}
 
+	/** Names a string's note, spelt as the tuning's other notes are. */
+	let nameOf = $derived(tuningNoteName(spec.tuning));
+
 	function setString(index: number, note: number) {
 		spec.tuning = spec.tuning.map((each, position) => (position === index ? note : each));
 	}
@@ -149,7 +152,7 @@
 								onchange={(event) => setString(index, Number(event.currentTarget.value))}
 							>
 								{#each NOTES as note (note)}
-									<option value={note}>{noteName(note)}</option>
+									<option value={note}>{nameOf(note)}</option>
 								{/each}
 							</select>
 						</label>
@@ -157,7 +160,7 @@
 				</div>
 			</fieldset>
 		{:else}
-			<p class="muted notes">{spec.tuning.map(noteName).join(' ')}</p>
+			<p class="muted notes">{spec.tuning.map(nameOf).join(' ')}</p>
 		{/if}
 	{/if}
 </div>

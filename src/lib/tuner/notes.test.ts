@@ -23,22 +23,22 @@ describe('notes and cents', () => {
 		expect(frequencyOf(69, 442)).toBe(442);
 	});
 
-	it('names the nearest note and the cents off it', () => {
-		expect(nearestNote(440)).toEqual({ midi: 69, name: 'A4', cents: 0 });
+	it('finds the nearest note and the cents off it', () => {
+		expect(nearestNote(440)).toEqual({ midi: 69, cents: 0 });
 		const sharp = nearestNote(frequencyOf(40.12));
-		expect(sharp.name).toBe('E2');
+		expect(sharp.midi).toBe(40);
 		expect(sharp.cents).toBeCloseTo(12, 6);
 		const flat = nearestNote(frequencyOf(62.7));
-		expect(flat.name).toBe('Eb4');
+		expect(flat.midi).toBe(63);
 		expect(flat.cents).toBeCloseTo(-30, 6);
 		// Past half a semitone up is the next note; just short of it is not.
-		expect(nearestNote(frequencyOf(45.51)).name).toBe('Bb2');
-		expect(nearestNote(frequencyOf(45.49)).name).toBe('A2');
+		expect(nearestNote(frequencyOf(45.51)).midi).toBe(46);
+		expect(nearestNote(frequencyOf(45.49)).midi).toBe(45);
 	});
 
 	it('reads against the reference pitch', () => {
 		expect(nearestNote(432).cents).toBeCloseTo(-31.77, 2);
-		expect(nearestNote(432, 432)).toEqual({ midi: 69, name: 'A4', cents: 0 });
+		expect(nearestNote(432, 432)).toEqual({ midi: 69, cents: 0 });
 		// A4 = 442: an open A string at 110 Hz is flat.
 		expect(nearestNote(110, 442).cents).toBeCloseTo(-7.85, 2);
 	});

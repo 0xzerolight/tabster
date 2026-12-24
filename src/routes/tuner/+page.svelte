@@ -16,7 +16,7 @@
 		stringReading,
 		tuneText
 	} from '#lib/tuner/notes.js';
-	import { noteName } from '#lib/music.js';
+	import { noteName, tuningNoteName } from '#lib/music.js';
 	import { detectPitch } from '#lib/tuner/pitch.js';
 	import {
 		initialTuning,
@@ -71,6 +71,8 @@
 		if (problem) held = null;
 	});
 
+	/** Names a note; among strings spelt as the tuning's own notes are. */
+	let nameOf = $derived(mode === 'strings' ? tuningNoteName(tuning.notes) : noteName);
 	let note = $derived(frequency === null ? null : nearestNote(frequency, settings.reference));
 	let string = $derived(
 		frequency === null || mode !== 'strings'
@@ -98,8 +100,8 @@
 	/** The reading in words, and what a screen reader has been told of it. */
 	let reading = $derived.by(() => {
 		if (cents === null || !note) return advice;
-		if (!string) return `${note.name}, ${advice}`;
-		return `${noteName(string.midi)}, string ${stringNumber(string.index, tuning.notes.length)}, ${advice}`;
+		if (!string) return `${nameOf(note.midi)}, ${advice}`;
+		return `${nameOf(string.midi)}, string ${stringNumber(string.index, tuning.notes.length)}, ${advice}`;
 	});
 	let announced = $state('');
 	const announcer = createAnnouncer((text) => (announced = text));
@@ -219,7 +221,7 @@
 		class="tuner"
 		aria-label="Tuner"
 		data-state={problem ?? phase}
-		data-note={note?.name ?? ''}
+		data-note={note ? nameOf(note.midi) : ''}
 		data-cents={cents === null ? '' : Math.round(cents)}
 		data-string={target ? stringNumber(target.index, tuning.notes.length) : ''}
 		data-frequency={frequency === null ? '' : frequency.toFixed(2)}
@@ -286,10 +288,10 @@
 			<div class="display" class:quiet={frequency === null} class:in-tune={inTune}>
 				<p class="target">
 					{#if target}
-						<span class="name">{noteName(target.midi)}</span>
+						<span class="name">{nameOf(target.midi)}</span>
 						<span class="detail">String {stringNumber(target.index, tuning.notes.length)}</span>
 					{:else if note}
-						<span class="name">{note.name}</span>
+						<span class="name">{nameOf(note.midi)}</span>
 					{:else}
 						<span class="name">–</span>
 					{/if}
@@ -318,7 +320,7 @@
 				<p class="visually-hidden" role="status">{announced}</p>
 				<p class="heard muted">
 					{#if frequency !== null && note}
-						Hearing {note.name}, {frequency.toFixed(1)} Hz
+						Hearing {nameOf(note.midi)}, {frequency.toFixed(1)} Hz
 					{:else}
 						&nbsp;
 					{/if}
@@ -333,12 +335,12 @@
 					<li aria-current={string?.index === index ? 'true' : undefined}>
 						<button
 							type="button"
-							aria-label="String {number}, {noteName(midi)}"
+							aria-label="String {number}, {nameOf(midi)}"
 							aria-pressed={held === index}
 							onclick={() => toggleString(index)}
 						>
 							<span class="number">{number}</span>
-							{noteName(midi)}
+							{nameOf(midi)}
 						</button>
 					</li>
 				{/each}
