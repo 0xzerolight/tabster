@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 // Favourites, learned marks, difficulty, history, playlists and filters
@@ -117,6 +117,51 @@ test('favourites and learned marks from a library row and from the player', asyn
 		'aria-pressed',
 		'false'
 	);
+});
+
+test('a mark or a difficulty the server does not save says so in words', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	await library(page, token);
+	const refuse = (route: Route) => route.fulfill({ status: 500, body: '{}' });
+	const marks = `**/api/tabs/${ode.id}/*`;
+	await page.route(marks, refuse);
+	const message = page.getByRole('alert').filter({ hasText: 'could not save' });
+
+	const star = page.getByRole('button', { name: `Favourite ${ode.title}` });
+	// Again until the page answers clicks.
+	await expect(async () => {
+		await star.click();
+		await expect(message).toBeVisible({ timeout: 1000 });
+	}).toPass();
+	await expect(message).toHaveText('The server could not save this mark; try again.');
+	await expect(message).toBeInViewport({ ratio: 1 });
+	await expect(star).toHaveAttribute('aria-pressed', 'false');
+	// One message, about the last mark that failed.
+	await page.getByRole('button', { name: `Learned ${ode.title}` }).click();
+	await expect(message).toHaveCount(1);
+	await message.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(message).toHaveCount(0);
+
+	// A mark that is saved after all takes its message away.
+	await star.click();
+	await expect(message).toBeVisible();
+	await page.unroute(marks);
+	await star.click();
+	await expect(star).toHaveAttribute('aria-pressed', 'true');
+	await expect(message).toHaveCount(0);
+
+	await openTab(page, ode.id);
+	await page.route(`**/api/tabs/${ode.id}`, refuse);
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	const difficulty = page.getByRole('combobox', { name: 'Difficulty' });
+	await difficulty.selectOption('advanced');
+	await expect(message).toHaveText('The server could not save the difficulty; try again.');
+	await expect(message).toBeInViewport({ ratio: 1 });
+	await expect(difficulty).toHaveValue('');
 });
 
 test('sets a difficulty from the edit dialog and from the player', async ({ page, request }) => {
