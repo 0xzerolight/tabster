@@ -117,13 +117,15 @@ export interface KeyPress {
 
 /**
  * The key a binding compares with: letters in lowercase. When Alt (Option on
- * a Mac) turned a letter key into another character ("µ" for M), the physical
- * key's letter is used instead.
+ * a Mac) turned a letter key into another character ("µ" for M), or the
+ * keyboard writes another alphabet, the physical key's letter is used instead.
+ * Any other symbol is itself: "." is on the E key of a Dvorak keyboard.
  */
-export function normaliseKey(press: Pick<KeyPress, 'key' | 'code'>): string {
+export function normaliseKey(press: Pick<KeyPress, 'key' | 'code' | 'altKey'>): string {
 	if (press.key.length === 1) {
 		const lower = press.key.toLowerCase();
 		if (/^[a-z ]$/.test(lower)) return lower;
+		if (!press.altKey && lower.charCodeAt(0) < 128) return lower;
 		const letter = /^Key([A-Z])$/.exec(press.code ?? '');
 		if (letter) return letter[1].toLowerCase();
 		return lower;
