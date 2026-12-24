@@ -619,6 +619,33 @@ test('in a playlist the next song starts when a recording ends before its tab', 
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
 });
 
+test('the cursor stays when the source changes again before the last one is ready', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	// A synth whose sounds do not arrive is never ready.
+	await page.route('**/sounds/*.sf3', () => {});
+	await open(page, tab.id);
+	const bar = await page.locator('.at-cursor-bar').boundingBox();
+	await page.mouse.click(bar!.x + bar!.width * 2.5, bar!.y + bar!.height / 2);
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	const time = await number(page, 'time');
+	expect(time).toBeGreaterThanOrEqual(4000);
+
+	await choose(page, 'Synth');
+	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
+	await choose(page, 'Original');
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await expect(player(page)).toHaveAttribute('data-time', String(time));
+	await expect(player(page)).toHaveAttribute('data-media-time', String(time));
+});
+
 test('a new sound for a track leaves the audio where it is', async ({ page, request }) => {
 	const tab = await upload(request);
 	const audio = await attachFile(request, tab.id, 'Original');

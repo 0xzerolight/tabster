@@ -1378,7 +1378,8 @@ export class TabPlayer {
 		const target = this.#targetSource();
 		if (target === this.source) return;
 		if (this.api.playerState === alphaTab.synth.PlayerState.Playing) this.api.pause();
-		this.#resumeTick = this.api.tickPosition;
+		// Switched again before the source chosen last was ready: that cursor still waits.
+		this.#resumeTick ??= this.#cursorTick();
 		this.#closeMedia();
 		this.source = target;
 		const score = this.score;
