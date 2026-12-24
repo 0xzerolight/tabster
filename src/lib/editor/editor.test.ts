@@ -1,9 +1,10 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { drawn } from '#lib/player/testing.js';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
-import { barFill, Duration, emptyBeat, freeTicks } from './model';
-import { describeScore, editorFor, guitarTex, loadTex } from './testing';
+import { barFill, Duration, emptyBeat, freeTicks, type Score } from './model';
+import { describeScore, editorFor, guitarTex, reopened } from './testing';
 
 /** Puts the caret on a bar and beat (from 0) and a string as alphaTex counts it (1 the highest). */
 function at(editor: Editor, bar: number, beat: number, string = 1): Editor {
@@ -213,6 +214,57 @@ describe('tie', () => {
 
 	it('does nothing without a previous note on the string', () => {
 		expect(at(editorFor(guitarTex(':4 5.1 r r r')), 0, 1, 2).run('tie')).toBeNull();
+	});
+});
+
+describe('tuplets', () => {
+	it.each([5, 6, 7])('types %i sixteenths into a quarter, drawn as one group', (count) => {
+		const editor = editorFor(guitarTex('r | 5.1'));
+		editor.run('setDuration', 16);
+		editor.run('tuplet', count);
+		for (let note = 0; note < count; note++) {
+			if (note > 0) editor.move('right');
+			editor.typeDigit(note, note * 10_000);
+		}
+		const notes = (score: Score) => score.tracks[0].staves[0].bars[0].voices[0].beats;
+		// A quarter of the bar is full.
+		expect(freeTicks(notes(editor.score)[0].voice.bar)).toBe(3 * 960);
+		for (const score of [editor.score, reopened(editor.score)]) {
+			const beats = notes(score);
+			expect(beats).toHaveLength(count);
+			for (const beat of beats) {
+				expect(beat).toMatchObject({
+					duration: 16,
+					tupletNumerator: count,
+					tupletDenominator: 4,
+					tupletGroup: beats[0].tupletGroup
+				});
+			}
+			const { rhythm } = drawn(score).overlay;
+			expect(rhythm!.tuplets.map(({ text }) => text)).toEqual([String(count)]);
+			// Two beams, each from the first note to the last.
+			const lines = rhythm!.beams
+				.match(/M[\d.]+ [\d.]+H[\d.]+/g)!
+				.map((line) => line.split(/[MH ]/));
+			const stems = rhythm!.stems.match(/M[\d.]+/g)!.map((stem) => stem.slice(1));
+			expect(lines.map(([, from, , to]) => [from, to])).toEqual([
+				[stems[0], stems[count - 1]],
+				[stems[0], stems[count - 1]]
+			]);
+		}
+	});
+
+	it('changes one into another, and takes it off when chosen again', () => {
+		const editor = editorFor(guitarTex(':8 3.1 5.1 7.1 r'));
+		editor.run('triplet');
+		editor.run('tuplet', 5);
+		const beat = () => editor.target()!.beat;
+		expect(beat()).toMatchObject({ tupletNumerator: 5, tupletDenominator: 4 });
+		editor.run('triplet');
+		expect(beat()).toMatchObject({ tupletNumerator: 3, tupletDenominator: 2 });
+		editor.run('tuplet', 3);
+		expect(beat().hasTuplet).toBe(false);
+		expect(editor.run('tuplet', 11)).toBeNull();
 	});
 });
 
@@ -490,13 +542,17 @@ describe('undo and redo', () => {
 });
 
 describe('editable tracks', () => {
-	it('edits fretted tracks only', () => {
-		const score = loadTex(fixtureText('ode-to-joy'));
-		const editor = editorFor(fixtureText('ode-to-joy'), 2);
-		expect(score.tracks[2].staves[0].isPercussion).toBe(true);
+	it('edits tracks with strings or drums only', () => {
+		const editor = editorFor(
+			`${fixtureText('ode-to-joy')}
+\\track "Piano" { instrument acousticgrandpiano } \\staff { score } C4 | r | r | r | r | r | r | r`,
+			3
+		);
 		expect(editor.editable).toBe(false);
 		expect(editor.run('setFret', 3)).toBeNull();
 		expect(editor.move('right')).toBeNull();
+		editor.setTrack(2);
+		expect(editor.editable).toBe(true);
 		editor.setTrack(1);
 		expect(editor.editable).toBe(true);
 		expect(editor.caret).toMatchObject({ track: 1, bar: 0, beat: 0, string: 4 });

@@ -54,6 +54,7 @@ describe('bindingFor', () => {
 			KeyP: 'print',
 			'Alt+KeyL': 'legend',
 			KeyE: 'editor',
+			Slash: 'search',
 			'Shift+Slash': 'keys',
 			Escape: 'close'
 		});
@@ -90,6 +91,9 @@ describe('bindingFor', () => {
 		expect(action('-')).toBe('zoomOut');
 		expect(action('f')).toBe('fullscreen');
 		expect(action('?', { shiftKey: true })).toBe('keys');
+		// The slash is Shift and 7 on a German keyboard.
+		expect(action('/')).toBe('search');
+		expect(action('/', { shiftKey: true, code: 'Digit7' })).toBe('search');
 		// Ctrl with plus or minus stays the browser's own zoom.
 		expect(action('+', { ctrlKey: true })).toBeUndefined();
 		expect(action('-', { ctrlKey: true })).toBeUndefined();

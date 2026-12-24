@@ -410,6 +410,77 @@ test('keeps the screen awake while the tab plays', async ({ page, request }) => 
 	await expect.poll(asked).toEqual(['request screen', 'release']);
 });
 
+test('media keys play and pause the tab, and the browser is told its title', async ({
+	page,
+	request
+}) => {
+	// What the page asks of the browser's media controls, which a test cannot press.
+	await page.addInitScript(() => {
+		const handlers: Record<string, (() => void) | null> = {};
+		(window as unknown as { handlers: typeof handlers }).handlers = handlers;
+		const set = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+		navigator.mediaSession.setActionHandler = (action, handler) => {
+			handlers[action] = handler as (() => void) | null;
+			set(action, handler);
+		};
+	});
+	const press = (action: 'play' | 'pause') =>
+		page.evaluate(
+			(name) => (window as unknown as { handlers: Record<string, () => void> }).handlers[name](),
+			action
+		);
+	const session = () =>
+		page.evaluate(() => {
+			const { metadata, playbackState } = navigator.mediaSession;
+			const { handlers } = window as unknown as { handlers: Record<string, unknown> };
+			return {
+				title: metadata?.title ?? null,
+				artist: metadata?.artist ?? null,
+				playbackState,
+				actions: Object.keys(handlers).filter((action) => handlers[action])
+			};
+		});
+	const tab = await upload(request, 'ode-to-joy');
+	const { artist } = (await (await request.get(`/api/tabs/${tab.id}`)).json()) as {
+		artist: string;
+	};
+	await open(page, tab.id);
+	expect(await session()).toEqual({
+		title: tab.title,
+		artist,
+		playbackState: 'paused',
+		actions: ['play', 'pause']
+	});
+
+	await press('play');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(async () => (await session()).playbackState).toBe('playing');
+	// Each key says what it wants: play again does not pause.
+	await press('play');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await press('pause');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await expect.poll(async () => (await session()).playbackState).toBe('paused');
+	await press('pause');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Another tab takes over; the library has nothing to play.
+	const other = await upload(request, 'amazing-grace');
+	await page.getByRole('link', { name: 'Library' }).click();
+	await expect(page).toHaveURL(/\/$/);
+	await expect.poll(session).toEqual({
+		title: null,
+		artist: null,
+		playbackState: 'none',
+		actions: []
+	});
+	await page.goto(`/?q=${encodeURIComponent(other.title)}`);
+	await page.getByRole('link', { name: other.title }).click();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect.poll(async () => (await session()).title).toBe(other.title);
+});
+
 test('shows a loading state for the sounds and an error for a file that cannot load', async ({
 	page,
 	request
@@ -920,12 +991,159 @@ test('changes the playback speed', async ({ page, request }) => {
 	await expect(dialog.getByRole('slider', { name: 'Speed' })).toHaveValue('50');
 	// The tab is written at 120: half of it is what plays.
 	await expect(player(page)).toHaveAttribute('data-tempo', '120');
-	await expect(dialog.getByText('= 60 BPM')).toBeVisible();
+	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
+	await expect(tempo).toHaveValue('60');
 
 	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
 	await expect(player(page)).toHaveAttribute('data-speed', '200');
 	await expect(player(page)).toHaveAttribute('data-end-time', '8000');
-	await expect(dialog.getByText('= 240 BPM')).toBeVisible();
+	await expect(tempo).toHaveValue('240');
+});
+
+test('sets the speed by the percent, by the tempo and down to 15%', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
+	await expect(tempo).toHaveValue('120');
+
+	await dialog.getByRole('button', { name: '1% slower' }).click();
+	await expect(player(page)).toHaveAttribute('data-speed', '99');
+	await dialog.getByRole('button', { name: '1% faster' }).click();
+	await dialog.getByRole('button', { name: '1% faster' }).click();
+	await expect(player(page)).toHaveAttribute('data-speed', '101');
+
+	// 92 of the 120 written is 76.7%, played at the nearest whole percent.
+	await tempo.fill('92');
+	await tempo.press('Enter');
+	await expect(player(page)).toHaveAttribute('data-speed', '77');
+	await expect(tempo).toHaveValue('92');
+
+	// Slower than the slowest speed is the slowest, and the field says so each time.
+	for (const wish of ['10', '3']) {
+		await tempo.fill(wish);
+		await tempo.press('Enter');
+		await expect(player(page)).toHaveAttribute('data-speed', '15');
+		await expect(tempo).toHaveValue('18');
+	}
+	await expect(dialog.getByRole('button', { name: '1% slower' })).toBeDisabled();
+	await expect(player(page)).toHaveAttribute('data-end-time', '106667');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	expect(await (await request.get(`/api/tabs/${tab.id}/state`)).json()).toMatchObject({
+		speed: 15
+	});
+});
+
+test('speeds up while looping: a step after so many repeats, up to the target', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	const trainer = dialog.getByRole('checkbox', { name: 'Speed up while looping' });
+	const field = (name: string) => dialog.getByRole('spinbutton', { name });
+	// Without bars to repeat there is nothing to train on.
+	await expect(trainer).toBeDisabled();
+	await expect(dialog.getByText('Select the bars to repeat')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '1-1');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+
+	await page.keyboard.press('s');
+	for (const [name, value] of [
+		['Start %', '150'],
+		['Target %', '190'],
+		['Step %', '25'],
+		['Repeats', '2']
+	]) {
+		await field(name).fill(value);
+		await field(name).press('Enter');
+	}
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await expect(player(page)).toHaveAttribute('data-speed', '150');
+	await page.keyboard.press('Escape');
+
+	// Every speed and repeat it went through, as "speed:repeats done at it".
+	await player(page).evaluate((element) => {
+		const seen: string[] = [];
+		(window as unknown as { seen: string[] }).seen = seen;
+		new MutationObserver(() =>
+			seen.push(`${element.getAttribute('data-trainer')} at ${element.getAttribute('data-speed')}`)
+		).observe(element, { attributes: true, attributeFilter: ['data-trainer'] });
+	});
+	const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-trainer', '190:0', { timeout: 20_000 });
+	expect(await seen()).toEqual(['150:1 at 150', '175:0 at 175', '175:1 at 175', '190:0 at 190']);
+	// It goes on there: the loop comes round, the speed stays.
+	const passes = () =>
+		player(page).evaluate(
+			(element) =>
+				new Promise<string>((resolve) => {
+					let last = Number(element.getAttribute('data-time'));
+					const observer = new MutationObserver(() => {
+						const time = Number(element.getAttribute('data-time'));
+						if (time < last - 200) {
+							observer.disconnect();
+							resolve(element.getAttribute('data-trainer') ?? '');
+						}
+						last = time;
+					});
+					observer.observe(element, { attributes: true, attributeFilter: ['data-time'] });
+				})
+		);
+	expect(await passes()).toBe('190:0');
+	expect(await passes()).toBe('190:0');
+	await expect(player(page)).toHaveAttribute('data-speed', '190');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+
+	// A speed chosen by hand, no loop and no bars each end it; the speed stays.
+	await page.keyboard.press('s');
+	await dialog.getByRole('button', { name: '50%', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await expect(trainer).not.toBeChecked();
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('l');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await expect(player(page)).toHaveAttribute('data-speed', '150');
+	await page.keyboard.press('l');
+	await page.keyboard.press('s');
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Escape');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+
+	// The numbers are remembered, that it was on is not.
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('s');
+	await trainer.check();
+	await expect(player(page)).toHaveAttribute('data-trainer', '150:0');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-trainer', 'off');
+	await page.keyboard.press('s');
+	await expect(trainer).not.toBeChecked();
+	await expect(field('Start %')).toHaveValue('150');
+	await expect(field('Target %')).toHaveValue('190');
+	await expect(field('Step %')).toHaveValue('25');
+	await expect(field('Repeats')).toHaveValue('2');
 });
 
 test('a click moves the cursor, a double-click plays from there, a drag loops bars', async ({
@@ -981,6 +1199,70 @@ test('a click moves the cursor, a double-click plays from there, a drag loops ba
 	await page.mouse.click(first.x + first.width * 3.5, middle);
 	await expect(player(page)).toHaveAttribute('data-selection', '');
 	await expect(page.locator('.selection > div')).toHaveCount(0);
+});
+
+test('the Sections menu jumps to a section and loops one', async ({ page, request }) => {
+	await page.setViewportSize({ width: 1280, height: 560 });
+	const plain = await upload(request, 'ode-to-joy');
+	await open(page, plain.id);
+	await expect(page.getByRole('button', { name: 'Sections' })).toHaveCount(0);
+
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const view = await viewMenu(page);
+	await redraw(page, () => view.getByLabel('Zoom').selectOption('200'));
+	await page.keyboard.press('Escape');
+	const button = page.getByRole('button', { name: 'Sections' });
+	const menu = page.getByRole('dialog', { name: 'Sections' });
+	await button.click();
+	await expect(menu.getByRole('listitem')).toHaveText([
+		/Verse\s*Bar 1/,
+		/Break\s*Bar 3/,
+		/Verse\s*Bar 5/
+	]);
+
+	// Its first bar is under the cursor, and in view.
+	await menu
+		.getByRole('button', { name: /^Verse/ })
+		.last()
+		.click();
+	await expect(menu).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-bar', '4');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	const inView = async () => {
+		const [bar, view] = [await barBox(page), (await page.locator('.viewport').boundingBox())!];
+		return bar.y >= view.y - 1 && bar.y < view.y + view.height;
+	};
+	await expect.poll(inView).toBe(true);
+
+	// Looping one selects its bars, up to the next section.
+	await button.click();
+	await menu.getByRole('button', { name: 'Loop Break' }).click();
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await expect.poll(inView).toBe(true);
+	// The same bars again turn a loop switched off back on.
+	await page.keyboard.press('l');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await button.click();
+	await menu.getByRole('button', { name: 'Loop Break' }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+
+	// A section outside the selected bars drops them, as a click there does.
+	await button.click();
+	await menu
+		.getByRole('button', { name: /^Verse/ })
+		.first()
+		.click();
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	// The last one runs to the song's end.
+	await button.click();
+	await menu.getByRole('button', { name: 'Loop Verse' }).last().click();
+	await expect(player(page)).toHaveAttribute('data-selection', '5-8');
+	await expect(player(page)).toHaveAttribute('data-bar', '4');
 });
 
 test('the mixer mutes and solos tracks and sets volumes', async ({ page, request }) => {
@@ -1490,6 +1772,56 @@ test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ pa
 	await expect(keys).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(keys).toHaveCount(0);
+});
+
+test('searches the library from the player and opens what is chosen', async ({ page, request }) => {
+	const ode = await upload(request, 'ode-to-joy');
+	const grace = await upload(request, 'amazing-grace');
+	const token = (tab: Uploaded) => tab.title.split(' ').at(-1)!;
+	await open(page, ode.id);
+	const dialog = page.getByRole('dialog', { name: 'Search the library' });
+	const box = dialog.getByRole('searchbox');
+	const results = dialog.getByRole('list', { name: 'Search results' });
+
+	await page.keyboard.press('Slash');
+	await expect(box).toBeFocused();
+	await page.keyboard.type('nothing-is-called-this');
+	await expect(dialog.getByText('No tabs match')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+
+	const button = page.getByRole('button', { name: 'Search', exact: true });
+	await button.click();
+	await expect(box).toHaveValue('');
+	// A part of the title is enough, as in the library; the player's keys are off here.
+	await page.keyboard.type(`amaz ${token(grace)}`);
+	await expect(results.getByRole('listitem')).toHaveCount(1);
+	await results.getByRole('link', { name: grace.title }).click();
+	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
+	await expect(page.getByRole('heading', { name: grace.title })).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(dialog).toHaveCount(0);
+
+	// The tab already open: the dialog goes, the tab stays.
+	await button.click();
+	await box.fill(grace.title);
+	await results.getByRole('link', { name: grace.title }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
+
+	// A shared page has no way into the library.
+	const share = await request.post(`/api/tabs/${grace.id}/share`);
+	const { token: shared } = (await share.json()) as { token: string };
+	await page.goto(`/s/${shared}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(button).toHaveCount(0);
+	await page.keyboard.press('Slash');
+	await page.keyboard.press('Shift+Slash');
+	const keys = page.getByRole('dialog', { name: 'Player keys' });
+	await expect(keys).toBeVisible();
+	await expect(keys.getByText('Search the library')).toHaveCount(0);
+	await expect(dialog).toHaveCount(0);
 });
 
 test('shows the lyrics and chord names in the file', async ({ page, request }) => {

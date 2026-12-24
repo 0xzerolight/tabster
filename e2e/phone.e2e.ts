@@ -239,6 +239,41 @@ for (const { name, viewport } of sizes) {
 			await expect(page.locator('.selection > div')).toHaveCount(0);
 		});
 
+		test('the speed trainer, the sections and the search are in reach', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'saints');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+
+			// The sections are in the sheet, which gives way to the bars chosen.
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			await sheet.getByRole('button', { name: 'Sections' }).tap();
+			await sheet.getByRole('button', { name: 'Loop Break' }).tap();
+			await expect(sheet).toHaveCount(0);
+			await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+
+			await page.getByRole('button', { name: 'Speed 100%' }).tap();
+			const speed = page.getByRole('dialog', { name: 'Playback speed' });
+			await expect(speed.getByRole('spinbutton', { name: 'Tempo (BPM)' })).toBeInViewport();
+			const trainer = speed.getByRole('checkbox', { name: 'Speed up while looping' });
+			await trainer.scrollIntoViewIfNeeded();
+			await trainer.tap();
+			await expect(player(page)).not.toHaveAttribute('data-trainer', 'off');
+			expect(await overflow(page)).toBe(0);
+			expect(await speed.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+			await page.getByRole('button', { name: /^Speed \d+%/ }).tap();
+			await expect(speed).toHaveCount(0);
+
+			await page.getByRole('button', { name: 'Search', exact: true }).tap();
+			const search = page.getByRole('dialog', { name: 'Search the library' });
+			await search.getByRole('searchbox').fill(tab.title);
+			await expect(search.getByRole('link', { name: tab.title })).toBeInViewport();
+			expect(await overflow(page)).toBe(0);
+		});
+
 		test('the audio dialog fits with audio attached', async ({ page, request }) => {
 			const tab = await upload(request, 'saints');
 			const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
@@ -288,6 +323,19 @@ for (const { name, viewport } of sizes) {
 			await bends.getByRole('button', { name: 'Bend, full', exact: true }).tap();
 			await expect(bends).toHaveCount(0);
 			await expect(player(page)).toHaveAttribute('data-caret-techniques', /bend/);
+			await page.getByRole('button', { name: 'Other techniques' }).tap();
+			const other = page.getByRole('dialog', { name: 'Other techniques' });
+			await expect(other).toBeInViewport({ ratio: 1 });
+			await other.getByRole('button', { name: 'Staccato', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-techniques', /staccato/);
+
+			// The last row of the Bar menu, and the dialog it opens.
+			await tools.getByRole('button', { name: 'Bar', exact: true }).tap();
+			await page.getByRole('button', { name: 'Chord name…' }).tap();
+			const chord = page.getByRole('dialog', { name: 'Chord name' });
+			await chord.getByRole('textbox').fill('Am7');
+			await chord.getByRole('button', { name: 'Apply' }).tap();
+			await expect(page.locator('.alphatab').getByText('Am7', { exact: true })).toHaveCount(1);
 
 			await pad.getByRole('button', { name: 'Delete the note' }).tap();
 			await expect(player(page)).toHaveAttribute('data-caret-fret', '');
@@ -311,6 +359,41 @@ for (const { name, viewport } of sizes) {
 			expect(doneBox!.y - toolbar!.y).toBeLessThan(12);
 			await done.tap();
 			await expect(player(page)).toHaveAttribute('data-editor', 'off');
+		});
+
+		test('the editor on a drum track: a Hit button stands in for the frets', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: /^Track:/ }).tap();
+			await page
+				.getByRole('dialog', { name: 'Tracks' })
+				.getByRole('button', { name: /Drums/ })
+				.tap();
+			await expect(player(page)).toHaveAttribute('data-track', '2');
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			await page
+				.getByRole('dialog', { name: 'Player controls' })
+				.getByRole('button', { name: 'Edit', exact: true })
+				.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+			await expect(page.getByRole('group', { name: 'Fret pad' })).toHaveCount(0);
+
+			const pad = page.getByRole('group', { name: 'Drum pad' });
+			const hit = pad.getByRole('button', { name: 'Hit', exact: true });
+			await expect(hit).toBeInViewport({ ratio: 1 });
+			await hit.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-hit', 'yes');
+			await expect(hit).toHaveAttribute('aria-pressed', 'true');
+			await pad.getByRole('button', { name: 'Piece above' }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-piece', 'High Tom');
+			await pad.getByRole('button', { name: 'Undo', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+			await expect(player(page)).toHaveAttribute('data-caret-hit', 'no');
+			expect(await overflow(page)).toBe(0);
 		});
 
 		test('the sheet keeps its buttons in place, shows its downloads and gives the focus back', async ({

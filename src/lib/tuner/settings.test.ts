@@ -41,6 +41,9 @@ describe('tuning options', () => {
 			group: '6 strings',
 			notes: DROP_D
 		});
+		expect(options.map((option) => option.label)).toEqual(
+			expect.arrayContaining(['Drop C# (C# G# C# F# A# D#)', 'F# standard (F# B E A D G B E)'])
+		);
 		expect(new Set(options.map((option) => option.key)).size).toBe(options.length);
 		expect(initialTuning(options, DEFAULT_TUNER.tuning).label).toBe('E standard (E A D G B E)');
 		expect(initialTuning(options, DROP_D).key).toBe('6:1');

@@ -1,19 +1,23 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
-import { ORIGIN, TABSTER_DATA_DIR, TABSTER_IMPORT_DIR } from '$app/env/private';
+import { BODY_SIZE_LIMIT, ORIGIN, TABSTER_DATA_DIR, TABSTER_IMPORT_DIR } from '$app/env/private';
+import { parseSize } from '#lib/limits.js';
 import { isAllowedHost, isCrossSiteRequest } from '#lib/server/csrf.js';
 import { getLibrary, initLibrary } from '#lib/server/library.js';
 import { getAppearance } from '#lib/server/player-state.js';
 
 // Opens the database (migrating it) and the blob directory before the first request.
 export const init: ServerInit = () => {
-	initLibrary(TABSTER_DATA_DIR, { importDir: TABSTER_IMPORT_DIR ?? null });
+	initLibrary(TABSTER_DATA_DIR, {
+		importDir: TABSTER_IMPORT_DIR ?? null,
+		maxFileBytes: BODY_SIZE_LIMIT ? parseSize(BODY_SIZE_LIMIT) : undefined
+	});
 };
 
 // Refuses host names a DNS-rebinding page could use (see csrf.ts), then
 // replaces SvelteKit's CSRF check, which refuses form submissions over plain http.
 // A page is sent with the saved theme and highlight colour on <html> (app.html),
 // so it is never drawn in other colours first, and with the text font preloaded.
-export const handle: Handle = ({ event, resolve }) => {
+const answer: Handle = ({ event, resolve }) => {
 	const host = event.request.headers.get('host');
 	if (!isAllowedHost(host, ORIGIN)) {
 		return new Response(
@@ -39,4 +43,13 @@ export const handle: Handle = ({ event, resolve }) => {
 			file.type === 'css' ||
 			(file.type === 'font' && file.path.includes('inter-latin-wght-normal'))
 	});
+};
+
+// No other site may show Tabster in a frame, where a click aimed at that site
+// would press Tabster's buttons. What Tabster frames itself (YouTube's player)
+// is not restricted by this.
+export const handle: Handle = async (input) => {
+	const response = await answer(input);
+	response.headers.set('content-security-policy', "frame-ancestors 'self'");
+	return response;
 };

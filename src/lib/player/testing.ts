@@ -76,8 +76,17 @@ export function midiOf(
 	sounds: SoundTable | null = SOUNDS,
 	trackSounds: TrackSounds = {}
 ): alphaTab.midi.MidiFile {
+	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, new alphaTab.Settings());
+	return midiOfScore(score, sounds, trackSounds);
+}
+
+/** The same for a score. */
+export function midiOfScore(
+	score: alphaTab.model.Score,
+	sounds: SoundTable | null = SOUNDS,
+	trackSounds: TrackSounds = {}
+): alphaTab.midi.MidiFile {
 	const settings = new alphaTab.Settings();
-	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
 	const midi = new alphaTab.midi.MidiFile();
 	const generator = new alphaTab.midi.MidiFileGenerator(
 		score,
@@ -232,11 +241,15 @@ export interface Drawn {
  */
 export function drawn(
 	score: alphaTab.model.Score,
-	{ track = 0, width = 1100 }: { track?: number; width?: number } = {}
+	{
+		track = 0,
+		width = 1100,
+		noteBounds = false
+	}: { track?: number; width?: number; noteBounds?: boolean } = {}
 ): Drawn {
 	const settings = new alphaTab.Settings();
 	settings.fillFromJson({
-		core: { engine: 'svg', enableLazyLoading: false },
+		core: { engine: 'svg', enableLazyLoading: false, includeNoteBounds: noteBounds },
 		notation: {
 			rhythmMode: alphaTab.TabRhythmMode.Hidden,
 			elements: new Map(HIDDEN_ELEMENTS.map((hidden) => [hidden, false]))

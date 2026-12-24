@@ -1,6 +1,7 @@
-// Playing techniques on the note at the caret (or its beat, for tapping):
-// hammer-on/pull-off, slides, bends, vibrato, palm mute, harmonics, tapping,
-// dead and ghost notes, let ring and accents. Each command is a toggle, as in
+// Playing techniques on the note at the caret (hammer-on/pull-off, slides,
+// bends, vibrato, palm mute, harmonics, dead and ghost notes, let ring,
+// accents, staccato, trills) or on its beat (tapping, grace notes, tremolo
+// picking, pick strokes, strums). Each command is a toggle, as in
 // Guitar Pro: applying what the note already has takes it off. Commands that
 // take a variant (a slide kind, a bend preset...) replace another variant.
 //
@@ -10,10 +11,19 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import type { Command, Outcome, Target } from './commands';
-import type { Beat, Note } from './model';
+import { Duration, plainRhythm, type Beat, type Note, type Staff } from './model';
 
-const { AccentuationType, BendType, HarmonicType, SlideInType, SlideOutType, VibratoType } =
-	alphaTab.model;
+const {
+	AccentuationType,
+	BendType,
+	BrushType,
+	GraceType,
+	HarmonicType,
+	PickStroke,
+	SlideInType,
+	SlideOutType,
+	VibratoType
+} = alphaTab.model;
 
 export type SlideKind = 'shift' | 'legato' | 'outDown' | 'outUp' | 'inBelow' | 'inAbove';
 
@@ -191,6 +201,55 @@ export function harmonicOf(note: Note): HarmonicKind | null {
 	return entry ? (entry[0] as HarmonicKind) : null;
 }
 
+/** The notes a tremolo-picked beat repeats in: the three speeds a Guitar Pro file can say. */
+export const TREMOLOS = [Duration.Eighth, Duration.Sixteenth, Duration.ThirtySecond] as const;
+export type TremoloSpeed = (typeof TREMOLOS)[number];
+
+export type StrokeDirection = 'down' | 'up';
+
+const PICK_STROKES: Record<StrokeDirection, alphaTab.model.PickStroke> = {
+	down: PickStroke.Down,
+	up: PickStroke.Up
+};
+
+const STRUMS: Record<StrokeDirection, alphaTab.model.BrushType> = {
+	down: BrushType.BrushDown,
+	up: BrushType.BrushUp
+};
+
+/** The ticks a strum takes from its first string to its last: Guitar Pro's usual 32nd-note brush. */
+const STRUM_TICKS = 60;
+
+/** How many frets above the note a trill goes: a half tone, a whole tone, three half tones. */
+export const TRILLS = [1, 2, 3] as const;
+
+/** How many frets above its own the note's trill goes. */
+const trillFrets = (note: Note) => note.trillFret - note.fret;
+
+/** Lets a note trill with the fret `frets` above its own (alphaTab keeps the pitch of that fret). */
+function setTrill(note: Note, frets: number): void {
+	note.trillValue = note.stringTuning + note.fret + frets;
+	// The speed a Guitar Pro 7 file is read with: it does not say one.
+	note.trillSpeed = Duration.Sixteenth;
+}
+
+/** Changes a note's fret; a trill stays as many frets above it. */
+export function setFretOf(note: Note, fret: number): void {
+	const trill = note.isTrill ? trillFrets(note) : null;
+	note.fret = fret;
+	if (trill !== null) setTrill(note, trill);
+}
+
+/** Runs a change of the staff's tuning or capo; every trill stays at its fret. */
+export function keepTrillFrets(staff: Staff, retune: () => void): void {
+	const trills = staff.bars
+		.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats.flatMap((beat) => beat.notes)))
+		.filter((note) => note.isTrill)
+		.map((note) => ({ note, fret: note.trillFret }));
+	retune();
+	for (const { note, fret } of trills) note.trillValue = note.stringTuning + fret;
+}
+
 export type VibratoKind = 'slight' | 'wide';
 export type AccentKind = 'normal' | 'heavy';
 
@@ -203,12 +262,21 @@ function onNote(change: (note: Note, target: Target) => boolean) {
 }
 
 /** A command that switches a boolean of the note at the caret. */
-function noteToggle(field: 'isPalmMute' | 'isLetRing' | 'isDead' | 'isGhost') {
+function noteToggle(field: 'isPalmMute' | 'isLetRing' | 'isDead' | 'isGhost' | 'isStaccato') {
 	return {
 		run: onNote((note) => {
 			note[field] = !note[field];
 			return true;
 		})
+	};
+}
+
+/** A command on the caret's beat; a beat without notes has nothing to play that way. */
+function onBeat(change: (beat: Beat, target: Target) => void) {
+	return (target: Target): Outcome => {
+		if (target.beat.isEmpty || target.beat.notes.length === 0) return false;
+		change(target.beat, target);
+		return {};
 	};
 }
 
@@ -328,12 +396,73 @@ export const TECHNIQUE_COMMANDS = {
 
 	/** Tapping (right hand): alphaTab keeps it on the beat. */
 	tap: {
-		run({ beat }: Target) {
-			if (beat.isEmpty || beat.notes.length === 0) return false;
+		run: onBeat((beat) => {
 			beat.tap = !beat.tap;
-			return {};
+		})
+	} satisfies Command,
+
+	/**
+	 * A grace note: the beat takes no time of its own and is played quickly
+	 * just before the next one. alphaTab sets its length; made a plain beat
+	 * again, it gets the rhythm in use.
+	 */
+	graceNote: {
+		run: onBeat((beat, { rhythm }) => {
+			const grace = beat.graceType === GraceType.None;
+			beat.graceType = grace ? GraceType.BeforeBeat : GraceType.None;
+			Object.assign(beat, grace ? plainRhythm(Duration.Eighth) : rhythm);
+		})
+	} satisfies Command,
+
+	/** Tremolo picking: the beat's notes struck over and over, in the given notes. */
+	tremolo: {
+		run(target: Target, speed: TremoloSpeed) {
+			return onBeat((beat) => {
+				const marks = TREMOLOS.indexOf(speed) + 1;
+				const same = beat.tremoloPicking?.marks === marks;
+				beat.tremoloPicking = undefined;
+				if (same) return;
+				beat.tremoloPicking = new alphaTab.model.TremoloPickingEffect();
+				beat.tremoloPicking.marks = marks;
+			})(target);
 		}
-	} satisfies Command
+	} satisfies Command<TremoloSpeed>,
+
+	/** Which way the pick strikes the beat. */
+	pickStroke: {
+		run(target: Target, direction: StrokeDirection) {
+			return onBeat((beat) => {
+				const stroke = PICK_STROKES[direction];
+				beat.pickStroke = beat.pickStroke === stroke ? PickStroke.None : stroke;
+			})(target);
+		}
+	} satisfies Command<StrokeDirection>,
+
+	/** A chord struck string after string: down from the lowest, up from the highest. */
+	strum: {
+		run(target: Target, direction: StrokeDirection) {
+			if (target.beat.notes.length < 2) return false;
+			return onBeat((beat) => {
+				const same = beat.brushType === STRUMS[direction];
+				beat.brushType = same ? BrushType.None : STRUMS[direction];
+				beat.brushDuration = same ? 0 : STRUM_TICKS;
+			})(target);
+		}
+	} satisfies Command<StrokeDirection>,
+
+	/** Played short. */
+	staccato: noteToggle('isStaccato'),
+
+	/** A trill: the note and the one some frets above it, turn about. */
+	trill: {
+		run(target: Target, frets: number) {
+			return onNote((note) => {
+				if (note.isTrill && trillFrets(note) === frets) note.trillValue = -1;
+				else setTrill(note, frets);
+				return true;
+			})(target);
+		}
+	} satisfies Command<number>
 };
 
 /**
@@ -343,6 +472,13 @@ export const TECHNIQUE_COMMANDS = {
 export function techniquesOf(beat: Beat, note: Note | null): string[] {
 	const found: string[] = [];
 	if (beat.tap) found.push('tap');
+	if (beat.graceType !== GraceType.None) found.push('grace');
+	const tremolo = TREMOLOS[(beat.tremoloPicking?.marks ?? 0) - 1];
+	if (tremolo) found.push(`tremolo:${tremolo}`);
+	for (const direction of ['down', 'up'] as const) {
+		if (beat.pickStroke === PICK_STROKES[direction]) found.push(`stroke:${direction}`);
+		if (beat.brushType === STRUMS[direction]) found.push(`strum:${direction}`);
+	}
 	if (!note) return found;
 	if (note.isHammerPullOrigin) found.push('hammer');
 	for (const { kind } of SLIDES) {
@@ -362,6 +498,8 @@ export function techniquesOf(beat: Beat, note: Note | null): string[] {
 	if (note.isDead) found.push('dead');
 	if (note.isGhost) found.push('ghost');
 	if (note.isLetRing) found.push('letRing');
+	if (note.isStaccato) found.push('staccato');
+	if (note.isTrill) found.push(`trill:${trillFrets(note)}`);
 	if (note.accentuated === AccentuationType.Normal) found.push('accent:normal');
 	if (note.accentuated === AccentuationType.Heavy) found.push('accent:heavy');
 	return found;

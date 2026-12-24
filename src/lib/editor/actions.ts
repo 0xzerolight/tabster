@@ -2,10 +2,20 @@
 // the help panel and tooltips and runs on the editor. Keys are bound to
 // actions in keys.ts; the page applies the change an action returns.
 
+import { ON_DRUMS } from './drums';
 import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
+import type { LyricsText } from './names';
 import type { TimeSignature } from '#lib/music.js';
-import type { AccentKind, BendSpec, HarmonicKind, SlideKind, VibratoKind } from './techniques';
+import type {
+	AccentKind,
+	BendSpec,
+	HarmonicKind,
+	SlideKind,
+	StrokeDirection,
+	TremoloSpeed,
+	VibratoKind
+} from './techniques';
 import type { BarRange } from '#lib/player/loop.js';
 import type { TrackSpec } from './tracks';
 
@@ -29,6 +39,7 @@ export const EDITOR_ACTIONS = {
 		label: 'Fret (two digits quickly for 10–24)',
 		run: (editor, { value = 0, time = Date.now() }) => editor.typeDigit(value, time)
 	},
+	hit: { label: 'Hit, or take the hit off', run: (editor) => editor.run('hit') },
 	deleteNote: { label: 'Delete the note', run: (editor) => editor.run('deleteNote') },
 	duration: {
 		label: 'Duration',
@@ -40,6 +51,10 @@ export const EDITOR_ACTIONS = {
 	rest: { label: 'Rest', run: (editor) => editor.run('rest') },
 	tie: { label: 'Tie to the previous note', run: (editor) => editor.run('tie') },
 	triplet: { label: 'Triplet', run: (editor) => editor.run('triplet') },
+	tuplet: {
+		label: 'Tuplet of 5, 6 or 7',
+		run: (editor, { value = 0 }) => editor.run('tuplet', value)
+	},
 	insertBeat: { label: 'Insert a beat', run: (editor) => editor.run('insertBeat') },
 	deleteBeat: { label: 'Delete the beat', run: (editor) => editor.run('deleteBeat') },
 	hammer: { label: 'Hammer-on or pull-off', run: (editor) => editor.run('hammer') },
@@ -70,6 +85,27 @@ export const EDITOR_ACTIONS = {
 		label: 'Accent',
 		run: (editor, { variant }) => editor.run('accent', (variant as AccentKind) ?? 'normal')
 	},
+	staccato: { label: 'Staccato', run: (editor) => editor.run('staccato') },
+	graceNote: {
+		label: 'Grace note, played just before the next beat',
+		run: (editor) => editor.run('graceNote')
+	},
+	tremolo: {
+		label: 'Tremolo picking',
+		run: (editor, { variant }) => editor.run('tremolo', (variant as TremoloSpeed) ?? 32)
+	},
+	pickStroke: {
+		label: 'Pick stroke',
+		run: (editor, { variant }) => editor.run('pickStroke', (variant as StrokeDirection) ?? 'down')
+	},
+	strum: {
+		label: 'Strum',
+		run: (editor, { variant }) => editor.run('strum', (variant as StrokeDirection) ?? 'down')
+	},
+	trill: {
+		label: 'Trill',
+		run: (editor, { variant }) => editor.run('trill', (variant as number) ?? 2)
+	},
 	insertBarBefore: {
 		label: 'Insert a bar before this one',
 		run: (editor) => editor.insertBar('before')
@@ -86,6 +122,26 @@ export const EDITOR_ACTIONS = {
 	tempo: { label: 'Tempo', run: (editor, { value = 0 }) => editor.setTempo(value) },
 	repeatStart: { label: 'Repeat start', run: (editor) => editor.toggleRepeatStart() },
 	repeatEnd: { label: 'Repeat end', run: (editor, { value = 0 }) => editor.setRepeatEnd(value) },
+	endings: {
+		label: 'Alternate ending',
+		run: (editor, { variant }) => editor.setEndings(variant as number[])
+	},
+	tripletFeel: {
+		label: 'Triplet feel',
+		run: (editor, { value = 0 }) => editor.setTripletFeel(value)
+	},
+	section: {
+		label: 'Section name',
+		run: (editor, { variant }) => editor.setSection(variant as string)
+	},
+	chordName: {
+		label: 'Chord name',
+		run: (editor, { variant }) => editor.setChord(variant as string)
+	},
+	lyrics: {
+		label: 'Lyrics',
+		run: (editor, { variant }) => editor.setLyrics(variant as LyricsText[])
+	},
 	copy: {
 		label: 'Copy the selected bars (or this bar)',
 		run: (editor, { variant }) => {
@@ -129,5 +185,6 @@ export function performAction(
 	action: EditorAction,
 	input: ActionInput = {}
 ): EditorChange | null {
+	if (editor.staff?.isPercussion && !ON_DRUMS.has(action)) return null;
 	return (EDITOR_ACTIONS[action] as EditorActionInfo).run(editor, input);
 }

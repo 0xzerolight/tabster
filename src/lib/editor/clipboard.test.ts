@@ -152,12 +152,14 @@ describe('copy and paste bars', () => {
 		expect(draw(editor.score)).toBeNull();
 	});
 
-	it('cannot copy or paste in a drum track', () => {
-		const editor = at(ode(), 0, 2);
-		expect(editor.copyBars(null)).toBe(false);
-		expect(editor.cutBars(null)).toBeNull();
-		at(editor, 0, 0).copyBars(null);
+	it('does not paste a guitar’s bars into drums, or a drum track’s into a guitar', () => {
+		const editor = at(ode(), 0, 0);
+		const before = everything(editor.score);
+		editor.copyBars(null);
 		expect(at(editor, 0, 2).pasteBars()).toBeNull();
+		editor.copyBars(null);
+		expect(at(editor, 0, 0).pasteBars()).toBeNull();
+		expect(everything(editor.score)).toEqual(before);
 	});
 });
 

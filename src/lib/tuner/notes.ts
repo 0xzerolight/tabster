@@ -2,8 +2,6 @@
 // reference pitch, A4 = 440 Hz unless set otherwise), the nearest string of a
 // tuning, and a steadier reading from a run of frames. No DOM.
 
-import { noteName } from '#lib/music.js';
-
 /** The reference pitch A4 in hertz: its default and the range the setting allows. */
 export const REFERENCE = { default: 440, min: 415, max: 466 } as const;
 
@@ -26,8 +24,6 @@ export function frequencyOf(midi: number, reference: number = REFERENCE.default)
 export interface NoteReading {
 	/** The nearest note's MIDI number. */
 	midi: number;
-	/** Its name with octave: "E2", "Bb3". */
-	name: string;
 	/** How far the frequency is from it: negative flat, positive sharp. */
 	cents: number;
 }
@@ -36,7 +32,7 @@ export interface NoteReading {
 export function nearestNote(frequency: number, reference: number = REFERENCE.default): NoteReading {
 	const exact = midiOf(frequency, reference);
 	const midi = Math.round(exact);
-	return { midi, name: noteName(midi), cents: (exact - midi) * 100 };
+	return { midi, cents: (exact - midi) * 100 };
 }
 
 export interface StringReading {

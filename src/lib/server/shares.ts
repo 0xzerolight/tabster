@@ -3,7 +3,8 @@
 // at most one live token.
 
 import { randomBytes } from 'node:crypto';
-import type { Share, Tab } from '#lib/types.js';
+import type { AudioSource, Share, Tab } from '#lib/types.js';
+import { listAudio } from './audio';
 import type { Library } from './library';
 import { now } from './revisions';
 import { getTab } from './tabs';
@@ -93,4 +94,19 @@ export function sharedTab(library: Library, token: string): Tab | null {
 		favourite: false,
 		learned: false
 	};
+}
+
+/** The attached audio of a shared tab, likewise only what the player uses. */
+export function sharedAudio(library: Library, tabId: number): AudioSource[] {
+	return listAudio(library, tabId).map((audio) => ({
+		id: audio.id,
+		tabId: audio.tabId,
+		kind: audio.kind,
+		label: audio.label,
+		mediaType: audio.mediaType,
+		size: audio.size,
+		videoId: audio.videoId,
+		sync: audio.sync,
+		createdAt: ''
+	}));
 }

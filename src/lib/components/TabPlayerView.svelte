@@ -28,6 +28,8 @@
 	import Mixer from '#lib/components/Mixer.svelte';
 	import NotationOverlay from '#lib/components/NotationOverlay.svelte';
 	import Popover from '#lib/components/Popover.svelte';
+	import SearchDialog from '#lib/components/SearchDialog.svelte';
+	import SectionMenu from '#lib/components/SectionMenu.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
 	import SpeedControl from '#lib/components/SpeedControl.svelte';
@@ -46,6 +48,7 @@
 		PLAYER_ACTIONS,
 		type PlayerAction
 	} from '#lib/player/keys.js';
+	import { showPlaying, takeMediaControls } from '#lib/player/media-session.js';
 	import { fontReady, readFontFamily, readPaperColours } from '#lib/player/paper.js';
 	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
@@ -142,7 +145,16 @@
 	let video: HTMLDivElement;
 
 	type Panel =
-		'tracks' | 'speed' | 'mixer' | 'source' | 'legend' | 'view' | 'more' | 'pitch' | EditorPanel;
+		| 'tracks'
+		| 'speed'
+		| 'sections'
+		| 'mixer'
+		| 'source'
+		| 'legend'
+		| 'view'
+		| 'more'
+		| 'pitch'
+		| EditorPanel;
 	let panel = $state<Panel | null>(null);
 	/** The More menu shows the downloads in place of its rows. */
 	let downloads = $state(false);
@@ -169,6 +181,8 @@
 	let chordsView = $state(false);
 	/** The list of the player's keys (?). */
 	let keysShown = $state(false);
+	/** The search of the library over the tab (the owner's page). */
+	let searching = $state(false);
 	/** Whether the browser can put the player over the whole screen (an iPhone cannot). */
 	let canFullscreen = $state(false);
 	let fullscreen = $state(false);
@@ -273,6 +287,11 @@
 			}
 		});
 		player = instance;
+		const playing = () => instance.status.playback === 'playing' || instance.starting;
+		const releaseControls = takeMediaControls(tab, {
+			play: () => !playing() && instance.playPause(),
+			pause: () => playing() && instance.playPause()
+		});
 		// The next song of a playlist starts by itself, once its sounds are ready.
 		if (autoplay?.()) instance.playPause();
 		editOnLoad = owner !== null && page.url.searchParams.has('edit');
@@ -337,6 +356,7 @@
 			editor?.destroy();
 			session = null;
 			fileExport.cancel();
+			releaseControls();
 			instance.destroy();
 			player = null;
 		};
@@ -396,6 +416,10 @@
 			document.removeEventListener('visibilitychange', hold);
 			void lock?.release();
 		};
+	});
+
+	$effect(() => {
+		if (player) showPlaying(player.status.playback === 'playing');
 	});
 
 	// The tab editor works on the notation, which the chords view covers.
@@ -473,10 +497,10 @@
 		else if (canFullscreen) void root.requestFullscreen();
 	}
 
-	/** The player's keys for the list: one row per action; E is the owner's. */
+	/** The player's keys for the list: one row per action; the editor and the search are the owner's. */
 	let keyRows = $derived(
 		(Object.keys(PLAYER_ACTIONS) as PlayerAction[])
-			.filter((action) => owner || action !== 'editor')
+			.filter((action) => owner || (action !== 'editor' && action !== 'search'))
 			.map((action) => ({ action, keys: keyLabels(action), label: PLAYER_ACTIONS[action] }))
 	);
 
@@ -529,6 +553,8 @@
 				return toggleFullscreen();
 			case 'keys':
 				return void (keysShown = true);
+			case 'search':
+				return void (searching = owner !== null);
 			case 'print':
 				return print(current);
 			// The drum legend is there while a drum track is shown.
@@ -557,7 +583,7 @@
 		// A modal dialog keeps its keys.
 		if (event.target instanceof Element && event.target.closest('dialog')) return;
 		// In the editor its keys come first; the others (Space, E…) stay the player's.
-		const edit = session?.open ? editorBindingFor(event) : null;
+		const edit = session?.open ? editorBindingFor(event, session.keys) : null;
 		if (edit && session) {
 			event.preventDefault();
 			session.perform(edit.action, { value: edit.value, time: event.timeStamp });
@@ -582,7 +608,11 @@
 
 	/** The caret bar's repeat marks for tests: "start", "end:3", "start end:2". */
 	const repeatText = (info: BarInfo) =>
-		[info.repeatStart ? 'start' : '', info.repeatCount ? `end:${info.repeatCount}` : '']
+		[
+			info.repeatStart ? 'start' : '',
+			info.repeatCount ? `end:${info.repeatCount}` : '',
+			info.endings.length ? `ending:${info.endings.join(',')}` : ''
+		]
 			.filter(Boolean)
 			.join(' ');
 
@@ -626,6 +656,7 @@
 	data-track-sounds={player?.tracks.map((track) => track.sound ?? 'own').join(' ') ?? ''}
 	data-speed={player?.state.speed ?? startState.speed}
 	data-tempo={player?.status.tempo ?? 0}
+	data-trainer={player?.training ? `${player.training.speed}:${player.training.repeats}` : 'off'}
 	data-follow={(player?.followsScroll ?? true) ? 'on' : 'off'}
 	data-pitch={player?.state.pitch ?? startState.pitch}
 	data-notation={player?.state.notation ?? startState.notation}
@@ -644,6 +675,8 @@
 		? `${session.caret.bar}:${session.caret.beat}:${session.caret.string}`
 		: ''}
 	data-caret-fret={session?.caret?.fret ?? ''}
+	data-caret-piece={session?.caret?.piece ?? ''}
+	data-caret-hit={session?.caret?.piece ? (session.caret.hit ? 'yes' : 'no') : ''}
 	data-caret-duration={session?.caret?.duration ?? ''}
 	data-caret-techniques={session?.caret?.techniques.join(' ') ?? ''}
 	data-caret-time-signature={session?.caret
@@ -691,8 +724,11 @@
 					onclose={close}
 				/>
 			</div>
-			{#if !compact.current}
+			{#if compact.current}
+				{@render searchButton()}
+			{:else}
 				<div class="tools">
+					{@render searchButton()}
 					{@render notationSwitch(player)}
 					<Popover
 						title="View"
@@ -934,6 +970,7 @@
 			<div class="group centre">
 				{@render loop(player)}
 				{@render selected(player)}
+				{@render sections(player)}
 				<SpeedControl
 					{player}
 					open={panel === 'speed'}
@@ -958,6 +995,7 @@
 			<div class="controls">
 				{@render soundSource(player)}
 				{@render volume(player)}
+				{@render sections(player)}
 				{@render practiceControls(player)}
 				{@render mixer(player)}
 			</div>
@@ -982,6 +1020,24 @@
 		</section>
 	</Sheet>
 {/if}
+
+{#snippet searchButton()}
+	{#if owner}
+		<button
+			type="button"
+			class="ghost icon"
+			aria-label="Search"
+			aria-haspopup="dialog"
+			title={`Search the library (${keyLabel('search')})`}
+			onclick={() => {
+				close();
+				searching = true;
+			}}
+		>
+			<Icon name="search" />
+		</button>
+	{/if}
+{/snippet}
 
 {#snippet playButton(current: TabPlayer)}
 	{@const { phase, audio, playback } = current.status}
@@ -1062,6 +1118,18 @@
 				<Icon name="x" size={14} />
 			</button>
 		</span>
+	{/if}
+{/snippet}
+
+{#snippet sections(current: TabPlayer)}
+	{#if current.sections.length}
+		<SectionMenu
+			player={current}
+			open={panel === 'sections'}
+			ontoggle={() => toggle('sections')}
+			onclose={close}
+			onchosen={closeMore}
+		/>
 	{/if}
 {/snippet}
 
@@ -1520,6 +1588,10 @@
 			<button type="button" onclick={() => (keysShown = false)}>Close</button>
 		</div>
 	</Dialog>
+{/if}
+
+{#if searching}
+	<SearchDialog onclose={() => (searching = false)} />
 {/if}
 
 {#if managing && owner}

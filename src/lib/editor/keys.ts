@@ -62,6 +62,7 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: 'o', action: 'ghostNote', label: 'O' },
 	{ key: 'i', action: 'letRing', label: 'I' },
 	{ key: '>', shift: 'any', action: 'accent', label: '>' },
+	{ key: 'g', action: 'graceNote', label: 'G' },
 	{ key: 'c', ctrl: true, action: 'copy', label: 'Ctrl+C' },
 	{ key: 'x', ctrl: true, action: 'cut', label: 'Ctrl+X' },
 	{ key: 'v', ctrl: true, action: 'paste', label: 'Ctrl+V' },
@@ -72,6 +73,16 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: 'ArrowRight', repeat: true, action: 'right', label: '→' },
 	{ key: 'ArrowUp', repeat: true, action: 'up', label: '↑' },
 	{ key: 'ArrowDown', repeat: true, action: 'down', label: '↓' }
+];
+
+/**
+ * The keys on a drum track: X, which writes a hit in drum tabs, does so. The
+ * others stay bound, so that one a drum track has no use for (drums.ts) does
+ * nothing rather than reach the player.
+ */
+export const DRUM_KEYS: readonly EditorBinding[] = [
+	{ key: 'x', action: 'hit', label: 'X' },
+	...EDITOR_KEYS.filter((binding) => binding.action !== 'deadNote')
 ];
 
 /**

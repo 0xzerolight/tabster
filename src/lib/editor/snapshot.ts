@@ -115,6 +115,8 @@ export interface BarsSnapshot {
 	/** Per bar, per voice, the beats (detached copies, never put into the score themselves). */
 	bars: Beat[][][];
 	slurs: [NotePath, NotePath][];
+	/** The pieces the hits of the track refer to (none unless it is a drum track). */
+	articulations: alphaTab.model.InstrumentArticulation[];
 }
 
 function inRange(path: NotePath, first: number, last: number): boolean {
@@ -142,7 +144,7 @@ export function captureBars(staff: Staff, first: number, last: number): BarsSnap
 			}
 		}
 	}
-	return { first, bars, slurs };
+	return { first, bars, slurs, articulations: [...staff.track.percussionArticulations] };
 }
 
 /**
@@ -158,6 +160,7 @@ export function redrawFrom({ first, slurs }: BarsSnapshot): number {
  * snapshot can be put back again. The staff still has to be finished.
  */
 export function putBars(staff: Staff, snapshot: BarsSnapshot): void {
+	staff.track.percussionArticulations = [...snapshot.articulations];
 	snapshot.bars.forEach((voices, offset) => {
 		const bar = staff.bars[snapshot.first + offset];
 		voices.forEach((beats, voiceIndex) => {

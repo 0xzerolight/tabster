@@ -138,6 +138,23 @@ test('About Tabster, in the Appearance menu, names the version, the source and t
 	await expect(about).toHaveCount(0);
 });
 
+test('Download backup, in the Appearance menu, saves the whole library', async ({
+	page
+}, testInfo) => {
+	await page.goto('/my');
+	const link = page.getByRole('link', { name: 'Download backup' });
+	await expect(async () => {
+		await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+		await expect(link).toBeVisible({ timeout: 1000 });
+	}).toPass();
+	const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+	expect(download.suggestedFilename()).toMatch(/^tabster-backup-\d{4}-\d\d-\d\d\.tar$/);
+	const file = testInfo.outputPath('backup.tar');
+	await download.saveAs(file);
+	expect(readFileSync(file).toString('utf8', 0, 10)).toBe('tabster.db');
+	await expect(page).toHaveURL(/\/my$/);
+});
+
 test('a closed dialog gives the focus back to the button, or the menu, it came from', async ({
 	page
 }) => {
@@ -288,14 +305,14 @@ test('selects rows, a range with Shift, all of them; another search clears it', 
 	request
 }) => {
 	const token = unique();
-	await seed(request, token, ['A', 'B', 'C', 'D']);
+	await seed(request, token, ['Air', 'B', 'C', 'D']);
 	await page.goto(`/?q=${token}&sort=title`);
 	const bar = page.getByRole('region', { name: 'Selected tabs' });
 	const box = (name: string) => page.getByRole('checkbox', { name: `Select ${name} ${token}` });
 	const all = page.getByRole('checkbox', { name: 'Select all shown' });
 
 	await expect(async () => {
-		await box('A').check();
+		await box('Air').check();
 		await expect(bar).toContainText('1 selected', { timeout: 1000 });
 	}).toPass();
 	await box('C').click({ modifiers: ['Shift'] });
@@ -315,10 +332,10 @@ test('selects rows, a range with Shift, all of them; another search clears it', 
 
 	await all.click();
 	await expect(bar).toContainText('4 selected');
-	await searchFor(page, `${token} A`);
+	await searchFor(page, `${token} air`);
 	await expect(rows(page)).toHaveCount(1);
 	await expect(bar).toHaveCount(0);
-	await expect(box('A')).not.toBeChecked();
+	await expect(box('Air')).not.toBeChecked();
 });
 
 test('sets the artist and the difficulty of several tabs, naming the ones that failed', async ({

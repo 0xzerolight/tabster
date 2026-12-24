@@ -20,6 +20,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
+import { detectChords } from '#lib/player/chords.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
 import {
@@ -33,41 +34,49 @@ import {
 } from '#lib/types.js';
 import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
+import { fits } from './clipboard';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
 import { DraftFile } from './draft-file';
 import { lostInWords, lostOnSave } from './lost';
+import { hitOn, kitOf, ON_DRUMS, pieceName, pieceOf, pieceOffset } from './drums';
 import { Editor, type EditorChange } from './editor';
-import {
-	barFill,
-	editableStaff,
-	stringCount,
-	type BarFill,
-	type Beat,
-	type Duration
-} from './model';
+import { barFill, stringCount, type BarFill, type Beat, type Duration, type Staff } from './model';
+import { DRUM_KEYS, EDITOR_KEYS } from './keys';
+import { chordName, lyricsOf, wordsLeft, type LyricsText } from './names';
 import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
+import { isFretted } from '#lib/tunings.js';
 import { techniquesOf } from './techniques';
 import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
 
-/** What the page shows about the caret. Bar, beat and string count from 1; string 1 is the highest. */
+/**
+ * What the page shows about the caret. Bar, beat and string count from 1; string
+ * 1 is the highest, as is piece 1 of the kit, which a drum track has instead.
+ */
 export interface CaretView {
 	bar: number;
 	beat: number;
 	string: number;
+	/** On a drum track, the caret's piece ("Snare"); null on strings. */
+	piece: string | null;
+	/** Whether the beat has a hit of that piece. */
+	hit: boolean;
 	/** The fret of the note on the caret's string; null when there is none. */
 	fret: number | null;
 	tied: boolean;
 	duration: Duration;
 	dotted: boolean;
-	triplet: boolean;
+	/** The number of notes of the tuplet it is part of (3 for a triplet); 0 without one. */
+	tuplet: number;
 	rest: boolean;
 	/** Whether the caret's bar adds up (Guitar Pro marks the others). */
 	fill: BarFill;
 	/** The techniques on the caret's note and beat ("hammer", "slide:shift"...; see techniques.ts). */
 	techniques: string[];
-	/** The caret's bar: time signature, tempo and repeats. */
+	/** The name of the chord over the caret's beat; '' without one. */
+	chord: string;
+	/** The caret's bar: time signature, tempo, repeats, endings and feel. */
 	barInfo: BarInfo;
 }
 
@@ -90,7 +99,7 @@ export interface TrackView {
 export interface CaretRects {
 	/** The caret's beat, across the staff. */
 	column: Rect;
-	/** The caret's string on the tab staff; null when no tab is shown. */
+	/** The caret's string on the tab staff, or its piece's line on a drum staff; null when no tab is shown. */
 	string: Rect | null;
 }
 
@@ -98,11 +107,13 @@ export interface CaretRects {
 export const EDITOR_PANELS = [
 	'save',
 	'keys',
+	'tuplet',
 	'slide',
 	'bend',
 	'vibrato',
 	'harmonic',
 	'accent',
+	'techniques',
 	'bar',
 	'track'
 ] as const;
@@ -169,12 +180,12 @@ export class EditorSession {
 	loading = $state(false);
 	/** Saving a revision or discarding the draft. */
 	busy = $state(false);
-	/** Whether the shown track can be edited (fretted tracks only). */
+	/** Whether the shown track can be edited (fretted and drum tracks only). */
 	editable = $state(false);
 	caret = $state.raw<CaretView | null>(null);
 	/** The caret's track while the editor is open. */
 	track = $state.raw<TrackView | null>(null);
-	/** How many bars are copied, ready to paste (0: none). */
+	/** How many bars are copied that can be pasted into the caret's track (0: none). */
 	clipboardBars = $state(0);
 	caretRects = $state.raw<CaretRects | null>(null);
 	/** Bars that are too short or too long, where to draw them. */
@@ -266,7 +277,7 @@ export class EditorSession {
 			api.postRenderFinished.on(() => this.#measure()),
 			api.playerStateChanged.on(() => this.#holdScroll()),
 			api.beatMouseDown.on((beat) => this.#click(beat)),
-			api.noteMouseDown.on((note) => this.#click(note.beat, note.string))
+			api.noteMouseDown.on((note) => this.#click(note.beat, pieceOf(note) ?? note.string))
 		);
 	}
 
@@ -415,6 +426,21 @@ export class EditorSession {
 		this.#update();
 	}
 
+	/** Whether the caret is on a drum track, where it moves over the kit. */
+	get drums(): boolean {
+		return this.caret !== null && this.caret.piece !== null;
+	}
+
+	/** What the keys do on the caret's track. */
+	get keys() {
+		return this.drums ? DRUM_KEYS : EDITOR_KEYS;
+	}
+
+	/** Whether an action works on the caret's track: a drum track takes some only. */
+	runs(action: EditorAction): boolean {
+		return !this.drums || ON_DRUMS.has(action);
+	}
+
 	/** Runs an editor action (a key or a toolbar button) and applies what it changed. */
 	perform(action: EditorAction, input: ActionInput = {}): void {
 		const editor = this.#editor;
@@ -435,6 +461,35 @@ export class EditorSession {
 		}
 		if (change && change.firstBar !== null) this.error = null;
 		this.#apply(change);
+	}
+
+	// What the dialogs for names and words start with.
+
+	/** The chord "Detect chords" hears from the caret's beat on, while it is on; '' without one. */
+	detectedChord(): string {
+		const { staff, score, caret } = this.#editor ?? {};
+		if (!staff || !score || !caret || !this.#player.preferences.detectChords) return '';
+		const start = beatAt(staff, caret).playbackStart;
+		const heard = detectChords(score).find(
+			(mark) => mark.bar === caret.bar && mark.start === start
+		);
+		return heard?.name ?? '';
+	}
+
+	get barCount(): number {
+		return this.#editor?.score.masterBars.length ?? 0;
+	}
+
+	/** The lines of the caret's track's lyrics. */
+	lyrics(): LyricsText[] {
+		const staff = this.#editor?.staff;
+		return staff ? lyricsOf(staff) : [];
+	}
+
+	/** How many syllables of a line of lyrics would find no note. */
+	wordsLeft(line: LyricsText): number {
+		const staff = this.#editor?.staff;
+		return staff ? wordsLeft(staff, line) : 0;
 	}
 
 	/** Stores the draft as the tab's next revision, with an optional note. */
@@ -732,9 +787,9 @@ export class EditorSession {
 		this.#player.api.customScrollHandler = still ? STILL : undefined;
 	}
 
-	#click(beat: Beat, string?: number): void {
+	#click(beat: Beat, on?: number | string): void {
 		if (!this.open || !this.#editor || this.busy || this.loading) return;
-		if (this.#editor.place(beat, string)) this.#update();
+		if (this.#editor.place(beat, on)) this.#update();
 	}
 
 	/** Refreshes what the page shows from the editor. */
@@ -743,7 +798,8 @@ export class EditorSession {
 		const staff = editor?.staff ?? null;
 		this.editable = staff !== null;
 		if (editor) this.#clipboard = editor.clipboard;
-		this.clipboardBars = this.#clipboard?.bars.length ?? 0;
+		const clip = this.#clipboard;
+		this.clipboardBars = clip && (!staff || fits(clip, staff)) ? clip.bars.length : 0;
 		this.canUndo = editor?.history.canUndo ?? false;
 		this.canRedo = editor?.history.canRedo ?? false;
 		const track = editor && this.open ? editor.score.tracks[editor.caret.track] : undefined;
@@ -751,7 +807,7 @@ export class EditorSession {
 			this.track = null;
 		} else {
 			const percussion = track.staves.some((each) => each.isPercussion);
-			const fretted = editableStaff(track) !== null;
+			const fretted = isFretted(track.staves[0]);
 			this.track = {
 				index: track.index,
 				count: editor.score.tracks.length,
@@ -761,7 +817,8 @@ export class EditorSession {
 					? trackSpecOf(track)
 					: { name: track.name, instrument: track.playbackInfo.program, tuning: [], capo: 0 },
 				bar: editor.caret.bar + 1,
-				instrumentChange: instrumentChangeAt(track, editor.caret.bar)
+				// alphaTex names one on a drum track's first beat; drums play their kit.
+				instrumentChange: percussion ? null : instrumentChangeAt(track, editor.caret.bar)
 			};
 		}
 		if (!editor || !staff || !this.open) {
@@ -769,20 +826,26 @@ export class EditorSession {
 		} else {
 			const { caret } = editor;
 			const beat = beatAt(staff, caret);
-			const note = beat.notes.find((each) => each.string === caret.string) ?? null;
+			const kit = staff.isPercussion ? kitOf(staff.track, caret.piece) : null;
+			const row = kit?.findIndex((piece) => piece.key === caret.piece) ?? -1;
+			const hit = kit && hitOn(beat, caret.piece);
+			const note = kit ? hit : beat.notes.find((each) => each.string === caret.string);
 			const rhythm = editor.rhythm ?? beat;
 			this.caret = {
 				bar: caret.bar + 1,
 				beat: caret.beat + 1,
-				string: displayString(staff, caret.string),
-				fret: note ? note.fret : null,
+				string: kit ? row + 1 : displayString(staff, caret.string),
+				piece: kit && pieceName(kit[row]),
+				hit: hit !== null,
+				fret: note && !kit ? note.fret : null,
 				tied: note?.isTieDestination ?? false,
 				duration: rhythm.duration,
 				dotted: rhythm.dots > 0,
-				triplet: rhythm.tupletNumerator > 1,
+				tuplet: Math.max(0, rhythm.tupletNumerator),
 				rest: !beat.isEmpty && beat.notes.length === 0,
 				fill: barFill(staff.bars[caret.bar]),
-				techniques: techniquesOf(beat, note),
+				techniques: techniquesOf(beat, note ?? null),
+				chord: chordName(beat),
 				barInfo: barInfo(editor.score, caret.bar)
 			};
 		}
@@ -819,7 +882,9 @@ export class EditorSession {
 		const x = beat.x - 3;
 		const column = { x, y: line.y - 8, w: width, h: line.h + 16 };
 		let string: Rect | null = null;
-		if (this.#player.state.notation !== 'score') {
+		if (staff.isPercussion) {
+			string = { x, w: width, ...this.#pieceLine(staff, caret.piece, beats[0]) };
+		} else if (this.#player.state.notation !== 'score') {
 			// The tab staff is drawn below the standard one; its bar spans exactly its string lines.
 			const tab = beats.reduce((lowest, each) =>
 				each.barBounds.visualBounds.y > lowest.barBounds.visualBounds.y ? each : lowest
@@ -831,5 +896,15 @@ export class EditorSession {
 			string = { x, y: y - size / 2, w: width, h: size };
 		}
 		this.caretRects = { column, string };
+	}
+
+	/** Where a piece's line of the drum staff is, and how high its marker is. */
+	#pieceLine(staff: Staff, key: string | undefined, beat: alphaTab.rendering.BeatBounds) {
+		const { y, h } = beat.barBounds.visualBounds;
+		const lines = staff.standardNotationLineCount;
+		const piece = kitOf(staff.track, key).find((each) => each.key === key)!;
+		// Around a note head, which is one space high.
+		const size = Math.max((h / (Math.max(5, lines) - 1)) * 1.6, 10);
+		return { y: y + pieceOffset(piece.staffLine, h, lines) - size / 2, h: size };
 	}
 }

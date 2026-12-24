@@ -18,6 +18,7 @@ import {
 	type Caret
 } from './caret';
 import { COMMANDS, target, type CommandArg, type CommandName, type Target } from './commands';
+import { ON_DRUMS } from './drums';
 import { typeDigit, type FretEntry } from './fret-entry';
 import { History, type Change, type HistoryEntry } from './history';
 import {
@@ -33,6 +34,7 @@ import {
 } from './model';
 import type { BarRange } from '#lib/player/loop.js';
 import { clearBarsStep, copyBars, pasteStep, type BarsClip } from './clipboard';
+import { chordStep, lyricsStep, sectionStep, type LyricsText } from './names';
 import { captureBars, putBars, redrawFrom, restoreBars, type BarsSnapshot } from './snapshot';
 import {
 	addTrackStep,
@@ -44,12 +46,14 @@ import {
 import type { TimeSignature } from '#lib/music.js';
 import {
 	deleteBarStep,
+	endingsStep,
 	insertBarStep,
 	refinishScore,
 	repeatEndStep,
 	repeatStartStep,
 	tempoStep,
 	timeSignatureStep,
+	tripletFeelStep,
 	type ScoreStep
 } from './structure';
 
@@ -219,7 +223,7 @@ export class Editor {
 		return beat && rhythmOf(beat.isEmpty ? (this.#rhythm ?? beat) : beat);
 	}
 
-	/** The staff the caret is on, or null when the track cannot be edited (drums, no strings). */
+	/** The staff the caret is on, or null when the track cannot be edited (neither strings nor drums). */
 	get staff(): Staff | null {
 		return editableStaff(this.score.tracks[this.caret.track]);
 	}
@@ -305,10 +309,11 @@ export class Editor {
 	}
 
 	/**
-	 * Puts the caret on a clicked beat, and on a clicked note's string. A beat
-	 * of another voice puts it on the first voice's beat at that time.
+	 * Puts the caret on a clicked beat, and on a clicked note's string or, by its
+	 * key, a clicked hit's piece. A beat of another voice puts it on the first
+	 * voice's beat at that time.
 	 */
-	place(beat: Beat, string?: number): EditorChange | null {
+	place(beat: Beat, on?: number | string): EditorChange | null {
 		this.#forgetDigit();
 		const staff = this.staff;
 		if (!staff || beat.voice.bar.staff !== staff) return null;
@@ -318,7 +323,8 @@ export class Editor {
 			if (candidate.displayStart <= beat.displayStart) onFirst = candidate;
 		}
 		const chosen = beat.voice.index === 0 ? beat : onFirst;
-		const next = clampCaret(staff, caretOn(chosen, this.caret.track, string ?? this.caret.string));
+		const line = typeof on === 'string' ? { piece: on } : on === undefined ? {} : { string: on };
+		const next = clampCaret(staff, caretOn(chosen, { ...this.caret, ...line }));
 		if (sameCaret(next, this.caret)) return null;
 		this.caret = next;
 		return { caret: next, firstBar: null };
@@ -330,7 +336,7 @@ export class Editor {
 	 * fails, or leaves a score alphaTab cannot finish, is taken back and its
 	 * error thrown: the score stays as it was.
 	 */
-	change(step: ScoreStep | false): Change | null {
+	change(step: ScoreStep | false | null): Change | null {
 		this.#forgetDigit();
 		if (!step) return null;
 		const caretBefore = this.caret;
@@ -378,6 +384,33 @@ export class Editor {
 		return this.change(repeatEndStep(this.score, this.caret.bar, count));
 	}
 
+	/** Starts an ending at the caret's bar for these passes of its repeat; none: no ending. */
+	setEndings(passes: readonly number[]): Change | null {
+		return this.change(endingsStep(this.score, this.caret.bar, passes));
+	}
+
+	/** Sets the triplet feel from the caret's bar to the next change. */
+	setTripletFeel(feel: alphaTab.model.TripletFeel): Change | null {
+		return this.change(tripletFeelStep(this.score, this.caret.bar, feel));
+	}
+
+	/** Names the section that starts at the caret's bar; an empty name takes it off. */
+	setSection(name: string): Change | null {
+		return this.change(sectionStep(this.score, this.caret.bar, name));
+	}
+
+	/** Names the chord over the caret's beat; an empty name takes it off. */
+	setChord(name: string): Change | null {
+		const { staff } = this;
+		return this.change(staff && chordStep(staff, this.caret, name));
+	}
+
+	/** Sets the lines of the caret's track's lyrics. */
+	setLyrics(lines: readonly LyricsText[]): Change | null {
+		const { staff } = this;
+		return this.change(staff && lyricsStep(staff, lines));
+	}
+
 	/** The bars of the caret's staff in `range` (all bars of the score), or the caret's bar. */
 	#barRange(range: BarRange | null): [number, number] {
 		if (!range) return [this.caret.bar, this.caret.bar];
@@ -411,7 +444,7 @@ export class Editor {
 		return this.change(pasteStep(this.score, staff, this.caret, this.clipboard));
 	}
 
-	/** Adds a fretted track after the others, the caret on it. */
+	/** Adds a fretted or a drum track after the others, the caret on it. */
 	addTrack(spec: TrackSpec): Change | null {
 		return this.change(addTrackStep(this.score, spec));
 	}
@@ -463,7 +496,7 @@ export class Editor {
 
 	#run<N extends CommandName>(name: N, arg: CommandArg<N>, merge: boolean): Change | null {
 		const target = this.target();
-		if (!target) return null;
+		if (!target || (target.staff.isPercussion && !ON_DRUMS.has(name))) return null;
 		const command = COMMANDS[name] as {
 			run: (target: Target, arg: CommandArg<N>) => false | { caret?: Caret };
 			bars?: (target: Target, arg: CommandArg<N>) => [number, number];

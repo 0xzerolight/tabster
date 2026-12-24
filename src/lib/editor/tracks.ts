@@ -1,5 +1,5 @@
 // Tracks: what a fretted track is made of (name, General MIDI instrument,
-// tuning, capo), building one with empty bars for a score, a blank score for a
+// tuning, capo) or a drum track (name), building one with empty bars for a score, a blank score for a
 // new tab, and the editor's track steps: add, edit and delete a track, and
 // change the instrument from a bar on. Shared by the server (new blank tab)
 // and the editor.
@@ -14,6 +14,7 @@ import {
 import {
 	CHOSEN_TUNING,
 	isBassProgram,
+	isFretted,
 	isStandIn,
 	MAX_CAPO,
 	MAX_STRINGS,
@@ -22,9 +23,12 @@ import {
 	TITLE_MAX_LENGTH,
 	TUNING_RANGE
 } from '#lib/tunings.js';
+import { DRUM_CHANNEL } from '#lib/player/banks.js';
 import type { Caret } from './caret';
-import { editableStaff, type Beat, type Score, type Track } from './model';
+import { kitArticulations } from './drums';
+import { type Beat, type Score, type Track } from './model';
 import { blankBar, type ScoreStep } from './structure';
+import { keepTrillFrets } from './techniques';
 
 export interface TrackSpec {
 	/** Blank: the instrument's name. */
@@ -34,6 +38,8 @@ export interface TrackSpec {
 	/** MIDI notes from the lowest string to the highest. */
 	tuning: number[];
 	capo: number;
+	/** A drum track: it has a kit instead of an instrument, strings and a capo. */
+	drums?: true;
 }
 
 const isInteger = (value: unknown, min: number, max: number): value is number =>
@@ -44,12 +50,20 @@ export function checkTrackSpec(value: unknown): { spec: TrackSpec } | { error: s
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
 		return { error: 'The track must be an object.' };
 	}
-	const { name = '', instrument, tuning, capo = 0 } = value as Record<string, unknown>;
+	const {
+		name = '',
+		instrument,
+		tuning,
+		capo = 0,
+		drums = false
+	} = value as Record<string, unknown>;
 	if (typeof name !== 'string') return { error: 'The track name must be a string.' };
 	const trimmed = name.replace(/\s+/g, ' ').trim();
 	if (trimmed.length > NAME_MAX_LENGTH) {
 		return { error: `The track name is longer than ${NAME_MAX_LENGTH} characters.` };
 	}
+	if (typeof drums !== 'boolean') return { error: 'drums must be true or false.' };
+	if (drums) return { spec: { name: trimmed, instrument: 0, tuning: [], capo: 0, drums } };
 	if (!isInteger(instrument, 0, 127)) {
 		return { error: 'The instrument must be a General MIDI program from 0 to 127.' };
 	}
@@ -78,7 +92,7 @@ function isGuitarProgram(program: number): boolean {
  * track uses. Past 16 they go on counting, as alphaTab's importers do.
  */
 export function freeChannels(score: Score): [number, number] {
-	const used = new Set<number>([9]);
+	const used = new Set<number>([DRUM_CHANNEL]);
 	for (const track of score.tracks) {
 		used.add(track.playbackInfo.primaryChannel);
 		used.add(track.playbackInfo.secondaryChannel);
@@ -112,20 +126,28 @@ export function applyTrackSpec(track: Track, spec: TrackSpec): void {
 	staff.displayTranspositionPitch = isGuitarProgram(spec.instrument) ? -12 : 0;
 }
 
-/** A new fretted track for the score: one staff, an empty bar per master bar, free channels. */
+/** A new track for the score, fretted or drums: one staff, an empty bar per master bar, its channels. */
 export function buildTrack(score: Score, spec: TrackSpec): Track {
+	const { Clef } = alphaTab.model;
 	const track = new alphaTab.model.Track();
 	track.ensureStaveCount(1);
 	const staff = track.staves[0];
-	staff.showTablature = true;
+	staff.showTablature = !spec.drums;
 	staff.showStandardNotation = true;
-	applyTrackSpec(track, spec);
-	const [primary, secondary] = freeChannels(score);
+	if (spec.drums) {
+		track.name = spec.name || instrumentName(0, true);
+		staff.isPercussion = true;
+		track.percussionArticulations = kitArticulations();
+	} else {
+		applyTrackSpec(track, spec);
+	}
+	const [primary, secondary] = spec.drums ? [DRUM_CHANNEL, DRUM_CHANNEL] : freeChannels(score);
 	track.playbackInfo.primaryChannel = primary;
 	track.playbackInfo.secondaryChannel = secondary;
 	for (let index = 0; index < score.masterBars.length; index++) {
 		const bar = blankBar(undefined);
-		bar.clef = isBassProgram(spec.instrument) ? alphaTab.model.Clef.F4 : alphaTab.model.Clef.G2;
+		if (spec.drums) bar.clef = Clef.Neutral;
+		else bar.clef = isBassProgram(spec.instrument) ? Clef.F4 : Clef.G2;
 		staff.addBar(bar);
 	}
 	return track;
@@ -201,7 +223,7 @@ export function checkNewTab(value: unknown): { spec: NewTabSpec } | { error: str
 	};
 }
 
-/** A score with one fretted track and a few empty bars, finished and ready to export. */
+/** A score with one track and a few empty bars, finished and ready to export. */
 export function blankScore(spec: NewTabSpec, settings = new alphaTab.Settings()): Score {
 	const score = new alphaTab.model.Score();
 	score.title = spec.title;
@@ -225,7 +247,7 @@ export function blankScore(spec: NewTabSpec, settings = new alphaTab.Settings())
 const isInstrumentChange = (automation: alphaTab.model.Automation) =>
 	automation.type === alphaTab.model.AutomationType.Instrument;
 
-/** Adds a fretted track with empty bars after the others; the caret moves onto it. */
+/** Adds a track with empty bars after the others; the caret moves onto it. */
 export function addTrackStep(score: Score, spec: TrackSpec): ScoreStep {
 	const track = buildTrack(score, spec);
 	const index = score.tracks.length;
@@ -335,7 +357,7 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 	const track = score.tracks[caret.track];
 	if (!track) return false;
 	const before = settingsOf(track);
-	const fretted = editableStaff(track) !== null;
+	const fretted = isFretted(track.staves[0]);
 	const percussion = track.staves.some((staff) => staff.isPercussion);
 	const after: TrackSettings = fretted
 		? {
@@ -361,19 +383,20 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 				// They would play the old instrument over the new one.
 				for (const automation of ownInstrumentAutomations(track)) automation.value = after.program;
 			}
-			restoreSettings(track, after);
-			if (shift === 0) return;
-			for (const bar of track.staves[0].bars) {
-				for (const voice of bar.voices) {
-					for (const beat of voice.beats) shiftStrings(beat, shift);
+			keepTrillFrets(track.staves[0], () => {
+				restoreSettings(track, after);
+				if (shift === 0) return;
+				for (const bar of track.staves[0].bars) {
+					for (const voice of bar.voices) {
+						for (const beat of voice.beats) shiftStrings(beat, shift);
+					}
 				}
-			}
+			});
 		},
 		revert: () => restoreSettings(track, before),
-		touches:
-			program || shift !== 0
-				? { staves: track.staves, first: 0, last: score.masterBars.length - 1 }
-				: undefined,
+		touches: sameSettings({ ...before, name: after.name }, after)
+			? undefined
+			: { staves: track.staves, first: 0, last: score.masterBars.length - 1 },
 		firstBar: 0,
 		caret: { ...caret, string: caret.string + shift },
 		tracks: true

@@ -3,7 +3,7 @@
 // mode and the tuning last chosen. Shared by the server (validation) and the
 // page (defaults, limits).
 
-import { noteLetter, noteName, tuningName } from '#lib/music.js';
+import { noteLetter, tuningName, tuningNoteName } from '#lib/music.js';
 import { oneOf, whole, type Rule, type Rules } from '#lib/player/state.js';
 import {
 	findPreset,
@@ -86,7 +86,7 @@ const sameNotes = (a: readonly number[], b: readonly number[]) =>
 	a.length === b.length && a.every((note, index) => note === b[index]);
 
 /** "E A D G B E": a tuning's notes by letter, lowest string first. */
-const letters = (notes: number[]) => notes.map((note) => noteLetter(noteName(note))).join(' ');
+const letters = (notes: number[]) => notes.map(tuningNoteName(notes)).map(noteLetter).join(' ');
 
 /** A tuning's name ("Drop D"), or its letters when it has none. */
 export const describeTuning = (notes: number[]) => tuningName(notes) ?? letters(notes);

@@ -25,8 +25,6 @@
 //
 // Pure (no DOM, no alphaTab).
 
-import { SPEED_LIMITS } from './state';
-
 /**
  * A number from 0 (included) to 1, the same for the same whole numbers every
  * time: what stands in for chance.
@@ -43,9 +41,16 @@ export function chance(...seeds: number[]): number {
 }
 
 /**
- * The share of a short take's length a note may fill at the slowest playback
- * speed: the take plays faster than recorded on the keys above its own and
- * under a bend, and fades out at its end.
+ * The playback speed a short take has to last a note at. Slower (down to 15%)
+ * the longest notes on one fade a little early; held to that speed, notes of
+ * a third of a second would repeat one recording at every speed.
+ */
+const SLOW = 0.25;
+
+/**
+ * The share of a short take's length a note may fill at that speed: the take
+ * plays faster than recorded on the keys above its own and under a bend, and
+ * fades out at its end.
  */
 const SHORT_TAKE_USE = 0.75;
 
@@ -93,16 +98,13 @@ export class Performer {
 	/**
 	 * The take a note plays, from 0: one that lasts the note (`tails` holds the
 	 * seconds each take lasts; those as long as the first always do, a shorter
-	 * one only for a note it outlasts at the slowest speed), and not the one
+	 * one only for a note it outlasts at a slow speed), and not the one
 	 * its string played last.
 	 */
 	take(string: number, tick: number, seconds: number, tails: readonly number[]): number {
-		const slowest = SPEED_LIMITS.min / 100;
 		const lasting = tails
 			.map((_, take) => take)
-			.filter(
-				(take) => tails[take] >= tails[0] || seconds <= tails[take] * slowest * SHORT_TAKE_USE
-			);
+			.filter((take) => tails[take] >= tails[0] || seconds <= tails[take] * SLOW * SHORT_TAKE_USE);
 		const last = this.#last.get(string);
 		const free = lasting.length > 1 ? lasting.filter((take) => take !== last) : lasting;
 		const take = free[Math.floor(chance(this.#track, string, tick) * free.length)];

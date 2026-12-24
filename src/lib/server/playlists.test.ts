@@ -55,6 +55,19 @@ describe('playlists', () => {
 		expect(getTab(library, tab.id)).not.toBeNull();
 	});
 
+	it('are listed with an accented name where its plain letters would be', () => {
+		for (const name of ['Zebra', 'Übungen', 'abends', 'Tänze', 'Tango']) {
+			createPlaylist(library, name);
+		}
+		expect(listPlaylists(library).map((playlist) => playlist.name)).toEqual([
+			'abends',
+			'Tango',
+			'Tänze',
+			'Übungen',
+			'Zebra'
+		]);
+	});
+
 	it('validates names', () => {
 		expect(validatePlaylistName({ name: '  Sunday   set ' })).toEqual({ name: 'Sunday set' });
 		for (const body of [{ name: '   ' }, { name: 3 }, {}, null, ['x'], { name: 'x'.repeat(201) }]) {

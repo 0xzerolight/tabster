@@ -51,10 +51,10 @@ export const MAX_FRET = 24;
 /** Ticks of a quarter note in alphaTab's model. */
 export const QUARTER_TICKS = 960;
 
-/** The editable staff of a track: its first, when it is fretted (see `isFretted`). */
+/** The editable staff of a track: its first, when it is fretted (see `isFretted`) or a drum staff. */
 export function editableStaff(track: Track | undefined): Staff | null {
 	const staff = track?.staves[0];
-	if (!staff || !isFretted(staff)) return null;
+	if (!staff || !(staff.isPercussion || isFretted(staff))) return null;
 	return staff;
 }
 
@@ -298,4 +298,27 @@ function clearDerivedLinks(note: Note, live: Set<Note>): void {
 		note.isSlurDestination = false;
 	}
 	if (note.slurDestination && !live.has(note.slurDestination)) note.slurDestination = null;
+}
+
+/**
+ * Reads a score beside one being edited. alphaTab numbers beats and notes from 0
+ * again for every score it reads, and its Guitar Pro writer goes by those
+ * numbers: without putting the counters back, the next edit would reuse some.
+ */
+export function beside<T>(read: () => T): T {
+	const { Note, Beat, Voice, Bar } = alphaTab.model as unknown as Record<
+		string,
+		Record<string, number>
+	>;
+	const ids = [
+		Note.globalNoteId,
+		Beat._globalBeatId,
+		Voice._globalVoiceId,
+		Bar._globalBarId
+	] as const;
+	try {
+		return read();
+	} finally {
+		[Note.globalNoteId, Beat._globalBeatId, Voice._globalVoiceId, Bar._globalBarId] = ids;
+	}
 }
