@@ -190,7 +190,7 @@ test.beforeEach(async ({ request }) => {
 	await resetAppearance(request);
 });
 
-test('draws the tab, plays and pauses it with one button and goes back to the start', async ({
+test('draws the tab, plays and pauses it with one button and goes back to the start @every-browser', async ({
 	page,
 	request
 }) => {

@@ -50,7 +50,7 @@ Then open <http://localhost:3000>. The library lives in `./data`, beside the com
 Tabster has no accounts and no sign-in: anyone who can reach it can edit and delete your library. That is why the compose file listens on this computer only (`127.0.0.1`).
 
 - **Other devices on your network**: change the port line in `compose.yml` to `'3000:3000'`, then open `http://<this computer's address>:3000`. Playback works over plain `http://`; offline use, installing it as an app and the tuner's microphone need HTTPS or `localhost`.
-- **Behind a reverse proxy with HTTPS**: set `ORIGIN=https://tabs.example.com` in a `.env` file beside `compose.yml`. If the proxy is reachable from the internet, put its own sign-in in front of Tabster.
+- **Behind a reverse proxy**: give Tabster a host name of its own (a sub-path does not work), set `ORIGIN=https://tabs.example.com` in a `.env` file beside `compose.yml`, and raise the proxy's upload limit to 50 MB (nginx: `client_max_body_size 50m;`). If the proxy is reachable from the internet, put its own sign-in in front of Tabster.
 - **Host names**: Tabster answers to IP addresses, `localhost`, one-word names (`nas`), names ending in `.local`, `.lan`, `.home.arpa`, `.internal` or `.test`, and the host name in `ORIGIN`. Any other name gets an error page, which keeps web pages using DNS rebinding away from your library.
 
 </details>

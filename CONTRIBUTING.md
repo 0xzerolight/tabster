@@ -9,6 +9,14 @@ Thanks for helping out. Tabster is a solo-maintained, self-hosted guitar tab lib
 - Security vulnerabilities: see [SECURITY.md](SECURITY.md). Do not open a public issue.
 - Code of Conduct: see [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
+## What Tabster is not
+
+Requests and pull requests for these are out of scope:
+
+- **Accounts.** Tabster is for one person: no sign-in and no per-user data.
+- **AI features.** No transcription, no assistant, no stem separation.
+- **A tab catalogue.** Tabs come from your own files and the editor; Tabster never fetches them from Songsterr, Ultimate Guitar or any other site.
+
 ## Development setup
 
 ```bash
@@ -55,20 +63,23 @@ npx playwright test e2e/smoke.e2e.ts     # one browser test (run `npm run build`
 
 - **Unit tests** sit beside the code as `*.test.ts` and run in Node. `src/lib/server/testing.ts` gives a temporary library and the fixture loaders.
 - **Browser tests** are `e2e/*.e2e.ts`. They run against the production build (`node build` on port 4173), never the dev server: alphaTab's worker, audio worklet, font and SoundFont paths are what a build breaks. A feature that works only under `make dev` is not done.
+- `make e2e` uses Chromium. GitHub's CI then runs the smoke tests and the tests with `@every-browser` in their title in Firefox and WebKit (Safari's engine).
 - One server and one database (`.e2e-data/`, wiped at every start) serve every browser test, one test at a time. A test creates what it needs and does not depend on another's leftovers.
 - **No copyrighted tabs in the repo.** Fixtures are short pieces written by hand from public-domain tunes, in alphaTex (`e2e/fixtures/`). Test audio is generated in code.
 - Playback must also work over plain `http://` on a LAN address, where the browser offers no AudioWorklet. The browser tests reach the server as `tabster.test` for that.
 
 ## Sounds
 
-Tabster plays tabs with its own SoundFont, `static/sounds/tabster-<hash>.sf3`, built from free sound banks by the scripts in `scripts/sounds/`. The SoundFont is committed; rebuild it only when you change the recipe (`scripts/sounds/tabster.json`) or its sources (`sources.json`).
+Tabster plays tabs with its own SoundFont, built from free sound banks by the scripts in `scripts/sounds/`. It is split into files in `static/sounds/`: `tabster-<hash>.sf3`, which every tab needs, and packs (`keys`, `orchestra`, `synths`, `jazz` and `brush`, each `<pack>-<hash>.sf3`), which the player loads only for a tab that uses their sounds. They are committed; rebuild them only when you change the recipe (`scripts/sounds/tabster.json`) or its sources (`sources.json`).
 
 ```bash
-node scripts/sounds/run.js build    # needs 7z, tar and ffmpeg; downloads the sources to .sounds-cache/
+# Once, before the first build: the sources kept as folders on GitHub.
+node scripts/sounds/run.js fetch vsco2 vcsl meatbass swirly virtuosity
+node scripts/sounds/run.js build    # needs 7z, tar and ffmpeg; downloads the other sources
 node scripts/sounds/run.js check    # measured facts about the built SoundFont
 ```
 
-The build also writes `src/lib/player/sound-set.ts` and `static/sounds/CREDITS.txt`; never edit those by hand. A new source needs a licence that lets Tabster redistribute it, and a line in `CREDITS.txt` through `sources.json`. [ARCHITECTURE.md](ARCHITECTURE.md#sound) explains how the sounds are played.
+Both downloads go to `.sounds-cache/`. The build also writes `src/lib/player/sound-set.ts` and `static/sounds/CREDITS.txt`; never edit those by hand. A new source needs a licence that lets Tabster redistribute it, and a line in `CREDITS.txt` through `sources.json`. [ARCHITECTURE.md](ARCHITECTURE.md#sound) explains how the sounds are played.
 
 ## Screenshots
 
