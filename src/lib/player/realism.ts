@@ -56,6 +56,7 @@ import { feelDrums } from './drum-feel';
 import { BUS_CONTROLLER } from './effects/voicings';
 import { familyOf, touchOf, touchSensitive } from './families';
 import { Performer, type Chord } from './performance';
+import { playedBar } from './simile';
 
 type Beat = alphaTab.model.Beat;
 type Note = alphaTab.model.Note;
@@ -348,7 +349,13 @@ function pedalSpans(track: Track, bars: readonly BarLookup[]): Span[] {
 				add(down, bar.start);
 				down = null;
 			}
-			for (const marker of staff.bars[bar.masterBar.index]?.sustainPedals ?? []) {
+			const written = staff.bars[bar.masterBar.index] as alphaTab.model.Bar | undefined;
+			// A bar that repeats another works the pedal as that one does, unless
+			// it says itself what the pedal does (alphaTab marks it held on there).
+			const markers = written?.sustainPedals.length
+				? written.sustainPedals
+				: written && playedBar(written).sustainPedals;
+			for (const marker of markers ?? []) {
 				const tick = bar.start + Math.round(marker.ratioPosition * (bar.end - bar.start));
 				if (marker.pedalType !== alphaTab.model.SustainPedalMarkerType.Up) down ??= tick;
 				else if (down !== null) {
@@ -556,8 +563,8 @@ function find(
 	for (const bar of [bars[low - 1], bars[low]]) {
 		if (!bar) continue;
 		for (const staff of track.staves) {
-			const modelBar = staff.bars[bar.masterBar.index];
-			for (const voice of modelBar?.voices ?? []) {
+			const written = staff.bars[bar.masterBar.index] as alphaTab.model.Bar | undefined;
+			for (const voice of written ? playedBar(written).voices : []) {
 				for (const beat of voice.beats) {
 					if (beat.isRest) continue;
 					// A brush, triplet feel or grace note moves a note-on within its beat's span.

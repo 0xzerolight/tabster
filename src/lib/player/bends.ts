@@ -39,6 +39,7 @@ import * as alphaTab from '@coderline/alphatab/core';
 import { familyOf, type Family } from './families';
 import { chance } from './performance';
 import type { Played } from './realism';
+import { playedBar } from './simile';
 
 type Note = alphaTab.model.Note;
 type MidiEvent = alphaTab.midi.MidiEvent;
@@ -152,14 +153,15 @@ export function chainOf(note: Note): Note[] {
  * when a repeat or an ending jumps elsewhere first.
  */
 export function barOf(from: BarLookup, note: Note): BarLookup | null {
-	const index = note.beat.voice.bar.index;
+	const { staff, index } = note.beat.voice.bar;
+	const plays = (bar: BarLookup) => playedBar(staff.bars[bar.masterBar.index]).index;
 	let bar = from;
-	while (bar.masterBar.index < index) {
+	while (plays(bar) < index) {
 		const next = bar.nextMasterBar;
 		if (!next || next.masterBar.index <= bar.masterBar.index) return null;
 		bar = next;
 	}
-	return bar.masterBar.index === index ? bar : null;
+	return plays(bar) === index ? bar : null;
 }
 
 /** Which bends alphaTab writes for a note, as MidiFileGenerator picks them. */
