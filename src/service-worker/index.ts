@@ -78,10 +78,10 @@ self.addEventListener('fetch', (event) => {
 	switch (strategyFor(url, request.method, self.location.origin)) {
 		case 'immutable':
 		case 'static':
-			event.respondWith(cacheFirst(BUILD, request));
+			event.respondWith(cacheFirst(BUILD, request, (stored) => event.waitUntil(stored)));
 			break;
 		case 'sounds':
-			event.respondWith(cacheFirst(SOUNDS, request));
+			event.respondWith(cacheFirst(SOUNDS, request, (stored) => event.waitUntil(stored)));
 			break;
 		case 'network':
 			event.respondWith(fromNetwork(request, url));
@@ -99,12 +99,21 @@ self.addEventListener('message', (event) => {
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
 });
 
-async function cacheFirst(name: string, request: Request): Promise<Response> {
+/**
+ * The stored copy, else the network's answer. That one goes to the page at
+ * once: `background` gets the write of its copy, which ends with the download and
+ * may fail (the browser's storage is full) without harm to the answer.
+ */
+async function cacheFirst(
+	name: string,
+	request: Request,
+	background: (write: Promise<void>) => void
+): Promise<Response> {
 	const cache = await caches.open(name);
 	const stored = await cache.match(request);
 	if (stored) return stored;
 	const response = await fetch(request);
-	if (response.status === 200) await cache.put(request, response.clone());
+	if (response.status === 200) background(cache.put(request, response.clone()).catch(() => {}));
 	return response;
 }
 
@@ -207,7 +216,13 @@ async function keep(urls: string[]): Promise<void> {
 	for (const href of urls) {
 		const url = new URL(href, self.location.origin);
 		const strategy = strategyFor(url, 'GET', self.location.origin);
-		if (strategy === 'sounds') await cacheFirst(SOUNDS, new Request(url)).catch(() => {});
+		if (strategy === 'sounds') {
+			let stored: Promise<void> | undefined;
+			await cacheFirst(SOUNDS, new Request(url), (write) => {
+				stored = write;
+			}).catch(() => {});
+			await stored;
+		}
 		if (strategy !== 'network') continue;
 		const data = pageDataUrl(url);
 		for (const each of data ? [url, data] : [url]) {

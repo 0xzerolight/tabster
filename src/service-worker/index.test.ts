@@ -1,0 +1,204 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PACKS } from '#lib/player/sound-set.js';
+
+// The worker itself, run in Node against a stand-in for the browser's Cache
+// API and a network the tests switch. Its rules have their own tests in
+// src/lib/offline/strategy.test.ts.
+
+const ORIGIN = 'https://tabs.example';
+
+type Key = Request | string;
+const href = (key: Key) => new URL(typeof key === 'string' ? key : key.url, ORIGIN).href;
+
+/** Whether the browser's storage is full: every write is refused. */
+let full = false;
+
+class StandInCache {
+	readonly #stored = new Map<string, Response>();
+
+	match(key: Key) {
+		return Promise.resolve(this.#stored.get(href(key))?.clone());
+	}
+	async put(key: Key, response: Response) {
+		const body = await response.arrayBuffer();
+		if (full) throw new DOMException('The storage is full', 'QuotaExceededError');
+		this.#stored.set(
+			href(key),
+			new Response(body, { status: response.status, headers: response.headers })
+		);
+	}
+	async add(key: Key) {
+		await this.put(key, await fetch(key));
+	}
+	async addAll(keys: Key[]) {
+		for (const key of keys) await this.add(key);
+	}
+	keys() {
+		return Promise.resolve([...this.#stored.keys()].map((url) => ({ url })));
+	}
+	delete(key: Key) {
+		return Promise.resolve(this.#stored.delete(href(key)));
+	}
+}
+
+/** The caches in the order they were made, as the browser lists them. */
+const stores = new Map<string, StandInCache>();
+const caches = {
+	open(name: string) {
+		const store = stores.get(name) ?? new StandInCache();
+		stores.set(name, store);
+		return Promise.resolve(store);
+	},
+	keys: () => Promise.resolve([...stores.keys()]),
+	delete: (name: string) => Promise.resolve(stores.delete(name)),
+	async match(key: Key) {
+		for (const store of stores.values()) {
+			const found = await store.match(key);
+			if (found) return found;
+		}
+		return undefined;
+	}
+};
+
+/** What the network answers; a test sets it. */
+let network: (url: URL) => Response | Promise<Response>;
+const offline = () => Promise.reject(new TypeError('Failed to fetch'));
+
+/** What the worker told the open pages. */
+let notices: unknown[] = [];
+
+/** What stands in for the app's modules: its version, its build files, the worker's handlers. */
+interface App {
+	version: string;
+	immutable: { path: string }[];
+	handlers: Record<string, (event: unknown) => void>;
+}
+const app = vi.hoisted((): App => ({ version: '', immutable: [], handlers: {} }));
+vi.mock('$app/env', () => ({
+	get version() {
+		return app.version;
+	}
+}));
+vi.mock('$app/manifest', () => ({
+	get immutable() {
+		return app.immutable;
+	},
+	assets: []
+}));
+vi.mock('$app/service-worker', () => ({
+	self: {
+		addEventListener: (name: string, handler: (event: unknown) => void) => {
+			app.handlers[name] = handler;
+		},
+		location: { origin: 'https://tabs.example' },
+		clients: {
+			claim: () => Promise.resolve(),
+			matchAll: () =>
+				Promise.resolve([{ postMessage: (notice: unknown) => void notices.push(notice) }])
+		}
+	}
+}));
+
+/** The worker of one version of the app, started. */
+async function start(version: string) {
+	app.version = version;
+	app.immutable = [{ path: `_app/immutable/app-${version}.js` }];
+	app.handlers = {};
+	vi.resetModules();
+	await import('./index');
+	const handlers = app.handlers;
+
+	/** Hands the worker an event; resolves once everything it waits for is done. */
+	async function send(name: string, event: Record<string, unknown> = {}): Promise<void> {
+		const work: Promise<unknown>[] = [];
+		handlers[name]({ ...event, waitUntil: (promise: Promise<unknown>) => work.push(promise) });
+		for (let index = 0; index < work.length; index++) await work[index];
+	}
+
+	return {
+		install: () => send('install'),
+		activate: () => send('activate'),
+		keep: (urls: string[]) => send('message', { data: { type: 'keep', urls } }),
+		/** A request of a page: the worker's answer, and what it goes on doing after it. */
+		request(path: string, init: RequestInit = {}) {
+			let answer: Promise<Response> | undefined;
+			const work: Promise<unknown>[] = [];
+			handlers.fetch({
+				request: new Request(ORIGIN + path, init),
+				respondWith: (promise: Promise<Response>) => (answer = promise),
+				waitUntil: (promise: Promise<unknown>) => work.push(promise)
+			});
+			const done = async () => {
+				await answer;
+				for (let index = 0; index < work.length; index++) await work[index];
+			};
+			return { answer: answer!, done };
+		},
+		/** The text a page gets for a request, once the worker is done with it. */
+		async text(path: string, init: RequestInit = {}) {
+			const { answer, done } = this.request(path, init);
+			const text = await (await answer).text();
+			await done();
+			return text;
+		}
+	};
+}
+
+/** A worker of `version` that serves the pages. */
+async function running(version: string) {
+	const worker = await start(version);
+	await worker.install();
+	await worker.activate();
+	return worker;
+}
+
+beforeEach(() => {
+	stores.clear();
+	full = false;
+	notices = [];
+	network = (url) => new Response(`server: ${url.pathname}`);
+	vi.stubGlobal('caches', caches);
+	vi.stubGlobal('fetch', async (key: Key) => network(new URL(href(key))));
+});
+
+describe('sounds and build files', () => {
+	const pack = PACKS[0].file;
+
+	it('reach the page although the storage is full', async () => {
+		const worker = await running('1');
+		full = true;
+		expect(await worker.text(pack)).toBe(`server: ${pack}`);
+	});
+
+	it('reach the page while they download, and are stored after that', async () => {
+		const worker = await running('1');
+		let finish = () => {};
+		network = () =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('first half, '));
+						finish = () => {
+							controller.enqueue(new TextEncoder().encode('second half'));
+							controller.close();
+						};
+					}
+				})
+			);
+		const { answer, done } = worker.request(pack);
+		// Answered before the rest of the file is there.
+		const response = await answer;
+		finish();
+		expect(await response.text()).toBe('first half, second half');
+		await done();
+		network = offline;
+		expect(await worker.text(pack)).toBe('first half, second half');
+	});
+
+	it('are stored by the time a hand-over from a page is done', async () => {
+		const worker = await running('1');
+		await worker.keep([ORIGIN + pack]);
+		network = offline;
+		expect(await worker.text(pack)).toBe(`server: ${pack}`);
+	});
+});
