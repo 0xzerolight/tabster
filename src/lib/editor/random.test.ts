@@ -10,7 +10,7 @@ import { EDITOR_ACTIONS, performAction, type ActionInput, type EditorAction } fr
 import { Editor } from './editor';
 import type { Score, Staff } from './model';
 import { barInfo } from './structure';
-import { HARMONICS, SLIDES, techniquesOf } from './techniques';
+import { HARMONICS, SLIDES, techniquesOf, TREMOLOS, TRILLS } from './techniques';
 import { describeStaff, guitarTex, loadTex, reopened, saved, serialised } from './testing';
 import { instrumentChangeAt } from './tracks';
 
@@ -85,6 +85,13 @@ class Player {
 						{ shape: 'prebend', amount: 4 }
 					])
 				};
+			case 'tremolo':
+				return { variant: this.#pick(TREMOLOS) };
+			case 'pickStroke':
+			case 'strum':
+				return { variant: this.#pick(['down', 'up']) };
+			case 'trill':
+				return { variant: this.#pick(TRILLS) };
 			case 'timeSignature':
 				return { variant: { numerator: this.#pick([2, 3, 4, 7]), denominator: 4 } };
 			case 'copy':

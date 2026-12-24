@@ -33,7 +33,7 @@ import {
 	type Staff,
 	type Voice
 } from './model';
-import { naturalHarmonicValue, TECHNIQUE_COMMANDS } from './techniques';
+import { naturalHarmonicValue, setFretOf, TECHNIQUE_COMMANDS } from './techniques';
 
 /** What a command works on: the caret and the parts of the score under it. */
 export interface Target {
@@ -117,9 +117,12 @@ function fillEmpty({ beat, rhythm }: Target): void {
 	beat.isEmpty = false;
 }
 
+/** Whether a beat is a grace note, whose length alphaTab sets. */
+const isGrace = (beat: Beat) => beat.graceType !== alphaTab.model.GraceType.None;
+
 function setDuration(target: Target, duration: Duration): Outcome {
 	const { beat } = target;
-	if (!DURATIONS.includes(duration)) return false;
+	if (!DURATIONS.includes(duration) || isGrace(beat)) return false;
 	if (beat.duration === duration && !beat.isEmpty) return false;
 	fillEmpty(target);
 	beat.duration = duration;
@@ -147,7 +150,7 @@ export const COMMANDS = {
 			if (note) {
 				if (note.fret === fret && !note.isTieDestination) return false;
 				note.isTieDestination = false;
-				note.fret = fret;
+				setFretOf(note, fret);
 				// A natural harmonic is drawn and played at its node, which follows the fret.
 				if (note.harmonicType === alphaTab.model.HarmonicType.Natural) {
 					note.harmonicValue = naturalHarmonicValue(fret);
@@ -186,6 +189,7 @@ export const COMMANDS = {
 	dot: {
 		run(target) {
 			const { beat } = target;
+			if (isGrace(beat)) return false;
 			fillEmpty(target);
 			beat.dots = beat.dots > 0 ? 0 : 1;
 			return {};
@@ -233,6 +237,7 @@ export const COMMANDS = {
 	triplet: {
 		run(target) {
 			const { beat } = target;
+			if (isGrace(beat)) return false;
 			fillEmpty(target);
 			if (beat.hasTuplet) {
 				beat.tupletNumerator = -1;

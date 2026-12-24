@@ -88,6 +88,7 @@ export const EDITOR_PANELS = [
 	'vibrato',
 	'harmonic',
 	'accent',
+	'techniques',
 	'bar',
 	'track'
 ] as const;

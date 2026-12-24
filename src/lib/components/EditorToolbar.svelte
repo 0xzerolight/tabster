@@ -9,7 +9,14 @@
 	import type { EditorPanel, EditorSession } from '#lib/editor/session.svelte.js';
 	import { MAX_REPEAT_COUNT } from '#lib/editor/structure.js';
 	import { DENOMINATORS, MAX_NUMERATOR, TEMPO_LIMITS } from '#lib/music.js';
-	import { BEND_AMOUNTS, BEND_SHAPES, HARMONICS, SLIDES } from '#lib/editor/techniques.js';
+	import {
+		BEND_AMOUNTS,
+		BEND_SHAPES,
+		HARMONICS,
+		SLIDES,
+		TREMOLOS,
+		TRILLS
+	} from '#lib/editor/techniques.js';
 	import { checkTrackSpec, type TrackSpec } from '#lib/editor/tracks.js';
 	import { GM_PROGRAMS } from '#lib/music.js';
 	import { standardTuning } from '#lib/tunings.js';
@@ -134,6 +141,61 @@
 		32: '32',
 		64: '64'
 	};
+
+	/** The techniques of the "Other" menu: a row each, a button per variant. */
+	const OTHERS: {
+		action: EditorAction;
+		label: string;
+		/** `name` is the technique's in techniques.ts, which marks the button when the caret has it. */
+		choices: { name: string; label: string; says: string; variant?: unknown }[];
+	}[] = [
+		{
+			action: 'graceNote',
+			label: 'Grace note',
+			choices: [{ name: 'grace', label: 'Before the beat', says: 'Grace note' }]
+		},
+		{
+			action: 'staccato',
+			label: 'Staccato',
+			choices: [{ name: 'staccato', label: 'Short', says: 'Staccato' }]
+		},
+		{
+			action: 'tremolo',
+			label: 'Tremolo picking',
+			choices: TREMOLOS.map((speed) => ({
+				name: `tremolo:${speed}`,
+				label: DURATION_SYMBOLS[speed],
+				says: `Tremolo picking, ${DURATION_NAMES[speed]} notes`,
+				variant: speed
+			}))
+		},
+		{
+			action: 'trill',
+			label: 'Trill',
+			choices: TRILLS.map((frets) => ({
+				name: `trill:${frets}`,
+				label: `+${frets}`,
+				says: `Trill, ${frets} ${frets === 1 ? 'fret' : 'frets'} up`,
+				variant: frets
+			}))
+		},
+		{
+			action: 'pickStroke',
+			label: 'Pick stroke',
+			choices: [
+				{ name: 'stroke:down', label: 'Down', says: 'Pick stroke down', variant: 'down' },
+				{ name: 'stroke:up', label: 'Up', says: 'Pick stroke up', variant: 'up' }
+			]
+		},
+		{
+			action: 'strum',
+			label: 'Strum',
+			choices: [
+				{ name: 'strum:down', label: 'Down', says: 'Strum down', variant: 'down' },
+				{ name: 'strum:up', label: 'Up', says: 'Strum up', variant: 'up' }
+			]
+		}
+	];
 
 	const REPEAT_COUNTS = Array.from({ length: MAX_REPEAT_COUNT - 1 }, (_, index) => index + 2);
 
@@ -554,7 +616,7 @@
 							<span class:on={hasAny('bend:')}>Bend</span>
 							<Icon name="chevron-down" size={12} />
 						{/snippet}
-						<table class="bends">
+						<table class="variants">
 							<tbody>
 								{#each BEND_SHAPES as shape (shape.shape)}
 									<tr>
@@ -717,6 +779,44 @@
 								Heavy accent
 							</button>
 						</div>
+					</Popover>
+					<Popover
+						title="Other techniques"
+						open={panel === 'techniques'}
+						ontoggle={() => ontoggle('techniques')}
+						{onclose}
+						label="Other techniques"
+						kind="ghost"
+						hint={`Grace note (${editorKeyLabel('graceNote')}), staccato, tremolo picking, trill, pick stroke, strum`}
+					>
+						{#snippet button()}
+							<span class:on={OTHERS.some(({ choices }) => choices.some(({ name }) => has(name)))}>
+								Other
+							</span>
+							<Icon name="chevron-down" size={12} />
+						{/snippet}
+						<table class="variants">
+							<tbody>
+								{#each OTHERS as row (row.action)}
+									<tr>
+										<th scope="row">{row.label}</th>
+										<td>
+											{#each row.choices as choice (choice.name)}
+												<button
+													type="button"
+													aria-label={choice.says}
+													aria-pressed={has(choice.name)}
+													title={hint(row.action, choice.says)}
+													onclick={() => choose(row.action, choice.variant)}
+												>
+													{choice.label}
+												</button>
+											{/each}
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
 					</Popover>
 				</div>
 				<div class="group" role="group" aria-label="Beats">
@@ -1052,24 +1152,24 @@
 		width: min(18rem, calc(100vw - 3rem));
 	}
 
-	.bends {
+	.variants {
 		width: auto;
 		margin-bottom: 0.25rem;
 	}
 
-	.bends th,
-	.bends td {
+	.variants th,
+	.variants td {
 		padding: 0.125rem;
 		border: 0;
 		white-space: nowrap;
 	}
 
-	.bends th {
+	.variants th {
 		padding-inline: 0.5rem 0.75rem;
 		color: var(--text-2);
 	}
 
-	.bends button {
+	.variants button {
 		min-width: 2.5rem;
 		padding-inline: 0.375rem;
 	}

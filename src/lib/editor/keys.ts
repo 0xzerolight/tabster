@@ -62,6 +62,7 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: 'o', action: 'ghostNote', label: 'O' },
 	{ key: 'i', action: 'letRing', label: 'I' },
 	{ key: '>', shift: 'any', action: 'accent', label: '>' },
+	{ key: 'g', action: 'graceNote', label: 'G' },
 	{ key: 'c', ctrl: true, action: 'copy', label: 'Ctrl+C' },
 	{ key: 'x', ctrl: true, action: 'cut', label: 'Ctrl+X' },
 	{ key: 'v', ctrl: true, action: 'paste', label: 'Ctrl+V' },

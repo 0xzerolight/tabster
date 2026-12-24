@@ -288,6 +288,11 @@ for (const { name, viewport } of sizes) {
 			await bends.getByRole('button', { name: 'Bend, full', exact: true }).tap();
 			await expect(bends).toHaveCount(0);
 			await expect(player(page)).toHaveAttribute('data-caret-techniques', /bend/);
+			await page.getByRole('button', { name: 'Other techniques' }).tap();
+			const other = page.getByRole('dialog', { name: 'Other techniques' });
+			await expect(other).toBeInViewport({ ratio: 1 });
+			await other.getByRole('button', { name: 'Staccato', exact: true }).tap();
+			await expect(player(page)).toHaveAttribute('data-caret-techniques', /staccato/);
 
 			await pad.getByRole('button', { name: 'Delete the note' }).tap();
 			await expect(player(page)).toHaveAttribute('data-caret-fret', '');

@@ -19,17 +19,20 @@ import {
 import { shiftStrings } from './tracks';
 import type { Caret } from './caret';
 
-/** Copied bars: per bar, per voice, detached beats; and the strings of the staff they came from. */
+/** Copied bars: per bar, per voice, detached beats; and the open strings of the staff they came from. */
 export interface BarsClip {
 	bars: Beat[][][];
-	strings: number;
+	open: number[];
 }
+
+/** The pitch of each open string, the highest first, with the capo on. */
+const openStrings = (staff: Staff) => staff.tuning.map((pitch) => pitch + staff.capo);
 
 /** Copies bars `first` to `last` (inclusive) of the staff. */
 export function copyBars(staff: Staff, first: number, last: number): BarsClip {
 	return {
 		bars: captureBars(staff, first, last).bars,
-		strings: staff.tuning.length
+		open: openStrings(staff)
 	};
 }
 
@@ -66,13 +69,18 @@ export function clearBarsStep(staff: Staff, first: number, last: number): ScoreS
 }
 
 /**
- * A copied beat for a staff with `strings` strings, from one with `from`
- * (counted from the top), without instrument, volume and balance changes.
+ * A copied beat for a staff with the open strings `to`, from one with `from`,
+ * without instrument, volume and balance changes. A trill keeps its frets.
  */
-function fitBeat(beat: Beat, from: number, strings: number): Beat {
+function fitBeat(beat: Beat, from: readonly number[], to: readonly number[]): Beat {
 	const copy = cloneBeat(beat);
 	copy.automations = [];
-	shiftStrings(copy, strings - from);
+	shiftStrings(copy, to.length - from.length);
+	for (const note of copy.notes) {
+		if (!note.isTrill) continue;
+		const string = to.length - note.string;
+		note.trillValue += to[string] - from[string];
+	}
 	return copy;
 }
 
@@ -107,7 +115,7 @@ export function pasteStep(score: Score, staff: Staff, caret: Caret, clip: BarsCl
 			}
 			clip.bars.forEach((voices, offset) => {
 				const beats = voices.map((voice) =>
-					voice.map((beat) => fitBeat(beat, clip.strings, staff.tuning.length))
+					voice.map((beat) => fitBeat(beat, clip.open, openStrings(staff)))
 				);
 				replaceBeats(staff.bars[first + offset], beats);
 			});

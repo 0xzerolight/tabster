@@ -437,7 +437,12 @@ describe('note edits mixed with every kind of step', () => {
 	const guitar = { name: 'Lead', instrument: 29, capo: 0 };
 	const STEPS: Step[] = [
 		['fret', { value: 9 }],
+		['trill', { variant: 2 }],
+		['tremolo', { variant: 16 }],
+		['graceNote'],
 		['editTrack', { variant: { ...guitar, tuning: standardTuning(7) } }],
+		['pickStroke', { variant: 'up' }],
+		['graceNote'],
 		['fret', { value: 4 }],
 		['editTrack', { variant: { ...guitar, instrument: 26, tuning: [45, 50, 55, 59, 64] } }],
 		['deleteBeat'],

@@ -84,6 +84,16 @@ async function playedFrom(page: Page, press: () => Promise<unknown>, attribute =
 	return page.evaluate(() => (window as unknown as { began: Promise<number> }).began);
 }
 
+/** Saves the draft as revision 2, loads the page again and opens the editor. */
+async function saveAndReopen(page: Page, id: number) {
+	await editorBar(page).getByRole('button', { name: 'Save revision' }).click();
+	await page.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+	await open(page, id);
+	await enterEditor(page);
+}
+
 async function revisionOf(request: APIRequestContext, id: number) {
 	const response = await request.get(`/api/tabs/${id}`);
 	expect(response.status()).toBe(200);
@@ -393,6 +403,49 @@ test('adds techniques with keys and from the menus, and undoes them', async ({ p
 	await expect(player(page)).toHaveAttribute('data-caret-techniques', 'palmMute');
 	await expect(notation(page).locator('text', { hasText: /^full$/ })).toHaveCount(0);
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+});
+
+test('adds a grace note, a trill and strokes from the Other menu, kept in the saved revision', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	const other = async (choice: string) => {
+		await editorBar(page).getByRole('button', { name: 'Other techniques' }).click();
+		const menu = page.getByRole('dialog', { name: 'Other techniques' });
+		await menu.getByRole('button', { name: choice, exact: true }).click();
+		await expect(menu).toHaveCount(0);
+	};
+	const techniques = (names: string) =>
+		expect(player(page)).toHaveAttribute('data-caret-techniques', names);
+
+	await redraw(page, () => other('Trill, 2 frets up'));
+	await techniques('trill:2');
+	// Drawn with the fret it goes to.
+	await expect(notation(page).locator('text', { hasText: /^\(2\)$/ })).toHaveCount(1);
+	await redraw(page, () => other('Pick stroke down'));
+	await redraw(page, () => other('Staccato'));
+	await techniques('stroke:down staccato trill:2');
+
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:2:1');
+	await redraw(page, () => other('Tremolo picking, 16th notes'));
+	await techniques('tremolo:16');
+
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', '1:3:1');
+	await redraw(page, () => page.keyboard.press('g'));
+	await techniques('grace');
+	await expect(editorBar(page).getByText('Bar not full')).toBeVisible();
+
+	await saveAndReopen(page, id);
+	await techniques('stroke:down staccato trill:2');
+	await page.keyboard.press('ArrowRight');
+	await techniques('tremolo:16');
+	await page.keyboard.press('ArrowRight');
+	await techniques('grace');
 });
 
 test('inserts and deletes bars, and sets time signature, tempo and repeats', async ({

@@ -5,7 +5,15 @@
 import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
 import type { TimeSignature } from '#lib/music.js';
-import type { AccentKind, BendSpec, HarmonicKind, SlideKind, VibratoKind } from './techniques';
+import type {
+	AccentKind,
+	BendSpec,
+	HarmonicKind,
+	SlideKind,
+	StrokeDirection,
+	TremoloSpeed,
+	VibratoKind
+} from './techniques';
 import type { BarRange } from '#lib/player/loop.js';
 import type { TrackSpec } from './tracks';
 
@@ -69,6 +77,27 @@ export const EDITOR_ACTIONS = {
 	accent: {
 		label: 'Accent',
 		run: (editor, { variant }) => editor.run('accent', (variant as AccentKind) ?? 'normal')
+	},
+	staccato: { label: 'Staccato', run: (editor) => editor.run('staccato') },
+	graceNote: {
+		label: 'Grace note, played just before the next beat',
+		run: (editor) => editor.run('graceNote')
+	},
+	tremolo: {
+		label: 'Tremolo picking',
+		run: (editor, { variant }) => editor.run('tremolo', (variant as TremoloSpeed) ?? 32)
+	},
+	pickStroke: {
+		label: 'Pick stroke',
+		run: (editor, { variant }) => editor.run('pickStroke', (variant as StrokeDirection) ?? 'down')
+	},
+	strum: {
+		label: 'Strum',
+		run: (editor, { variant }) => editor.run('strum', (variant as StrokeDirection) ?? 'down')
+	},
+	trill: {
+		label: 'Trill',
+		run: (editor, { variant }) => editor.run('trill', (variant as number) ?? 2)
 	},
 	insertBarBefore: {
 		label: 'Insert a bar before this one',
