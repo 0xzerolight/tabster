@@ -766,8 +766,10 @@ function ring(events: readonly MidiEvent[], index: number, end: number, moved: S
 	const on = events[index] as alphaTab.midi.NoteOnEvent;
 	let off: alphaTab.midi.NoteEvent | null = null;
 	let limit = end;
-	for (let i = index + 1; i < events.length && events[i].tick <= limit; i++) {
+	for (let i = index + 1; i < events.length; i++) {
 		const event = events[i];
+		// Events stand in the order alphaTab wrote them: one moved later is no sign that the rest are.
+		if (!moved.has(event) && event.tick > limit) break;
 		if (!(event instanceof alphaTab.midi.NoteEvent)) continue;
 		if (event.channel !== on.channel || event.noteKey !== on.noteKey) continue;
 		const isOff = event instanceof alphaTab.midi.NoteOffEvent || event.noteVelocity === 0;

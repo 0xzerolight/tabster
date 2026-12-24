@@ -320,6 +320,15 @@ describe('rewriteMidi: ringing strings', () => {
 		expect(notes[0].end).toBe(7 * Q);
 	});
 
+	it('rings every string of a pinch, whichever is written first', () => {
+		// The bass rings to the rest, the treble until its string plays again.
+		for (const pinch of ['(0.6 0.2)', '(0.2 0.6)']) {
+			const notes = rewritten(25, `:8 ${pinch} 0.3 1.2 0.3 r r r r |`);
+			const end = (key: number) => notes.find((note) => note.key === key)?.end;
+			expect([end(40), end(59)]).toEqual([2 * Q, Q]);
+		}
+	});
+
 	it('keeps the written length of notes on a whammy or vibrato beat', () => {
 		expect(rewritten(27, ':4 0.6{tb (0 4 0)} 0.5 r r |')[0].end).toBe(Q);
 		expect(rewritten(27, ':4 (0.6){v} 0.5 r r |')[0].end).toBe(Q);
