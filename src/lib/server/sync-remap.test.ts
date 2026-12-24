@@ -4,7 +4,7 @@ import { blankColumn, insertColumns, refinishScore, removeColumns } from '#lib/e
 import type { SyncPoint } from '#lib/types.js';
 import { attachYouTube, getAudio, updateAudio } from './audio';
 import { saveDraft, saveDraftAsRevision } from './drafts';
-import { deleteRevision, restoreRevision, setCurrentRevision } from './revisions';
+import { addRevision, deleteRevision, restoreRevision, setCurrentRevision } from './revisions';
 import { mapBars, remapSync } from './sync-remap';
 import { importFile } from './tabs';
 import { createTestLibrary, fixtureBytes, fixtureText, type TestLibrary } from './testing';
@@ -128,6 +128,16 @@ describe('sync points follow their bars to another revision', () => {
 
 	it('a saved draft with the same bars leaves the points alone', () => {
 		save(edited(() => {}));
+		expect(getAudio(context.library, tabId, audioId)!.sync).toEqual(POINTS);
+	});
+
+	it('a file with a sync point playback never reaches saves all the same', () => {
+		// Bar 2 plays once, so its third pass does not exist.
+		const file = `${fixtureText('ode-to-joy')}\n\\sync (0 0 0) \\sync (1 2 2000)`;
+		const revision = addRevision(context.library, tabId, new TextEncoder().encode(file), {
+			source: 'upload'
+		});
+		expect(revision?.number).toBe(2);
 		expect(getAudio(context.library, tabId, audioId)!.sync).toEqual(POINTS);
 	});
 

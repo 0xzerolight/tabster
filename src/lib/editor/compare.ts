@@ -12,6 +12,7 @@
 // round trip gives the same model twice in a row.
 
 import * as alphaTab from '@coderline/alphatab';
+import { withPlayedSyncPoints } from '#lib/player/gp7.js';
 import type { Score } from './model';
 
 type Json = Map<string, unknown>;
@@ -49,7 +50,9 @@ export interface ScoreJson {
 export function scoreJson(score: Score, without: readonly string[] = []): ScoreJson {
 	const ignored = new Set([...IGNORED, ...without]);
 	const stringify = (value: unknown) => print(value, ignored);
-	const bytes = new alphaTab.exporter.Gp7Exporter().export(score, null);
+	const bytes = withPlayedSyncPoints(score, () =>
+		new alphaTab.exporter.Gp7Exporter().export(score, null)
+	);
 	const normal = alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
 	const json = asMap(alphaTab.model.JsonConverter.scoreToJsObject(normal));
 	const masterBars = asArray(json.get('masterbars')).map(stringify);
