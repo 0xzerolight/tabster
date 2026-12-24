@@ -80,10 +80,14 @@ export function readOverlay(
 					if (!tuplets.includes(beat.tupletGroup)) tuplets.push(beat.tupletGroup);
 					return tuplets.indexOf(beat.tupletGroup);
 				};
+				// A pickup bar ends with the bar's last beat: its notes count from there back.
+				const offset = signature.isAnacrusis
+					? Math.max(0, signature.calculateDuration(false) - signature.calculateDuration())
+					: 0;
 				// What alphaTab cut off the tuplets so far, so a beat counts from where it is written.
 				let cut = 0;
 				const writtenStart = (beat: Beat) => {
-					const start = Math.round(beat.playbackStart + cut);
+					const start = Math.round(offset + beat.playbackStart + cut);
 					// A length read from a MusicXML file is used as it is.
 					if (beat.hasTuplet && beat.overrideDisplayDuration === undefined) {
 						cut += cutOff(beat.duration, beat.dots, beat.tupletNumerator, beat.tupletDenominator);

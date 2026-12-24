@@ -9,7 +9,7 @@
 export interface RhythmBeat {
 	/** Where its stem goes, in the notation's pixels. */
 	x: number;
-	/** Its start in the bar as written, in ticks. */
+	/** Its start in the bar as written, in ticks; in a pickup bar, counted from where the full bar would start. */
 	start: number;
 	/** The note value as a divisor: 1 whole, 2 half, 4 quarter, 8 eighth… */
 	duration: number;

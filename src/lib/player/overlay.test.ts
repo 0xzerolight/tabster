@@ -187,6 +187,16 @@ describe('readOverlay', () => {
 		expect(beamed(`:8 3.3 :32 ${notes(7, '{tu 7}')} :16 ${notes(4)} :2 3.3 |`)).toEqual([8, 4]);
 	});
 
+	it('beams a pickup bar towards the beat it leads into', () => {
+		// Three eighths before bar 1 start halfway through a beat; two start on one.
+		expect(beamed(`\\ac :8 ${notes(3)} | :1 3.3 |`)).toEqual([1, 2]);
+		expect(beamed(`\\ac :8 ${notes(2)} | :1 3.3 |`)).toEqual([2]);
+		// In 6/8, the last eighth of a dotted quarter and a whole one.
+		expect(beamed(`\\ts (6 8) \\ac :8 ${notes(4)} | :1 3.3 |`)).toEqual([1, 3]);
+		// A septuplet, a tick short, leads in as a whole beat.
+		expect(beamed(`\\ac :16 3.3 ${notes(7, '{tu 7}')} | :1 3.3 |`)).toEqual([1, 7]);
+	});
+
 	it('has no words without a staff to take them from', () => {
 		const score = load();
 		applyNotation(score, 'tab');
