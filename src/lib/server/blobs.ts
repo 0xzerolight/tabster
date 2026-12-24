@@ -20,6 +20,9 @@ const HASH = /^[0-9a-f]{64}$/;
 /** Whether a name in the blob directory is a stored file's, not a leftover of a write. */
 export const isHash = (name: string) => HASH.test(name);
 
+/** Whether a name is one replaceFile gives a file it has not finished. */
+export const isTemporary = (name: string) => /^\.[0-9a-f-]{36}\.tmp$/.test(name);
+
 export function hashBytes(bytes: Uint8Array): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
