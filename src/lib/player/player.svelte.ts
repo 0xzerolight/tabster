@@ -34,7 +34,15 @@ import { cursorHandler, staffSpan } from './cursor';
 import { narrowEmptyBars, widenBars } from './empty-bars';
 import { watchLabels } from './labels';
 import { lineStep } from './lines';
-import { barRange, containsBar, moveLoopEnd, rangeTicks, sameRange, type BarRange } from './loop';
+import {
+	barRange,
+	containsBar,
+	moveLoopEnd,
+	rangeTicks,
+	sameRange,
+	withinRange,
+	type BarRange
+} from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
 import { LYRICS, lyricStaff } from './lyrics';
 import { applyDynamics, applyNotation, nextNotation } from './notation';
@@ -417,13 +425,18 @@ export class TabPlayer {
 		});
 		on(api.midiLoaded, () => {
 			this.played = this.#readPlayed();
+			const opened = this.#opened;
+			this.#opened = false;
+			const asked = opened ? this.#options.startBar : undefined;
+			const startBar = asked !== undefined && asked < this.status.barCount ? asked : undefined;
+			// A link to a bar outside the remembered bars drops them, as a click there
+			// does: before alphaTab is told the bars, which moves the cursor to them.
+			if (startBar !== undefined && this.selection && !containsBar(this.selection, startBar))
+				this.select(null);
 			this.#applyMix();
 			// A tab opened at a bar, or with bars to play, starts there.
-			if (this.#opened) {
-				this.#opened = false;
-				const asked = this.#options.startBar;
-				const bar =
-					asked !== undefined && asked < this.status.barCount ? asked : this.selection?.start;
+			if (opened) {
+				const bar = startBar ?? this.selection?.start;
 				const tick = bar ? this.#rangeTicks({ start: bar, end: bar }).startTick : 0;
 				if (tick > 0 && this.status.audio === 'ready') this.#seekTick(tick);
 				else if (tick > 0) this.#resumeTick = tick;
@@ -1144,9 +1157,13 @@ export class TabPlayer {
 		return change?.tempo ?? this.score?.tempo ?? 0;
 	}
 
+	/** Moves the cursor; with bars selected it stays among them (see `withinRange`). */
 	#seekTick(tick: number): void {
 		this.#followScroll(true);
-		this.api.tickPosition = tick;
+		this.api.tickPosition =
+			this.selection && this.api.tickCache
+				? withinRange(tick, this.#rangeTicks(this.selection))
+				: tick;
 	}
 
 	/**

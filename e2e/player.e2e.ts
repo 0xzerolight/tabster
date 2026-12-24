@@ -1512,6 +1512,56 @@ test('remembers the track, speed and preferences after a reload', async ({ page,
 	await expect(clicks).toHaveValue('30');
 });
 
+test('keeps the cursor among the selected bars, so the loop always comes round', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	// Into the third bar (four quarter notes a bar), then that bar and the next.
+	for (let beat = 0; beat < 8; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await page.keyboard.press('Shift+ArrowRight');
+	await page.keyboard.press('Shift+ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+	await expect(player(page)).toHaveAttribute('data-time', '4000');
+
+	// Left at the first selected beat goes nowhere: from outside the bars the
+	// synthesizer would play them once and then run on in silence.
+	await page.keyboard.press('ArrowLeft');
+	await expect(player(page)).toHaveAttribute('data-time', '4000');
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '200%' }).click();
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Right past the last selected beat stays in the last bar, and Play wraps from there.
+	await page.keyboard.press('Backspace');
+	for (let beat = 0; beat < 9; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+
+	// A link to one of the remembered bars keeps them; a link to another bar drops them.
+	await page.goto(`/tab/${tab.id}?bar=4`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await page.goto(`/tab/${tab.id}?bar=1`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+});
+
 test('remembers the mixer and the bars to loop after a reload', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

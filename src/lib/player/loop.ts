@@ -65,3 +65,14 @@ export function rangeTicks(
 	const end = ticksOf(range.end).end;
 	return { startTick, endTick: Math.max(startTick + 1, end - LOOP_END_MARGIN) };
 }
+
+/**
+ * A cursor position kept inside the ticks a selection plays. alphaTab's
+ * synthesizer moves the sound into its playback range but goes on reporting
+ * the position it was asked for, so from outside the range it never notices
+ * the range's end: the bars sound once, then playback runs on in silence. A
+ * position on the end tick itself is silent at once.
+ */
+export function withinRange(tick: number, ticks: { startTick: number; endTick: number }): number {
+	return Math.min(Math.max(tick, ticks.startTick), ticks.endTick - 1);
+}

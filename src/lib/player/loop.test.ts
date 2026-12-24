@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { barRange, containsBar, LOOP_END_MARGIN, moveLoopEnd, rangeTicks, sameRange } from './loop';
+import {
+	barRange,
+	containsBar,
+	LOOP_END_MARGIN,
+	moveLoopEnd,
+	rangeTicks,
+	sameRange,
+	withinRange
+} from './loop';
 
 describe('barRange', () => {
 	it('orders the ends of a drag in either direction', () => {
@@ -66,5 +74,27 @@ describe('rangeTicks', () => {
 			startTick: 100,
 			endTick: 101
 		});
+	});
+});
+
+describe('withinRange', () => {
+	const ticks = { startTick: 3840, endTick: 7630 };
+
+	it('leaves a position inside the range alone', () => {
+		expect(withinRange(3840, ticks)).toBe(3840);
+		expect(withinRange(5000, ticks)).toBe(5000);
+	});
+
+	it('brings a position before the range to its start', () => {
+		expect(withinRange(2880, ticks)).toBe(3840);
+	});
+
+	it('keeps a position at or past the end before the end tick', () => {
+		expect(withinRange(7630, ticks)).toBe(7629);
+		expect(withinRange(9000, ticks)).toBe(7629);
+	});
+
+	it('is the start of a range one tick long', () => {
+		expect(withinRange(500, { startTick: 100, endTick: 101 })).toBe(100);
 	});
 });
