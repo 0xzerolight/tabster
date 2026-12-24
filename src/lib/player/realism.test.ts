@@ -3,7 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { AGE_CONTROLLER, LEGATO_AGE } from './banks';
 import { BUS_CONTROLLER } from './effects/voicings';
 import { soundsOf, usualSound } from './realism';
-import { drumTab, midiOf, played, Q, rewrittenMidi, SOUNDS, TAKES, VOICED } from './testing';
+import {
+	drumTab,
+	midiOf,
+	pitchesAt,
+	played,
+	Q,
+	rewrittenMidi,
+	SOUNDS,
+	TAKES,
+	VOICED
+} from './testing';
 
 /** Each note of a one-track tab as the synthesizer plays it, after the rewrite. */
 const rewritten = (program: number, notes: string, sounds = SOUNDS, bank = 0, tempo = 120) =>
@@ -75,6 +85,72 @@ describe('rewriteMidi: technique sounds', () => {
 		const notes = rewritten(30, '\\ro :4 0.6{pm} 0.6 0.6 0.6 | \\rc 2 :4 0.6 0.6 0.6 0.6 |');
 		const muted = notes.filter((note) => note.bank === 101).map((note) => note.tick);
 		expect(muted).toEqual([0, 8 * Q]);
+	});
+});
+
+describe('rewriteMidi: a bar that repeats the one before', () => {
+	/** What each bar of a tab plays, from its own start: all but how hard, which differs from note to note. */
+	const bars = (program: number, notes: string) => {
+		const all = rewritten(program, notes);
+		const last = Math.floor(all[all.length - 1].tick / (4 * Q));
+		return Array.from({ length: last + 1 }, (_, i) =>
+			all
+				.filter((note) => Math.floor(note.tick / (4 * Q)) === i)
+				.map(({ tick, key, bank, end }) => ({
+					tick: tick - i * 4 * Q,
+					key,
+					bank,
+					end: end - i * 4 * Q
+				}))
+		);
+	};
+	const MUTED = ':4 0.6{pm} x.6 12.3{nh} 3.6';
+	const SLURRED = ':4 5.3{h} 7.3 0.4 r';
+
+	it('plays the technique sounds of the bar it repeats', () => {
+		const [first, second, third] = bars(30, `${MUTED} | \\simile simple | \\simile simple |`);
+		expect(banksOf(first)).toEqual([101, 102, 103, 0]);
+		expect(second).toEqual(first);
+		expect(third).toEqual(first);
+	});
+
+	it('plays those of the two bars two bars repeat, as often as they do', () => {
+		const [first, second, ...rest] = bars(
+			30,
+			`${MUTED} | ${SLURRED} | ${'\\simile firstofdouble | \\simile secondofdouble | '.repeat(2)}`
+		);
+		expect(banksOf(second)).toEqual([0, 104, 0]);
+		expect(rest).toEqual([first, second, first, second]);
+	});
+
+	it('rings, ties and slides its notes as in the bar it repeats', () => {
+		const tab = ':8 5.3{sl} 7.3 0.4 -.4 :4 3.2 0.1 | \\simile simple |';
+		const [first, second] = bars(27, tab);
+		expect(first.map((note) => note.end)).toEqual([4 * Q, 4 * Q, 4 * Q, 4 * Q]);
+		expect(second).toEqual(first);
+		// The slide arrives where the first bar's does.
+		const midi = rewrittenMidi(27, tab);
+		expect(pitchesAt(midi, 0.75 * Q)).toEqual([62]);
+		expect(pitchesAt(midi, 4.75 * Q)).toEqual([62]);
+	});
+});
+
+describe('rewriteMidi: a slap on dead strings', () => {
+	const strings = [40, 45, 50, 55, 59, 64];
+
+	it('plays the dead sound of every string, where the program has one', () => {
+		const notes = rewritten(25, ':4 3.6 r{ds} 3.6 r |');
+		const slap = notes.filter((note) => note.tick === Q);
+		expect(slap.map((note) => note.key).sort()).toEqual(strings);
+		expect(banksOf(slap)).toEqual(Array(6).fill(102));
+		expect(banksOf(notes.filter((note) => note.tick !== Q))).toEqual([0, 0]);
+		expect(banksOf(rewritten(0, ':4 r{ds} r r r |'))).toEqual(Array(6).fill(0));
+	});
+
+	it('is told from a note of the same key right after it', () => {
+		const notes = rewritten(25, ':16 r{ds} :2 0.1 r |');
+		expect(banksOf(notes.filter((note) => note.tick === 0))).toEqual(Array(6).fill(102));
+		expect(banksOf(notes.filter((note) => note.tick > 0))).toEqual([0]);
 	});
 });
 
@@ -318,6 +394,15 @@ describe('rewriteMidi: ringing strings', () => {
 	it('rings a tied note from the end of the tie, in the next bar', () => {
 		const notes = rewritten(27, ':2 r 0.4 | :2 -.4 :4 0.5 r |');
 		expect(notes[0].end).toBe(7 * Q);
+	});
+
+	it('rings every string of a pinch, whichever is written first', () => {
+		// The bass rings to the rest, the treble until its string plays again.
+		for (const pinch of ['(0.6 0.2)', '(0.2 0.6)']) {
+			const notes = rewritten(25, `:8 ${pinch} 0.3 1.2 0.3 r r r r |`);
+			const end = (key: number) => notes.find((note) => note.key === key)?.end;
+			expect([end(40), end(59)]).toEqual([2 * Q, Q]);
+		}
 	});
 
 	it('keeps the written length of notes on a whammy or vibrato beat', () => {
@@ -724,6 +809,16 @@ describe('rewriteMidi: sustain pedal', () => {
 			16 * Q,
 			16 * Q
 		]);
+	});
+
+	it('is worked in a bar that repeats the one before as in that bar', () => {
+		expect(ends(':4 C4{spd} E4 G4{spu} C5 | \\simile simple |')).toEqual(
+			[2, 2, 3, 4, 6, 6, 7, 8].map((beats) => beats * Q)
+		);
+		// Held on through the repeated bar, and lifted after it.
+		expect(ends(':1 C4{spd} | \\simile simple | :2 E4{spu} G4 |')).toEqual(
+			[4, 8, 10, 12].map((beats) => beats * Q)
+		);
 	});
 
 	it('leaves a track without a pedal alone', () => {

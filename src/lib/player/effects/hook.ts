@@ -43,11 +43,14 @@ interface Preset {
 	regions: Region[] | null;
 }
 
-/** A sample as a preset plays it: where it starts and ends in its frames, the velocities it answers up to, its filter. */
+/** A sample as a preset plays it: where it starts and ends in its frames, the keys and velocities it answers, its filter. */
 interface Region {
 	offset: number;
 	end: number;
 	sampleRate: number;
+	loKey: number;
+	hiKey: number;
+	loVel: number;
 	hiVel: number;
 	initialFilterFc: number;
 	modEnvToFilterFc: number;
@@ -107,6 +110,15 @@ interface Synth {
 	channelSetPresetNumber: (this: Synth, channel: number, program: number, kit?: boolean) => boolean;
 	/** Going back in the song: every voice ended, every channel as new. */
 	resetSoft: (this: Synth) => void;
+	/** A block that is not heard: every voice killed. */
+	synthesizeSilent: (this: Synth, frames: number) => void;
+}
+
+/** alphaTab's player (its AlphaSynth), as far as this reaches into it. */
+interface Player {
+	synthesizer: Synth;
+	/** Stopped, or its song over: it goes back to the start. */
+	stop: (this: Player) => void;
 }
 
 /** alphaTab's bank for drum kits. */
@@ -377,7 +389,8 @@ function patchSynth(proto: Synth): void {
 		'noteOn',
 		'loadPresets',
 		'channelSetPresetNumber',
-		'resetSoft'
+		'resetSoft',
+		'synthesizeSilent'
 	] as const) {
 		if (typeof proto[method] !== 'function') {
 			throw new Error(`alphaTab's synthesizer has no ${method}: Tabster's effects need updating.`);
@@ -429,8 +442,9 @@ function patchSynth(proto: Synth): void {
 	const loadPresets = proto.loadPresets;
 	proto.loadPresets = function (this: Synth, ...args) {
 		loadPresets.apply(this, args);
-		// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
 		for (const preset of this.presets ?? []) {
+			if (preset.bank !== PERCUSSION_BANK) coverKeys(preset.regions ?? []);
+			// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
 			if (preset.bank < BANKS.legato || preset.bank >= BANKS.legato + MAX_TAKES) continue;
 			for (const region of preset.regions ?? []) {
 				region.offset = Math.min(Math.round(LEGATO_SKIP * region.sampleRate), region.end);
@@ -455,6 +469,44 @@ function patchSynth(proto: Synth): void {
 		soften(this, preset, velocity);
 		if (rung > 0 && velocity > 0) older(this, preset, rung);
 	};
+}
+
+/**
+ * Has a stopped player, or one whose song is over, start anew, as one that
+ * seeks back does. alphaTab sets its time to the start before it seeks there,
+ * so that seek finds nothing to do, and the next play would begin with the
+ * last one's room, sweeps, bent channels and dying voices. An export has no
+ * player to stop: its effects ring on after the song (synth-export.ts).
+ */
+function patchPlayer(proto: Player): void {
+	if (typeof proto.stop !== 'function') {
+		throw new Error("alphaTab's player has no stop: Tabster's effects need updating.");
+	}
+	const stop = proto.stop;
+	proto.stop = function (this: Player) {
+		this.synthesizer.synthesizeSilent(64);
+		this.synthesizer.resetSoft();
+		stop.call(this);
+	};
+}
+
+/**
+ * Lets an instrument's lowest and highest recordings, those of each layer of
+ * its samples, play every key beyond them too. Its recordings end where the
+ * real one's range does, or sooner, and a tab may go further (a low voice's
+ * line written for a flute): alphaTab plays nothing for a key no recording
+ * answers.
+ */
+function coverKeys(regions: readonly Region[]): void {
+	const inLayerOf = (a: Region, b: Region) => a.loVel <= b.hiVel && b.loVel <= a.hiVel;
+	const lowest = regions.filter(
+		(region) => !regions.some((other) => other.loKey < region.loKey && inLayerOf(region, other))
+	);
+	const highest = regions.filter(
+		(region) => !regions.some((other) => other.hiKey > region.hiKey && inLayerOf(region, other))
+	);
+	for (const region of lowest) region.loKey = 0;
+	for (const region of highest) region.hiKey = 127;
 }
 
 /**
@@ -577,13 +629,12 @@ function patchVoice(proto: Voice): void {
  * then on plays through them. Doing it again changes nothing.
  */
 export function installEffects(alphaTab: Core): void {
-	const probe = new alphaTab.synth.AlphaSynth(silentOutput(44100), 0) as unknown as {
-		synthesizer: Synth;
-	};
+	const probe = new alphaTab.synth.AlphaSynth(silentOutput(44100), 0) as unknown as Player;
 	const proto = Object.getPrototypeOf(probe.synthesizer) as Synth;
 	if (PATCHED.has(proto)) return;
 	PATCHED.add(proto);
 	patchSynth(proto);
+	patchPlayer(Object.getPrototypeOf(probe) as Player);
 	// For the browser tests: this worker's synthesizer plays through the effects.
 	(globalThis as { tabsterEffects?: boolean }).tabsterEffects = true;
 }
