@@ -199,6 +199,29 @@
 	);
 </script>
 
+{#snippet history(look?: string)}
+	<button
+		type="button"
+		class={look}
+		aria-label="Undo"
+		title={hint('undo')}
+		disabled={!session.canUndo}
+		onclick={() => run('undo')}
+	>
+		<Icon name="undo" />
+	</button>
+	<button
+		type="button"
+		class={look}
+		aria-label="Redo"
+		title={hint('redo')}
+		disabled={!session.canRedo}
+		onclick={() => run('redo')}
+	>
+		<Icon name="redo" />
+	</button>
+{/snippet}
+
 {#snippet structure()}
 	{#if caret && session.editable}
 		<div class="group" role="group" aria-label="Bars">
@@ -310,54 +333,52 @@
 			</div>
 		</Popover>
 	</div>
-	<div class="group" role="group" aria-label="History">
-		<button
-			type="button"
-			class="ghost icon"
-			aria-label="Undo"
-			title={hint('undo')}
-			disabled={!session.canUndo}
-			onclick={() => run('undo')}
-		>
-			<Icon name="undo" />
-		</button>
-		<button
-			type="button"
-			class="ghost icon"
-			aria-label="Redo"
-			title={hint('redo')}
-			disabled={!session.canRedo}
-			onclick={() => run('redo')}
-		>
-			<Icon name="redo" />
-		</button>
-	</div>
+	<!-- On a phone they are on the fret pad, when there is one. -->
+	{#if !compact || !session.editable}
+		<div class="group" role="group" aria-label="History">
+			{@render history('ghost icon')}
+		</div>
+	{/if}
 {/snippet}
 
 <section class={['editor', compact && 'compact']} aria-label="Tab editor">
 	<div class="status">
-		{#if session.loading}
-			<p class="muted" role="status">Loading…</p>
-		{:else if !session.editable}
-			<p class="muted" role="status">
-				The editor cannot edit this track yet: only fretted instruments (guitar, bass, ukulele…) can
-				be edited. Pick another track.
-			</p>
-		{:else if caret}
-			<output class="caret" aria-label="Caret">
-				Bar {caret.bar} · Beat {caret.beat} · String {caret.string} · {caret.fret === null
-					? 'No note'
-					: `Fret ${caret.fret}${caret.tied ? ' (tied)' : ''}`}
-				{#if fillText}<span class="warning">· {fillText}</span>{/if}
-			</output>
-			<output class="caret muted" aria-label="Bar">
-				{caret.barInfo.numerator}/{caret.barInfo.denominator} · {Math.round(caret.barInfo.tempo)} BPM
-				{#if caret.barInfo.repeatStart}· Repeat start{/if}
-				{#if caret.barInfo.repeatCount}· Repeat ×{caret.barInfo.repeatCount}{/if}
-				{#if session.track?.instrumentChange != null}
-					· {GM_PROGRAMS[session.track.instrumentChange]} from here
-				{/if}
-			</output>
+		<div class="readout">
+			{#if session.loading}
+				<p class="muted" role="status">Loading…</p>
+			{:else if !session.editable}
+				<p class="muted" role="status">
+					The editor cannot edit this track yet: only fretted instruments (guitar, bass, ukulele…)
+					can be edited. Pick another track.
+				</p>
+			{:else if caret}
+				<output class="caret" aria-label="Caret">
+					Bar {caret.bar} · Beat {caret.beat} · String {caret.string} · {caret.fret === null
+						? 'No note'
+						: `Fret ${caret.fret}${caret.tied ? ' (tied)' : ''}`}
+					{#if fillText}<span class="warning">· {fillText}</span>{/if}
+				</output>
+				<output class="caret muted" aria-label="Bar">
+					{caret.barInfo.numerator}/{caret.barInfo.denominator} · {Math.round(caret.barInfo.tempo)} BPM
+					{#if caret.barInfo.repeatStart}· Repeat start{/if}
+					{#if caret.barInfo.repeatCount}· Repeat ×{caret.barInfo.repeatCount}{/if}
+					{#if session.track?.instrumentChange != null}
+						· {GM_PROGRAMS[session.track.instrumentChange]} from here
+					{/if}
+				</output>
+			{/if}
+		</div>
+		{#if compact}
+			<button
+				type="button"
+				class="done"
+				onclick={() => {
+					onclose();
+					void session.toggle();
+				}}
+			>
+				Done
+			</button>
 		{/if}
 		<div class="draft">
 			{#if !compact && session.track && !session.loading}{@render structure()}{/if}
@@ -747,6 +768,7 @@
 					<Icon name={icon} />
 				</button>
 			{/each}
+			{@render history()}
 		</div>
 	{/if}
 	{#if session.draftProblem}
@@ -911,6 +933,11 @@
 		padding-left: 0.25rem;
 	}
 
+	/* The caret's place and the bar's values: in the line, a block of their own on a phone. */
+	.readout {
+		display: contents;
+	}
+
 	.caret {
 		font-size: var(--size-s);
 		font-weight: 500;
@@ -967,7 +994,21 @@
 		color: var(--accent);
 	}
 
-	/* A phone: one row of tools to scroll sideways, and the fret pad under it. */
+	/* A phone: Done at the end of the first line, whatever the readout says; one
+	   row of tools to scroll sideways, and the fret pad under it. */
+	.compact .readout {
+		display: flex;
+		flex: 1 1 0;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 var(--gap);
+		min-width: min(16rem, 60%);
+	}
+
+	.compact .caret {
+		white-space: normal;
+	}
+
 	.compact .tools {
 		flex-wrap: nowrap;
 		overflow-x: auto;
@@ -986,6 +1027,11 @@
 		gap: 0.25rem;
 	}
 
+	/* Undo and Redo, at the end of their row. */
+	.pad button:nth-last-child(2) {
+		grid-column-start: -3;
+	}
+
 	.pad button {
 		min-height: 2.5rem;
 		padding: 0;
@@ -994,7 +1040,11 @@
 
 	@media (min-width: 641px) {
 		.pad {
-			grid-template-columns: repeat(15, 1fr);
+			grid-template-columns: repeat(17, 1fr);
+		}
+
+		.done {
+			order: 1;
 		}
 	}
 

@@ -87,6 +87,19 @@
 		background: var(--swatch);
 	}
 
+	/* Room for a finger, as far as the dots' gaps allow (see --tap-x in app.css). */
+	@media (pointer: coarse) {
+		.swatch {
+			position: relative;
+		}
+
+		.swatch::after {
+			position: absolute;
+			inset: -0.5rem -0.1875rem;
+			content: '';
+		}
+	}
+
 	.swatch[data-accent='blue'] {
 		--swatch: var(--blue);
 	}

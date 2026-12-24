@@ -138,6 +138,35 @@ test('About Tabster, in the Appearance menu, names the version, the source and t
 	await expect(about).toHaveCount(0);
 });
 
+test('a closed dialog gives the focus back to the button, or the menu, it came from', async ({
+	page
+}) => {
+	const token = unique();
+	await page.goto('/');
+	await fileInput(page).setInputFiles(tabFile('ode-to-joy', token));
+	await expect(uploadEntry(page, 'ode-to-joy.alphatex')).toContainText('Imported');
+
+	const edit = page.getByRole('button', { name: `Edit Ode to Joy ${token}` });
+	for (const close of ['Escape', 'Cancel']) {
+		await edit.press('Enter');
+		const dialog = page.getByRole('dialog', { name: 'Edit tab' });
+		await expect(dialog).toBeVisible();
+		if (close === 'Escape') await page.keyboard.press('Escape');
+		else await dialog.getByRole('button', { name: 'Cancel' }).press('Enter');
+		await expect(dialog).toHaveCount(0);
+		await expect(edit).toBeFocused();
+	}
+
+	// The menu's row is gone with its menu: the menu's button stands in for it.
+	const menu = page.getByRole('button', { name: 'Add tabs', exact: true });
+	await menu.press('Enter');
+	await page.getByRole('button', { name: 'New blank tab…' }).press('Enter');
+	await expect(page.getByRole('dialog', { name: 'New tab' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'New tab' })).toHaveCount(0);
+	await expect(menu).toBeFocused();
+});
+
 test('sorts the table by title', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');
@@ -513,6 +542,34 @@ test('rejects a file that is not a tab, with the reason', async ({ page }) => {
 	const entry = uploadEntry(page, 'shopping.txt');
 	await expect(entry).toContainText('Rejected');
 	await expect(entry).toContainText('Not a file alphaTab can read');
+});
+
+test('an upload started from further down the page scrolls its list into view', async ({
+	page
+}) => {
+	const token = unique();
+	await page.setViewportSize({ width: 1280, height: 320 });
+	await page.goto('/');
+	await fileInput(page).setInputFiles(
+		Array.from({ length: 12 }, (_, copy) => tabFile('ode-to-joy', `${token} ${copy}`))
+	);
+	const uploads = page.getByRole('region', { name: 'Uploads' });
+	await expect(uploads).toContainText('12 imported');
+	await uploads.getByRole('button', { name: 'Clear' }).click();
+	await expect(uploads).toHaveCount(0);
+
+	const list = page.locator('.page');
+	await list.evaluate((element) =>
+		element.scrollTo({ top: element.scrollHeight, behavior: 'instant' })
+	);
+	await expect(page.getByRole('heading', { name: 'Library' })).not.toBeInViewport();
+	await fileInput(page).setInputFiles({
+		name: 'late.gp',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from('not a tab')
+	});
+	await expect(uploadEntry(page, 'late.gp')).toContainText('Rejected');
+	await expect(uploadEntry(page, 'late.gp')).toBeInViewport({ ratio: 1 });
 });
 
 test('uploads files dropped on the page', async ({ page }) => {

@@ -70,7 +70,7 @@ test('lists the revisions and compares one with the one before', async ({ page, 
 	await expect(compare(page)).toHaveAttribute('data-changed-older', '3');
 	await expect(compare(page)).toHaveAttribute('data-changed-newer', '3');
 	await expect(compare(page).getByRole('status')).toHaveText(
-		'Changed in revision 1: bars 3; revision 2: bars 3.'
+		'Changed in revision 1: bar 3; revision 2: bar 3.'
 	);
 	// Side by side, each with its changed bar marked once drawn.
 	for (const number of [1, 2]) {
@@ -93,6 +93,27 @@ test('lists the revisions and compares one with the one before', async ({ page, 
 
 	await compare(page).getByRole('button', { name: 'Close' }).click();
 	await expect(compare(page)).toHaveCount(0);
+});
+
+test('a narrow window shows a revision’s note on a line of its own', async ({ page, request }) => {
+	const id = await tabWithTwoRevisions(request);
+	for (const width of [390, 800]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/tab/${id}/revisions`);
+		const note = row(page, 2).getByText('Bar 3 up an octave');
+		await expect(note).toBeVisible();
+		const date = await row(page, 2).locator('.date').boundingBox();
+		const box = await note.boundingBox();
+		expect(box!.y).toBeGreaterThanOrEqual(date!.y + date!.height);
+		await expect(row(page, 2).getByRole('button', { name: 'Compare' })).toBeInViewport();
+		// The upload has no note and leaves no empty line for one.
+		await expect(row(page, 1).locator('.remark')).toBeHidden();
+		expect(
+			await page.evaluate(
+				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
+			)
+		).toBe(0);
+	}
 });
 
 test('compares each track with itself after one was deleted', async ({ page, request }) => {

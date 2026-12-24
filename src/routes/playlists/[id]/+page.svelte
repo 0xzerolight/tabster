@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Dialog from '#lib/components/Dialog.svelte';
@@ -54,11 +55,21 @@
 			tabId: String(item.id)
 		});
 
-	/** Moves a tab to a 1-based position. */
-	const move = (item: LibraryItem, position: number) =>
-		send(entryUrl(item), json('PATCH', { position }));
+	/**
+	 * Moves a tab to a 1-based position, unless a request is out or it is already
+	 * at that end. Its row moves in the page, which drops the focus of the button
+	 * pressed: that button gets it back, for the next step.
+	 */
+	async function move(button: HTMLButtonElement, item: LibraryItem, position: number) {
+		if (busy || position < 1 || position > data.items.length) return;
+		await send(entryUrl(item), json('PATCH', { position }));
+		await tick();
+		if (document.activeElement === document.body) button.focus();
+	}
 
-	const remove = (item: LibraryItem) => send(entryUrl(item), { method: 'DELETE' });
+	function remove(item: LibraryItem) {
+		if (!busy) void send(entryUrl(item), { method: 'DELETE' });
+	}
 
 	async function rename(event: SubmitEvent) {
 		event.preventDefault();
@@ -133,8 +144,8 @@
 							class="ghost icon"
 							aria-label="Move {item.title} up"
 							title="Move up"
-							disabled={busy || index === 0}
-							onclick={() => move(item, index)}
+							aria-disabled={busy || index === 0}
+							onclick={(event) => move(event.currentTarget, item, index)}
 						>
 							<Icon name="arrow-up" />
 						</button>
@@ -143,8 +154,8 @@
 							class="ghost icon"
 							aria-label="Move {item.title} down"
 							title="Move down"
-							disabled={busy || index === data.items.length - 1}
-							onclick={() => move(item, index + 2)}
+							aria-disabled={busy || index === data.items.length - 1}
+							onclick={(event) => move(event.currentTarget, item, index + 2)}
 						>
 							<Icon name="arrow-down" />
 						</button>
@@ -153,7 +164,7 @@
 							class="ghost icon"
 							aria-label="Remove {item.title} from the playlist"
 							title="Remove from the playlist"
-							disabled={busy}
+							aria-disabled={busy}
 							onclick={() => remove(item)}
 						>
 							<Icon name="x" />

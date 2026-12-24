@@ -112,6 +112,7 @@
 	}
 
 	.end {
+		--tap-x: 1px;
 		display: flex;
 		margin-left: auto;
 		flex-wrap: wrap;

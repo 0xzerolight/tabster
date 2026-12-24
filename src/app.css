@@ -24,20 +24,20 @@
 	--border-strong: #c2c7cd;
 	--text: #1a1c1f;
 	--text-2: #596068;
-	--text-3: #8a9098;
+	--text-3: #62686f;
 	--danger: #c43c2c;
 	--ok: #17804f;
 	--shadow: 0 8px 28px #1a1c1f24, 0 1px 2px #1a1c1f1f;
 	--backdrop: #1a1c1f59;
 
 	/* The highlight colours to choose from, each with its hover and the text on it. */
-	--blue: #2563eb;
+	--blue: #205ce1;
 	--blue-hover: #1d54d1;
 	--blue-text: #ffffff;
-	--green: #0d8a63;
-	--green-hover: #0a7955;
+	--green: #097552;
+	--green-hover: #075f43;
 	--green-text: #ffffff;
-	--rust: #b2481e;
+	--rust: #ae451c;
 	--rust-hover: #9c3d17;
 	--rust-text: #ffffff;
 
@@ -68,7 +68,7 @@
 	--border-strong: #41454d;
 	--text: #e8eaed;
 	--text-2: #a6abb3;
-	--text-3: #737981;
+	--text-3: #959ba3;
 	--danger: #f0705f;
 	--ok: #4cc38a;
 	--shadow: 0 8px 28px #00000073, 0 1px 2px #0000004d;
@@ -259,7 +259,9 @@ button:hover:not(:disabled),
 	text-decoration: none;
 }
 
-button:disabled {
+/* aria-disabled: a button that must keep the focus while it does nothing. */
+button:disabled,
+button[aria-disabled='true'] {
 	opacity: 0.45;
 	cursor: not-allowed;
 }
@@ -290,6 +292,11 @@ button.ghost:hover:not(:disabled),
 	color: var(--text);
 }
 
+button.ghost[aria-disabled='true']:hover:not(:disabled) {
+	background: none;
+	color: var(--text-2);
+}
+
 /* A button that is only an icon. */
 button.icon,
 .button.icon {
@@ -309,6 +316,7 @@ button[aria-pressed='true'] {
 
 button[aria-pressed='true']:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--accent) 22%, transparent);
+	color: var(--accent-hover);
 }
 
 /* One choice of a few: buttons side by side on a shared track. */
@@ -341,6 +349,43 @@ button[aria-pressed='true']:hover:not(:disabled) {
 
 [data-theme='dark'] .segmented button[aria-pressed='true'] {
 	background: var(--surface-3);
+}
+
+/*
+ * A finger's taps: a small button takes those just beside it too, without
+ * looking larger. --tap-x and --tap-y are how far past its edges; a group sets
+ * them to what its gaps allow, so that no button takes its neighbour's taps.
+ */
+@media (pointer: coarse) {
+	:is(button, .button).icon,
+	.segmented button,
+	.menu :is(button, .button) {
+		position: relative;
+	}
+
+	:is(button, .button).icon::after,
+	.menu :is(button, .button)::after {
+		position: absolute;
+		/* 1px: the button's own border, which its ::after starts inside of. */
+		inset: calc(-1px - var(--tap-y, 0.25rem)) calc(-1px - var(--tap-x, 0.25rem));
+		content: '';
+	}
+
+	/* Up to the next choice, and over the track's edge. */
+	.segmented button::after {
+		position: absolute;
+		inset: -0.375rem -1px;
+		content: '';
+	}
+
+	.menu {
+		--tap-y: 1px;
+	}
+
+	table.rows {
+		--tap-x: 0px;
+		--tap-y: 0px;
+	}
 }
 
 /* ---- Fields ---- */

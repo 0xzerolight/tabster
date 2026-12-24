@@ -75,11 +75,13 @@
 		return () => media.removeEventListener('change', onchange);
 	});
 
+	const barsText = (bars: number[]) => `${bars.length === 1 ? 'bar' : 'bars'} ${barList(bars)}`;
+
 	function summary(each: TrackChanges | undefined): string {
 		if (!each) return '';
 		const parts: string[] = [];
-		if (each.older.length) parts.push(`revision ${older.number}: bars ${barList(each.older)}`);
-		if (each.newer.length) parts.push(`revision ${newer.number}: bars ${barList(each.newer)}`);
+		if (each.older.length) parts.push(`revision ${older.number}: ${barsText(each.older)}`);
+		if (each.newer.length) parts.push(`revision ${newer.number}: ${barsText(each.newer)}`);
 		const bars = parts.length ? `Changed in ${parts.join('; ')}.` : 'No bars changed.';
 		return each.settings ? `${bars} The track’s name, instrument, tuning or capo changed.` : bars;
 	}

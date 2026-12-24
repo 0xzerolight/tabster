@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type CDPSession, type Page } from '@playwright/test';
+import {
+	expect,
+	test,
+	type APIRequestContext,
+	type CDPSession,
+	type Locator,
+	type Page
+} from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 // The app on a phone, upright and on its side: no page scrolls sideways, the
@@ -285,6 +292,123 @@ for (const { name, viewport } of sizes) {
 			await pad.getByRole('button', { name: 'Delete the note' }).tap();
 			await expect(player(page)).toHaveAttribute('data-caret-fret', '');
 			expect(await overflow(page)).toBe(0);
+
+			// Undo and Redo are in reach without scrolling the tools.
+			await tools.evaluate((row) => (row.scrollLeft = 0));
+			const undo = page.getByRole('button', { name: 'Undo', exact: true });
+			const redo = page.getByRole('button', { name: 'Redo', exact: true });
+			await expect(undo).toBeInViewport({ ratio: 1 });
+			await expect(redo).toBeInViewport({ ratio: 1 });
+			await undo.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+			await redo.tap();
+			await expect(player(page)).toHaveAttribute('data-caret-fret', '');
+
+			// Done, on the editor's first line, is the way out.
+			const done = page.getByRole('button', { name: 'Done', exact: true });
+			const doneBox = await done.boundingBox();
+			const toolbar = await page.locator('.editor').boundingBox();
+			expect(doneBox!.y - toolbar!.y).toBeLessThan(12);
+			await done.tap();
+			await expect(player(page)).toHaveAttribute('data-editor', 'off');
+		});
+
+		test('the sheet keeps its buttons in place, shows its downloads and gives the focus back', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			const more = page.getByRole('button', { name: 'More', exact: true });
+			await more.tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+
+			// A panel opens under the row of buttons: a second tap in the same place closes it.
+			for (const [name, title] of [
+				[/^Audio source: /, 'Audio source'],
+				[/^Pitch /, 'Pitch'],
+				['Mixer', 'Mixer']
+			] as const) {
+				const button = sheet.getByRole('button', { name }).first();
+				const panel = sheet.getByRole('dialog', { name: title });
+				const before = (await button.boundingBox())!;
+				await button.tap();
+				await expect(panel).toBeVisible();
+				expect(await button.boundingBox()).toEqual(before);
+				const box = (await panel.boundingBox())!;
+				expect(box.y).toBeGreaterThanOrEqual(before.y + before.height);
+				await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
+				await expect(panel).toHaveCount(0);
+			}
+
+			await sheet.getByRole('button', { name: 'Download', exact: true }).tap();
+			await expect(sheet.getByRole('link', { name: /^Original file/ })).toBeInViewport({
+				ratio: 1
+			});
+
+			await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
+			await expect(sheet).toHaveCount(0);
+			await expect(more).toBeFocused();
+		});
+
+		test('large system text: the track button shortens its name and nothing is cut off', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			for (const size of [160, 200]) {
+				await page.evaluate((percent) => {
+					document.documentElement.style.fontSize = `${percent}%`;
+				}, size);
+				const track = page.getByRole('button', { name: /^Track:/ });
+				await expect(track).toBeInViewport({ ratio: 1 });
+				expect(
+					await page
+						.locator('.top')
+						.evaluate((element) => element.scrollWidth - element.clientWidth),
+					`${size}%`
+				).toBe(0);
+				// Its arrow is still there: the name gave way.
+				const box = (await track.boundingBox())!;
+				const arrow = (await track.locator('svg').last().boundingBox())!;
+				expect(arrow.x + arrow.width).toBeLessThanOrEqual(box.x + box.width);
+			}
+			expect(await overflow(page)).toBe(0);
+		});
+
+		test('a small button takes a tap just beside it, and never its neighbour’s', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			/** The accessible name of the button a finger at this point of the target's box hits. */
+			const hit = (target: Locator, side: 'above' | 'right', distance: number) =>
+				target.evaluate(
+					(element, [where, by]) => {
+						element.scrollIntoView({ block: 'center' });
+						const box = element.getBoundingClientRect();
+						const x = where === 'right' ? box.right + by : box.x + box.width / 2;
+						const y = where === 'above' ? box.top - by : box.y + box.height / 2;
+						return document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label');
+					},
+					[side, distance] as const
+				);
+			const close = sheet.getByRole('button', { name: 'Close', exact: true });
+			expect(await hit(close, 'above', 3)).toBe('Close');
+			expect(await hit(close, 'right', 3)).toBe('Close');
+			const blue = sheet.getByRole('button', { name: 'Blue' });
+			expect(await hit(blue, 'above', 7)).toBe('Blue');
+			expect(await hit(blue, 'right', 5)).toBe('Green');
+			const light = sheet.getByRole('button', { name: 'Light' });
+			expect(await hit(light, 'above', 5)).toBe('Light');
+			expect(await hit(light, 'right', 3)).toBe('Dark');
 		});
 
 		test('the library is a list whose filters fold away, and a tab opens from it', async ({

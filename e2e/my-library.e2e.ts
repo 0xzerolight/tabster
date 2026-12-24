@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 // Favourites, learned marks, difficulty, history, playlists and filters
@@ -119,6 +119,51 @@ test('favourites and learned marks from a library row and from the player', asyn
 	);
 });
 
+test('a mark or a difficulty the server does not save says so in words', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	await library(page, token);
+	const refuse = (route: Route) => route.fulfill({ status: 500, body: '{}' });
+	const marks = `**/api/tabs/${ode.id}/*`;
+	await page.route(marks, refuse);
+	const message = page.getByRole('alert').filter({ hasText: 'could not save' });
+
+	const star = page.getByRole('button', { name: `Favourite ${ode.title}` });
+	// Again until the page answers clicks.
+	await expect(async () => {
+		await star.click();
+		await expect(message).toBeVisible({ timeout: 1000 });
+	}).toPass();
+	await expect(message).toHaveText('The server could not save this mark; try again.');
+	await expect(message).toBeInViewport({ ratio: 1 });
+	await expect(star).toHaveAttribute('aria-pressed', 'false');
+	// One message, about the last mark that failed.
+	await page.getByRole('button', { name: `Learned ${ode.title}` }).click();
+	await expect(message).toHaveCount(1);
+	await message.getByRole('button', { name: 'Dismiss' }).click();
+	await expect(message).toHaveCount(0);
+
+	// A mark that is saved after all takes its message away.
+	await star.click();
+	await expect(message).toBeVisible();
+	await page.unroute(marks);
+	await star.click();
+	await expect(star).toHaveAttribute('aria-pressed', 'true');
+	await expect(message).toHaveCount(0);
+
+	await openTab(page, ode.id);
+	await page.route(`**/api/tabs/${ode.id}`, refuse);
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	const difficulty = page.getByRole('combobox', { name: 'Difficulty' });
+	await difficulty.selectOption('advanced');
+	await expect(message).toHaveText('The server could not save the difficulty; try again.');
+	await expect(message).toBeInViewport({ ratio: 1 });
+	await expect(difficulty).toHaveValue('');
+});
+
 test('sets a difficulty from the edit dialog and from the player', async ({ page, request }) => {
 	const token = unique();
 	const grace = await upload(request, 'amazing-grace', token);
@@ -184,7 +229,16 @@ test('history lists opened tabs, newest first, once each, and clears', async ({
 	await expect(history.nth(1)).toContainText(fair.title);
 	await expect(history.filter({ hasText: ode.title })).toHaveCount(1);
 
-	await page.getByRole('button', { name: 'Clear history' }).click();
+	// Clearing asks first; Cancel keeps every entry.
+	const clear = page.getByRole('button', { name: 'Clear history' });
+	const question = page.getByRole('dialog', { name: 'Clear history?' });
+	await clear.click();
+	await question.getByRole('button', { name: 'Cancel' }).click();
+	await expect(question).toHaveCount(0);
+	await expect(history.nth(0)).toContainText(ode.title);
+	await clear.click();
+	await question.getByRole('button', { name: 'Clear', exact: true }).click();
+	await expect(question).toHaveCount(0);
 	await expect(page.getByText('Tabs you open appear here')).toBeVisible();
 	await page.reload();
 	await expect(page.getByRole('list', { name: 'History' })).toBeHidden();
@@ -288,6 +342,62 @@ test('a playlist: add two tabs, reorder, open one and move to the next', async (
 	await expect(steps).toContainText('2 of 2');
 	await expect(steps.getByRole('link', { name: `Previous: ${grace.title}` })).toBeVisible();
 	await expect(steps.getByRole('link', { name: /^Next/ })).toHaveCount(0);
+});
+
+test('a tab moves through a playlist by keyboard, its button keeping the focus', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const tabs = [
+		await upload(request, 'ode-to-joy', token),
+		await upload(request, 'scarborough-fair', token),
+		await upload(request, 'amazing-grace', token)
+	];
+	const created = await request.post('/api/playlists', { data: { name: `Keys ${token}` } });
+	const { id } = (await created.json()) as { id: number };
+	for (const tab of tabs) {
+		await request.post(`/api/playlists/${id}/tabs`, { data: { tabId: tab.id } });
+	}
+	await page.goto(`/playlists/${id}`);
+	const entries = page.getByRole('list', { name: `Tabs in Keys ${token}` }).getByRole('listitem');
+	const last = tabs[2].title;
+	const up = page.getByRole('button', { name: `Move ${last} up` });
+	const down = page.getByRole('button', { name: `Move ${last} down` });
+	await expect(entries.nth(2)).toContainText(last);
+
+	// A press while the move is on its way is ignored, and the focus stays.
+	let requests = 0;
+	let answer = () => {};
+	const held = new Promise<void>((done) => (answer = done));
+	await page.route(`**/api/playlists/${id}/tabs/*`, async (route) => {
+		requests++;
+		await held;
+		await route.continue();
+	});
+	// Again until the page answers keys.
+	await expect(async () => {
+		await up.press('Enter');
+		await expect(up).toHaveAttribute('aria-disabled', 'true', { timeout: 1000 });
+	}).toPass();
+	await expect(up).toBeFocused();
+	await page.keyboard.press('Enter');
+	answer();
+	await expect(entries.nth(1)).toContainText(last);
+	await expect(up).toHaveAttribute('aria-disabled', 'false');
+	await expect(up).toBeFocused();
+	expect(requests).toBe(1);
+
+	// To the top, where Up has nothing left to do but keeps the place.
+	await page.keyboard.press('Enter');
+	await expect(entries.nth(0)).toContainText(last);
+	await expect(up).toBeDisabled();
+	await expect(up).toBeFocused();
+	await page.keyboard.press('Enter');
+	await down.press('Enter');
+	await expect(entries.nth(1)).toContainText(last);
+	await expect(down).toBeFocused();
+	expect(requests).toBe(3);
 });
 
 test('filters by favourites, instrument and tuning, with the search, in the URL', async ({

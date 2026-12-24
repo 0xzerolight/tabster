@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { DIFFICULTIES, DIFFICULTY_LABELS, isDifficulty } from '#lib/marks.js';
 	import type { Difficulty } from '#lib/types.js';
+	import SaveProblem from './SaveProblem.svelte';
 
 	// The tab's difficulty on the player page, saved as soon as it is picked.
 
@@ -37,18 +38,18 @@
 	}
 </script>
 
-<select
-	aria-label="Difficulty"
-	class:failed
-	title={failed ? 'The server could not save the difficulty; try again.' : 'Difficulty'}
-	value={shown ?? ''}
-	{onchange}
->
+<select aria-label="Difficulty" class:failed title="Difficulty" value={shown ?? ''} {onchange}>
 	<option value="">Not set</option>
 	{#each DIFFICULTIES as level (level)}
 		<option value={level}>{DIFFICULTY_LABELS[level]}</option>
 	{/each}
 </select>
+{#if failed}
+	<SaveProblem
+		message="The server could not save the difficulty; try again."
+		ondismiss={() => (failed = false)}
+	/>
+{/if}
 
 <style>
 	.failed {

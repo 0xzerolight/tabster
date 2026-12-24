@@ -141,7 +141,7 @@
 							<th>Revision</th>
 							<th>Date</th>
 							<th class="wide">Source</th>
-							<th class="wide">Note</th>
+							<th>Note</th>
 							<th class="wide">Size</th>
 							<th><span class="visually-hidden">Actions</span></th>
 						</tr>
@@ -161,7 +161,7 @@
 								</td>
 								<td class="date"><LocalTime value={revision.createdAt} clock /></td>
 								<td class="wide">{SOURCES[revision.source]}</td>
-								<td class="wide">{revision.note}</td>
+								<td class={['remark', !revision.note && 'wide']}>{revision.note}</td>
 								<td class="wide size">{size(revision.size)}</td>
 								<td class="actions">
 									<div class="row-buttons">
@@ -272,6 +272,13 @@
 		color: var(--accent);
 	}
 
+	/* The row is tinted already: a second tint would dull the words on it. */
+	.comparing .badge,
+	.comparing [aria-pressed='true'],
+	.comparing [aria-pressed='true']:hover:not(:disabled) {
+		background: var(--surface);
+	}
+
 	.date,
 	.size {
 		white-space: nowrap;
@@ -292,14 +299,9 @@
 		color: var(--danger);
 	}
 
+	/* A narrow window: a revision's number, date and buttons, its note on a line of its own. */
 	@media (max-width: 900px) {
-		.wide {
-			display: none;
-		}
-	}
-
-	/* A phone: each revision's number and date over its buttons. */
-	@media (max-width: 640px) {
+		.wide,
 		thead {
 			display: none;
 		}
@@ -323,9 +325,24 @@
 			border: 0;
 		}
 
+		.remark {
+			flex: 1 1 100%;
+			order: 1;
+			overflow-wrap: anywhere;
+		}
+
+		.actions {
+			width: auto;
+			margin-left: auto;
+		}
+	}
+
+	/* A phone: the buttons under the rest. */
+	@media (max-width: 640px) {
 		.actions {
 			flex: 1 1 100%;
-			width: auto;
+			order: 1;
+			margin-left: 0;
 		}
 
 		.row-buttons {

@@ -287,6 +287,8 @@
 	}
 
 	.points {
+		/* Rows close together in a list that scrolls: no taps past the buttons' own edges. */
+		--tap-y: 0px;
 		display: grid;
 		gap: 0.25rem;
 		max-height: 9rem;

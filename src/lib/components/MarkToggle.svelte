@@ -1,7 +1,13 @@
+<script lang="ts" module>
+	/** The toggle whose change the server last refused: one message at a time. */
+	let refused = $state<symbol | null>(null);
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import Icon from '#lib/components/Icon.svelte';
 	import type { Mark } from '#lib/marks.js';
+	import SaveProblem from './SaveProblem.svelte';
 
 	// A favourite (star) or learned (tick) toggle for one tab. It shows the new
 	// state at once and goes back if the server refuses; `onchange` runs after
@@ -25,7 +31,8 @@
 	 * has saved it (a page that does not reload its data still shows it).
 	 */
 	let pressed = $derived(on);
-	let failed = $state(false);
+	const me = Symbol();
+	let failed = $derived(refused === me);
 
 	const WORDS: Record<Mark, { label: string; hint: [string, string] }> = {
 		favourite: { label: 'Favourite', hint: ['Add to favourites', 'Remove from favourites'] },
@@ -35,7 +42,7 @@
 	async function toggle() {
 		const next = !pressed;
 		pressed = next;
-		failed = false;
+		refused = null;
 		try {
 			const url =
 				mark === 'favourite'
@@ -46,7 +53,7 @@
 			await onchange?.();
 		} catch {
 			pressed = !next;
-			failed = true;
+			refused = me;
 		}
 	}
 </script>
@@ -56,12 +63,18 @@
 	class={['mark', mark, labelled ? 'labelled' : 'ghost icon', failed && 'failed']}
 	aria-pressed={pressed}
 	aria-label="{WORDS[mark].label} {title}"
-	title={failed ? 'The server could not save this; try again.' : WORDS[mark].hint[pressed ? 1 : 0]}
+	title={WORDS[mark].hint[pressed ? 1 : 0]}
 	onclick={toggle}
 >
 	<Icon name={mark === 'learned' ? 'learned' : pressed ? 'star-on' : 'star'} />
 	{#if labelled}<span aria-hidden="true">{WORDS[mark].label}</span>{/if}
 </button>
+{#if failed}
+	<SaveProblem
+		message="The server could not save this mark; try again."
+		ondismiss={() => (refused = null)}
+	/>
+{/if}
 
 <style>
 	/* Alone, a mark is coloured rather than filled like the other pressed buttons. */
