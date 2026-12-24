@@ -280,6 +280,22 @@
 		font-size: var(--size-s);
 	}
 
+	/* A finger's room over and under the row's buttons, which look no larger. */
+	@media (pointer: coarse) {
+		.star :global(button::after),
+		.actions :global(button::after) {
+			content: '';
+			position: absolute;
+			/* From inside the button's border, across half the gap to the next one. */
+			inset: calc(-0.25rem - 1px) -2px;
+		}
+
+		.star :global(button),
+		.actions :global(button) {
+			position: relative;
+		}
+	}
+
 	@media (max-width: 900px) {
 		.sort {
 			display: flex;

@@ -299,6 +299,23 @@ test.describe('a library row on a phone', () => {
 			).toBe(0);
 		}
 	});
+
+	test('its buttons take a finger just over and under them', async ({ page, request }) => {
+		const token = unique();
+		await seed(request, token, ['Riff']);
+		await page.goto(`/?q=${token}`);
+		const buttons = rows(page).getByRole('button');
+		await expect(buttons).toHaveCount(5);
+		for (const button of await buttons.all()) {
+			// A hit test: a tap through Playwright would be moved to the nearest button.
+			const found = await button.evaluate((element) => {
+				const { x, y, width, height, bottom } = element.getBoundingClientRect();
+				const hit = (at: number) => element.contains(document.elementFromPoint(x + width / 2, at));
+				return { height, over: hit(y - 3), under: hit(bottom + 3) };
+			});
+			expect(found).toEqual({ height: 36, over: true, under: true });
+		}
+	});
 });
 
 test('deletes a tab after confirming, keeping its file in the archive', async ({ page }) => {
