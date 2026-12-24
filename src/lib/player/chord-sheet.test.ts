@@ -1,24 +1,26 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
-import { chordSheet } from './chord-sheet';
+import { chordSheet, type SheetBar } from './chord-sheet';
 import { transposeChord } from './chords';
 
 const load = (name: 'saints' | 'amazing-grace') =>
 	alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name));
 
-/** Each line as "Section: | chords lyrics | ...". */
+/** A bar's chords and words in order, two verses as "one/uno". */
+const pieces = (bar: SheetBar, capo = 0) =>
+	bar.pieces.map(({ chord, words }) =>
+		[chord ? transposeChord(chord.name, -capo, chord.key) : '', words.join('/')]
+			.filter((part) => part.replace('/', ''))
+			.join(' ')
+	);
+
+/** Each line as "Section: | chords and words | ...". */
 const lines = (sheet: ReturnType<typeof chordSheet>, capo = 0) =>
 	sheet.lines.map(
 		(line) =>
 			(line.section ? `${line.section}: ` : '') +
-			line.bars
-				.map((bar) =>
-					[...bar.chords.map(({ name, key }) => transposeChord(name, -capo, key)), ...bar.lyrics]
-						.filter(Boolean)
-						.join(' ')
-				)
-				.join(' | ')
+			line.bars.map((bar) => pieces(bar, capo).filter(Boolean).join(' ')).join(' | ')
 	);
 
 describe('chordSheet', () => {
@@ -29,13 +31,13 @@ describe('chordSheet', () => {
 		expect(lines(sheet)).toEqual([
 			'Verse: G Oh when the | saints',
 			'Break: C | D7',
-			'Verse: G go march ing | Bm in | Em D7 Oh when the saints | G go'
+			'Verse: G go march ing | Bm in | Em Oh when D7 the saints | G go'
 		]);
 	});
 
 	it('re-names the chords for a capo', () => {
 		expect(lines(chordSheet(load('saints')), 2)[2]).toBe(
-			'Verse: F go march ing | Am in | Dm C7 Oh when the saints | F go'
+			'Verse: F go march ing | Am in | Dm Oh when C7 the saints | F go'
 		);
 	});
 
@@ -124,13 +126,41 @@ ${bars}`)
 			\\lyrics 2 "last words"
 			:2 (3.3 5.4) 3.3 | :2 3.3 r | \\section "End" :2 3.3 3.3 |
 		`);
-		const words = chordSheet(score).lines.map((line) => line.bars.map((bar) => bar.lyrics));
+		const words = chordSheet(score).lines.map((line) => line.bars.map((bar) => bar.pieces));
 		expect(words).toEqual([
-			[
-				['one two', 'uno dos'],
-				['', 'tres']
-			],
-			[['last words']]
+			[[{ chord: null, words: ['one two', 'uno dos'] }], [{ chord: null, words: ['', 'tres'] }]],
+			[[{ chord: null, words: ['last words'] }]]
+		]);
+	});
+
+	it('sets each chord over the syllable at its beat and joins the split ones', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			\\lyrics "Hal-le-lu-jah praise a-ma-zing grace glo- - ry now"
+			\\lyrics "" 
+			\\lyrics "un deux trois quatre cinq six"
+			:4 3.1{ch "G"} 3.1 3.1 3.1 | 3.1 3.1 3.1{ch "C"} 3.1 |
+			:8 3.1 r{ch "D"} 3.1 3.1 3.1 r r r |
+			:2 r 3.1 |
+		`);
+		const [line] = chordSheet(score).lines;
+		expect(line.sung).toBe(true);
+		expect(line.bars.map((bar) => pieces(bar))).toEqual([
+			// A whole word in the bar, and the hyphen where a chord or a bar line splits one.
+			['G Hallelujah/un deux trois quatre'],
+			['praise a-/cinq six', 'C mazing/'],
+			// The chord starts on a rest: before the words, not over them.
+			['grace/', 'D', 'glory/'],
+			['now/']
+		]);
+	});
+
+	it('keeps a line without words as bars of chords', () => {
+		const [verse, rest] = chordSheet(load('saints')).lines;
+		expect([verse.sung, rest.sung]).toEqual([true, false]);
+		expect(rest.bars.map((bar) => bar.pieces)).toEqual([
+			[{ chord: { name: 'C', key: 1 }, words: [] }],
+			[{ chord: { name: 'D7', key: 1 }, words: [] }]
 		]);
 	});
 

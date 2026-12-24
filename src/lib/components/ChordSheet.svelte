@@ -79,7 +79,7 @@
 		{#each sheet.lines as line, index (index)}
 			{@const marked = line.bars.some((bar) => bar.ending || bar.signs.length || bar.jumps.length)}
 			{#if line.section}<h3>{line.section}</h3>{/if}
-			<ol class="line">
+			<ol class="line" class:sung={line.sung}>
 				{#each line.bars as bar (bar.bar)}
 					<li
 						class:playing={player.status.playback !== 'stopped' && player.status.bar === bar.bar}
@@ -97,12 +97,15 @@
 									<span class="visually-hidden">Repeat from here</span>
 								</span>
 							{/if}
-							<span class="sung">
-								<span class="chords">
-									{#each bar.chords as chord, at (at)}<b class="chord">{named(chord)}</b>{/each}
+							{#each bar.pieces as { chord, words }, at (at)}
+								<span class="piece">
+									{#if chord}<b class="chord">{named(chord)}</b>{:else}<span class="chord-row"
+										></span>{/if}
+									{#each words as text, verse (verse)}
+										<span class="lyrics" class:split={text.endsWith('-')}>{text}</span>
+									{/each}
 								</span>
-								{#each bar.lyrics as words, verse (verse)}<span class="lyrics">{words}</span>{/each}
-							</span>
+							{/each}
 							{#if bar.plays}
 								<span class="repeat end">
 									<span class="visually-hidden">Repeat, played {bar.plays} times</span>
@@ -207,15 +210,8 @@
 	.body {
 		display: flex;
 		flex: 1;
-		gap: 0.5rem;
-	}
-
-	.sung {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 0.125rem;
-		min-width: 0;
+		flex-wrap: wrap;
+		gap: 0 0.5rem;
 	}
 
 	/* A repeat sign: a thick line with two dots inside, on the bar's line. */
@@ -227,7 +223,7 @@
 	}
 
 	.repeat.start {
-		margin-left: -0.625rem;
+		margin: 0 0.375rem 0 -0.625rem;
 		border-left: 3px solid;
 	}
 
@@ -242,7 +238,7 @@
 	}
 
 	.repeat.end {
-		margin-right: -0.625rem;
+		margin: 0 -0.625rem 0 auto;
 		border-right: 3px solid;
 	}
 
@@ -256,22 +252,51 @@
 		line-height: calc(var(--size-l) * 1.45);
 	}
 
-	.chords {
+	/* A chord over the words sung from it on, a row for each verse. */
+	.piece {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0 1rem;
-		min-height: 1.5rem;
+		flex-direction: column;
+		min-width: 0;
 	}
 
-	.chord {
+	.chord,
+	.chord-row {
+		min-height: 1lh;
+		padding-right: 0.5rem;
 		font-size: var(--size-l);
 		font-weight: 650;
 	}
 
 	.lyrics {
 		min-height: 1lh;
+		padding-right: 0.3em;
 		color: var(--text-2);
+		font-size: var(--size-l);
 		overflow-wrap: anywhere;
+	}
+
+	/* The rest of the word follows under the next chord. */
+	.lyrics.split {
+		padding-right: 0;
+	}
+
+	/*
+	 * A line with words reads as text: each bar as wide as its words, wrapped
+	 * between bars where it is too long.
+	 */
+	.line.sung {
+		display: flex;
+		flex-wrap: wrap;
+		row-gap: 0.5rem;
+	}
+
+	.line.sung li {
+		min-width: 4rem;
+		max-width: 100%;
+	}
+
+	.line.sung .body {
+		column-gap: 0;
 	}
 
 	@media (max-width: 32rem) {

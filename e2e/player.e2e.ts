@@ -1175,7 +1175,10 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await expect(view).toContainText('Detected from the notes');
 	await expect(view.getByRole('heading', { name: 'Break' })).toBeVisible();
 	await expect(view.getByRole('heading', { name: 'Verse' })).toHaveCount(2);
-	await expect(view).toContainText('Oh when the saints');
+	await expect(view.locator('li[data-bar="7"] .piece')).toHaveText([
+		/^Em\s*Oh when$/,
+		/^D7\s*the saints$/
+	]);
 
 	// With a capo on 2, the shapes played; the capo is remembered for this tab.
 	await view.getByRole('combobox', { name: 'Capo' }).selectOption('2');

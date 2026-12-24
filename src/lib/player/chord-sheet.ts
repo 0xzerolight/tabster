@@ -6,7 +6,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { chordChanges, chordKeys, detectChords, storedChords } from './chords';
-import { lyricLines, lyricStaff, sungIn } from './lyrics';
+import { lyricLines, lyricStaff, sungIn, type Syllable } from './lyrics';
 
 /** Bars on a line of the sheet (a section always starts a new line). */
 export const BARS_PER_LINE = 4;
@@ -17,19 +17,22 @@ export interface SheetChord {
 	key: number;
 }
 
+/** A stretch of a bar: a chord and the words sung from it on, up to the next one. */
+export interface SheetPiece {
+	/** The chord over the first of the words; null where the words start before one, or after it. */
+	chord: SheetChord | null;
+	/** The words of each verse sung on the bar's line of the sheet; empty where a verse is silent. */
+	words: string[];
+}
+
 export interface SheetBar {
 	/** The master bar, from 0. */
 	bar: number;
 	/**
-	 * The chords that start in the bar, in order; empty while the last one goes
-	 * on, but for the first bar of a section, which has it again.
+	 * The bar's chords and words, in order; without a chord while the last one
+	 * goes on, but for the first bar of a section, which has it again.
 	 */
-	chords: SheetChord[];
-	/**
-	 * The bar's lyrics, its syllables joined by spaces: one text for each verse
-	 * sung on the bar's line of the sheet, empty where that verse is silent.
-	 */
-	lyrics: string[];
+	pieces: SheetPiece[];
 	/** Whether a repeat starts here. */
 	repeatStart: boolean;
 	/** How often a repeat that ends here is played; 0 when none does. */
@@ -45,6 +48,8 @@ export interface SheetBar {
 export interface SheetLine {
 	/** The section starting on this line ("Verse"), if one does. */
 	section: string | null;
+	/** Whether any bar on the line has words. */
+	sung: boolean;
 	bars: SheetBar[];
 }
 
@@ -105,18 +110,51 @@ function barMarks(bar: alphaTab.model.MasterBar): BarMarks {
 	};
 }
 
-/** Every verse in each bar, from the first track that has lyrics. */
-function barLyrics(score: alphaTab.model.Score): string[][] {
+/** Every verse's syllables in each bar, from the first track that has lyrics. */
+function barLyrics(score: alphaTab.model.Score): Syllable[][][] {
 	const staff = lyricStaff(score, 0);
 	if (!staff) return [];
 	const verses = lyricLines(staff);
-	return staff.bars.map((bar) =>
-		verses.map((verse) =>
-			sungIn(bar, verse)
-				.map((syllable) => syllable.text)
-				.join(' ')
-		)
-	);
+	return staff.bars.map((bar) => verses.map((verse) => sungIn(bar, verse)));
+}
+
+/**
+ * Syllables as text: a hyphen joins one to the next. The last one keeps its
+ * hyphen, where a chord or a bar line comes between it and the rest of its word.
+ */
+function joined(syllables: readonly Syllable[]): string {
+	return syllables.reduce((words, { text }) => {
+		if (!words) return text;
+		// A hyphen alone holds the syllable before it.
+		if (/^-+$/.test(text)) return `${words.replace(/-+$/, '')}-`;
+		return words.endsWith('-') ? words.replace(/-+$/, '') + text : `${words} ${text}`;
+	}, '');
+}
+
+/** The chords (in order) over the syllables of each verse. */
+function barPieces(
+	chords: readonly { start: number; chord: SheetChord }[],
+	verses: readonly Syllable[][]
+): SheetPiece[] {
+	const pieces: SheetPiece[] = [];
+	const sungFrom = (from: number, to: number) =>
+		verses.map((verse) => verse.filter(({ tick }) => tick >= from && tick < to));
+	const add = (chord: SheetChord | null, sung: readonly Syllable[][]) =>
+		pieces.push({ chord, words: sung.map(joined) });
+	const before = sungFrom(0, chords[0]?.start ?? Infinity);
+	if (!chords.length || before.some((verse) => verse.length)) add(null, before);
+	chords.forEach(({ start, chord }, index) => {
+		const sung = sungFrom(start, chords[index + 1]?.start ?? Infinity);
+		const heads = sung.flatMap((verse) => verse.slice(0, 1));
+		if (!heads.length || heads.some(({ tick }) => tick === start)) return add(chord, sung);
+		// The words come in after the chord: it stands before them.
+		add(
+			chord,
+			sung.map(() => [])
+		);
+		add(null, sung);
+	});
+	return pieces;
 }
 
 export function chordSheet(score: alphaTab.model.Score): ChordSheet {
@@ -125,37 +163,48 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	const changes = new Set(chordChanges(sounding));
 	const keys = chordKeys(score, sounding);
 	const lyrics = barLyrics(score);
-	const lines: SheetLine[] = [];
-	let line: SheetLine | null = null;
-	for (const masterBar of score.masterBars) {
-		const section = masterBar.section?.text.trim() || masterBar.section?.marker.trim() || null;
-		if (!line || section || line.bars.length === BARS_PER_LINE) {
-			line = { section, bars: [] };
-			lines.push(line);
-		}
-		const bar = masterBar.index;
+
+	/** The chords to name in a bar, and when they start. */
+	const barChords = (bar: number, startsSection: boolean) => {
 		const own = sounding.filter((mark) => mark.bar === bar);
-		const marks = own.filter((mark) => changes.has(mark));
+		const named = own
+			.filter((mark) => changes.has(mark))
+			.map(({ start, name }) => ({ start, chord: { name, key: keys[bar] } }));
+		if (!startsSection || named[0]?.start === 0) return named;
 		// A section starts with the chord that still sounds, for a reader who starts
 		// there. A file writes a chord's name where it begins; detection names every
 		// bar the chord sounds in.
-		if (section && marks[0]?.start !== 0) {
-			const going = stored.length
-				? sounding.findLast((mark) => mark.bar < bar || (mark.bar === bar && mark.start === 0))
-				: own.find((mark) => mark.start === 0);
-			if (going) marks.unshift(going);
-		}
-		line.bars.push({
-			bar,
-			chords: marks.map((mark) => ({ name: mark.name, key: keys[bar] })),
-			lyrics: lyrics[bar] ?? [],
-			...barMarks(masterBar)
-		});
+		const going =
+			own.find((mark) => mark.start === 0) ??
+			(stored.length ? stored.findLast((mark) => mark.bar < bar) : undefined);
+		if (going) named.unshift({ start: 0, chord: { name: going.name, key: keys[bar] } });
+		return named;
+	};
+
+	const rows: { section: string | null; bars: alphaTab.model.MasterBar[] }[] = [];
+	for (const masterBar of score.masterBars) {
+		const section = masterBar.section?.text.trim() || masterBar.section?.marker.trim() || null;
+		const row = rows.at(-1);
+		if (!row || section || row.bars.length === BARS_PER_LINE)
+			rows.push({ section, bars: [masterBar] });
+		else row.bars.push(masterBar);
 	}
-	for (const { bars } of lines) {
-		const sung = (_: string, verse: number) => bars.some((bar) => bar.lyrics[verse]);
-		const kept = bars.map((bar) => bar.lyrics.filter(sung));
-		bars.forEach((bar, index) => (bar.lyrics = kept[index]));
-	}
+	const lines = rows.map(({ section, bars }): SheetLine => {
+		const sung = (lyrics[0] ?? [])
+			.map((_, verse) => verse)
+			.filter((verse) => bars.some(({ index }) => lyrics[index][verse].length));
+		return {
+			section,
+			sung: sung.length > 0,
+			bars: bars.map((masterBar, index) => ({
+				bar: masterBar.index,
+				pieces: barPieces(
+					barChords(masterBar.index, section !== null && index === 0),
+					sung.map((verse) => lyrics[masterBar.index][verse])
+				),
+				...barMarks(masterBar)
+			}))
+		};
+	});
 	return { lines, detected: stored.length === 0, empty: sounding.length === 0 };
 }
