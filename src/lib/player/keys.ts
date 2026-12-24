@@ -27,6 +27,7 @@ export type PlayerAction =
 	| 'zoomOut'
 	| 'fullscreen'
 	| 'editor'
+	| 'search'
 	| 'keys'
 	| 'close';
 
@@ -54,6 +55,7 @@ export const PLAYER_ACTIONS: Record<PlayerAction, string> = {
 	legend: 'Drum legend',
 	print: 'Print',
 	editor: 'Open or close the tab editor',
+	search: 'Search the library',
 	keys: 'This list',
 	close: 'Close a panel, or clear the selection'
 };
@@ -100,6 +102,9 @@ export const PLAYER_KEYS: readonly KeyBinding[] = [
 	{ key: 'p', action: 'print', label: 'P' },
 	{ key: 'l', alt: true, action: 'legend', label: 'Alt+L' },
 	{ key: 'e', action: 'editor', label: 'E' },
+	// The slash too is a shifted key on some keyboards.
+	{ key: '/', action: 'search', label: '/' },
+	{ key: '/', shift: true, action: 'search', label: '/' },
 	{ key: '?', shift: true, action: 'keys', label: '?' },
 	{ key: 'Escape', inFields: true, action: 'close', label: 'Esc' }
 ];

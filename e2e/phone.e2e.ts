@@ -239,6 +239,41 @@ for (const { name, viewport } of sizes) {
 			await expect(page.locator('.selection > div')).toHaveCount(0);
 		});
 
+		test('the speed trainer, the sections and the search are in reach', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'saints');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+
+			// The sections are in the sheet, which gives way to the bars chosen.
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			await sheet.getByRole('button', { name: 'Sections' }).tap();
+			await sheet.getByRole('button', { name: 'Loop Break' }).tap();
+			await expect(sheet).toHaveCount(0);
+			await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+
+			await page.getByRole('button', { name: 'Speed 100%' }).tap();
+			const speed = page.getByRole('dialog', { name: 'Playback speed' });
+			await expect(speed.getByRole('spinbutton', { name: 'Tempo (BPM)' })).toBeInViewport();
+			const trainer = speed.getByRole('checkbox', { name: 'Speed up while looping' });
+			await trainer.scrollIntoViewIfNeeded();
+			await trainer.tap();
+			await expect(player(page)).not.toHaveAttribute('data-trainer', 'off');
+			expect(await overflow(page)).toBe(0);
+			expect(await speed.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+			await page.getByRole('button', { name: /^Speed \d+%/ }).tap();
+			await expect(speed).toHaveCount(0);
+
+			await page.getByRole('button', { name: 'Search', exact: true }).tap();
+			const search = page.getByRole('dialog', { name: 'Search the library' });
+			await search.getByRole('searchbox').fill(tab.title);
+			await expect(search.getByRole('link', { name: tab.title })).toBeInViewport();
+			expect(await overflow(page)).toBe(0);
+		});
+
 		test('the audio dialog fits with audio attached', async ({ page, request }) => {
 			const tab = await upload(request, 'saints');
 			const attached = await request.post(`/api/tabs/${tab.id}/audio`, {

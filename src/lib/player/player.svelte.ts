@@ -57,6 +57,7 @@ import {
 } from './paper';
 import { channelsOf, KIT_SOUNDS, type TrackSound } from './banks';
 import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
+import { sectionsOf, type Section } from './sections';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
 import { SOUNDFONT, SOUNDS } from './sound-set';
@@ -71,6 +72,7 @@ import {
 	SPEED_LIMITS,
 	trackKey,
 	trackPlaces,
+	TRAINER_LIMITS,
 	VOLUME_LIMITS,
 	wantedSource,
 	ZOOM_LIMITS,
@@ -80,7 +82,8 @@ import {
 	type SoundChoice,
 	type TrackMix,
 	type SourceKey,
-	type TabState
+	type TabState,
+	type TrainerSettings
 } from './state';
 import {
 	flatSyncPoints,
@@ -91,6 +94,7 @@ import {
 	type FlatPoint,
 	type PlayedBar
 } from './sync';
+import { afterRepeat, type Training } from './trainer';
 
 export type Score = alphaTab.model.Score;
 export type Beat = alphaTab.model.Beat;
@@ -271,10 +275,14 @@ export class TabPlayer {
 	preferences = $state<PlayerPreferences>({ ...DEFAULT_PREFERENCES });
 	tracks = $state.raw<TrackInfo[]>([]);
 	mixer = $state<TrackMix[]>([]);
+	/** The song's sections, as its file marks them; empty when it marks none. */
+	sections = $state.raw<Section[]>([]);
 	/** The selected bars, which playback is limited to; null for the whole song. */
 	selection = $state.raw<BarRange | null>(null);
 	/** Whether playback repeats the selection (or the song without one). */
 	looping = $state(false);
+	/** The speed trainer while it is on ("Speed up while looping", `train`); null while off. */
+	training = $state.raw<Training | null>(null);
 	/** Where to draw the selection (or the bars being dragged over), relative to the element. */
 	selectionRects = $state.raw<Rect[]>([]);
 	/** What can play: the synth, the file's own audio if it has some, and the attached sources. */
@@ -478,6 +486,7 @@ export class TabPlayer {
 		onEvent(api.playerFinished, () => {
 			// alphaTab says so at the end of every pass of a loop and of selected bars too.
 			if (!this.looping && !this.selection) this.#options.onended?.();
+			else this.#repeated();
 		});
 		on(api.playerPositionChanged, (event) => {
 			// Any news but the jump to the first selected bar or, with new MIDI, to the
@@ -609,7 +618,10 @@ export class TabPlayer {
 		if (this.#attached()) score.applyFlatSyncPoints(this.#attachedSync());
 		this.#readScore(score);
 		// Bars remembered for a longer file than this one are none.
-		if (this.selection && this.selection.end >= this.status.barCount) this.selection = null;
+		if (this.selection && this.selection.end >= this.status.barCount) {
+			this.selection = null;
+			this.training = null;
+		}
 		this.#opened = true;
 		applyNotation(score, this.state.notation);
 		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
@@ -736,6 +748,33 @@ export class TabPlayer {
 		this.#reveal(lookup.findMasterBarByIndex(target.bar)?.staffSystemBounds?.realBounds);
 	}
 
+	/** The cursor to a bar's start, in view; bars selected elsewhere are dropped, as by a click there. */
+	goToBar(bar: number): void {
+		if (!this.api.tickCache) return;
+		if (this.selection && !containsBar(this.selection, bar)) this.select(null);
+		this.#seekTick(this.#rangeTicks({ start: bar, end: bar }).startTick);
+		this.#revealBar(bar);
+	}
+
+	/** Selects bars and repeats them, from the first, in view. */
+	loopBars(range: BarRange): void {
+		this.select(range);
+		if (!this.looping) this.setLooping(true);
+		this.#revealBar(range.start);
+	}
+
+	/** Scrolls to a bar: to its line, and in the horizontal layout along it. */
+	#revealBar(bar: number): void {
+		const bounds = this.api.boundsLookup?.findMasterBarByIndex(bar);
+		if (!bounds) return;
+		this.#reveal(bounds.staffSystemBounds?.realBounds);
+		const { viewport } = this.#options;
+		const { x, w } = bounds.visualBounds;
+		if (x < viewport.scrollLeft || x + w > viewport.scrollLeft + viewport.clientWidth) {
+			viewport.scrollLeft = x;
+		}
+	}
+
 	/** Scrolls a line of the notation into view (alphaTab scrolls to its cursor only while playing). */
 	#reveal(line: alphaTab.rendering.Bounds | undefined): void {
 		const { element, viewport } = this.#options;
@@ -843,9 +882,42 @@ export class TabPlayer {
 
 	/** The speed in percent, as near as the playing media offers (YouTube has a few rates). */
 	setSpeed(percent: number): void {
+		// Chosen by hand; the trainer, which sets it too, puts itself back.
+		this.training = null;
 		this.state.speed = this.#snapSpeed(clampWhole(percent, SPEED_LIMITS));
 		this.api.playbackSpeed = this.state.speed / 100;
 		this.#options.saveState({ speed: this.state.speed });
+	}
+
+	/** Whether the speed trainer can run: bars that repeat, and media that plays any speed. */
+	get trainable(): boolean {
+		return this.looping && this.selection !== null && this.speeds === null;
+	}
+
+	/** Turns the speed trainer (trainer.ts) on, from its start speed, or off. */
+	train(on: boolean): void {
+		this.training = null;
+		if (!on || !this.trainable) return;
+		this.setSpeed(this.preferences.trainer.start);
+		this.training = { speed: this.state.speed, repeats: 0 };
+	}
+
+	/** The speed trainer's numbers; while it is on, they count from the next repeat. */
+	setTrainer(patch: Partial<TrainerSettings>): void {
+		const trainer = { ...this.preferences.trainer };
+		for (const name of Object.keys(patch) as (keyof TrainerSettings)[]) {
+			trainer[name] = clampWhole(patch[name] ?? trainer[name], TRAINER_LIMITS[name]);
+		}
+		this.preferences.trainer = trainer;
+		this.#options.savePreferences({ trainer: { ...trainer } });
+	}
+
+	/** The loop came round. */
+	#repeated(): void {
+		if (!this.training) return;
+		const next = afterRepeat(this.training, this.preferences.trainer);
+		if (next.speed !== this.state.speed) this.setSpeed(next.speed);
+		this.training = next;
 	}
 
 	/** The chords view's capo: its chords are named as the shapes played above that fret. */
@@ -1096,6 +1168,8 @@ export class TabPlayer {
 		if (range) {
 			if (changed && !this.looping) this.setLooping(true);
 			this.#seekTick(this.#rangeTicks(range).startTick);
+		} else {
+			this.training = null;
 		}
 		this.#drawSelection();
 		if (changed) this.#saveLoop();
@@ -1103,6 +1177,7 @@ export class TabPlayer {
 
 	setLooping(on: boolean): void {
 		this.looping = on;
+		if (!on) this.training = null;
 		this.api.isLooping = on;
 		this.#saveLoop();
 	}
@@ -1400,6 +1475,7 @@ export class TabPlayer {
 		this.#detected = null;
 		this.#plan = null;
 		this.status.barCount = score.masterBars.length;
+		this.sections = sectionsOf(score);
 		if (this.status.tempo === 0) this.status.tempo = score.tempo;
 		if (this.state.track >= score.tracks.length) this.state.track = 0;
 		this.#trackLookup = trackLookup(this.state.track);
@@ -1548,6 +1624,7 @@ export class TabPlayer {
 			this.api.tickPosition = this.selection ? this.#rangeTicks(this.selection).startTick : 0;
 			// Selected bars that start past the audio's end have nothing to repeat.
 			if (this.status.mediaTime < media.duration) {
+				this.#repeated();
 				media.play();
 				return;
 			}
@@ -1597,6 +1674,7 @@ export class TabPlayer {
 		if (!media || !output || !this.#mediaReady || !this.#playerReady) return;
 		output.handler = this.#handler(media);
 		this.speeds = media.rates?.map((rate) => Math.round(rate * 100)) ?? null;
+		if (!this.trainable) this.training = null;
 		this.status.audio = 'ready';
 		const speed = this.#snapSpeed(this.state.speed);
 		if (speed !== this.state.speed) this.setSpeed(speed);

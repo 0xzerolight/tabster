@@ -30,7 +30,7 @@ export const SOUND_CHOICES: readonly SoundChoice[] = ['auto', 'own', ...TRACK_SO
 export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
 export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
 
-export const SPEED_LIMITS = { min: 25, max: 200 } as const;
+export const SPEED_LIMITS = { min: 15, max: 200 } as const;
 export const PITCH_LIMITS = { min: -12, max: 12 } as const;
 export const ZOOM_LIMITS = { min: 50, max: 200 } as const;
 export const VOLUME_LIMITS = { min: 0, max: 100 } as const;
@@ -42,6 +42,23 @@ export const MAX_TRACK_KEY = 120;
 export const MAX_BAR_INDEX = 99_999;
 /** The frets the chords view's capo can sit on; 0 is no capo. */
 export const CHORDS_CAPO_LIMITS = { min: 0, max: 11 } as const;
+
+/** "Speed up while looping" (trainer.ts): from one speed to another, a step after so many repeats. */
+export interface TrainerSettings {
+	/** Speeds and step in percent. */
+	start: number;
+	target: number;
+	step: number;
+	/** The repeats of the loop at each speed. */
+	every: number;
+}
+
+export const TRAINER_LIMITS = {
+	start: SPEED_LIMITS,
+	target: SPEED_LIMITS,
+	step: { min: 1, max: 50 },
+	every: { min: 1, max: 50 }
+} as const;
 
 /** One track's mixer channel; volume in percent. */
 export interface TrackMix {
@@ -102,6 +119,8 @@ export interface PlayerPreferences {
 	detectChords: boolean;
 	/** During playback, show another track of the same family while the shown one rests. */
 	autoSwitch: boolean;
+	/** The speed trainer's numbers; whether it is on is not remembered. */
+	trainer: TrainerSettings;
 }
 
 export const DEFAULT_TAB_STATE: TabState = {
@@ -120,7 +139,8 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
 	audioVolume: 100,
 	clickVolume: 100,
 	detectChords: false,
-	autoSwitch: false
+	autoSwitch: false,
+	trainer: { start: 60, target: 100, step: 5, every: 2 }
 };
 
 /** Checks one field's value; `describe` completes "<field> must be ...". */
@@ -160,6 +180,18 @@ const trackMix: Rule = {
 		flag.check(value.mute) &&
 		flag.check(value.solo),
 	describe: `{ volume, mute, solo }, the volume ${volume.describe}`
+};
+
+const trainer: Rule = {
+	check: (value) =>
+		isObject(value) &&
+		Object.keys(value).length === 4 &&
+		Object.entries(TRAINER_LIMITS).every(([name, { min, max }]) =>
+			whole(min, max).check(value[name])
+		),
+	describe: `{ start, target, step, every }, whole numbers: ${Object.entries(TRAINER_LIMITS)
+		.map(([name, { min, max }]) => `${name} from ${min} to ${max}`)
+		.join(', ')}`
 };
 
 const key: Rule = {
@@ -241,7 +273,8 @@ export const PREFERENCE_RULES: Rules<PlayerPreferences> = {
 	audioVolume: volume,
 	clickVolume: volume,
 	detectChords: flag,
-	autoSwitch: flag
+	autoSwitch: flag,
+	trainer
 };
 
 /**
@@ -287,4 +320,16 @@ export function readState<T extends object>(rules: Rules<T>, defaults: T, stored
 /** A number clamped to whole values within the limits. */
 export function clampWhole(value: number, limits: { min: number; max: number }): number {
 	return Math.min(limits.max, Math.max(limits.min, Math.round(value)));
+}
+
+/**
+ * The speed that plays a song written at `tempo` nearest to `bpm`. Fast songs
+ * move by more than one beat a minute with each percent: a beat more or less
+ * than what plays now is then a percent more or less, or nothing would change.
+ */
+export function speedForTempo(bpm: number, tempo: number, speed: number): number {
+	const nearest = Math.round((bpm / tempo) * 100);
+	const shown = Math.round((tempo * speed) / 100);
+	const wanted = nearest === speed ? speed + Math.sign(bpm - shown) : nearest;
+	return clampWhole(wanted, SPEED_LIMITS);
 }

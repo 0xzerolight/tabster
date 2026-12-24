@@ -3,10 +3,17 @@
 	import Popover from '#lib/components/Popover.svelte';
 	import { keyLabel } from '#lib/player/keys.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
-	import { SPEED_LIMITS } from '#lib/player/state.js';
+	import {
+		SPEED_LIMITS,
+		speedForTempo,
+		TRAINER_LIMITS,
+		type TrainerSettings
+	} from '#lib/player/state.js';
 
-	// Playback speed, 25% to 200%, pitch kept. A YouTube video plays only its
-	// own rates, so its speeds replace the presets and the slider snaps to them.
+	// Playback speed, 15% to 200%, pitch kept: by the percent, or as the tempo it
+	// makes. A YouTube video plays only its own rates, so its speeds replace the
+	// presets and the slider snaps to them. Below, the speed trainer: "Speed up
+	// while looping".
 
 	interface Props {
 		player: TabPlayer;
@@ -31,6 +38,37 @@
 			: null
 	);
 
+	const TRAINER_FIELDS: { name: keyof TrainerSettings; label: string; hint: string }[] = [
+		{ name: 'start', label: 'Start %', hint: 'The speed to start at' },
+		{ name: 'target', label: 'Target %', hint: 'The speed to reach' },
+		{ name: 'step', label: 'Step %', hint: 'How much faster each time' },
+		{ name: 'every', label: 'Repeats', hint: 'How often the bars repeat at each speed' }
+	];
+	let trainer = $derived(player.preferences.trainer);
+	/** Why the trainer cannot be turned on; null when it can. */
+	let untrainable = $derived(
+		snapped
+			? 'Not with a YouTube video, which plays its own speeds only.'
+			: !player.trainable
+				? 'Select the bars to repeat, with Loop on.'
+				: trainer.target <= trainer.start
+					? 'The target must be faster than the start.'
+					: null
+	);
+
+	function setTrainer(field: HTMLInputElement, name: keyof TrainerSettings) {
+		if (field.value.trim() !== '') player.setTrainer({ [name]: field.valueAsNumber });
+		field.value = String(player.preferences.trainer[name]);
+	}
+
+	/** The tempo typed, as the speed that makes it; the field then says what it became. */
+	function setTempo(field: HTMLInputElement) {
+		if (field.value.trim() !== '' && field.valueAsNumber >= 0) {
+			player.setSpeed(speedForTempo(field.valueAsNumber, player.status.tempo, player.state.speed));
+		}
+		field.value = String(bpm);
+	}
+
 	function focus(node: HTMLElement) {
 		node.focus();
 	}
@@ -50,24 +88,60 @@
 		<span class="dock-label" aria-hidden="true">Speed</span>
 		<span class="dock-value" aria-hidden="true">{player.state.speed}%</span>
 	{/snippet}
-	<div class="slider">
-		<span>
-			Speed
-			<output>
-				{player.state.speed}%{#if bpm !== null}<span class="bpm">= {bpm} BPM</span>{/if}
-			</output>
-		</span>
-		<input
-			type="range"
-			aria-label="Speed"
-			min={snapped ? presets[0] : SPEED_LIMITS.min}
-			max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
-			step={snapped ? 25 : 5}
-			value={player.state.speed}
-			oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
-			use:focus
-		/>
+	<div class="exact">
+		<div class="percent" role="group" aria-label="Speed">
+			{#if !snapped}
+				<button
+					type="button"
+					class="icon"
+					aria-label="1% slower"
+					title="1% slower"
+					disabled={player.state.speed <= SPEED_LIMITS.min}
+					onclick={() => player.setSpeed(player.state.speed - 1)}
+				>
+					<Icon name="minus" />
+				</button>
+			{/if}
+			<output>{player.state.speed}%</output>
+			{#if !snapped}
+				<button
+					type="button"
+					class="icon"
+					aria-label="1% faster"
+					title="1% faster"
+					disabled={player.state.speed >= SPEED_LIMITS.max}
+					onclick={() => player.setSpeed(player.state.speed + 1)}
+				>
+					<Icon name="plus" />
+				</button>
+			{/if}
+		</div>
+		{#if bpm !== null}
+			<label>
+				Tempo (BPM)
+				<input
+					type="number"
+					min="1"
+					step="1"
+					value={bpm}
+					title="The tempo at the cursor, at this speed"
+					onchange={(event) => setTempo(event.currentTarget)}
+				/>
+			</label>
+		{/if}
 	</div>
+	<input
+		class="slider"
+		type="range"
+		aria-label="Speed"
+		aria-valuetext={`${player.state.speed}%`}
+		min={snapped ? presets[0] : SPEED_LIMITS.min}
+		max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
+		step={snapped ? 25 : 5}
+		value={player.state.speed}
+		oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
+		use:focus
+	/>
 	<div class="presets" role="group" aria-label="Preset speeds">
 		{#each presets as preset (preset)}
 			<button
@@ -82,31 +156,79 @@
 	{#if snapped}
 		<p class="note">YouTube plays these speeds only.</p>
 	{/if}
+	<hr class="menu-rule" />
+	<label class="switch">
+		<input
+			type="checkbox"
+			checked={player.training !== null}
+			disabled={untrainable !== null && !player.training}
+			onchange={(event) => player.train(event.currentTarget.checked)}
+		/>
+		Speed up while looping
+	</label>
+	<div class="trainer">
+		{#each TRAINER_FIELDS as { name, label, hint } (name)}
+			<label class="field" title={hint}>
+				{label}
+				<input
+					type="number"
+					min={TRAINER_LIMITS[name].min}
+					max={TRAINER_LIMITS[name].max}
+					value={trainer[name]}
+					disabled={snapped}
+					onchange={(event) => setTrainer(event.currentTarget, name)}
+				/>
+			</label>
+		{/each}
+	</div>
+	<p class="note">
+		{#if !player.training}
+			{untrainable ?? 'Starts slow and speeds up as the bars repeat.'}
+		{:else if player.training.speed >= trainer.target}
+			At the target speed.
+		{:else}
+			At {player.training.speed}%: repeat {player.training.repeats + 1} of {trainer.every}.
+		{/if}
+	</p>
 </Popover>
 
 <style>
-	.slider {
+	.exact {
 		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.375rem 0.75rem;
 		padding: 0.25rem 0.25rem 0;
 	}
 
-	.slider > span {
+	.percent {
 		display: flex;
-		justify-content: space-between;
-		color: var(--text-2);
+		align-items: center;
+		gap: 0.25rem;
 	}
 
-	.bpm {
-		margin-left: 0.375rem;
-		color: var(--text-2);
-		font-weight: 400;
-	}
-
-	.slider output {
-		color: var(--text);
+	output {
+		min-width: 3.25rem;
+		font-size: var(--size-l);
 		font-weight: 600;
+		text-align: center;
+	}
+
+	.exact label {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--text-2);
+	}
+
+	.exact input {
+		width: 3.75rem;
+		color: var(--text);
+	}
+
+	.slider {
+		margin: 0 0.25rem;
 	}
 
 	.presets {
@@ -119,6 +241,27 @@
 		min-height: 1.625rem;
 		padding: 0 0.5rem;
 		font-size: var(--size-s);
+	}
+
+	/* A panel too tall for the window scrolls; its line stays. */
+	hr {
+		flex: none;
+	}
+
+	.switch {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0 0.25rem;
+	}
+
+	.trainer {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.5rem;
+		/* What makes the panel's width: all of a narrow window's. */
+		width: min(19rem, calc(100vw - 2.25rem));
+		padding: 0 0.25rem;
 	}
 
 	.note {
