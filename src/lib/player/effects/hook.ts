@@ -42,6 +42,7 @@ import { Chorus } from './chorus';
 import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
+import { Tail } from './tail';
 import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
 
 /** The part of alphaTab this needs: its main module or its core one. */
@@ -120,6 +121,7 @@ interface Synth {
 		offset: number,
 		frames: number
 	) => unknown;
+	synthesize: (buffer: Float32Array, offset: number, frames: number) => unknown;
 	processMidiMessage: (this: Synth, event: MidiEvent) => void;
 	channelMidiControl: (this: Synth, channel: number, controller: number, value: number) => void;
 	noteOn: (this: Synth, preset: number, key: number, velocity: number) => void;
@@ -135,10 +137,34 @@ interface Synth {
 /** alphaTab's player (its AlphaSynth), as far as this reaches into it. */
 interface Player {
 	synthesizer: Synth;
+	sequencer: {
+		/** Whether it plays the song, not the count-in. */
+		isPlayingMain: boolean;
+		/** Whether all of it has been made: the output plays the last of it half a second later. */
+		isFinished: boolean;
+		isLooping: boolean;
+		/** The bars to play, when not all. */
+		mainPlaybackRange: unknown;
+		currentEndTick: number;
+	};
+	output: { addSamples: (samples: Float32Array) => void };
+	/** `PLAYING` or paused. */
+	state: number;
+	/** Where in the song the output is. */
+	tickPosition: number;
+	/** The samples the output has yet to play. */
+	_notPlayedSamples: number;
+	/** The output has room for a buffer. */
+	onSampleRequest: (this: Player) => void;
+	/** The output has played some: is the song over? */
+	checkForFinish: (this: Player) => void;
+	pause: (this: Player) => void;
 	/** Stopped, or its song over: it goes back to the start. */
 	stop: (this: Player) => void;
 }
 
+/** alphaTab's `PlayerState.Playing`: this imports nothing of alphaTab's but types. */
+const PLAYING = 1;
 /** alphaTab's bank for drum kits. */
 const PERCUSSION_BANK = 128;
 /** What a bus is told apart by, beside its channel: its program, or this for a kit. */
@@ -521,17 +547,74 @@ function patchSynth(proto: Synth): void {
 	};
 }
 
+/** What each player that has come to the end of its song has yet to play: its effects dying away. */
+const TAILS = new WeakMap<object, Tail>();
+/** The blocks a player makes for one request. */
+const REQUEST = 32;
+
 /**
- * Has a stopped player, or one whose song is over, start anew, as one that
+ * The end of the song a player has made to the last bar; null before that,
+ * and while it plays bars over again or some bars alone, which end where the
+ * next pass starts.
+ */
+function tailOf(player: Player): Tail | null {
+	const { isPlayingMain, isFinished, isLooping, mainPlaybackRange } = player.sequencer;
+	if (!isPlayingMain || !isFinished || isLooping || mainPlaybackRange) {
+		TAILS.delete(player);
+		return null;
+	}
+	let tail = TAILS.get(player);
+	if (!tail) TAILS.set(player, (tail = new Tail(player.synthesizer.outSampleRate)));
+	return tail;
+}
+
+/**
+ * Lets the last chord's echo die away at the end of the song, as a download
+ * does (tail.ts): alphaTab's player falls silent with the last bar. The song
+ * is over, for the page and for a playlist, once that has been heard; the
+ * cursor and the time wait at the end of the last bar meanwhile.
+ *
+ * And has a stopped player, or one whose song is over, start anew, as one that
  * seeks back does. alphaTab sets its time to the start before it seeks there,
  * so that seek finds nothing to do, and the next play would begin with the
- * last one's room, sweeps, bent channels and dying voices. An export has no
- * player to stop: its effects ring on after the song (synth-export.ts).
+ * last one's room, sweeps, bent channels and dying voices.
  */
 function patchPlayer(proto: Player): void {
-	if (typeof proto.stop !== 'function') {
-		throw new Error("alphaTab's player has no stop: Tabster's effects need updating.");
+	for (const method of ['onSampleRequest', 'checkForFinish', 'pause', 'stop'] as const) {
+		if (typeof proto[method] !== 'function') {
+			throw new Error(`alphaTab's player has no ${method}: Tabster's effects need updating.`);
+		}
 	}
+	const request = proto.onSampleRequest;
+	proto.onSampleRequest = function (this: Player) {
+		const tail = this.state === PLAYING ? tailOf(this) : null;
+		if (!tail || tail.over) {
+			request.call(this);
+			return;
+		}
+		const samples = tail.render(this.synthesizer, REQUEST);
+		this._notPlayedSamples += samples.length;
+		this.output.addSamples(samples);
+	};
+
+	const checkForFinish = proto.checkForFinish;
+	proto.checkForFinish = function (this: Player) {
+		// Not before the output was given all of the tail, however fast it plays.
+		if (tailOf(this)?.over ?? true) checkForFinish.call(this);
+	};
+
+	const pause = proto.pause;
+	proto.pause = function (this: Player) {
+		// Paused while only the echo is left, the song is over: Play starts it again.
+		if (
+			this.state === PLAYING &&
+			tailOf(this) &&
+			this.tickPosition >= this.sequencer.currentEndTick
+		)
+			this.stop();
+		else pause.call(this);
+	};
+
 	const stop = proto.stop;
 	proto.stop = function (this: Player) {
 		this.synthesizer.synthesizeSilent(64);

@@ -218,6 +218,43 @@ test('draws the tab, plays and pauses it with one button and goes back to the st
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
 });
 
+test('the last chord’s echo dies away before the song is over, the cursor on its last bar', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await page.goto(`/tab/${tab.id}?bar=8`);
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '7');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	/** The bars shown until playback stops, and how long the time stood at the song's end before that. */
+	const end = await player(page).evaluate(
+		(element) =>
+			new Promise<{ bars: string[]; waited: number }>((resolve) => {
+				const bars = new Set<string>();
+				let ended = Infinity;
+				const observer = new MutationObserver(() => {
+					const { playback, bar, time, endTime } = element.dataset;
+					if (playback === 'stopped') {
+						observer.disconnect();
+						resolve({ bars: [...bars], waited: performance.now() - ended });
+						return;
+					}
+					// The cursor goes back to the start just before playback is said to have stopped.
+					if (time !== '0') bars.add(bar ?? '');
+					if (time === endTime && ended === Infinity) ended = performance.now();
+				});
+				observer.observe(element, { attributes: true });
+			})
+	);
+	expect(end.bars).toEqual(['7']);
+	// A second of the room, less what the browser heard before it said so.
+	expect(end.waited).toBeGreaterThan(700);
+	await expect(player(page)).toHaveAttribute('data-end-time', '16000');
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+});
+
 test('scrolls the notation to keep the playing line in view', async ({ page, request }) => {
 	await page.setViewportSize({ width: 480, height: 640 });
 	const tab = await upload(request, 'ode-to-joy');

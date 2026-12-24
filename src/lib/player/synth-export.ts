@@ -11,6 +11,7 @@ import * as alphaTab from '@coderline/alphatab/core';
 import { channelsOf } from './banks';
 import type { AmpSettings } from './effects/amp';
 import { effectsOf, installEffects, silentOutput } from './effects/hook';
+import { BLOCK, Tail, type Synthesizer } from './effects/tail';
 import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
 
 // The same effects as the player's synthesizer has (vite.config.ts).
@@ -95,14 +96,6 @@ export interface RenderOptions {
 	trackSounds?: TrackSounds;
 }
 
-/** Seconds rendered after the song's end: the room dying away, */
-const TAIL = 1;
-/** and as many more at most, for as long as the hall is still heard: louder than this, as a gain. */
-const HALL_TAIL = 3;
-const HEARD = 10 ** (-70 / 20);
-/** Frames alphaTab's synthesizer makes at a time. */
-const BLOCK = 64;
-
 /**
  * Renders the song (see `songMidi`) with the given SoundFonts and mix, chunk
  * by chunk.
@@ -137,11 +130,7 @@ export function songExporter(
 		generator.syncPoints,
 		generator.transpositionPitches
 	);
-	const synthesizer = (
-		exporter as unknown as {
-			_synth: { synthesize(buffer: Float32Array, offset: number, frames: number): unknown };
-		}
-	)._synth;
+	const synthesizer = (exporter as unknown as { _synth: Synthesizer })._synth;
 	const effects = effectsOf(synthesizer);
 	effects.room = !dry;
 	effects.limiter = !dry;
@@ -149,9 +138,7 @@ export function songExporter(
 	if (amps) effects.amps = amps;
 
 	let end = 0;
-	let tail = dry ? 0 : Math.ceil((TAIL * mix.sampleRate) / BLOCK);
-	let more = dry ? 0 : Math.ceil((HALL_TAIL * mix.sampleRate) / BLOCK);
-	let heard = true;
+	const tail = dry ? null : new Tail(mix.sampleRate);
 	return {
 		synthesizer,
 		render(milliseconds) {
@@ -160,17 +147,12 @@ export function songExporter(
 				end = chunk.endTime;
 				return chunk;
 			}
-			if (tail === 0 && (more === 0 || !heard)) return undefined;
+			if (!tail || tail.over) return undefined;
 			// The song is over and alphaTab has stopped its voices: what the effects still hold.
-			const asked = Math.ceil(((milliseconds / 1000) * mix.sampleRate) / BLOCK);
-			const blocks = Math.max(1, Math.min(tail > 0 ? tail : more, asked));
-			if (tail > 0) tail -= blocks;
-			else more -= blocks;
-			const samples = new Float32Array(blocks * BLOCK * 2);
-			for (let at = 0; at < samples.length; at += BLOCK * 2) {
-				synthesizer.synthesize(samples, at, BLOCK);
-			}
-			heard = samples.some((sample) => Math.abs(sample) > HEARD);
+			const samples = tail.render(
+				synthesizer,
+				Math.ceil(((milliseconds / 1000) * mix.sampleRate) / BLOCK)
+			);
 			return { samples, currentTime: end, endTime: end };
 		}
 	};

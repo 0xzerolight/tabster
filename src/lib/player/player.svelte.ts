@@ -474,8 +474,10 @@ export class TabPlayer {
 			if (!jump) this.#putBackTick = null;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
-			this.status.bar = this.#barAt(event.currentTick);
-			this.status.tempo = this.#tempoAt(event.currentTick);
+			// At the song's end, where it waits for its echo, the last bar is still the one playing.
+			const tick = Math.min(event.currentTick, event.endTick - 1);
+			this.status.bar = this.#barAt(tick);
+			this.status.tempo = this.#tempoAt(tick);
 			this.#follow();
 		});
 		onEvent(api.postRenderFinished, () => {

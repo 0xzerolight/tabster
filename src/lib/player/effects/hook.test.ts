@@ -155,7 +155,102 @@ ${GUITAR}:2 5.3 7.3 | 5.3 7.3 | 5.3 7.3 | 5.3 7.3 |`);
 		const exported = rendered(exporterOf(DUO));
 		expect(live.length).toBeGreaterThan(SAMPLE_RATE);
 		expect(peak(live)).toBeGreaterThan(0.05);
-		expect(live).toEqual(exported.subarray(0, live.length));
+		// To the last of the room's echo, after the song's last bar.
+		expect(live).toEqual(exported);
+	});
+
+	it('die away at the end of a song before it is over, the same on every play', () => {
+		// The strings' hall is heard for longer than the room.
+		const { score, settings } = song(`\\tempo 120
+\\track "Strings" { instrument 49 }
+\\staff { score }
+:1 (C4 E4 G4 C5) |`);
+		const { synth, played, heard } = livePlayer();
+		for (const [index, file] of soundFilesFor(new Set([49]), new Set()).entries())
+			synth.loadSoundFont(soundFile(file), index > 0);
+		synth.loadMidiFile(songMidi(score, settings, SOUNDS).midi);
+		const finished = vi.fn();
+		synth.finished.on(finished);
+		const places: [time: number, tick: number][] = [];
+		synth.positionChanged.on(({ currentTime, currentTick, isSeek }) => {
+			if (!isSeek) places.push([Math.round(currentTime), currentTick]);
+		});
+
+		const bar = 2 * 2 * SAMPLE_RATE;
+		const audio = played();
+		expect(audio.length).toBeGreaterThan(bar + 2 * 1.5 * SAMPLE_RATE);
+		const levels = [0, 0.5, 1].map((second) => {
+			const from = bar + 2 * second * SAMPLE_RATE;
+			return peak(audio.subarray(from, from + SAMPLE_RATE / 5));
+		});
+		expect(levels[0]).toBeGreaterThan(0.01);
+		expect(levels[1]).toBeLessThan(levels[0]);
+		expect(levels[2]).toBeLessThan(levels[1]);
+		expect(peak(audio.subarray(audio.length - 2048))).toBeLessThan(1e-3);
+
+		// Its last bar heard, the song waits at its end for the echo.
+		heard(audio.subarray(0, bar + 2 * 4410));
+		expect(places.at(-1)).toEqual([2000, 3840]);
+		expect(finished).not.toHaveBeenCalled();
+		heard(audio.subarray(0, audio.length - bar - 2 * 4410 - 2));
+		expect(finished).not.toHaveBeenCalled();
+		expect(places.at(-1)).toEqual([2000, 3840]);
+		heard(audio.subarray(0, 2));
+		expect(finished).toHaveBeenCalledOnce();
+		expect(synth.state).toBe(alphaTab.synth.PlayerState.Paused);
+		expect(synth.tickPosition).toBeLessThanOrEqual(1);
+		expect(farthest(played(), audio)).toBeLessThan(1e-6);
+	});
+
+	it('keep a loop and selected bars in time: neither waits for the echo', () => {
+		const { score, settings } = song(DUO);
+		const { midi } = songMidi(score, settings, SOUNDS);
+		const bar = 2 * 2 * SAMPLE_RATE;
+		for (const work of [
+			(synth: alphaTab.synth.AlphaSynth) => (synth.isLooping = true),
+			(synth: alphaTab.synth.AlphaSynth) => {
+				const range = new alphaTab.synth.PlaybackRange();
+				range.startTick = 0;
+				range.endTick = 3840;
+				synth.playbackRange = range;
+			}
+		]) {
+			const { synth, played, heard } = livePlayer();
+			synth.loadSoundFont(soundFile(SOUNDFONT), false);
+			synth.loadMidiFile(midi);
+			work(synth);
+			const finished = vi.fn();
+			synth.finished.on(finished);
+			const audio = played();
+			// To the block the bar ends in, and the one in which alphaTab ends its voices.
+			expect(audio.length).toBeLessThan(bar + 3 * 128);
+			heard(audio);
+			expect(finished).toHaveBeenCalledOnce();
+			expect(synth.tickPosition).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it('leave nothing to go on with when the song is paused in its echo', () => {
+		const { score, settings } = song(DUO);
+		const { synth, played, heard } = livePlayer();
+		synth.loadSoundFont(soundFile(SOUNDFONT), false);
+		synth.loadMidiFile(songMidi(score, settings, SOUNDS).midi);
+		const finished = vi.fn();
+		synth.finished.on(finished);
+		const audio = played();
+		heard(audio.subarray(0, 2 * 1.5 * SAMPLE_RATE));
+		synth.pause();
+		expect(synth.tickPosition).toBeGreaterThan(2800);
+		expect(synth.play()).toBe(true);
+		heard(audio.subarray(0, 2 * SAMPLE_RATE));
+		synth.pause();
+		expect(synth.tickPosition).toBeLessThanOrEqual(1);
+		// Stopped, not over: a playlist does not go on.
+		expect(finished).not.toHaveBeenCalled();
+		const again = played();
+		expect(again.length).toBe(audio.length);
+		// But for what a voice alphaTab uses again keeps of its filter.
+		expect(farthest(again, audio)).toBeLessThan(1e-5);
 	});
 
 	it('start anew on the next play, whether the song was stopped or played to its end', () => {
