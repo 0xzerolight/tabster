@@ -8,7 +8,7 @@
 // dynamics only with sheet music (`applyDynamics`). The file's own flags and
 // stylesheet are remembered, so an export writes the file as it was.
 
-import * as alphaTab from '@coderline/alphatab';
+import * as alphaTab from '@coderline/alphatab/core';
 import { isFretted, type StaffShape } from '#lib/tunings.js';
 import type { Notation } from './state';
 
@@ -134,6 +134,31 @@ export function withFileNotation<T>(score: Score, work: () => T): T {
 		for (const [staff, flags] of current) Object.assign(staff, flags);
 		if (viewed) Object.assign(score.stylesheet, viewed);
 	}
+}
+
+/** The file's own flags of every staff (by track) and stylesheet, for a copy made in a worker. */
+export interface FileNotation {
+	staves: (StaffFlags | null)[][];
+	layout: Layout | null;
+}
+
+/** What `withFileNotation` puts on the score; null and empty for a score no view was applied to. */
+export function fileNotation(score: Score): FileNotation {
+	return {
+		staves: score.tracks.map((track) => track.staves.map((staff) => original.get(staff) ?? null)),
+		layout: fileLayout.get(score) ?? null
+	};
+}
+
+/** Gives a copy of a score what the score's file had: `withFileNotation` then does for it the same. */
+export function rememberNotation(copy: Score, { staves, layout }: FileNotation): void {
+	if (layout) fileLayout.set(copy, layout);
+	copy.tracks.forEach((track, index) =>
+		track.staves.forEach((staff, at) => {
+			const flags = staves[index]?.[at];
+			if (flags) original.set(staff, flags);
+		})
+	);
 }
 
 /**

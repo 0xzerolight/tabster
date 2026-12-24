@@ -36,8 +36,8 @@ function saver(
 	const instance = createDraftSaver({
 		url: '/api/tabs/1/draft',
 		build: () => {
-			if (broken.message) throw new Error(broken.message);
-			return new Uint8Array([version]);
+			if (broken.message) return Promise.reject(new Error(broken.message));
+			return Promise.resolve(new Uint8Array([version]));
 		},
 		delay: 500,
 		retry: 2000,
@@ -156,6 +156,41 @@ describe('createDraftSaver', () => {
 		expect(instance.unsaved).toBe(false);
 	});
 
+	it('sends the score as it was when the save began, with what was known then', async () => {
+		const server = fakeServer();
+		let release = () => {};
+		let writer = 'old';
+		const sent: string[] = [];
+		const instance = createDraftSaver({
+			url: '/api/tabs/1/draft',
+			headers: () => ({ 'x-writer': writer }),
+			build: async () => {
+				await new Promise<void>((resolve) => (release = resolve));
+				return new Uint8Array([1]);
+			},
+			delay: 500,
+			fetch: (url, init) => {
+				sent.push(new Headers(init?.headers).get('x-writer')!);
+				return server.fetch(url, init);
+			}
+		});
+		instance.changed();
+		await vi.advanceTimersByTimeAsync(500);
+		expect(instance.unsaved).toBe(true);
+		writer = 'new';
+		// A change while the file is written goes out after it; a flush waits for both.
+		instance.changed();
+		const flushed = instance.flush();
+		release();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(sent).toEqual(['old']);
+		expect(instance.unsaved).toBe(true);
+		release();
+		expect(await flushed).toBe(true);
+		expect(sent).toEqual(['old', 'new']);
+		expect(instance.unsaved).toBe(false);
+	});
+
 	it('hands a conflict on, and sends again at once only when told to', async () => {
 		const answers = [409, 409, 200];
 		const known: string[] = [];
@@ -167,7 +202,7 @@ describe('createDraftSaver', () => {
 		const instance = createDraftSaver({
 			url: '/api/tabs/1/draft',
 			headers: () => ({ 'x-writer': writer }),
-			build: () => new Uint8Array(1),
+			build: () => Promise.resolve(new Uint8Array(1)),
 			delay: 500,
 			fetch: (_url, init) => {
 				known.push(new Headers(init?.headers).get('x-writer')!);

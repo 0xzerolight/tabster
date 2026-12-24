@@ -1,5 +1,5 @@
 import * as alphaTab from '@coderline/alphatab';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { EXPORTS } from './export';
 import { FileExport } from './file-export.svelte';
 import type { Mp3Request, Mp3Response } from './mp3';
@@ -65,7 +65,8 @@ function fakePlayer(): TabPlayer {
 		state: { pitch: 0 },
 		preferences: { masterVolume: 100 },
 		soundFiles: [],
-		trackSounds: {}
+		trackSounds: {},
+		renewMidi: vi.fn()
 	} as unknown as TabPlayer;
 }
 
@@ -110,7 +111,11 @@ describe('a file being made', () => {
 	it('is handed to the browser once it is done', async () => {
 		song = [new Float32Array(2), new Float32Array(2)];
 		const job = new FileExport();
-		const made = job.start(fakePlayer(), 'mp3', 'Song.mp3');
+		const player = fakePlayer();
+		const { renewMidi } = player as unknown as { renewMidi: Mock };
+		const made = job.start(player, 'mp3', 'Song.mp3');
+		// The last edits are in it, however lately they were made.
+		expect(renewMidi).toHaveBeenCalledOnce();
 		expect(job.running).toEqual({ format: 'mp3', progress: 0 });
 		// One at a time.
 		await job.start(fakePlayer(), 'wav', 'Song.wav');

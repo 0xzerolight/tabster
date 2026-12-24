@@ -4,10 +4,11 @@
 // keeps the draft: autosaved while editing, saved as a revision or discarded.
 //
 // A change is applied by `player.refresh` with the first changed bar as a
-// render hint (alphaTab redraws from that bar's line) and a MIDI reload, so
-// playback plays the edited notes at once. The scroll position stays: while
-// the editor is open and nothing plays, alphaTab's scrolling to the cursor
-// after each render is switched off.
+// render hint (alphaTab redraws from that bar's line). The player makes the
+// MIDI once typing pauses, or as soon as it is needed, so what plays is always
+// the song as edited. The scroll position stays: while the editor is open and
+// nothing plays, alphaTab's scrolling to the cursor after each render is
+// switched off.
 //
 // The tab may change in another window or browser meanwhile. Every save says
 // what this editor takes the tab to be, and the server refuses one made over
@@ -35,6 +36,8 @@ import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
 import { fits } from './clipboard';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
+import { DraftFile } from './draft-file';
+import { lostInWords, lostOnSave } from './lost';
 import { hitOn, kitOf, ON_DRUMS, pieceName, pieceOf, pieceOffset } from './drums';
 import { Editor, type EditorChange } from './editor';
 import { barFill, stringCount, type BarFill, type Beat, type Duration, type Staff } from './model';
@@ -209,6 +212,11 @@ export class EditorSession {
 	 */
 	asking = $state(false);
 	/**
+	 * Set when opening found changes in the tab that no save of the editor keeps,
+	 * a sentence for each kind: the owner edits it anyway (`enter(true)`) or not.
+	 */
+	losing = $state.raw<string[] | null>(null);
+	/**
 	 * Set when the server has a draft or a current revision this editor has not
 	 * seen, and there are edits here: the owner keeps them (`keepMine`) or loads
 	 * what the server has (`takeTheirs`).
@@ -221,6 +229,10 @@ export class EditorSession {
 	/** The copied bars, kept while the editor closes and opens again. */
 	#clipboard: BarsClip | null = null;
 	#saver: DraftSaver;
+	/** Writes the draft's file, in a worker, */
+	#file = new DraftFile();
+	/** unless the page may go before the worker answers. */
+	#going = false;
 	#unsubscribe: (() => void)[] = [];
 	/** The revision the draft was made from (id null once that revision is deleted). */
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
@@ -295,17 +307,28 @@ export class EditorSession {
 		return this.#saver.unsaved;
 	}
 
-	/** Sends waiting edits to the draft now; true once the server has every edit. */
-	async flush(): Promise<boolean> {
+	/**
+	 * Sends waiting edits to the draft now; true once the server has every edit.
+	 * `going`: the page is hidden and may be closed at any moment, so the request
+	 * is on its way at once, whatever that takes of the page's time.
+	 */
+	async flush(going = false): Promise<boolean> {
 		if (!this.unsaved) return true;
 		// Until the owner has chosen a version, sending would only ask again.
-		return this.conflict === null && (await this.#saver.flush());
+		if (this.conflict) return false;
+		this.#going = going;
+		try {
+			return await this.#saver.flush();
+		} finally {
+			this.#going = false;
+		}
 	}
 
 	destroy(): void {
 		for (const unsubscribe of this.#unsubscribe) unsubscribe();
 		this.#unsubscribe = [];
 		this.#saver.destroy();
+		this.#file.close();
 		this.#player.api.customScrollHandler = undefined;
 	}
 
@@ -316,15 +339,20 @@ export class EditorSession {
 	/**
 	 * Opens the editor, on the draft if the tab has one. A draft made from
 	 * another revision than the current one waits for the owner to choose
-	 * (`asking`): `openOlderDraft` or `discardOlderDraft`.
+	 * (`asking`): `openOlderDraft` or `discardOlderDraft`. So does a tab with
+	 * changes that saving loses (`losing`), unless `anyway`.
 	 */
-	async enter(): Promise<void> {
+	async enter(anyway = false): Promise<void> {
 		if (this.open || this.loading || !this.#player.score) return;
 		if (this.source !== 'draft' && this.olderDraft && !this.#keepOlder) {
 			this.asking = true;
 			return;
 		}
 		this.asking = false;
+		// A draft was saved already: it has nothing left to lose.
+		const lost = anyway || this.hasDraft ? [] : lostInWords(lostOnSave(this.#player.score));
+		this.losing = lost.length ? lost : null;
+		if (this.losing) return;
 		this.error = null;
 		// The editor plays what it edits: the synth, whatever audio was chosen, and
 		// shows the track it edits, whatever auto-switch would show.
@@ -353,6 +381,7 @@ export class EditorSession {
 			api.render();
 		}
 		this.#attach();
+		this.#file.start();
 		this.open = true;
 		this.#holdScroll();
 		this.#update();
@@ -360,8 +389,9 @@ export class EditorSession {
 
 	/**
 	 * Closes the editor; with a draft in the player, the saved revision is
-	 * loaded again. The draft is saved first, since it is exported from the
-	 * player's score.
+	 * loaded again, and so is a revision saved here that lost something: the
+	 * player still has it. The draft is saved first, since it is exported from
+	 * the player's score.
 	 */
 	async close(): Promise<void> {
 		if (!this.open || this.busy) return;
@@ -381,7 +411,10 @@ export class EditorSession {
 		this.#editor = null;
 		this.#holdScroll();
 		this.#update();
-		if (this.source === 'draft') await this.#loadRevision();
+		const { score } = this.#player;
+		const lost = score !== null && lostInWords(lostOnSave(score)).length > 0;
+		if (this.source === 'draft' || (lost && this.revision.source === 'edit'))
+			await this.#loadRevision();
 		this.#player.useSynthOnly(false);
 		this.#player.holdTrack(false);
 	}
@@ -714,10 +747,10 @@ export class EditorSession {
 		}
 	}
 
-	#exportScore(): Uint8Array<ArrayBuffer> {
-		const score = this.#player.score;
+	async #exportScore(): Promise<Uint8Array<ArrayBuffer>> {
+		const { score, api } = this.#player;
 		if (!score) throw new Error('No tab is loaded.');
-		return exportGp7(score, this.#player.api.settings);
+		return this.#going ? exportGp7(score, api.settings) : this.#file.write(score, api.settings);
 	}
 
 	#apply(change: EditorChange | null): void {

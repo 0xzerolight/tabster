@@ -342,7 +342,7 @@
 		// The draft can be too long for a request that outlives the page, so it goes
 		// out as soon as the page is hidden: a phone closes it without asking.
 		const hide = () => {
-			if (document.visibilityState === 'hidden') void editor?.flush();
+			if (document.visibilityState === 'hidden') void editor?.flush(true);
 		};
 		window.addEventListener('pagehide', leave);
 		window.addEventListener('online', online);
@@ -646,6 +646,7 @@
 	class={['player', compact.current && 'compact']}
 	data-status={player?.status.phase ?? 'loading'}
 	data-audio={player?.status.audio ?? 'loading'}
+	data-midi={player?.status.midi ?? 'current'}
 	data-playback={player?.status.playback ?? 'stopped'}
 	data-time={player?.status.time ?? 0}
 	data-end-time={player?.status.endTime ?? 0}
@@ -1508,6 +1509,28 @@
 	</Dialog>
 {/if}
 
+{#if session?.losing}
+	{@const cancel = () => session && (session.losing = null)}
+	<Dialog title="This tab has changes the editor cannot keep" onclose={cancel}>
+		<div class="older">
+			<p>The editor saves as Guitar Pro 7, and not everything in this tab goes into its file:</p>
+			<ul class="losing">
+				{#each session.losing as change (change)}
+					<li>{change}</li>
+				{/each}
+			</ul>
+			<p>
+				Revision {session.revision.number}, the file as it is now, stays in Revisions whatever you
+				edit.
+			</p>
+		</div>
+		<div class="choices">
+			<button type="button" onclick={cancel}>Cancel</button>
+			<button type="button" onclick={() => session?.enter(true)}>Edit anyway</button>
+		</div>
+	</Dialog>
+{/if}
+
 {#if session?.conflict}
 	{@const { revision, draft } = session.conflict}
 	{@const base = session.draftBase}
@@ -1955,6 +1978,11 @@
 
 	.older {
 		margin-bottom: 1rem;
+	}
+
+	.losing {
+		margin: 0.5rem 0;
+		padding-left: 1.25rem;
 	}
 
 	.choices {

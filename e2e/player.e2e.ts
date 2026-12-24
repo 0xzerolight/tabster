@@ -1884,6 +1884,42 @@ test('Detect chords suggests chord names above the tab and leaves the file alone
 	await expect(player(page)).toHaveAttribute('data-chords', 'off');
 });
 
+test('Detect chords waits while the tab editor is open', async ({ page, request }) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const toggle = await chordsMenu(page, 'Detect chords');
+	await redraw(page, () => toggle.click());
+	await page.keyboard.press('Escape');
+	const suggestions = page.getByRole('list', { name: 'Detected chords' }).getByRole('listitem');
+	await expect(suggestions).toHaveText(['G', 'C', 'D7', 'G', 'Bm', 'Em', 'D7', 'G']);
+
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(suggestions).toHaveCount(0);
+	// Bar 3, the one with the C, goes: nothing is read again for that.
+	for (const caret of ['1:2:1', '1:3:1', '1:4:1', '2:1:1', '3:1:1']) {
+		await page.keyboard.press('ArrowRight');
+		await expect(player(page)).toHaveAttribute('data-caret', caret);
+	}
+	await redraw(page, () => page.keyboard.press('Control+Delete'));
+	await expect(player(page)).toHaveAttribute('data-bar-count', '7');
+	await expect(suggestions).toHaveCount(0);
+
+	// Saved and closed, the chords are those of the tab as it is now.
+	await page.getByRole('button', { name: 'Save revision' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Save revision' });
+	await dialog.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await expect(suggestions).toHaveText(['G', 'D7', 'G', 'Bm', 'Em', 'D7', 'G']);
+
+	// Off again for the tests after this one.
+	await chordsMenu(page, 'Detect chords');
+	await redraw(page, () => toggle.click());
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+});
+
 test('the chords view lists the chords, re-names them for a capo and prints alone', async ({
 	page,
 	request

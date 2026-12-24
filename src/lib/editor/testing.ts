@@ -2,7 +2,8 @@
 // description of a bar's first voice to compare against.
 
 import * as alphaTab from '@coderline/alphatab';
-import { exportGp7 } from '#lib/player/gp7.js';
+import { exportGp7, writeGp7, type Gp7Request } from '#lib/player/gp7.js';
+import type { DraftFileAnswer } from './draft-file';
 import { pieceOf } from './drums';
 import { Editor } from './editor';
 import { beside, type Beat, type Score, type Staff } from './model';
@@ -69,6 +70,40 @@ ${bars}`;
 
 /** What the edited score is when it is opened again. */
 export const saved = (score: Score) => beside(() => reopened(score));
+
+/** Stands in for the browser's Worker: draft.worker.ts, answering a moment later. */
+export class FakeDraftWorker {
+	static made: FakeDraftWorker[] = [];
+	/** Set while the worker's file cannot be loaded, or the score cannot be written. */
+	static missing = false;
+	static problem: string | null = null;
+	static reset(): void {
+		Object.assign(FakeDraftWorker, { made: [], missing: false, problem: null });
+	}
+
+	onmessage: ((event: { data: DraftFileAnswer }) => void) | null = null;
+	onerror: ((event: { preventDefault(): void }) => void) | null = null;
+	answered = 0;
+	terminated = false;
+
+	constructor() {
+		FakeDraftWorker.made.push(this);
+	}
+
+	postMessage(request: Gp7Request): void {
+		const { missing, problem } = FakeDraftWorker;
+		const copy = structuredClone(request);
+		void Promise.resolve().then(() => {
+			if (missing) return this.onerror?.({ preventDefault() {} });
+			this.answered++;
+			this.onmessage?.({ data: problem ? { problem } : { bytes: writeGp7(copy) } });
+		});
+	}
+
+	terminate(): void {
+		this.terminated = true;
+	}
+}
 
 /** The score as alphaTab serialises it, without the ids of the objects. */
 export function serialised(score: Score): string {

@@ -2,7 +2,10 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { Editor } from '#lib/editor/editor.js';
 import { guitarTex } from '#lib/editor/testing.js';
-import { exportGp7 } from './gp7';
+import { fixtureText } from '#lib/server/testing.js';
+import { CHOSEN_TUNING, isFretted } from '#lib/tunings.js';
+import { exportGp7, gp7Request, writeGp7 } from './gp7';
+import { applyDynamics, applyNotation } from './notation';
 
 /**
  * A file with audio sync points (as Guitar Pro 8 writes them): bars 1-2
@@ -72,5 +75,56 @@ describe('exportGp7', () => {
 			[0, 0],
 			[1, 0]
 		]);
+	});
+});
+
+describe('writeGp7', () => {
+	/** The request as a worker gets it: a copy, in which nothing of the score is left. */
+	const written = (score: alphaTab.model.Score, settings: alphaTab.Settings) =>
+		writeGp7(structuredClone(gp7Request(score, settings)));
+
+	it.each(['ode-to-joy', 'saints', 'greensleeves', 'scarborough-fair', 'amazing-grace'] as const)(
+		'makes the same file from a copy of the score as from the score: %s',
+		(name) => {
+			const settings = new alphaTab.Settings();
+			const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText(name), settings);
+			for (const view of ['tab', 'score', 'both'] as const) {
+				applyNotation(score, view);
+				applyDynamics(score, score.tracks[0]);
+				const before = JSON.stringify(alphaTab.model.JsonConverter.scoreToJson(score));
+				const file = exportGp7(score, settings);
+				expect(Buffer.compare(written(score, settings), file)).toBe(0);
+				expect(JSON.stringify(alphaTab.model.JsonConverter.scoreToJson(score))).toBe(before);
+			}
+		}
+	);
+
+	it('keeps the sync points that play, and the recording in the file', () => {
+		const { score, settings, editor } = syncedScore();
+		score.backingTrack = new alphaTab.model.BackingTrack();
+		score.backingTrack.rawAudioFile = Uint8Array.from({ length: 1000 }, (_, at) => at % 251);
+		editor.caret = { ...editor.caret, bar: 1 };
+		editor.setRepeatEnd(0);
+		const file = written(score, settings);
+		expect(Buffer.compare(file, exportGp7(score, settings))).toBe(0);
+		const read = alphaTab.importer.ScoreLoader.loadScoreFromBytes(file, settings);
+		expect(points(read)).toEqual([
+			[0, 0],
+			[2, 0]
+		]);
+		expect(read.backingTrack?.rawAudioFile).toHaveLength(1000);
+		expect(points(score)).toEqual(ALL);
+	});
+
+	it('names a chosen tuning that would read as none', () => {
+		const settings = new alphaTab.Settings();
+		const tex = guitarTex(':1 0.1').replace('acousticguitarsteel', 'violin');
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
+		const [staff] = score.tracks[0].staves;
+		staff.stringTuning.name = CHOSEN_TUNING;
+		const file = written(score, settings);
+		expect(Buffer.compare(file, exportGp7(score, settings))).toBe(0);
+		const read = alphaTab.importer.ScoreLoader.loadScoreFromBytes(file, settings);
+		expect(isFretted(read.tracks[0].staves[0])).toBe(true);
 	});
 });
