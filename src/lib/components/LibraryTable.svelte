@@ -5,6 +5,7 @@
 	import { DIFFICULTY_LABELS } from '#lib/marks.js';
 	import { defaultDirection, NO_FILTERS, searchString, type ListQuery } from '#lib/query.js';
 	import type { LibraryItem, LibrarySort } from '#lib/types.js';
+	import LocalTime from './LocalTime.svelte';
 	import MarkToggle from './MarkToggle.svelte';
 
 	interface Props {
@@ -25,14 +26,6 @@
 		{ sort: 'artist', label: 'Artist', wide: true }
 	];
 
-	// Formatted in UTC so the server's and the browser's rendering agree.
-	const dateFormat = new Intl.DateTimeFormat('en-GB', {
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-		timeZone: 'UTC'
-	});
-
 	/** The link a column header points at: its default direction, or the other one if active. */
 	function sortHref(sort: LibrarySort) {
 		const dir =
@@ -49,7 +42,7 @@
 		return query.dir === 'asc' ? 'ascending' : 'descending';
 	}
 
-	/** On a phone the column headers give way to one sort menu. */
+	/** Where the columns do not fit, one sort menu stands in for their headers. */
 	const SORTS: { value: `${LibrarySort}:${'asc' | 'desc'}`; label: string }[] = [
 		{ value: 'title:asc', label: 'Title A–Z' },
 		{ value: 'title:desc', label: 'Title Z–A' },
@@ -142,11 +135,11 @@
 					<td class="wide">{item.tuning ?? '–'}</td>
 					<td class="wide">{item.difficulty ? DIFFICULTY_LABELS[item.difficulty] : '–'}</td>
 					<td class="wide added">
-						<time datetime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
+						<LocalTime value={item.createdAt} />
 					</td>
 					<td class="wide added">
 						{#if item.openedAt}
-							<time datetime={item.openedAt}>{dateFormat.format(new Date(item.openedAt))}</time>
+							<LocalTime value={item.openedAt} />
 						{:else}
 							–
 						{/if}
@@ -283,11 +276,11 @@
 		font-size: var(--size-s);
 	}
 
-	.sort select {
-		flex: 1;
-	}
-
 	@media (max-width: 900px) {
+		.sort {
+			display: flex;
+		}
+
 		.wide {
 			display: none;
 		}
@@ -300,8 +293,8 @@
 
 	/* A phone: a list, each tab's title and artist between its star and its buttons. */
 	@media (max-width: 640px) {
-		.sort {
-			display: flex;
+		.sort select {
+			flex: 1;
 		}
 
 		thead {

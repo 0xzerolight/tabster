@@ -134,6 +134,53 @@ test('compares each track with itself after one was deleted', async ({ page, req
 	await expect(frets(2)).toHaveText(bass);
 });
 
+test('dates are in the browser’s time zone, not in the server’s UTC', async ({
+	browser,
+	request,
+	baseURL
+}) => {
+	const id = await tabWithTwoRevisions(request);
+	const { title, createdAt } = (await (await request.get(`/api/tabs/${id}`)).json()) as {
+		title: string;
+		createdAt: string;
+	};
+	expect((await request.post('/api/history', { data: { tabId: id } })).ok()).toBe(true);
+	// 25 hours apart: at any moment at least one has another day than UTC.
+	for (const timezoneId of ['Pacific/Kiritimati', 'Pacific/Midway']) {
+		const context = await browser.newContext({ baseURL, timezoneId });
+		const page = await context.newPage();
+		const format = (options: Intl.DateTimeFormatOptions) =>
+			new Intl.DateTimeFormat('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				year: 'numeric',
+				timeZone: timezoneId,
+				...options
+			}).format(new Date(createdAt));
+		await page.goto(`/tab/${id}/revisions`);
+		await expect(row(page, 1).locator('time')).toHaveText(
+			format({ hour: '2-digit', minute: '2-digit' })
+		);
+		await page.goto(`/?q=${encodeURIComponent(title)}`);
+		await expect(page.locator('tbody tr time').first()).toHaveText(format({}));
+		await page.goto('/my');
+		const opened = page
+			.getByRole('list', { name: 'History' })
+			.getByRole('listitem')
+			.filter({ hasText: title });
+		await expect(opened.locator('time')).toHaveText(format({}));
+		await context.close();
+	}
+
+	// What the server wrote is not shown before the browser has put it in its own time.
+	const context = await browser.newContext({ baseURL, javaScriptEnabled: false });
+	const page = await context.newPage();
+	await page.goto(`/tab/${id}/revisions`);
+	await expect(row(page, 1)).toBeVisible();
+	await expect(row(page, 1).locator('time')).toBeHidden();
+	await context.close();
+});
+
 test('restores, downloads and deletes revisions, never the last one', async ({ page, request }) => {
 	const id = await tabWithTwoRevisions(request);
 	await page.goto(`/tab/${id}/revisions`);

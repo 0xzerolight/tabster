@@ -595,7 +595,11 @@ test('a click moves the cursor, a double-click plays from there, a drag loops ba
 	// At double speed the two bars take two seconds; playback wraps to the first.
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
 	await page.getByRole('button', { name: '200%' }).click();
+	// Escape closes the panel only: the bars stay selected.
 	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog', { name: 'Playback speed' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Speed 200%' })).toBeFocused();
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-bar', '1');
 	await expect(player(page)).toHaveAttribute('data-bar', '0');

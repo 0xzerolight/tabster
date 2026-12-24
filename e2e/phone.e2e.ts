@@ -232,6 +232,22 @@ for (const { name, viewport } of sizes) {
 			await expect(page.locator('.selection > div')).toHaveCount(0);
 		});
 
+		test('the audio dialog fits with audio attached', async ({ page, request }) => {
+			const tab = await upload(request, 'saints');
+			const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+				data: { youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', label: 'Demo' }
+			});
+			expect(attached.status()).toBe(201);
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			await page.getByRole('button', { name: /^Audio source: / }).tap();
+			await page.getByRole('button', { name: 'Attach or manage audio…' }).tap();
+			const dialog = page.getByRole('dialog', { name: 'Audio', exact: true });
+			await expect(dialog.getByRole('button', { name: 'Remove Demo' })).toBeVisible();
+			expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+		});
+
 		test('the editor: its tools scroll sideways, a fret pad stands in for the keys', async ({
 			page,
 			request
@@ -287,11 +303,9 @@ for (const { name, viewport } of sizes) {
 			await filters.getByLabel('Learned').selectOption('no');
 			await expect(page).toHaveURL(/learned=no/);
 			await expect(page.getByRole('button', { name: 'Filters (1 on)' })).toBeVisible();
-			if (viewport.width <= 640) {
-				// Upright, the column headers give way to a sort menu.
-				await page.getByLabel('Sort').selectOption('title:desc');
-				await expect(page).toHaveURL(/sort=title&dir=desc|dir=desc&sort=title/);
-			}
+			// The columns that do not fit give way to a sort menu.
+			await page.getByLabel('Sort').selectOption('opened:asc');
+			await expect(page).toHaveURL(/sort=opened&dir=asc|dir=asc&sort=opened/);
 			await expect(page.getByRole('link', { name: tab.title })).toBeVisible();
 			expect(await overflow(page)).toBe(0);
 			await page.getByRole('link', { name: tab.title }).tap();

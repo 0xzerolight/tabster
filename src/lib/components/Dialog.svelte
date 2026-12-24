@@ -54,9 +54,11 @@
 		margin-bottom: 0.875rem;
 	}
 
-	/* One rhythm for whatever a dialog holds: text, fields, its buttons. */
+	/* One rhythm for whatever a dialog holds: text, fields, its buttons. The column
+	   is the dialog's width, never its widest field's. */
 	.body {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: var(--gap);
 	}
 </style>

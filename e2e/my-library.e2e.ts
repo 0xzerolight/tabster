@@ -451,6 +451,10 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(dialog.getByRole('button', { name: 'Create link' })).toBeVisible();
 	const after = await visitor.newPage();
 	expect((await after.goto(url))?.status()).toBe(404);
+	await expect(after.getByRole('heading', { name: 'Not found' })).toBeVisible();
+	await expect(after.getByText('This link does not work')).toBeVisible();
+	// The visitor is not led to the library.
+	await expect(after.getByRole('link')).toHaveCount(0);
 	await expect(after.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
 	expect((await after.request.get(`${url}/file`)).status()).toBe(404);
 	await visitor.close();

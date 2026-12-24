@@ -2,6 +2,7 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Icon from '#lib/components/Icon.svelte';
+	import LocalTime from '#lib/components/LocalTime.svelte';
 	import TabList from '#lib/components/TabList.svelte';
 	import type { ApiError, HistoryItem, Playlist } from '#lib/types.js';
 	import type { PageProps } from './$types';
@@ -26,14 +27,6 @@
 			clearing = false;
 		}
 	}
-
-	// Formatted in UTC so the server's and the browser's rendering agree.
-	const dateFormat = new Intl.DateTimeFormat('en-GB', {
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-		timeZone: 'UTC'
-	});
 
 	const count = (n: number) => (n === 1 ? '1 tab' : `${n} tabs`);
 
@@ -148,9 +141,7 @@
 			{#if data.history.length}
 				<TabList items={data.history} label="History" onmarked={refresh}>
 					{#snippet actions(item: HistoryItem)}
-						<time class="muted opened" datetime={item.openedAt}>
-							{dateFormat.format(new Date(item.openedAt))}
-						</time>
+						<span class="muted opened"><LocalTime value={item.openedAt} /></span>
 					{/snippet}
 				</TabList>
 			{:else}

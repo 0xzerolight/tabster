@@ -13,7 +13,7 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ params }) => {
 	const library = getLibrary();
 	const tab = sharedTab(library, params.token);
-	if (!tab) error(404, 'Not found');
+	if (!tab) error(404, 'This link does not work: it was mistyped or is no longer shared.');
 	const saved = getTabState(library, tab.id);
 	return {
 		tab,
