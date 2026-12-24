@@ -604,6 +604,9 @@ test('fetches sounds that could not be loaded again: on Try again, and when the 
 	}
 	await page.goto(`/tab/${tab.id}`);
 	const problem = page.getByRole('alert').filter({ hasText: 'The sounds could not be loaded' });
+	// The song has a length once the synthesizer has started, and with it the
+	// sounds were asked for one more time: nothing asks by itself after that.
+	await expect(player(page)).toHaveAttribute('data-end-time', /^[1-9]/);
 	await expect(problem).toBeVisible();
 	await expect(player(page)).toHaveAttribute('data-audio', 'error');
 	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
@@ -619,6 +622,7 @@ test('fetches sounds that could not be loaded again: on Try again, and when the 
 
 	down = true;
 	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-end-time', /^[1-9]/);
 	await expect(problem).toBeVisible();
 	down = false;
 	await page.evaluate(() => window.dispatchEvent(new Event('online')));
