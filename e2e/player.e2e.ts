@@ -1624,7 +1624,7 @@ test('says when a change could not be saved, and saves it on Try again', async (
 	let down = true;
 	await page.route(`**/api/tabs/${tab.id}/state`, (route) =>
 		down && route.request().method() === 'PATCH'
-			? route.fulfill({ status: 503, body: '' })
+			? route.fulfill({ status: 500, body: '' })
 			: route.continue()
 	);
 	const notice = page.getByRole('alert').filter({ hasText: 'could not be saved' });

@@ -11,15 +11,18 @@
 //   install unless already there, a pack the first time a song needs it.
 // - Pages and data (the HTML, SvelteKit's `__data.json`, GETs under `/api/`,
 //   a tab's file): the network first, so a reachable server is never shown
-//   stale; the copy from the last visit only when the network fails.
+//   stale; the copy from the last visit only when the network fails or a proxy
+//   answers for a stopped server. A new version of the app asks for the stored
+//   pages again, since each belongs to the build that rendered it; one it could
+//   not get stays, with the old build, until it can.
 // - Attached audio files: the network first; a full copy is stored the first
-//   time one plays, and offline the browser's Range requests are answered
-//   from that copy.
+//   time one plays (and again when another file took its address), and offline
+//   the browser's Range requests are answered from that copy.
 // - Everything else (writes, other sites, the folder import's progress, the
 //   app's version check) passes through untouched; a delete of a tab, an
 //   attached audio or a share drops the stored copies it made stale.
 
-import { SOUND_FILES } from '#lib/player/sound-files.js';
+import { unreachable } from './unreachable';
 
 export type Strategy = 'immutable' | 'static' | 'sounds' | 'network' | 'media' | 'pass';
 
@@ -42,8 +45,9 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	const path = url.pathname;
 	if (path.startsWith('/_app/immutable/')) return 'immutable';
 	if (STATIC_FILES.some((pattern) => pattern.test(path))) return 'static';
-	if (SOUND_FILES.includes(path)) return 'sounds';
-	// Not worth storing: another version's sounds, the credits.
+	// Another version's too: a page kept from that version still asks for them.
+	if (/^\/sounds\/[\w-]+\.sf3$/.test(path)) return 'sounds';
+	// Not worth storing: the credits.
 	if (path.startsWith('/sounds/')) return 'pass';
 	if (MEDIA.some((pattern) => pattern.test(path))) return 'media';
 	if (LIVE.some((pattern) => pattern.test(path))) return 'pass';
@@ -111,24 +115,97 @@ export interface NetworkFirst {
 
 /**
  * The network's answer, stored when it is a good one; the stored copy only
- * when the network fails (an error from a reachable server is passed on as
- * it is). `from` says which it was; with neither, the network's error is thrown.
+ * when the network fails or a proxy answers for a stopped server (an error
+ * from Tabster itself is passed on as it is). `from` says which it was,
+ * `reachable` whether Tabster answered; with no copy the proxy's answer is
+ * passed on, and the network's error thrown.
  */
 export async function networkFirst(
 	io: NetworkFirst
-): Promise<{ response: Response; from: 'network' | 'cache' }> {
+): Promise<{ response: Response; from: 'network' | 'cache'; reachable: boolean }> {
 	let response: Response;
 	try {
 		response = await io.fetch();
 	} catch (error) {
 		const stored = await io.read();
-		if (stored) return { response: stored, from: 'cache' };
+		if (stored) return { response: stored, from: 'cache', reachable: false };
 		throw error;
+	}
+	if (unreachable(response.status)) {
+		const stored = await io.read();
+		if (stored) return { response: stored, from: 'cache', reachable: false };
+		return { response, from: 'network', reachable: false };
 	}
 	if (response.status === 200 && response.type !== 'opaque') {
 		await io.write(response.clone()).catch(() => {});
 	}
-	return { response, from: 'network' };
+	return { response, from: 'network', reachable: true };
+}
+
+/**
+ * The caches of `own`'s kind (`pages-…`, `build-…`) that versions of the app
+ * before it left, the newest first. `names` is in the order the caches were
+ * made, as the browser lists them: a version that waits to take over comes
+ * after `own`, and is not to be touched.
+ */
+export function olderCaches(names: readonly string[], own: string): string[] {
+	const kind = own.slice(0, own.indexOf('-') + 1);
+	return names
+		.slice(0, names.indexOf(own))
+		.filter((name) => name.startsWith(kind))
+		.reverse();
+}
+
+export interface Renewal {
+	/** The request over the network; rejects when the network fails. */
+	fetch(url: string): Promise<Response>;
+	/** Stores the new copy. */
+	write(url: string, response: Response): Promise<void>;
+	/** Drops the old copy of a page Tabster no longer has. */
+	drop(url: string): Promise<unknown>;
+}
+
+/** How many stored pages are asked for at a time. */
+const RENEWALS = 6;
+
+/**
+ * Asks the server for stored pages again, for a new version of the app. What
+ * it does not answer with a page or a "no such page" of its own (a proxy may
+ * answer 404 for a stopped server) is left as it is, and so is the rest once
+ * the server cannot be reached.
+ */
+export async function renew(urls: readonly string[], io: Renewal): Promise<void> {
+	const queue = [...urls];
+	const work = async () => {
+		for (let url = queue.shift(); url !== undefined; url = queue.shift()) {
+			const response = await io.fetch(url).catch(() => null);
+			if (!response || unreachable(response.status)) {
+				queue.length = 0;
+			} else if (response.status === 200) {
+				await io.write(url, response).catch(() => {});
+			} else if (response.status === 404 && response.headers.has('x-sveltekit-page')) {
+				await io.drop(url);
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: RENEWALS }, work));
+}
+
+/** Whether the server sent `copy` after `other`. */
+export function sentAfter(copy: Response, other: Response): boolean {
+	const sent = (response: Response) => Date.parse(response.headers.get('date') ?? '');
+	return sent(copy) > sent(other);
+}
+
+/**
+ * Whether the server now has another file than the stored copy under the same
+ * address: their entity tags (a file's content hash) differ. A proxy that
+ * rewrites answers may mark a tag weak (`W/`), which says nothing here.
+ */
+export function replaced(stored: Response, answer: Response): boolean {
+	const tag = (response: Response) => response.headers.get('etag')?.replace(/^W\//, '');
+	const [old, now] = [tag(stored), tag(answer)];
+	return old !== undefined && now !== undefined && old !== now;
 }
 
 /**

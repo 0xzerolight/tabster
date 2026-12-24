@@ -9,7 +9,7 @@ interface Sent {
 
 function fakeFetch(ok = true) {
 	const sent: Sent[] = [];
-	const server = { ok, down: false };
+	const server = { status: ok ? 200 : 500, down: false };
 	const fetch = vi.fn((url: string, init?: RequestInit) => {
 		sent.push({
 			url,
@@ -17,7 +17,7 @@ function fakeFetch(ok = true) {
 			keepalive: init?.keepalive
 		});
 		if (server.down) return Promise.reject(new TypeError('Failed to fetch'));
-		return Promise.resolve(new Response(null, { status: server.ok ? 200 : 500 }));
+		return Promise.resolve(new Response(null, { status: server.status }));
 	});
 	return { sent, server, fetch: fetch as unknown as typeof globalThis.fetch };
 }
@@ -90,20 +90,19 @@ describe('createSaver', () => {
 
 	it('sends a change the server did not take again, on a flush', async () => {
 		const states: SaveState[] = [];
-		const { sent, server, fetch } = fakeFetch();
+		const { sent, server, fetch } = fakeFetch(false);
 		const saver = createSaver<{ speed: number; track: number }>('/api/x', {
 			fetch,
 			onstate: (state) => states.push(state)
 		});
-		server.down = true;
 		saver.save({ speed: 50 });
 		await saver.flush();
 		expect(states.at(-1)).toBe('error');
-		// Nothing is sent again by itself.
+		// What Tabster refused is not sent again by itself.
 		await vi.advanceTimersByTimeAsync(5000);
 		expect(sent).toHaveLength(1);
 
-		server.down = false;
+		server.status = 200;
 		await saver.flush();
 		expect(sent.map((request) => request.body)).toEqual([{ speed: 50 }, { speed: 50 }]);
 		expect(states.at(-1)).toBe('idle');
@@ -111,12 +110,91 @@ describe('createSaver', () => {
 		expect(sent).toHaveLength(2);
 	});
 
+	describe('while nothing answers for the server', () => {
+		function failing(status?: number) {
+			const states: SaveState[] = [];
+			const { sent, server, fetch } = fakeFetch();
+			const saver = createSaver<{ speed: number; track: number }>('/api/x', {
+				delay: 400,
+				retry: 3000,
+				fetch,
+				onstate: (state) => {
+					if (state !== states.at(-1)) states.push(state);
+				}
+			});
+			if (status) server.status = status;
+			else server.down = true;
+			const back = () => Object.assign(server, { status: 200, down: false });
+			return { states, sent, saver, back, bodies: () => sent.map((request) => request.body) };
+		}
+
+		it.each([undefined, 502, 503, 504])(
+			'sends the change again until the server is back (%s)',
+			async (status) => {
+				const { states, saver, back, bodies } = failing(status);
+				saver.save({ speed: 50 });
+				await vi.advanceTimersByTimeAsync(400);
+				expect(bodies()).toHaveLength(1);
+				await vi.advanceTimersByTimeAsync(6000);
+				expect(bodies()).toHaveLength(3);
+				back();
+				await vi.advanceTimersByTimeAsync(3000);
+				expect(bodies()).toEqual(Array(4).fill({ speed: 50 }));
+				// Failed all along: the page's message must not come and go with each try.
+				expect(states).toEqual(['pending', 'error', 'idle']);
+				await vi.advanceTimersByTimeAsync(10_000);
+				expect(bodies()).toHaveLength(4);
+			}
+		);
+
+		it('a later change takes the failed one along, and still reads as failed', async () => {
+			const { states, saver, back, bodies } = failing();
+			saver.save({ speed: 50, track: 1 });
+			await vi.advanceTimersByTimeAsync(2000);
+			saver.save({ speed: 75 });
+			back();
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(bodies()).toEqual([
+				{ speed: 50, track: 1 },
+				{ speed: 75, track: 1 }
+			]);
+			expect(states).toEqual(['pending', 'error', 'idle']);
+		});
+
+		it('does not go on once the page is left: a later visit may have changed the same', async () => {
+			const { saver, back, bodies } = failing();
+			saver.save({ speed: 50 });
+			await vi.advanceTimersByTimeAsync(400);
+			await saver.flush(true);
+			expect(bodies()).toHaveLength(2);
+			back();
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(bodies()).toHaveLength(2);
+		});
+
+		it('does not go on when the page is left with the last try on its way', async () => {
+			const answers: (() => void)[] = [];
+			const fetch = vi.fn(
+				() => new Promise<Response>((_, reject) => answers.push(() => reject(new TypeError())))
+			);
+			const saver = createSaver<{ speed: number }>('/api/x', { retry: 3000, fetch });
+			saver.save({ speed: 50 });
+			void saver.flush();
+			await vi.advanceTimersByTimeAsync(0);
+			const left = saver.flush(true);
+			answers[0]();
+			await left;
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(fetch).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	it('sends it with the next change, which wins where both set a field', async () => {
 		const { sent, server, fetch } = fakeFetch(false);
 		const saver = createSaver<{ speed: number; track: number }>('/api/x', { delay: 400, fetch });
 		saver.save({ speed: 50, track: 1 });
 		await saver.flush();
-		server.ok = true;
+		server.status = 200;
 		saver.save({ speed: 75 });
 		await vi.advanceTimersByTimeAsync(400);
 		expect(sent.map((request) => request.body)).toEqual([
