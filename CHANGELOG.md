@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Repeats, endings and jumps in the chords view.** The bars show where to go back, how many times, and which ending follows.
 - **Chord diagrams in the chords view.** The song's chords are drawn at the top of the sheet, for the capo you choose, and print with it.
 - **Write on past the last bar.** In the editor, Right at the end of a full last bar adds a new one.
+- **Upload a corrected file as a new revision.** The Revisions page has "Upload a new revision…"; the tab keeps its history, marks and playlists.
 
 ### Changed
 
@@ -66,6 +67,8 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **The editor on a phone has Done, Undo and Redo in reach.** Done closes the editor from its first line; Undo and Redo are beside the fret pad instead of at the end of the scrolling tools.
 - **Clear history asks first.** My tabs -> Clear history shows a question before the list is emptied.
 - **Small buttons are easier to hit with a finger.** On touch screens they also take taps just beside them; nothing looks different.
+- **The share dialog says when your draft is not in the link.** It names the revision people will see and offers "Save revision".
+- **Leaving the editor saves your last edits.** Tabster asks only when they could not be saved; switching to another app or tab saves them too.
 
 ### Fixed
 
@@ -171,6 +174,10 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **The phone's player controls stay put.** A panel opens under its row of buttons without moving them, and Download scrolls its list into view.
 - **Revision notes show on phones and in narrow windows.** Each note has a line of its own.
 - **Comparing revisions says "bar 2", not "bars 2", when one bar changed.**
+- **A broken or malicious tab file no longer takes the server down.** Files are read apart from the rest of Tabster, with a memory and time limit; one that goes over is refused with a reason.
+- **Tabster keeps answering while it reads a large tab.** Playback and other pages no longer wait for an upload or a saved revision.
+- **Editing a tab in two windows no longer overwrites one with the other.** The editor says that the tab changed elsewhere and asks which version stays.
+- **Closing the editor after a lost connection shows the right revision.** If the save did reach the server, the tab opens on it.
 
 ## [1.0.0] - 2026-12-18
 
