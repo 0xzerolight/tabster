@@ -57,6 +57,7 @@ import {
 } from './paper';
 import { channelsOf, KIT_SOUNDS, type TrackSound } from './banks';
 import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
+import { sectionsOf, type Section } from './sections';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
 import { SOUNDFONT, SOUNDS } from './sound-set';
@@ -274,6 +275,8 @@ export class TabPlayer {
 	preferences = $state<PlayerPreferences>({ ...DEFAULT_PREFERENCES });
 	tracks = $state.raw<TrackInfo[]>([]);
 	mixer = $state<TrackMix[]>([]);
+	/** The song's sections, as its file marks them; empty when it marks none. */
+	sections = $state.raw<Section[]>([]);
 	/** The selected bars, which playback is limited to; null for the whole song. */
 	selection = $state.raw<BarRange | null>(null);
 	/** Whether playback repeats the selection (or the song without one). */
@@ -743,6 +746,33 @@ export class TabPlayer {
 		if (!beat) return;
 		this.seekToBeat(beat);
 		this.#reveal(lookup.findMasterBarByIndex(target.bar)?.staffSystemBounds?.realBounds);
+	}
+
+	/** The cursor to a bar's start, in view; bars selected elsewhere are dropped, as by a click there. */
+	goToBar(bar: number): void {
+		if (!this.api.tickCache) return;
+		if (this.selection && !containsBar(this.selection, bar)) this.select(null);
+		this.#seekTick(this.#rangeTicks({ start: bar, end: bar }).startTick);
+		this.#revealBar(bar);
+	}
+
+	/** Selects bars and repeats them, from the first, in view. */
+	loopBars(range: BarRange): void {
+		this.select(range);
+		if (!this.looping) this.setLooping(true);
+		this.#revealBar(range.start);
+	}
+
+	/** Scrolls to a bar: to its line, and in the horizontal layout along it. */
+	#revealBar(bar: number): void {
+		const bounds = this.api.boundsLookup?.findMasterBarByIndex(bar);
+		if (!bounds) return;
+		this.#reveal(bounds.staffSystemBounds?.realBounds);
+		const { viewport } = this.#options;
+		const { x, w } = bounds.visualBounds;
+		if (x < viewport.scrollLeft || x + w > viewport.scrollLeft + viewport.clientWidth) {
+			viewport.scrollLeft = x;
+		}
 	}
 
 	/** Scrolls a line of the notation into view (alphaTab scrolls to its cursor only while playing). */
@@ -1445,6 +1475,7 @@ export class TabPlayer {
 		this.#detected = null;
 		this.#plan = null;
 		this.status.barCount = score.masterBars.length;
+		this.sections = sectionsOf(score);
 		if (this.status.tempo === 0) this.status.tempo = score.tempo;
 		if (this.state.track >= score.tracks.length) this.state.track = 0;
 		this.#trackLookup = trackLookup(this.state.track);

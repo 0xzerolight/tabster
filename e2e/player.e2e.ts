@@ -1130,6 +1130,70 @@ test('a click moves the cursor, a double-click plays from there, a drag loops ba
 	await expect(page.locator('.selection > div')).toHaveCount(0);
 });
 
+test('the Sections menu jumps to a section and loops one', async ({ page, request }) => {
+	await page.setViewportSize({ width: 1280, height: 560 });
+	const plain = await upload(request, 'ode-to-joy');
+	await open(page, plain.id);
+	await expect(page.getByRole('button', { name: 'Sections' })).toHaveCount(0);
+
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const view = await viewMenu(page);
+	await redraw(page, () => view.getByLabel('Zoom').selectOption('200'));
+	await page.keyboard.press('Escape');
+	const button = page.getByRole('button', { name: 'Sections' });
+	const menu = page.getByRole('dialog', { name: 'Sections' });
+	await button.click();
+	await expect(menu.getByRole('listitem')).toHaveText([
+		/Verse\s*Bar 1/,
+		/Break\s*Bar 3/,
+		/Verse\s*Bar 5/
+	]);
+
+	// Its first bar is under the cursor, and in view.
+	await menu
+		.getByRole('button', { name: /^Verse/ })
+		.last()
+		.click();
+	await expect(menu).toHaveCount(0);
+	await expect(player(page)).toHaveAttribute('data-bar', '4');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	const inView = async () => {
+		const [bar, view] = [await barBox(page), (await page.locator('.viewport').boundingBox())!];
+		return bar.y >= view.y - 1 && bar.y < view.y + view.height;
+	};
+	await expect.poll(inView).toBe(true);
+
+	// Looping one selects its bars, up to the next section.
+	await button.click();
+	await menu.getByRole('button', { name: 'Loop Break' }).click();
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
+	await expect.poll(inView).toBe(true);
+	// The same bars again turn a loop switched off back on.
+	await page.keyboard.press('l');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await button.click();
+	await menu.getByRole('button', { name: 'Loop Break' }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await expect(player(page)).toHaveAttribute('data-selection', '3-4');
+
+	// A section outside the selected bars drops them, as a click there does.
+	await button.click();
+	await menu
+		.getByRole('button', { name: /^Verse/ })
+		.first()
+		.click();
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	// The last one runs to the song's end.
+	await button.click();
+	await menu.getByRole('button', { name: 'Loop Verse' }).last().click();
+	await expect(player(page)).toHaveAttribute('data-selection', '5-8');
+	await expect(player(page)).toHaveAttribute('data-bar', '4');
+});
+
 test('the mixer mutes and solos tracks and sets volumes', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

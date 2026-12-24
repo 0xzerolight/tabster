@@ -28,6 +28,7 @@
 	import Mixer from '#lib/components/Mixer.svelte';
 	import NotationOverlay from '#lib/components/NotationOverlay.svelte';
 	import Popover from '#lib/components/Popover.svelte';
+	import SectionMenu from '#lib/components/SectionMenu.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
 	import SpeedControl from '#lib/components/SpeedControl.svelte';
@@ -142,7 +143,16 @@
 	let video: HTMLDivElement;
 
 	type Panel =
-		'tracks' | 'speed' | 'mixer' | 'source' | 'legend' | 'view' | 'more' | 'pitch' | EditorPanel;
+		| 'tracks'
+		| 'speed'
+		| 'sections'
+		| 'mixer'
+		| 'source'
+		| 'legend'
+		| 'view'
+		| 'more'
+		| 'pitch'
+		| EditorPanel;
 	let panel = $state<Panel | null>(null);
 	/** The More menu shows the downloads in place of its rows. */
 	let downloads = $state(false);
@@ -899,6 +909,7 @@
 			<div class="group centre">
 				{@render loop(player)}
 				{@render selected(player)}
+				{@render sections(player)}
 				<SpeedControl
 					{player}
 					open={panel === 'speed'}
@@ -923,6 +934,7 @@
 			<div class="controls">
 				{@render soundSource(player)}
 				{@render volume(player)}
+				{@render sections(player)}
 				{@render practiceControls(player)}
 				{@render mixer(player)}
 			</div>
@@ -1027,6 +1039,18 @@
 				<Icon name="x" size={14} />
 			</button>
 		</span>
+	{/if}
+{/snippet}
+
+{#snippet sections(current: TabPlayer)}
+	{#if current.sections.length}
+		<SectionMenu
+			player={current}
+			open={panel === 'sections'}
+			ontoggle={() => toggle('sections')}
+			onclose={close}
+			onchosen={closeMore}
+		/>
 	{/if}
 {/snippet}
 
