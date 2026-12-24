@@ -14,7 +14,8 @@
 //   the network fails or does not answer within `PATIENCE`, or a proxy answers
 //   for a stopped server. A new version of the app asks for the stored
 //   pages again, since each belongs to the build that rendered it; one it could
-//   not get stays, with the old build, until it can.
+//   not get stays, with the old build, until it can. A page opened from its copy
+//   loads itself again when the late answer is another page.
 // - Attached audio files: the network first; a full copy is stored the first
 //   time one plays (and again when another file took its address), and offline
 //   the browser's Range requests are answered from that copy.
@@ -185,6 +186,21 @@ export async function networkFirst(io: NetworkFirst): Promise<Answer> {
 	const response = await network;
 	if (unreachable(response.status)) return { response, from: 'network', reachable: false };
 	return { response: await store(response), from: 'network', reachable: true };
+}
+
+/**
+ * Whether a page opened from its stored `copy` is out of date, now that the
+ * server's `late` answer came: the page is gone, or what is `stored` for it
+ * since reads differently. An answer that was not stored (an error, a full
+ * disk) does not count: loading the page again could bring the same copy.
+ */
+export async function outdated(
+	copy: Response,
+	late: Response,
+	stored: Response | undefined
+): Promise<boolean> {
+	if (gone(late)) return true;
+	return stored !== undefined && (await stored.text()) !== (await copy.text());
 }
 
 /**

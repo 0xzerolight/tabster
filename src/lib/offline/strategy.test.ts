@@ -9,6 +9,7 @@ import {
 	offlinePage,
 	olderCaches,
 	onlySearched,
+	outdated,
 	pageDataUrl,
 	parseRange,
 	precacheList,
@@ -279,6 +280,26 @@ describe('networkFirst', () => {
 		await expect(
 			networkFirst({ ...store(), fetch: () => Promise.reject(new TypeError('Failed to fetch')) })
 		).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('outdated', () => {
+	const page = (body: string, status = 200) =>
+		new Response(body, { status, headers: { 'x-sveltekit-page': 'true' } });
+
+	it('is a page whose late answer reads differently than the copy it was opened from', async () => {
+		expect(await outdated(page('old'), page('new'), page('new'))).toBe(true);
+		expect(await outdated(page('same'), page('same'), page('same'))).toBe(false);
+	});
+
+	it('is a page that is no longer there', async () => {
+		expect(await outdated(page('old'), page('no such tab', 404), undefined)).toBe(true);
+	});
+
+	it('is not one whose answer was not stored: loading it again could bring the same copy', async () => {
+		expect(await outdated(page('old'), page('new'), page('old'))).toBe(false);
+		expect(await outdated(page('old'), page('new'), undefined)).toBe(false);
+		expect(await outdated(page('old'), page('failed', 500), page('old'))).toBe(false);
 	});
 });
 

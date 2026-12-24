@@ -4,6 +4,7 @@
 // installing) exist only in a secure context: HTTPS or localhost.
 
 import type { ServiceWorkerNotice, ServiceWorkerRequest } from './messages';
+import { cacheKey } from './strategy';
 import { unreachable } from './unreachable';
 
 /** Chromium's install prompt (not in TypeScript's DOM types). */
@@ -29,6 +30,8 @@ class Connection {
 	install = $state.raw<InstallPrompt | null>(null);
 	/** Not a secure context: say (until dismissed) that offline use and installing need one. */
 	insecureNote = $state(false);
+	/** The tab editor is open: the page stays as it is. */
+	editing = false;
 
 	get online(): boolean {
 		return this.network && this.server;
@@ -64,7 +67,12 @@ class Connection {
 		if (window.isSecureContext && 'serviceWorker' in navigator) {
 			const workers = navigator.serviceWorker;
 			const onmessage = (event: MessageEvent<ServiceWorkerNotice>) => {
-				if (event.data?.type === 'reachable') this.server = event.data.value;
+				const notice = event.data;
+				if (notice?.type === 'reachable') this.server = notice.value;
+				// The page shows an old copy, and the server has a newer one.
+				if (notice?.type === 'outdated' && !this.editing && notice.page === here()) {
+					location.reload();
+				}
 			};
 			workers.addEventListener('message', onmessage);
 			cleanups.push(() => workers.removeEventListener('message', onmessage));
@@ -132,6 +140,9 @@ function storage<T>(step: () => T): T | null {
 		return null;
 	}
 }
+
+/** The page's address, as the worker writes it. */
+const here = () => cacheKey(new URL(location.href));
 
 /** The app's own files among fetched resources. */
 function ownFiles(entries: PerformanceEntryList): string[] {

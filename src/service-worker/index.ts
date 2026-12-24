@@ -24,6 +24,7 @@ import {
 	networkFirst,
 	offlinePage,
 	olderCaches,
+	outdated,
 	pageDataUrl,
 	PATIENCE,
 	precacheList,
@@ -107,7 +108,11 @@ self.addEventListener('message', (event) => {
 	// hands over what it fetched, so it opens offline too.
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
 	// A page opened from its stored copy was not there yet when the pages were told.
-	if (message?.type === 'reachable') event.source?.postMessage(serverNotice());
+	if (message?.type === 'reachable') {
+		event.source?.postMessage(serverNotice());
+		const page = event.source instanceof Client && outdatedPages.get(event.source.id);
+		if (page) event.source.postMessage(outdatedNotice(page));
+	}
 });
 
 /** Stores this version's copies of the pages older versions stored and it has none of. */
@@ -241,6 +246,17 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 			write: (response) => cache.put(key, response),
 			limit
 		});
+		const { late } = answer;
+		if (late && request.mode === 'navigate') {
+			const copy = answer.response.clone();
+			event.waitUntil(
+				late.then(async (response) => {
+					if (response && (await outdated(copy, response, await cache.match(key)))) {
+						await tellOutdated(event.resultingClientId, key);
+					}
+				})
+			);
+		}
 		await heard(event, url, answer);
 		if (answer.reachable && answer.response.ok) {
 			event.waitUntil((renewing ??= renewPages().then(dropOlder)));
@@ -396,3 +412,13 @@ function notify(answered: boolean): void {
 }
 
 const serverNotice = (): ServiceWorkerNotice => ({ type: 'reachable', value: reachable });
+
+/** The pages that show an old copy, by client: one still opening asks for it when it listens. */
+const outdatedPages = new Map<string, string>();
+
+async function tellOutdated(client: string, page: string): Promise<void> {
+	outdatedPages.set(client, page);
+	(await self.clients.get(client))?.postMessage(outdatedNotice(page));
+}
+
+const outdatedNotice = (page: string): ServiceWorkerNotice => ({ type: 'outdated', page });
