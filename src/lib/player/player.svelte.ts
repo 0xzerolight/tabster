@@ -106,10 +106,12 @@ export interface PlayerStatus {
 	phase: 'loading' | 'ready' | 'error';
 	/** The synthesizer: loading (SoundFont, MIDI), ready to play, or failed. */
 	audio: 'loading' | 'ready' | 'error';
-	/** SoundFont download progress, 0 to 1. */
+	/** SoundFont download progress: 1 once it is over, and only the decoding is left. */
 	soundFont: number;
 	/** What went wrong, for the page to show; null when nothing has. */
 	error: string | null;
+	/** Why the sounds could not be fetched (`retrySounds` asks for them again); null when they were. */
+	soundsError: string | null;
 	playback: 'stopped' | 'playing' | 'paused';
 	/** Playback position and length in milliseconds, at the current speed. */
 	time: number;
@@ -243,6 +245,7 @@ export class TabPlayer {
 		audio: 'loading',
 		soundFont: 0,
 		error: null,
+		soundsError: null,
 		playback: 'stopped',
 		time: 0,
 		endTime: 0,
@@ -257,6 +260,11 @@ export class TabPlayer {
 	state = $state<TabState>({ ...DEFAULT_TAB_STATE });
 	/** The track drawn: the chosen one, or while auto-switch stands in for it, another. */
 	shown = $state(0);
+	/**
+	 * Play was asked for (by the reader, or the page for a playlist's next song)
+	 * before the sounds were there: it starts by itself once they are (`#start`).
+	 */
+	starting = $state(false);
 	/** Whether the notation scrolls with the cursor during playback (`#followScroll`). */
 	followsScroll = $state(true);
 	/** Remembered for every tab. */
@@ -312,15 +320,16 @@ export class TabPlayer {
 	/** Those files, the one every song loads first. */
 	#soundFiles: string[] = [SOUNDFONT];
 	#ticker: ReturnType<typeof setInterval> | null = null;
-	/** Set while alphaTab must not move the playing media (sync points changing mid-play). */
+	/** Set while alphaTab must leave the playing media alone (new sync points or MIDI mid-play). */
 	#holdMedia = false;
 	/** The source that failed to play; the synth stands in until another is chosen. */
 	#failed: SourceKey | null = null;
 	/** The cursor to restore once a new source is ready. */
 	#resumeTick: number | null = null;
 	/**
-	 * The cursor put back after alphaTab was told other bars (`moveLoopEnd`).
-	 * Until alphaTab says it is there, it reports the first of those bars.
+	 * The cursor put back after alphaTab was told other bars (`moveLoopEnd`) or
+	 * given new MIDI (`#reloadMidi`). Until alphaTab says it is there, it
+	 * reports the first of those bars, or the start.
 	 */
 	#putBackTick: number | null = null;
 	/** The bars, in ticks, that alphaTab was told to play since it was last handed MIDI (`#applyRange`). */
@@ -407,8 +416,9 @@ export class TabPlayer {
 			load: (bytes, append) => api.loadSoundFont(bytes, append),
 			progress: (fraction) => (this.status.soundFont = fraction),
 			failed: (error) => {
+				this.starting = false;
 				this.status.audio = 'error';
-				this.status.error = error.message;
+				this.status.soundsError = error.message;
 			}
 		});
 		onEvent(api.soundFontLoaded, () => this.#sounds.loaded());
@@ -424,6 +434,7 @@ export class TabPlayer {
 			this.status.soundFont = 1;
 			this.#applyPlayback();
 			this.#resume();
+			this.#start();
 		});
 		// Technique sounds and ringing strings (realism.ts), before the synthesizer gets the MIDI.
 		on(api.midiLoad, (midi) => {
@@ -458,6 +469,7 @@ export class TabPlayer {
 		});
 		on(api.playerStateChanged, (event) => {
 			const playing = event.state === alphaTab.synth.PlayerState.Playing;
+			if (playing && this.status.audio === 'ready') this.starting = false;
 			// Play follows the cursor again, wherever the reader had scrolled to.
 			if (playing && this.status.playback !== 'playing') this.#followScroll(true);
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
@@ -468,10 +480,11 @@ export class TabPlayer {
 			if (!this.looping && !this.selection) this.#options.onended?.();
 		});
 		on(api.playerPositionChanged, (event) => {
-			// Any news but the jump to the first selected bar: the cursor has been put back.
-			const first = this.#toldRange?.startTick;
-			const jump = event.isSeek && first !== undefined && Math.abs(event.currentTick - first) <= 1;
-			if (!jump) this.#putBackTick = null;
+			// Any news but the jump to the first selected bar or, with new MIDI, to the
+			// start: the cursor has been put back.
+			const jumps = [0, this.#toldRange?.startTick ?? 0];
+			if (!event.isSeek || !jumps.some((tick) => Math.abs(event.currentTick - tick) <= 1))
+				this.#putBackTick = null;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
 			this.status.bar = this.#barAt(event.currentTick);
@@ -486,8 +499,10 @@ export class TabPlayer {
 			this.#drawSelection();
 			this.#drawChords();
 			this.#drawOverlay();
+			this.#start();
 		});
 		on(api.error, (error) => {
+			this.starting = false;
 			if (this.status.phase === 'loading') this.status.phase = 'error';
 			else if (this.status.audio === 'loading') this.status.audio = 'error';
 			this.status.error = error.message || 'alphaTab could not load or play this tab.';
@@ -511,9 +526,15 @@ export class TabPlayer {
 		const away = () => this.lookAway();
 		viewport.addEventListener('wheel', away, { passive: true });
 		viewport.addEventListener('touchmove', away, { passive: true });
+		// A press on the scrollbar is one on the viewport itself, not on what is in it.
+		const pressed = (event: PointerEvent) => {
+			if (event.target === viewport) this.lookAway();
+		};
+		viewport.addEventListener('pointerdown', pressed);
 		this.#unsubscribe.push(
 			() => viewport.removeEventListener('wheel', away),
-			() => viewport.removeEventListener('touchmove', away)
+			() => viewport.removeEventListener('touchmove', away),
+			() => viewport.removeEventListener('pointerdown', pressed)
 		);
 
 		this.source = initial;
@@ -532,19 +553,37 @@ export class TabPlayer {
 		return this.#soundFiles;
 	}
 
+	/** Asks for the sounds again, when they could not be fetched. */
+	retrySounds(): void {
+		if (this.status.soundsError !== null && this.onSynth) this.#loadSounds();
+	}
+
 	/** The tracks that play another sound than their program's, by index (realism.ts). */
 	get trackSounds(): TrackSounds {
 		return Object.fromEntries(this.tracks.map((track) => [track.index, track.sound]));
 	}
 
-	/** Tells a track what to sound like; the song's MIDI is made again. */
+	/**
+	 * Tells a track what to sound like; the song's MIDI is made again. That
+	 * stops alphaTab: a song that played goes on from the same place, once the
+	 * new sound is there. A recording, where it cannot be heard, plays on.
+	 */
 	setTrackSound(index: number, choice: SoundChoice): void {
 		const track = this.tracks[index];
 		if (!track || track.choice === choice) return;
 		this.state.sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
 		this.#saveTracks();
 		if (this.score) this.#readScore(this.score);
-		this.#reloadMidi();
+		const playing = this.status.playback === 'playing';
+		if (playing) this.starting = true;
+		this.#holdMedia = playing;
+		try {
+			this.#reloadMidi();
+			this.#start();
+		} finally {
+			this.#holdMedia = false;
+		}
+		if (playing && this.#media) this.#externalOutput()?.updatePosition(this.#media.time);
 	}
 
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
@@ -579,6 +618,7 @@ export class TabPlayer {
 
 	/** Shows a loading failure instead of the notation. */
 	fail(message: string): void {
+		this.starting = false;
 		this.status.phase = 'error';
 		this.status.error = message;
 	}
@@ -623,8 +663,29 @@ export class TabPlayer {
 
 	// Transport
 
+	/**
+	 * Plays or pauses. Before the sounds are there it only takes note, and plays
+	 * once they are; asked again until then, it does not.
+	 */
 	playPause(): void {
-		if (this.status.audio === 'ready') this.api.playPause();
+		const { audio, phase } = this.status;
+		if (this.starting) {
+			this.starting = false;
+			// Already told to play, the synthesizer may be about to.
+			if (audio === 'ready') this.api.pause();
+		} else if (audio === 'ready') {
+			this.api.playPause();
+		} else if (audio === 'loading' && phase !== 'error') {
+			this.starting = true;
+			// Safari lets a page sound only from within a key press or a click: this one.
+			this.api.player?.output.activate();
+		}
+	}
+
+	/** Starts what was asked for, once the notation and the sounds are there. */
+	#start(): void {
+		if (this.starting && this.status.phase === 'ready' && this.status.audio === 'ready')
+			this.api.play();
 	}
 
 	/** Backspace: to the start of the selection, or of the song. */
@@ -1116,7 +1177,8 @@ export class TabPlayer {
 		const chosen = this.state.track;
 		let target = chosen;
 		if (this.preferences.autoSwitch && !this.#holdTrack) {
-			if (this.status.playback === 'paused') return;
+			// Stopped for new MIDI (a track's new sound), it is about to go on.
+			if (this.status.playback === 'paused' || this.starting) return;
 			if (this.status.playback === 'playing') {
 				this.#plan ??= planSwitches(trackActivity(score), chosen);
 				target = this.#plan[this.status.bar] ?? chosen;
@@ -1234,6 +1296,7 @@ export class TabPlayer {
 		this.#applyRange();
 		if (this.status.audio !== 'ready') this.#resumeTick = tick;
 		this.#seekTick(tick);
+		this.#putBackTick = tick;
 	}
 
 	/**
@@ -1343,7 +1406,9 @@ export class TabPlayer {
 	/** Speed, clicks and volume, applied once the player (and real audio) is ready. */
 	#applyPlayback(): void {
 		const synth = this.onSynth;
-		this.api.playbackSpeed = this.state.speed / 100;
+		// Told its speed, the synthesizer seeks, which cuts off a song going on with new MIDI.
+		const speed = this.state.speed / 100;
+		if (!synth || this.api.playbackSpeed !== speed) this.api.playbackSpeed = speed;
 		this.api.masterVolume =
 			(synth ? this.preferences.masterVolume : this.preferences.audioVolume) / 100;
 		this.#applyClicks();
@@ -1427,10 +1492,11 @@ export class TabPlayer {
 
 	/** Has the synthesizer load the files the song needs that it lacks; no playing until it has. */
 	#loadSounds(): void {
+		this.status.soundsError = null;
 		this.#sounds.need(this.#soundFiles);
 		if (this.#sounds.complete) return;
 		this.status.audio = 'loading';
-		this.status.soundFont = 0;
+		this.status.soundFont = this.#sounds.arrived;
 	}
 
 	#openMedia(key: SourceKey): void {
@@ -1534,6 +1600,7 @@ export class TabPlayer {
 		if (speed !== this.state.speed) this.setSpeed(speed);
 		this.#applyPlayback();
 		this.#resume();
+		this.#start();
 	}
 
 	/** alphaTab's side of the media: it plays, pauses, seeks and sets rate and volume. */
@@ -1564,12 +1631,14 @@ export class TabPlayer {
 			},
 			play: () => {
 				this.#startTicker(media);
+				// Held, the media is left as it is.
+				if (hold()) return;
 				// Past the media's end nothing is left to play; asked to, it would start over.
 				if (media.duration > 0 && status.mediaTime >= media.duration) this.#mediaEnded(media);
 				else media.play();
 			},
 			pause: () => {
-				media.pause();
+				if (!hold()) media.pause();
 				this.#stopTicker();
 			}
 		};

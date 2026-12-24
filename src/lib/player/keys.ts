@@ -32,7 +32,7 @@ export type PlayerAction =
 
 /** What each action does, in the order the list of keys shows them. */
 export const PLAYER_ACTIONS: Record<PlayerAction, string> = {
-	playPause: 'Play or pause',
+	playPause: 'Play or pause; press a button you reached with Tab',
 	toLoopStart: 'Back to the start, or to the first selected bar',
 	cursorBack: 'One beat back',
 	cursorForward: 'One beat forward',
@@ -67,13 +67,15 @@ export interface KeyBinding {
 	repeat?: boolean;
 	/** Whether the key also works while focus is in a form field (Escape does). */
 	inFields?: boolean;
+	/** Whether the key also works while a slider has the focus, which has no use for it (Space). */
+	onSliders?: boolean;
 	action: PlayerAction;
 	/** How the key is written in tooltips: "Shift+N". */
 	label: string;
 }
 
 export const PLAYER_KEYS: readonly KeyBinding[] = [
-	{ key: ' ', action: 'playPause', label: 'Space' },
+	{ key: ' ', onSliders: true, action: 'playPause', label: 'Space' },
 	{ key: 'Backspace', action: 'toLoopStart', label: 'Backspace' },
 	{ key: 'ArrowLeft', action: 'cursorBack', repeat: true, label: '←' },
 	{ key: 'ArrowRight', action: 'cursorForward', repeat: true, label: '→' },
@@ -146,6 +148,8 @@ export function isTypingTarget(target: unknown): boolean {
 	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
 
+const isSlider = (target: unknown) => (target as { type?: unknown } | null)?.type === 'range';
+
 /** The binding a key press triggers, or null. Ctrl and Meta combinations stay the browser's. */
 export function bindingFor(
 	press: KeyPress,
@@ -161,8 +165,21 @@ export function bindingFor(
 	);
 	if (!binding) return null;
 	if (press.repeat && !binding.repeat) return null;
-	if (!binding.inFields && isTypingTarget(press.target)) return null;
+	if (!binding.inFields && isTypingTarget(press.target)) {
+		if (!binding.onSliders || !isSlider(press.target)) return null;
+	}
 	return binding;
+}
+
+/** Whether a key press scrolls the page a screen up or down, or to one of its ends. */
+export function isScrollKey(press: KeyPress): boolean {
+	return (
+		['PageUp', 'PageDown', 'Home', 'End'].includes(press.key) &&
+		!press.altKey &&
+		!press.ctrlKey &&
+		!press.metaKey &&
+		!isTypingTarget(press.target)
+	);
 }
 
 /** The tooltip label of an action's key: "Space", "Shift+N". */

@@ -40,6 +40,7 @@
 	import { FileExport } from '#lib/player/file-export.svelte.js';
 	import {
 		bindingFor,
+		isScrollKey,
 		keyLabel,
 		keyLabels,
 		PLAYER_ACTIONS,
@@ -204,8 +205,6 @@
 	// `?edit` (where a new blank tab lands) opens the editor once the tab is ready;
 	// set in onMount, before the editor exists.
 	let editOnLoad = false;
-	/** The player starts by itself once its sounds are ready (the next song of a playlist). */
-	let playOnLoad = false;
 
 	onMount(() => {
 		let dispose = () => {};
@@ -274,7 +273,8 @@
 			}
 		});
 		player = instance;
-		playOnLoad = autoplay?.() ?? false;
+		// The next song of a playlist starts by itself, once its sounds are ready.
+		if (autoplay?.()) instance.playPause();
 		editOnLoad = owner !== null && page.url.searchParams.has('edit');
 		const editor = owner
 			? new EditorSession({
@@ -312,11 +312,15 @@
 		// A save that failed goes out again when asked, and when the connection is back.
 		const retry = () => flush(false);
 		retrySaves = retry;
+		const online = () => {
+			retry();
+			instance.retrySounds();
+		};
 		window.addEventListener('pagehide', leave);
-		window.addEventListener('online', retry);
+		window.addEventListener('online', online);
 		return () => {
 			window.removeEventListener('pagehide', leave);
-			window.removeEventListener('online', retry);
+			window.removeEventListener('online', online);
 			loading.abort();
 			flush();
 			editor?.destroy();
@@ -332,15 +336,6 @@
 		if (!editOnLoad || !current || player?.status.phase !== 'ready') return;
 		editOnLoad = false;
 		untrack(() => void current.enter());
-	});
-
-	$effect(() => {
-		const current = player;
-		if (!playOnLoad || current?.status.phase !== 'ready' || current.status.audio !== 'ready') {
-			return;
-		}
-		playOnLoad = false;
-		untrack(() => current.playPause());
 	});
 
 	// Attached, renamed or removed audio (the page's data again). After a saved
@@ -510,7 +505,15 @@
 		}
 	}
 
+	/**
+	 * Whether Tab moved the focus since the last click: Space then presses the
+	 * button it is on. (`:focus-visible` matches a clicked button too, from the
+	 * first key press on.)
+	 */
+	let tabbed = false;
+
 	function onkeydown(event: KeyboardEvent) {
+		if (event.key === 'Tab') tabbed = true;
 		if (event.defaultPrevented || !player) return;
 		// A modal dialog keeps its keys.
 		if (event.target instanceof Element && event.target.closest('dialog')) return;
@@ -521,11 +524,18 @@
 			session.perform(edit.action, { value: edit.value, time: event.timeStamp });
 			return;
 		}
+		// Keys scroll what the focus is in, or what was clicked last: not from the dock.
+		const { target } = event;
+		if (
+			isScrollKey(event) &&
+			(target === document.body || (target instanceof Element && target.closest('.stage')))
+		) {
+			player.lookAway();
+		}
 		const binding = bindingFor(event);
 		if (!binding) return;
-		// Escape with focus inside a panel returns focus to the page.
-		if (binding.action === 'close' && panel && document.activeElement instanceof HTMLElement) {
-			document.activeElement.blur();
+		if (binding.action === 'playPause' && tabbed && event.target instanceof HTMLButtonElement) {
+			return;
 		}
 		event.preventDefault();
 		run(binding.action, player);
@@ -555,7 +565,7 @@
 	};
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdown={() => (tabbed = false)} />
 <svelte:document onfullscreenchange={() => (fullscreen = document.fullscreenElement === root)} />
 
 <svelte:head>
@@ -938,13 +948,14 @@
 {/if}
 
 {#snippet playButton(current: TabPlayer)}
-	{@const playing = current.status.playback === 'playing'}
+	{@const { phase, audio, playback } = current.status}
+	{@const playing = playback === 'playing' || current.starting}
 	<button
 		type="button"
 		class="play"
 		aria-label={playing ? 'Pause' : 'Play'}
 		title={`Play or pause (${keyLabel('playPause')}); ${keyLabel('toLoopStart')} goes back to the start`}
-		disabled={current.status.audio !== 'ready'}
+		disabled={audio === 'error' || (audio === 'loading' && phase === 'error')}
 		onclick={() => current.playPause()}
 	>
 		<Icon name={playing ? 'pause' : 'play'} size={18} />
@@ -967,14 +978,21 @@
 		<!-- A tab that could not be loaded gets no sounds; the notation's place says why. -->
 	{:else if current.status.audio === 'loading'}
 		<span class="audio" role="status">
-			{#if current.onSynth}
-				Loading sounds… {Math.round(current.status.soundFont * 100)}%
+			{#if current.onSynth && current.status.soundFont === 1}
+				Preparing sounds…
+			{:else if current.onSynth}
+				Loading sounds… {Math.floor(current.status.soundFont * 100)}%
 			{:else}
 				Loading the audio…
 			{/if}
 		</span>
 	{:else if current.status.audio === 'error'}
-		<span class="audio failure" role="alert">{current.status.error}</span>
+		<span class="audio failure" role="alert">
+			{current.status.soundsError ?? current.status.error}
+			{#if current.status.soundsError}
+				<button type="button" onclick={() => current.retrySounds()}>Try again</button>
+			{/if}
+		</span>
 	{/if}
 {/snippet}
 

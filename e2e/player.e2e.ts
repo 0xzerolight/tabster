@@ -14,6 +14,9 @@ import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 // copy of a fixture (its title tagged with a token) and starts from the
 // default player preferences, which are global.
 
+/** The file of the piano's sounds, which frere-jacques needs beside the main one. */
+const KEYS = PACKS.find((pack) => pack.programs.includes(0))!.file;
+
 type Fixture =
 	'ode-to-joy' | 'scarborough-fair' | 'greensleeves' | 'amazing-grace' | 'saints' | 'frere-jacques';
 
@@ -67,6 +70,25 @@ const attribute = async (page: Page, name: string) =>
 	(await player(page).getAttribute(`data-${name}`)) ?? '';
 const number = async (page: Page, name: string) => Number(await attribute(page, name));
 const notation = (page: Page) => page.locator('.alphatab .at-surface');
+
+/** A mono 8-bit WAV of silence. */
+function silence(seconds: number, sampleRate = 8000): Buffer {
+	const samples = seconds * sampleRate;
+	const header = Buffer.alloc(44);
+	header.write('RIFF', 0);
+	header.writeUInt32LE(36 + samples, 4);
+	header.write('WAVEfmt ', 8);
+	header.writeUInt32LE(16, 16);
+	header.writeUInt16LE(1, 20);
+	header.writeUInt16LE(1, 22);
+	header.writeUInt32LE(sampleRate, 24);
+	header.writeUInt32LE(sampleRate, 28);
+	header.writeUInt16LE(1, 32);
+	header.writeUInt16LE(8, 34);
+	header.write('data', 36);
+	header.writeUInt32LE(samples, 40);
+	return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+}
 
 /** Waits for the next finished render after `action`. */
 async function redraw(page: Page, action: () => Promise<unknown>) {
@@ -276,6 +298,49 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await page.keyboard.press('Space');
 });
 
+test('Page Down, End and the scrollbar stop the notation following the cursor too', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 640 });
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await zoomInSheet(page, '150');
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const restart = async () => {
+		await page.keyboard.press('Space');
+		await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+		await page.keyboard.press('Backspace');
+		await expect(player(page)).toHaveAttribute('data-time', '0');
+		await page.keyboard.press('Space');
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	};
+	// Keys scroll what was clicked last. Nothing plays yet: nothing to stop.
+	await notation(page).click({ position: { x: 60, y: 60 } });
+	await page.keyboard.press('PageDown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('PageDown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+	await expect.poll(scrollTop).toBeGreaterThan(100);
+
+	await restart();
+	await page.keyboard.press('End');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+
+	// Headless Chromium draws no scrollbars: a press on one reaches the page as
+	// a press on the viewport itself, never on the notation in it.
+	await restart();
+	await notation(page).dispatchEvent('pointerdown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await viewport.dispatchEvent('pointerdown');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
+	await page.keyboard.press('Space');
+});
+
 test('keeps the screen awake while the tab plays', async ({ page, request }) => {
 	// The browser's wake lock, replaced by one that writes down what it is asked.
 	await page.addInitScript(() => {
@@ -322,10 +387,9 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 	await page.goto(`/tab/${tab.id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(page.getByText(/Loading sounds…/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
 	release();
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
-	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+	await expect(page.getByText(/Loading sounds…/)).toHaveCount(0);
 
 	await page.route('**/api/tabs/*/file', (route) => route.fulfill({ status: 500, body: 'broken' }));
 	await page.reload();
@@ -346,6 +410,82 @@ test('shows a loading state for the sounds and an error for a file that cannot l
 });
 
 /** The pack that holds the piano of the Frère Jacques fixture. */
+test('Play while the sounds load starts the tab once they are ready', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(`**${SOUNDFONT}`, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/tab/${tab.id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
+	const play = page.getByRole('button', { name: 'Play', exact: true });
+	const pause = page.getByRole('button', { name: 'Pause', exact: true });
+	// Asked for by key or button, and taken back the same way.
+	await page.keyboard.press('Space');
+	await expect(pause).toBeEnabled();
+	await pause.click();
+	await play.click();
+	await expect(pause).toBeEnabled();
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	// What the dock says from here on.
+	await page.locator('.dock').evaluate((dock) => {
+		const said: string[] = [];
+		(window as unknown as { said: string[] }).said = said;
+		new MutationObserver(() => {
+			const text = dock.querySelector('.audio')?.textContent?.trim() ?? '';
+			if (text !== said.at(-1)) said.push(text);
+		}).observe(dock, { subtree: true, childList: true, characterData: true });
+	});
+	release();
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Downloaded, the sounds are still made ready for a while: it does not look stuck.
+	const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+	expect(said.slice(-2)).toEqual(['Preparing sounds…', '']);
+	expect(said).not.toContain('Loading sounds… 100%');
+});
+
+test('fetches sounds that could not be loaded again: on Try again, and when the connection is back', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'frere-jacques');
+	let down = true;
+	for (const file of [SOUNDFONT, KEYS]) {
+		await page.route(`**${file}`, (route) => (down ? route.abort() : route.continue()));
+	}
+	await page.goto(`/tab/${tab.id}`);
+	const problem = page.getByRole('alert').filter({ hasText: 'The sounds could not be loaded' });
+	await expect(problem).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-audio', 'error');
+	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+	// Still down: it says so again.
+	const again = page.waitForRequest(`**${SOUNDFONT}`);
+	await problem.getByRole('button', { name: 'Try again' }).click();
+	await again;
+	await expect(problem).toBeVisible();
+	down = false;
+	await problem.getByRole('button', { name: 'Try again' }).click();
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(problem).toHaveCount(0);
+
+	down = true;
+	await page.reload();
+	await expect(problem).toBeVisible();
+	down = false;
+	await page.evaluate(() => window.dispatchEvent(new Event('online')));
+	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	await expect(problem).toHaveCount(0);
+	await page.keyboard.press('Space');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
+	await page.keyboard.press('Space');
+});
+
 test('leaving a tab before its file arrives stops fetching it', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	const file = `/api/tabs/${tab.id}/file`;
@@ -359,8 +499,6 @@ test('leaving a tab before its file arrives stops fetching it', async ({ page, r
 	await page.goBack();
 	await dropped;
 });
-
-const KEYS = PACKS.find((pack) => pack.programs.includes(0))!.file;
 
 /** The files of Tabster's sounds the page asks for from now on, by path. */
 function soundRequests(page: Page): string[] {
@@ -412,7 +550,7 @@ test('waits for every file of a tab’s sounds, whichever arrives first', async 
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	// The pack is here, the file every song loads is not: nothing to play yet.
 	await expect(page.getByText(/Loading sounds…/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
 	release();
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -617,6 +755,118 @@ test('a new sound for a track keeps the cursor where it is', async ({ page, requ
 	await choose('Standard kit');
 	expect(await playedFrom(page, () => playPause('Play'))).toBeGreaterThanOrEqual(paused - 5);
 	await playPause('Pause');
+});
+
+test('a new sound for a track while it plays: the song goes on from the same place', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const first = await barBox(page);
+	await page.mouse.click(first.x + first.width * 1.5, first.y + first.height / 2);
+	await expect(player(page)).toHaveAttribute('data-bar', '1');
+	await page.getByRole('button', { name: /^Track:/ }).click();
+	const kit = page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('combobox', { name: 'Sound of Drums' });
+	await page.getByRole('button', { name: 'Play', exact: true }).focus();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(2500);
+	// A kit whose file has yet to be fetched, then one the synthesizer has.
+	for (const label of ['Brush kit', 'Standard kit']) {
+		const before = await number(page, 'time');
+		const began = await playedFrom(page, () => kit.selectOption({ label }));
+		expect(began).toBeGreaterThanOrEqual(before - 5);
+		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+		await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
+	}
+	// Another sound before the first is there, as arrow keys on the list choose them.
+	const before = await number(page, 'time');
+	const began = await playedFrom(page, () =>
+		kit.evaluate(async (element) => {
+			const list = element as HTMLSelectElement;
+			const view = list.closest('.player')!;
+			const pick = (label: string) => {
+				list.value = [...list.options].find((option) => option.label === label)!.value;
+				list.dispatchEvent(new Event('change', { bubbles: true }));
+			};
+			pick('Brush kit');
+			await new Promise<void>((resolve) => {
+				const observer = new MutationObserver(() => {
+					if (view.getAttribute('data-playback') !== 'stopped') return;
+					observer.disconnect();
+					resolve();
+				});
+				observer.observe(view, { attributes: true });
+			});
+			pick('As written');
+		})
+	);
+	expect(began).toBeGreaterThanOrEqual(before - 5);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', /own$/);
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
+	// It plays once: Pause pauses it.
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('a new sound for a track leaves a recording playing', async ({ page, request }) => {
+	// Every pause and jump of the page's audio element.
+	await page.addInitScript(() => {
+		const breaks: string[] = [];
+		(window as unknown as { breaks: string[] }).breaks = breaks;
+		const pause = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'pause')!;
+		HTMLMediaElement.prototype.pause = function () {
+			breaks.push('pause');
+			(pause.value as () => void).call(this);
+		};
+		const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+		Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+			...time,
+			set(value: number) {
+				breaks.push(`seek ${value}`);
+				time.set!.call(this, value);
+			}
+		});
+	});
+	const tab = await upload(request, 'ode-to-joy');
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: {
+			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: silence(30) },
+			label: 'Take'
+		}
+	});
+	expect(attached.status()).toBe(201);
+	const { id } = (await attached.json()) as { id: number };
+	const source = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { source: `audio:${id}` }
+	});
+	expect(source.status()).toBe(200);
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${id}`);
+	await page.getByRole('button', { name: /^Track:/ }).click();
+	const kit = page
+		.getByRole('dialog', { name: 'Tracks' })
+		.getByRole('combobox', { name: 'Sound of Drums' });
+	await page.getByRole('button', { name: 'Play', exact: true }).focus();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(1000);
+	const breaks = () => page.evaluate(() => (window as unknown as { breaks: string[] }).breaks);
+	const before = await breaks();
+	const time = await number(page, 'time');
+	await kit.selectOption({ label: 'Brush kit' });
+	await expect(player(page)).toHaveAttribute('data-track-sounds', /brush/);
+	// The cursor goes on with it.
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(time + 500);
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	expect(await breaks()).toEqual(before);
+	const [cursor, media] = [await number(page, 'time'), await number(page, 'media-time')];
+	expect(Math.abs(cursor - media)).toBeLessThan(250);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('changes the playback speed', async ({ page, request }) => {
@@ -1370,6 +1620,24 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await expect(player(page)).toHaveAttribute('data-loop', 'off');
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Reached with Tab, the button is what Space presses, as Enter does.
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Shift+Tab');
+	await expect(page.getByRole('button', { name: 'Loop' })).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Clicked, it is not: Space plays, whatever the button did.
+	await page.getByRole('button', { name: 'Loop' }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	await page.getByRole('button', { name: 'Loop' }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
 	await page.keyboard.press('Backspace');
 	await expect(player(page)).toHaveAttribute('data-time', '0');
 
@@ -1398,6 +1666,11 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await page.keyboard.press('l');
 	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'false');
 	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	// But Space, which a slider has no use for.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('dialog', { name: 'Playback speed' })).toBeHidden();
 

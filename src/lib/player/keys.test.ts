@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { usPresses } from './key-testing';
 import {
 	bindingFor,
+	isScrollKey,
 	isTypingTarget,
 	keyLabel,
 	keyLabels,
@@ -123,6 +124,17 @@ describe('bindingFor', () => {
 		expect(action('l', { target: { tagName: 'BUTTON' } })).toBe('loop');
 	});
 
+	it('plays or pauses from a slider, which keeps every other key', () => {
+		const slider = { tagName: 'INPUT', type: 'range' };
+		expect(action(' ', { target: slider })).toBe('playPause');
+		for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'l', 'Backspace']) {
+			expect(action(key, { target: slider }), key).toBeUndefined();
+		}
+		// A box to tick or to type in has a use for Space.
+		expect(action(' ', { target: { tagName: 'INPUT', type: 'checkbox' } })).toBeUndefined();
+		expect(action(' ', { target: { tagName: 'INPUT', type: 'text' } })).toBeUndefined();
+	});
+
 	it('ignores keys while an input method is composing', () => {
 		expect(action('n', { isComposing: true })).toBeUndefined();
 	});
@@ -162,6 +174,18 @@ describe('isTypingTarget', () => {
 		expect(isTypingTarget({ tagName: 'BUTTON' })).toBe(false);
 		expect(isTypingTarget(null)).toBe(false);
 		expect(isTypingTarget(undefined)).toBe(false);
+	});
+});
+
+describe('isScrollKey', () => {
+	it('knows the keys that scroll, but not in a field or with Ctrl', () => {
+		for (const key of ['PageUp', 'PageDown', 'Home', 'End']) {
+			expect(isScrollKey(press(key)), key).toBe(true);
+		}
+		expect(isScrollKey(press('ArrowDown'))).toBe(false);
+		// The next tab of the browser.
+		expect(isScrollKey(press('PageDown', { ctrlKey: true }))).toBe(false);
+		expect(isScrollKey(press('Home', { target: { tagName: 'INPUT', type: 'range' } }))).toBe(false);
 	});
 });
 
