@@ -76,6 +76,7 @@ describe('strategyFor', () => {
 		expect(strategyFor(new URL('https://www.youtube.com/iframe_api'), 'GET', ORIGIN)).toBe('pass');
 		expect(strategy('/api/import-folder')).toBe('pass');
 		expect(strategy('/api/backup')).toBe('pass');
+		expect(strategy('/api/tabs/12/draft')).toBe('pass');
 		expect(strategy('/_app/version.json')).toBe('pass');
 		expect(strategy('/_app/env.js')).toBe('pass');
 		expect(strategy('/healthz')).toBe('pass');

@@ -19,9 +19,10 @@
 //   time one plays (and again when another file took its address), and offline
 //   the browser's Range requests are answered from that copy.
 // - Everything else (writes, other sites, the folder import's progress, the
-//   backup, the app's version check) passes through untouched; a delete of a tab, an
-//   attached audio or a share drops the stored copies it made stale, and so
-//   does Tabster's word that one of them is no longer there.
+//   backup, the editor's drafts, the app's version check) passes through
+//   untouched; a delete of a tab, an attached audio or a share drops the stored
+//   copies it made stale, and so does Tabster's word that one of them is no
+//   longer there.
 
 import { unreachable } from './unreachable';
 
@@ -37,8 +38,12 @@ const STATIC_FILES = [
 /** Attached audio files: the owner's and a shared page's. */
 const MEDIA = [/^\/api\/tabs\/\d+\/audio\/\d+\/file$/, /^\/s\/[^/]+\/audio\/\d+$/];
 
-/** Requests that must always reach the server; the backup would be stored whole. */
+/**
+ * Requests that must always reach the server: the backup would be stored
+ * whole, and an old copy of a draft, edited, would be saved over the newer one.
+ */
 const LIVE = [
+	/^\/api\/tabs\/\d+\/draft$/,
 	/^\/api\/import-folder$/,
 	/^\/api\/backup$/,
 	/^\/_app\/version\.json$/,

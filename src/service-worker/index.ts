@@ -68,6 +68,8 @@ self.addEventListener('activate', (event) => {
 					if (!SOUND_FILES.includes(new URL(request.url).pathname)) await sounds.delete(request);
 				}
 			}
+			// An earlier version may have stored what is no longer answered from a copy (drafts).
+			await drop((stored) => strategyFor(stored, 'GET', self.location.origin) === 'pass');
 			// The page that installed the worker is served by it from now on.
 			await self.clients.claim();
 		})()
