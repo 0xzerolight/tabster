@@ -300,7 +300,7 @@ export class TabPlayer {
 	speeds = $state.raw<number[] | null>(null);
 	/** The bars in playing order, repeats included (for the sync editor). */
 	played = $state.raw<PlayedBar[]>([]);
-	/** Detected chord names to draw above the shown track ("Detect chords"); empty while off. */
+	/** Detected chord names to draw above the shown track ("Detect chords"); empty while off or the editor is open. */
 	chordLabels = $state.raw<ChordLabel[]>([]);
 	/** The rhythm row and the words to draw over the notation as last drawn. */
 	overlay = $state.raw<Overlay>(NO_OVERLAY);
@@ -1208,12 +1208,16 @@ export class TabPlayer {
 		return this.preferences.detectChords ? CHORD_ROOM : 0;
 	}
 
-	/** Places the detected chords on the notation just drawn. */
+	/**
+	 * Places the detected chords on the notation just drawn. None while the
+	 * editor is open: reading the whole song's harmony again takes too long to do
+	 * for every key typed. Their room above the lines stays.
+	 */
 	#drawChords(): void {
 		const score = this.score;
 		const lookup = this.api.boundsLookup;
 		const track = score?.tracks[this.shown];
-		if (!this.preferences.detectChords || !score || !lookup || !track) {
+		if (!this.preferences.detectChords || this.#holdTrack || !score || !lookup || !track) {
 			if (this.chordLabels.length) this.chordLabels = [];
 			return;
 		}
