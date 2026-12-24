@@ -4,7 +4,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { LYRICS, placeLyrics, type LyricLine, type LyricWord } from './lyrics';
-import { beamGroup, RHYTHM, rhythmRow, type RhythmBar, type RhythmRow } from './rhythm';
+import { beamGroups, cutOff, RHYTHM, rhythmRow, type RhythmBar, type RhythmRow } from './rhythm';
 
 type Staff = alphaTab.model.Staff;
 type Beat = alphaTab.model.Beat;
@@ -35,6 +35,33 @@ function mainBeats(bar: alphaTab.rendering.BarBounds): alphaTab.rendering.BeatBo
 }
 
 const isRest = (beat: Beat) => beat.isRest || beat.isEmpty;
+
+/**
+ * The groups the file says to beam a bar in, in ticks; null where it says
+ * nothing. They hold from the bar they are set at, in that bar's metre.
+ */
+function fileBeamGroups(bar: alphaTab.rendering.BarBounds): number[] | null {
+	const { masterBar } = bar.bar;
+	let source = masterBar;
+	while (!source.beamingRules && source.previousMasterBar) source = source.previousMasterBar;
+	if (
+		!source.beamingRules ||
+		source.timeSignatureNumerator !== masterBar.timeSignatureNumerator ||
+		source.timeSignatureDenominator !== masterBar.timeSignatureDenominator
+	) {
+		return null;
+	}
+	// One set of groups, or one for each of several note values: then the bar's shortest note picks.
+	const shortest = Math.max(...mainBeats(bar).map(({ beat }) => beat.duration));
+	const rules = [...source.beamingRules.groups]
+		.map(([value, sizes]) => ({ value: Number(value), sizes }))
+		.sort((a, b) => a.value - b.value);
+	const rule = rules.find(({ value }) => value >= shortest) ?? rules[rules.length - 1];
+	// A whole note is 3840 ticks.
+	const groups = rule.sizes.map((notes) => (notes * 3840) / rule.value);
+	const length = groups.reduce((sum, ticks) => sum + ticks, 0);
+	return length === masterBar.calculateDuration(false) ? groups : null;
+}
 
 export interface OverlayOptions {
 	/** The zoom, 1 for 100%. */
@@ -80,12 +107,28 @@ export function readOverlay(
 					if (!tuplets.includes(beat.tupletGroup)) tuplets.push(beat.tupletGroup);
 					return tuplets.indexOf(beat.tupletGroup);
 				};
+				// A pickup bar ends with the bar's last beat: its notes count from there back.
+				const offset = signature.isAnacrusis
+					? Math.max(0, signature.calculateDuration(false) - signature.calculateDuration())
+					: 0;
+				// What alphaTab cut off the tuplets so far, so a beat counts from where it is written.
+				let cut = 0;
+				const writtenStart = (beat: Beat) => {
+					const start = Math.round(offset + beat.playbackStart + cut);
+					// A length read from a MusicXML file is used as it is.
+					if (beat.hasTuplet && beat.overrideDisplayDuration === undefined) {
+						cut += cutOff(beat.duration, beat.dots, beat.tupletNumerator, beat.tupletDenominator);
+					}
+					return start;
+				};
 				rhythmBars.push({
 					bottom: bar === lowest ? roomTop : bar.visualBounds.y + bar.visualBounds.h,
-					group: beamGroup(signature.timeSignatureNumerator, signature.timeSignatureDenominator),
+					groups:
+						fileBeamGroups(bar) ??
+						beamGroups(signature.timeSignatureNumerator, signature.timeSignatureDenominator),
 					beats: mainBeats(bar).map(({ beat, onNotesX }) => ({
 						x: onNotesX,
-						start: beat.playbackStart,
+						start: writtenStart(beat),
 						duration: beat.duration,
 						dots: beat.dots,
 						rest: isRest(beat),

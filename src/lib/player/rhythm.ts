@@ -9,7 +9,7 @@
 export interface RhythmBeat {
 	/** Where its stem goes, in the notation's pixels. */
 	x: number;
-	/** Its start in the bar, in ticks. */
+	/** Its start in the bar as written, in ticks; in a pickup bar, counted from where the full bar would start. */
 	start: number;
 	/** The note value as a divisor: 1 whole, 2 half, 4 quarter, 8 eighth… */
 	duration: number;
@@ -25,8 +25,8 @@ export interface RhythmBeat {
 export interface RhythmBar {
 	/** The bottom of the staff the row hangs under. */
 	bottom: number;
-	/** The ticks beamed together: a beat of the bar (a dotted quarter in 6/8). */
-	group: number;
+	/** The groups beamed together, in ticks, from the bar's start and over again: `beamGroups`. */
+	groups: readonly number[];
 	beats: RhythmBeat[];
 }
 
@@ -146,7 +146,7 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 				run = null;
 				continue;
 			}
-			const beatSlot = Math.floor(beat.start / bar.group);
+			const beatSlot = groupAt(bar.groups, beat.start);
 			if (!run || beatSlot !== slot) {
 				run = [];
 				runs.push(run);
@@ -203,7 +203,49 @@ export function rhythmRow(bars: readonly RhythmBar[], scale: number, restBars = 
 
 const QUARTER = 960;
 
-/** The ticks beamed together in a time signature: a dotted quarter in 6/8, 9/8, 12/8, a quarter otherwise. */
-export function beamGroup(numerator: number, denominator: number): number {
-	return denominator === 8 && numerator > 3 && numerator % 3 === 0 ? QUARTER * 1.5 : QUARTER;
+/**
+ * The part of a tick alphaTab cuts off each note of a tuplet: its lengths are
+ * whole ticks, so seven sixteenths in the time of four end a tick before the
+ * beat does.
+ */
+export function cutOff(
+	duration: number,
+	dots: number,
+	numerator: number,
+	denominator: number
+): number {
+	const plain = ((QUARTER * 4) / duration) * (2 - 0.5 ** dots);
+	const ticks = (plain * denominator) / numerator;
+	return ticks - Math.floor(ticks);
+}
+
+/** The metres beamed in uneven groups, in notes of their unit: alphaTab's defaults. */
+const UNEVEN: Record<string, readonly number[]> = {
+	'5/8': [3, 2],
+	'7/8': [4, 3],
+	'8/8': [3, 3, 2],
+	'10/8': [4, 3, 3],
+	'4/16': [2, 2],
+	'5/16': [3, 2],
+	'7/16': [4, 3]
+};
+
+/**
+ * The groups a time signature is beamed in, in ticks, over and over: threes
+ * where eighths or sixteenths are counted in threes (3/8, 6/8, 12/16), the
+ * uneven groups of an odd metre, quarters otherwise.
+ */
+export function beamGroups(numerator: number, denominator: number): readonly number[] {
+	const unit = (QUARTER * 4) / denominator;
+	const uneven = UNEVEN[`${numerator}/${denominator}`];
+	if (uneven) return uneven.map((notes) => notes * unit);
+	const threes = (denominator === 8 || denominator === 16) && numerator % 3 === 0;
+	return [threes ? unit * 3 : QUARTER];
+}
+
+/** Which of the groups, repeated without end, a tick of the bar falls in. */
+function groupAt(groups: readonly number[], tick: number): number {
+	let index = 0;
+	for (let end = groups[0]; tick >= end; end += groups[index % groups.length]) index++;
+	return index;
 }

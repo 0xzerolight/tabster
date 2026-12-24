@@ -143,6 +143,95 @@ describe('readOverlay', () => {
 		expect(row.dots.startsWith('M245.3 ')).toBe(true);
 	});
 
+	/** How many notes each beam (or flag) of a bar joins, in the tab view. */
+	function beamed(tex: string, at = 0): number[] {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			`\\track "Guitar" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)\n${tex}`
+		);
+		applyNotation(score, 'tab');
+		const staff = score.tracks[0].staves[0];
+		const room = roomUnder(true, false);
+		const line = lineOf(staff, at + 1, room);
+		line.staffSystems[0].bars.splice(0, at);
+		const { beams } = readOverlay(line, { scale: 1, room, lyrics: null, wordWidth }).rhythm!;
+		// The notes are 40 apart; every note has the lowest beam, and a lone one a short flag.
+		const drawn = [...beams.matchAll(/M([\d.]+) ([\d.]+)H([\d.]+)/g)].map((part) =>
+			part.slice(1).map(Number)
+		);
+		const lowest = Math.max(...drawn.map(([, y]) => y));
+		return drawn
+			.filter(([, y]) => y === lowest)
+			.map(([from, , to]) => Math.floor((to - from) / 40) + 1);
+	}
+	const notes = (count: number, more = '') => Array(count).fill(`3.3${more}`).join(' ');
+
+	it('beams the common metres by their beats', () => {
+		for (const beats of [2, 3, 4]) {
+			expect(beamed(`\\ts (${beats} 4) :8 ${notes(beats * 2)} |`)).toEqual(Array(beats).fill(2));
+			expect(beamed(`\\ts (${beats} 4) :16 ${notes(beats * 4)} |`)).toEqual(Array(beats).fill(4));
+		}
+		for (const beats of [2, 3, 4]) {
+			const metre = `\\ts (${beats * 3} 8)`;
+			expect(beamed(`${metre} :8 ${notes(beats * 3)} |`)).toEqual(Array(beats).fill(3));
+			expect(beamed(`${metre} :16 ${notes(beats * 6)} |`)).toEqual(Array(beats).fill(6));
+		}
+		expect(beamed(`:8 ${notes(12, '{tu 3}')} |`)).toEqual([3, 3, 3, 3]);
+	});
+
+	it('keeps the note after an uneven tuplet out of its beam', () => {
+		expect(beamed(`:16 ${notes(7, '{tu 7}')} ${notes(4)} :2 3.3 |`)).toEqual([7, 4]);
+		// alphaTab cuts every note to whole ticks, so each tuplet of the bar starts earlier still.
+		expect(beamed(`:16 ${notes(28, '{tu 7}')} |`)).toEqual([7, 7, 7, 7]);
+		expect(beamed(`:32 ${notes(52, '{tu 13 8}')} |`)).toEqual([13, 13, 13, 13]);
+		// One that starts between two beats and ends on one.
+		expect(beamed(`:8 3.3 :32 ${notes(7, '{tu 7}')} :16 ${notes(4)} :2 3.3 |`)).toEqual([8, 4]);
+	});
+
+	it('beams a pickup bar towards the beat it leads into', () => {
+		// Three eighths before bar 1 start halfway through a beat; two start on one.
+		expect(beamed(`\\ac :8 ${notes(3)} | :1 3.3 |`)).toEqual([1, 2]);
+		expect(beamed(`\\ac :8 ${notes(2)} | :1 3.3 |`)).toEqual([2]);
+		// In 6/8, the last eighth of a dotted quarter and a whole one.
+		expect(beamed(`\\ts (6 8) \\ac :8 ${notes(4)} | :1 3.3 |`)).toEqual([1, 3]);
+		// A septuplet, a tick short, leads in as a whole beat.
+		expect(beamed(`\\ac :16 3.3 ${notes(7, '{tu 7}')} | :1 3.3 |`)).toEqual([1, 7]);
+	});
+
+	it('beams the odd metres and the sixteenth ones as alphaTab does', () => {
+		const bar = (count: number, unit: number, more = 1) =>
+			beamed(`\\ts (${count} ${unit}) :${unit * more} ${notes(count * more)} |`);
+		expect(bar(3, 8)).toEqual([3]);
+		expect(bar(5, 8)).toEqual([3, 2]);
+		expect(bar(7, 8)).toEqual([4, 3]);
+		expect(bar(7, 8, 2)).toEqual([8, 6]);
+		expect(bar(8, 8)).toEqual([3, 3, 2]);
+		expect(bar(3, 16)).toEqual([3]);
+		expect(bar(5, 16)).toEqual([3, 2]);
+		expect(bar(6, 16)).toEqual([3, 3]);
+		expect(bar(7, 16)).toEqual([4, 3]);
+		expect(bar(12, 16)).toEqual([3, 3, 3, 3]);
+	});
+
+	it('beams by the groups the file sets, in the metre they are set for', () => {
+		const riff = `\\ts (7 8) \\beaming (8 2 2 3) :8 ${notes(7)}`;
+		expect(beamed(`${riff} |`)).toEqual([2, 2, 3]);
+		expect(beamed(`${riff} | :16 ${notes(14)} |`, 1)).toEqual([4, 4, 6]);
+		// Another metre has its own beats; the groups come back with theirs.
+		expect(beamed(`${riff} | \\ts (4 4) ${notes(8)} |`, 1)).toEqual([2, 2, 2, 2]);
+		expect(beamed(`${riff} | \\ts (4 4) ${notes(8)} | \\ts (7 8) ${notes(7)} |`, 2)).toEqual([
+			2, 2, 3
+		]);
+		const waltz = `\\ts (6 8) \\beaming (8 2 4) :8 ${notes(6)} | \\ts (3 4) ${notes(6)} |`;
+		expect(beamed(waltz)).toEqual([2, 4]);
+		expect(beamed(waltz, 1)).toEqual([2, 2, 2]);
+		// Groups that do not fill the bar say nothing of it.
+		expect(beamed(`\\ts (7 8) \\beaming (8 2 2) :8 ${notes(7)} |`)).toEqual([4, 3]);
+		// With groups for two note values, the bar's shortest note picks.
+		const two = '\\ts (4 4) \\beaming (8 4 4) \\beaming (16 4 4 4 4)';
+		expect(beamed(`${two} :8 ${notes(8)} |`)).toEqual([4, 4]);
+		expect(beamed(`${two} :16 ${notes(16)} |`)).toEqual([4, 4, 4, 4]);
+	});
+
 	it('has no words without a staff to take them from', () => {
 		const score = load();
 		applyNotation(score, 'tab');
