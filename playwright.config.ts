@@ -21,6 +21,8 @@ export default defineConfig({
 		// answer requests that page.route() is meant to see; the offline test
 		// (e2e/offline.e2e.ts) lets it in.
 		serviceWorkers: 'block',
+		// Kept in test-results/; CI uploads it when the job fails.
+		trace: 'retain-on-failure',
 		launchOptions: {
 			args: [
 				// Headless Chromium refuses to start audio without a user gesture.
