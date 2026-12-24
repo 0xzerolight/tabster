@@ -3,9 +3,15 @@
 
 import { isHttpError } from '@sveltejs/kit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { attachAudioFile, listAudio } from '#lib/server/audio.js';
 import { useLibrary, type Library } from '#lib/server/library.js';
 import { importFile } from '#lib/server/tabs.js';
-import { createTestLibrary, fixtureBytes, type TestLibrary } from '#lib/server/testing.js';
+import {
+	clickTrack,
+	createTestLibrary,
+	fixtureBytes,
+	type TestLibrary
+} from '#lib/server/testing.js';
 import type { Share } from '#lib/types.js';
 import { load } from '../s/[token]/+page.server';
 import { GET as sharedFile } from '../s/[token]/file/+server';
@@ -97,6 +103,14 @@ describe('/s/[token]', () => {
 		expect(
 			isHttpError(await thrown(() => call(sharedFile, `/s/${token}/file`, { token })), 404)
 		).toBe(true);
+	});
+
+	it('says what the attached audio is, not when it was added', async () => {
+		attachAudioFile(library, tabId, clickTrack(1), { label: 'Clicks' });
+		const [audio] = listAudio(library, tabId);
+		const { token } = (await (await shareCall('POST')).json()) as Share;
+		const event = { params: { token } } as unknown as Parameters<typeof load>[0];
+		expect(await load(event)).toMatchObject({ audio: [{ ...audio, createdAt: '' }] });
 	});
 
 	it('answers 404 for an unknown token', async () => {
