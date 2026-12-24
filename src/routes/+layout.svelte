@@ -131,6 +131,21 @@
 					<hr class="menu-rule" />
 					<ul class="menu">
 						<li>
+							<a
+								class="button"
+								href={resolve('/api/backup')}
+								download
+								aria-describedby="backup-hint"
+							>
+								<Icon name="download" />
+								Download backup
+							</a>
+							<p class="hint" id="backup-hint">
+								The whole library in one .tar file, without the archive folder and the import
+								folder.
+							</p>
+						</li>
+						<li>
 							<button
 								type="button"
 								onclick={() => {
@@ -236,6 +251,12 @@
 		gap: 0.25rem;
 		color: var(--text-3);
 		font-size: var(--size-s);
+	}
+
+	/* Under its row's text, as wide as the panel's other content makes it. */
+	.menu .hint {
+		contain: inline-size;
+		padding: 0 0.5rem 0.25rem 2.125rem;
 	}
 
 	.offline {

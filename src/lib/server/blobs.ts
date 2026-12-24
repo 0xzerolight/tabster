@@ -17,12 +17,15 @@ import path from 'node:path';
 
 const HASH = /^[0-9a-f]{64}$/;
 
+/** Whether a name in the blob directory is a stored file's, not a leftover of a write. */
+export const isHash = (name: string) => HASH.test(name);
+
 export function hashBytes(bytes: Uint8Array): string {
 	return createHash('sha256').update(bytes).digest('hex');
 }
 
 export function blobPath(blobDir: string, hash: string): string {
-	if (!HASH.test(hash)) throw new Error(`Not a SHA-256 hash: ${hash}`);
+	if (!isHash(hash)) throw new Error(`Not a SHA-256 hash: ${hash}`);
 	return path.join(blobDir, hash);
 }
 

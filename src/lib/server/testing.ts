@@ -78,3 +78,30 @@ export function clickTrack(seconds: number, sampleRate = 8000): Uint8Array<Array
 	}
 	return encodeWav([samples], { sampleRate, channels: 1 });
 }
+
+/** The files of a .tar archive (ustar), its checksums and its end checked. */
+export function untar(archive: Buffer): { name: string; bytes: Buffer; mtime: Date }[] {
+	const files: { name: string; bytes: Buffer; mtime: Date }[] = [];
+	let at = 0;
+	while (archive[at] !== 0) {
+		const block = archive.subarray(at, at + 512);
+		const text = (start: number, length: number) =>
+			block.toString('utf8', start, start + length).replace(/\0.*$/s, '');
+		const octal = (start: number, length: number) => parseInt(text(start, length), 8);
+		const sum = block.reduce((total, byte, index) => {
+			return total + (index >= 148 && index < 156 ? 32 : byte);
+		}, 0);
+		if (text(257, 6) !== 'ustar' || octal(148, 8) !== sum) throw new Error(`Bad header at ${at}`);
+		const size = octal(124, 12);
+		files.push({
+			name: [text(345, 155), text(0, 100)].filter(Boolean).join('/'),
+			bytes: archive.subarray(at + 512, at + 512 + size),
+			mtime: new Date(octal(136, 12) * 1000)
+		});
+		at += 512 + Math.ceil(size / 512) * 512;
+	}
+	if (archive.length !== at + 1024 || archive.subarray(at).some((byte) => byte !== 0)) {
+		throw new Error('The archive does not end as it should');
+	}
+	return files;
+}
