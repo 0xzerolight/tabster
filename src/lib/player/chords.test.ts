@@ -351,6 +351,9 @@ describe('storedChords and chordChanges', () => {
 		['Abm', ['G#m', 'G#m', 'G#m']],
 		['Abmin', ['G#m', 'G#m', 'G#m']],
 		['AM', ['A', 'A', 'A']],
+		// "ma" is short for major, "madd9" a minor chord with a ninth.
+		['Ama7', ['Amaj7', 'A', 'Amaj7']],
+		['Amadd9', ['Am', 'Am', 'Am']],
 		// The file's name still stands when detection comes round to it.
 		['G#m7', ['G#m', 'G#m', 'G#m7']]
 	])('takes the file’s own %s for the same chord spelt %j', (own, names) => {

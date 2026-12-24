@@ -108,7 +108,7 @@ export interface ChordName {
 }
 
 /** A name that says a minor or diminished chord. */
-const MINOR = /^(m(?!aj)|-|dim|°|o|ø)/;
+const MINOR = /^(m(?!a(j|\d|$))|-|dim|°|o|ø)/;
 
 /**
  * A chord's name in a key: a root of the key as the key spells it; another one
