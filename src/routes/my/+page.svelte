@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import Dialog from '#lib/components/Dialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import LocalTime from '#lib/components/LocalTime.svelte';
 	import TabList from '#lib/components/TabList.svelte';
@@ -11,6 +12,8 @@
 
 	const refresh = () => invalidate('app:my');
 
+	/** The question before the history is cleared. */
+	let asking = $state(false);
 	let clearing = $state(false);
 	let problem = $state('');
 
@@ -21,6 +24,7 @@
 			const response = await fetch(resolve('/api/history'), { method: 'DELETE' });
 			if (!response.ok) throw new Error(String(response.status));
 			await refresh();
+			asking = false;
 		} catch {
 			problem = 'The history could not be cleared; try again.';
 		} finally {
@@ -132,12 +136,18 @@
 				<h2 id="history-heading">History</h2>
 				<span class="muted">{count(data.history.length)}</span>
 				{#if data.history.length}
-					<button type="button" class="ghost end" onclick={clearHistory} disabled={clearing}>
+					<button
+						type="button"
+						class="ghost end"
+						onclick={() => {
+							problem = '';
+							asking = true;
+						}}
+					>
 						Clear history
 					</button>
 				{/if}
 			</header>
-			{#if problem}<p class="card-row problem" role="alert">{problem}</p>{/if}
 			{#if data.history.length}
 				<TabList items={data.history} label="History" onmarked={refresh}>
 					{#snippet actions(item: HistoryItem)}
@@ -178,6 +188,17 @@
 		</section>
 	</div>
 </div>
+
+{#if asking}
+	<Dialog title="Clear history?" onclose={() => (asking = false)}>
+		<p>The list of tabs you opened will be emptied. The tabs stay in the library.</p>
+		{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+		<div class="buttons">
+			<button type="button" onclick={() => (asking = false)}>Cancel</button>
+			<button type="button" class="danger" disabled={clearing} onclick={clearHistory}>Clear</button>
+		</div>
+	</Dialog>
+{/if}
 
 <style>
 	nav {

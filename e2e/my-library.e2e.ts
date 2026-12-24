@@ -184,7 +184,16 @@ test('history lists opened tabs, newest first, once each, and clears', async ({
 	await expect(history.nth(1)).toContainText(fair.title);
 	await expect(history.filter({ hasText: ode.title })).toHaveCount(1);
 
-	await page.getByRole('button', { name: 'Clear history' }).click();
+	// Clearing asks first; Cancel keeps every entry.
+	const clear = page.getByRole('button', { name: 'Clear history' });
+	const question = page.getByRole('dialog', { name: 'Clear history?' });
+	await clear.click();
+	await question.getByRole('button', { name: 'Cancel' }).click();
+	await expect(question).toHaveCount(0);
+	await expect(history.nth(0)).toContainText(ode.title);
+	await clear.click();
+	await question.getByRole('button', { name: 'Clear', exact: true }).click();
+	await expect(question).toHaveCount(0);
 	await expect(page.getByText('Tabs you open appear here')).toBeVisible();
 	await page.reload();
 	await expect(page.getByRole('list', { name: 'History' })).toBeHidden();
