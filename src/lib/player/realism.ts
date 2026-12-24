@@ -22,8 +22,9 @@
 //   alphaTab draws the pedal and plays nothing for it;
 // - drum hits get a drummer's accents (drum-feel.ts);
 // - notes on clean and acoustic guitars ring until their string plays again,
-//   a rest, or the end of the bar, as a real guitar's do; a note held on by
-//   ties or legato slides rings from the last of them;
+//   a rest, a slap on the dead strings, or the end of the bar, as a real
+//   guitar's do; a note held on by ties or legato slides rings from the last
+//   of them;
 // - each channel says which track it belongs to, for the synthesizer's effects
 //   (effects/hook.ts): alphaTab plays a track's bent notes on a second channel;
 // - a track plays its program whatever sound bank its file names: the
@@ -691,7 +692,8 @@ function struck(velocity: number, decibels: number, layers: readonly number[] = 
 
 /**
  * Where a plainly picked note stops ringing, in the score's ticks: when its
- * voice next plays its string or rests, else at the end of its bar. A note
+ * voice next plays its string, slaps the dead strings or rests, else at the
+ * end of its bar. A note
  * that ties or legato slides carry on rings from the chain's last note. Null
  * for notes whose length is part of how they are played (muted, staccato, let
  * ring, bent, slid off, trilled, tremolo picked, strummed rasgueado), and for
@@ -722,7 +724,8 @@ function ringEnd({ note, bar }: Played): number | null {
 	if (!lastBar) return null;
 	const beat = last.beat;
 	for (let next = beat.nextBeat; next && next.voice === beat.voice; next = next.nextBeat) {
-		if (next.isRest || next.hasNoteOnString(last.string)) return lastBar.start + next.playbackStart;
+		if (next.isRest || next.deadSlapped || next.hasNoteOnString(last.string))
+			return lastBar.start + next.playbackStart;
 	}
 	return lastBar.end;
 }

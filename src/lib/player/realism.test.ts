@@ -380,6 +380,11 @@ describe('rewriteMidi: ringing strings', () => {
 		expect(notes.map((note) => note.end)).toEqual([2 * Q, 2 * Q, 4 * Q]);
 	});
 
+	it('stops at a slap on the dead strings, which the hand silences', () => {
+		const notes = rewritten(25, ':4 3.6 r{ds} 0.1 r |');
+		expect(notes.find((note) => note.key === 43)?.end).toBe(Q);
+	});
+
 	it('stops a note when the same key plays on another string', () => {
 		// A2 on the low E string, then the open A string.
 		const notes = rewritten(27, ':4 5.6 0.5 r r |');
