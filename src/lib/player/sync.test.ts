@@ -13,6 +13,7 @@ import {
 	readSync,
 	removePoint,
 	sameFlatPoints,
+	sameSync,
 	syncKey
 } from './sync';
 
@@ -25,6 +26,17 @@ const point = (bar: number, occurrence: number, time: number): SyncPoint => ({
 	bar,
 	occurrence,
 	time
+});
+
+describe('sameSync', () => {
+	it('compares two lists in any order', () => {
+		const list = [point(0, 0, 250), point(2, 0, 4000), point(2, 1, 9000)];
+		expect(sameSync(list, [...list].reverse())).toBe(true);
+		expect(sameSync([], [])).toBe(true);
+		expect(sameSync(list, list.slice(1))).toBe(false);
+		expect(sameSync(list, [list[0], list[1], point(2, 1, 9001)])).toBe(false);
+		expect(sameSync(list, [list[0], list[1], point(3, 0, 9000)])).toBe(false);
+	});
 });
 
 describe('checkSync and readSync', () => {

@@ -9,6 +9,7 @@
 		nudgePoint,
 		placePoint,
 		removePoint,
+		sameSync,
 		syncKey
 	} from '#lib/player/sync.js';
 	import type { SyncPoint } from '#lib/types.js';
@@ -16,7 +17,8 @@
 	// Syncs the playing attached source with the tab: where bar 1 starts in the
 	// audio, and more points while listening ("Bar starts now" marks the barline
 	// nearest the cursor at the audio's current time), listed to nudge or
-	// delete. Each change applies at once and is saved with the source.
+	// delete. Each change applies at once and is saved with the source; Undo
+	// takes back the last one, then the one before it.
 
 	interface Props {
 		player: TabPlayer;
@@ -40,6 +42,27 @@
 	);
 	let ready = $derived(player.status.audio === 'ready');
 
+	/** The points before each change made here, with the source they are of. */
+	let before = $state.raw<{ id: number; sync: SyncPoint[] }[]>([]);
+	let undoable = $derived(before.findLast((entry) => entry.id === audio?.id) ?? null);
+
+	/** Makes a change of the points, and keeps them as they were for Undo. */
+	function change(apply: () => void) {
+		const old = audio;
+		apply();
+		if (!old || !audio || sameSync(old.sync, audio.sync)) return;
+		before = [...before, { id: old.id, sync: old.sync }];
+	}
+
+	const setPoints = (next: SyncPoint[]) => change(() => player.setSync(next));
+
+	function undo() {
+		const last = undoable;
+		if (!last) return;
+		before = before.filter((entry) => entry !== last);
+		player.setSync(last.sync);
+	}
+
 	const seconds = (ms: number) => (ms / 1000).toFixed(3);
 	const ordinal = (n: number) =>
 		`${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
@@ -59,7 +82,7 @@
 			return;
 		}
 		const point = { bar: first.bar, occurrence: first.occurrence, time };
-		player.setSync(placePoint(points, point, player.played));
+		setPoints(placePoint(points, point, player.played));
 	}
 
 	function nudgeBarOne(delta: number) {
@@ -72,7 +95,7 @@
 					{ bar: first.bar, occurrence: first.occurrence, time: 0 },
 					player.played
 				);
-		player.setSync(nudgePoint(current, key, delta, player.played));
+		setPoints(nudgePoint(current, key, delta, player.played));
 	}
 
 	function move(point: SyncPoint, input: HTMLInputElement) {
@@ -81,7 +104,7 @@
 			input.value = seconds(point.time);
 			return;
 		}
-		player.setSync(movePoint(points, syncKey(point), time, player.played));
+		setPoints(movePoint(points, syncKey(point), time, player.played));
 	}
 
 	const SAVE_TEXT: Record<SaveState, string> = {
@@ -137,7 +160,7 @@
 				type="button"
 				disabled={!ready}
 				title="Bar 1 starts at the audio’s current time"
-				onclick={() => player.markBar(true)}
+				onclick={() => change(() => player.markBar(true))}
 			>
 				Bar 1 starts now
 			</button>
@@ -145,9 +168,18 @@
 				type="button"
 				disabled={!ready}
 				title="The barline nearest the cursor is at the audio’s current time (Enter repeats it)"
-				onclick={() => player.markBar()}
+				onclick={() => change(() => player.markBar())}
 			>
 				Bar starts now
+			</button>
+			<button
+				type="button"
+				disabled={!undoable}
+				title="Take back the last change of the sync points"
+				onclick={undo}
+			>
+				<Icon name="undo" />
+				Undo
 			</button>
 		</div>
 		{#if listed.length}
@@ -168,8 +200,7 @@
 							class="icon"
 							aria-label={`${barName(point)} earlier`}
 							title={`${NUDGE} ms earlier`}
-							onclick={() =>
-								player.setSync(nudgePoint(points, syncKey(point), -NUDGE, player.played))}
+							onclick={() => setPoints(nudgePoint(points, syncKey(point), -NUDGE, player.played))}
 						>
 							<Icon name="minus" />
 						</button>
@@ -178,8 +209,7 @@
 							class="icon"
 							aria-label={`${barName(point)} later`}
 							title={`${NUDGE} ms later`}
-							onclick={() =>
-								player.setSync(nudgePoint(points, syncKey(point), NUDGE, player.played))}
+							onclick={() => setPoints(nudgePoint(points, syncKey(point), NUDGE, player.played))}
 						>
 							<Icon name="plus" />
 						</button>
@@ -188,7 +218,7 @@
 							class="ghost icon"
 							aria-label={`Delete ${barName(point)}`}
 							title="Delete this point"
-							onclick={() => player.setSync(removePoint(points, syncKey(point)))}
+							onclick={() => setPoints(removePoint(points, syncKey(point)))}
 						>
 							<Icon name="trash" />
 						</button>

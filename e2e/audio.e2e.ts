@@ -384,6 +384,51 @@ test('syncs the audio: bar 1, points marked while listening, nudged and deleted'
 	await expect(player(page)).toHaveAttribute('data-sync-count', '1');
 });
 
+test('Undo in the sync editor takes back each change, the last one first', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	const url = `/api/tabs/${tab.id}/audio/${audio.id}`;
+	const saved = async () => ((await (await request.get(url)).json()) as Attached).sync;
+	const placed = [
+		{ bar: 0, occurrence: 0, time: 500 },
+		{ bar: 1, occurrence: 0, time: 2400 },
+		{ bar: 2, occurrence: 0, time: 4600 }
+	];
+	expect((await request.patch(url, { data: { sync: placed } })).status()).toBe(200);
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Sync', exact: true }).click();
+	const editor = page.getByRole('region', { name: 'Sync editor' });
+	const undo = editor.getByRole('button', { name: 'Undo' });
+	await expect(undo).toBeDisabled();
+
+	// "Bar 1 starts now" pressed in bar 5 leaves none of the points before it.
+	const bar = await page.locator('.at-cursor-bar').boundingBox();
+	await page.mouse.click(bar!.x + bar!.width * 4.5, bar!.y + bar!.height / 2);
+	await expect.poll(() => number(page, 'media-time')).toBeGreaterThan(6000);
+	await editor.getByRole('button', { name: 'Bar 1 starts now' }).click();
+	await expect(player(page)).toHaveAttribute('data-sync-count', '1');
+	await expect.poll(async () => (await saved()).length).toBe(1);
+	const barOne = editor.getByRole('spinbutton', { name: 'Bar 1 starts at (seconds)' });
+	const marked = Number(await barOne.inputValue());
+	await editor.getByRole('button', { name: 'Bar 1 later' }).click();
+	await expect(barOne).toHaveValue((marked + 0.01).toFixed(3));
+	// Typing the time it has is no change.
+	await barOne.fill(String(marked + 0.01));
+	await barOne.press('Enter');
+
+	await undo.click();
+	await expect(barOne).toHaveValue(marked.toFixed(3));
+	await undo.click();
+	await expect(player(page)).toHaveAttribute('data-sync-count', '3');
+	await expect(barOne).toHaveValue('0.500');
+	await expect(undo).toBeDisabled();
+	await expect.poll(saved).toEqual(placed);
+});
+
 test('sync points follow their bars into a revision saved from the editor', async ({
 	page,
 	request
