@@ -118,6 +118,54 @@ test('names the note the microphone hears, its string and how far off it is', as
 	await expect(tuner(page)).toHaveAttribute('data-note', '');
 });
 
+/** Writes down the frequency of every oscillator the page starts. */
+const recordTones = (page: Page) =>
+	page.addInitScript(() => {
+		const tones: number[] = [];
+		Object.assign(window, { tones });
+		const oscillator = OscillatorNode.prototype as {
+			start: (this: OscillatorNode, when?: number) => void;
+		};
+		const start = oscillator.start;
+		oscillator.start = function (when) {
+			tones.push(Math.round(this.frequency.value));
+			start.call(this, when);
+		};
+	});
+const tones = (page: Page) => page.evaluate(() => (window as unknown as { tones: number[] }).tones);
+
+test('a click on a string holds it as the target and plays its note', async ({ page }) => {
+	await recordTones(page);
+	await page.goto('/tuner');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-string', '3', { timeout: 10_000 });
+
+	// Held, the B string is the target, though the G string is nearer.
+	const b = page.getByRole('button', { name: 'String 2, B3' });
+	await expect(b).toHaveAttribute('aria-pressed', 'false');
+	await b.click();
+	await expect(b).toHaveAttribute('aria-pressed', 'true');
+	expect(await tones(page)).toEqual([247]);
+	await expect(tuner(page)).toHaveAttribute('data-string', '2');
+	// The microphone hears the tone too, so it does not count until that is over.
+	await expect(tuner(page)).toHaveAttribute('data-cents', '');
+	await expect.poll(() => cents(page)).toBeLessThanOrEqual(expected(440) - 400 + 2);
+	expect(await cents(page)).toBeGreaterThanOrEqual(expected(440) - 400 - 2);
+	await expect(tuner(page)).toHaveAttribute('data-string', '2');
+
+	// Another click: the nearest string again, without a tone.
+	await b.click();
+	await expect(b).toHaveAttribute('aria-pressed', 'false');
+	await expect(tuner(page)).toHaveAttribute('data-string', '3');
+	expect(await tones(page)).toEqual([247]);
+
+	// Another tuning has other strings: none is held.
+	await b.click();
+	await page.getByLabel('Tuning').selectOption('6:1');
+	await expect(strings(page).locator('[aria-pressed="true"]')).toHaveCount(0);
+	await expect(tuner(page)).toHaveAttribute('data-string', '3');
+});
+
 test('tells a screen reader the reading at most about once a second', async ({ page }) => {
 	// A microphone whose pitch wanders all the time.
 	await page.addInitScript(() => {
@@ -227,11 +275,25 @@ test('opens from the player on the shown track’s tuning', async ({ page, reque
 	});
 });
 
-test('explains that the microphone needs a secure connection', async ({ page, baseURL }) => {
+test('without a secure connection explains the microphone and still plays the strings', async ({
+	page,
+	baseURL
+}) => {
+	await recordTones(page);
 	const port = new URL(baseURL!).port;
 	await page.goto(`http://tabster.test:${port}/tuner`);
 	await expect(tuner(page)).toHaveAttribute('data-state', 'insecure');
 	await expect(tuner(page).getByRole('note')).toContainText('secure connection');
 	await expect(tuner(page).getByRole('note')).toContainText(`tabster.test:${port}`);
 	await expect(page.getByRole('button', { name: 'Start tuner' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Chromatic' })).toHaveCount(0);
+
+	// Pressed while its note sounds; then a click plays it again.
+	const g = page.getByRole('button', { name: 'String 3, G3' });
+	await g.click();
+	await expect(g).toHaveAttribute('aria-pressed', 'true');
+	await expect(g).toHaveAttribute('aria-pressed', 'false');
+	await g.click();
+	await expect(g).toHaveAttribute('aria-pressed', 'true');
+	expect(await tones(page)).toEqual([196, 196]);
 });

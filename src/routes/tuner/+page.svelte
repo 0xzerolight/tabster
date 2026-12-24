@@ -7,11 +7,13 @@
 	import { listen, microphoneProblem, type Listening } from '#lib/tuner/microphone.js';
 	import {
 		createSmoother,
+		frequencyOf,
 		IN_TUNE_CENTS,
 		nearestNote,
 		nearestString,
 		REFERENCE,
 		stringNumber,
+		stringReading,
 		tuneText
 	} from '#lib/tuner/notes.js';
 	import { noteName } from '#lib/music.js';
@@ -24,11 +26,13 @@
 		type TunerMode,
 		type TunerSettings
 	} from '#lib/tuner/settings.js';
+	import { createReferenceTone } from '#lib/tuner/tone.js';
 	import type { PageProps } from './$types';
 
 	// The tuner: the microphone's pitch as a note and cents off it, against a
 	// tuning's strings or the chromatic scale. Opened from a tab, its track's
-	// tuning is listed first and chosen.
+	// tuning is listed first and chosen. A click on a string holds it as the
+	// target and plays its note, which needs no microphone.
 
 	let { data }: PageProps = $props();
 
@@ -55,17 +59,41 @@
 	let left = false;
 	let saver: Saver<TunerSettings> | null = null;
 
+	/** Without a microphone there is only the strings' notes to hear, so no other mode. */
+	let mode = $derived(problem ? 'strings' : settings.mode);
+	/** The string held as the target; null: whichever is nearest. */
+	let held = $state<number | null>(null);
+	/** Whether a string's note plays (the microphone hears it too, so it is not read then). */
+	let sounding = $state(false);
+	const tone = createReferenceTone(() => {
+		sounding = false;
+		// With no reading to hold the string for, it was held for its note.
+		if (problem) held = null;
+	});
+
 	let note = $derived(frequency === null ? null : nearestNote(frequency, settings.reference));
 	let string = $derived(
-		frequency === null || settings.mode !== 'strings'
+		frequency === null || mode !== 'strings'
 			? null
-			: nearestString(frequency, tuning.notes, settings.reference)
+			: held === null
+				? nearestString(frequency, tuning.notes, settings.reference)
+				: stringReading(frequency, tuning.notes, held, settings.reference)
 	);
-	/** Cents off the target: the nearest string, or in chromatic mode the nearest note. */
+	/** The string shown as the target: a held one also while nothing is heard. */
+	let target = $derived(
+		mode === 'strings' && held !== null ? { index: held, midi: tuning.notes[held] } : string
+	);
+	/** Cents off the target: the held or nearest string, or in chromatic mode the nearest note. */
 	let cents = $derived(string ? string.cents : (note?.cents ?? null));
 	let inTune = $derived(cents !== null && Math.abs(cents) <= IN_TUNE_CENTS);
 	let advice = $derived(
-		cents !== null ? tuneText(cents) : phase === 'listening' ? 'Play a string' : ''
+		sounding
+			? 'Listen'
+			: cents !== null
+				? tuneText(cents)
+				: phase === 'listening'
+					? 'Play a string'
+					: ''
 	);
 	/** The reading in words, and what a screen reader has been told of it. */
 	let reading = $derived.by(() => {
@@ -75,7 +103,10 @@
 	});
 	let announced = $state('');
 	const announcer = createAnnouncer((text) => (announced = text));
-	$effect(() => announcer.update(reading));
+	$effect(() => {
+		// Nothing is said over a string's note.
+		if (!sounding) announcer.update(reading);
+	});
 
 	onMount(() => {
 		problem = microphoneProblem();
@@ -90,6 +121,7 @@
 			left = true;
 			stop();
 			announcer.stop();
+			tone.close();
 		};
 	});
 
@@ -98,7 +130,30 @@
 		saver?.save(patch);
 	}
 
+	/** Holds a string and plays its note; the held one is let go. */
+	function toggleString(index: number) {
+		if (held === index) {
+			release();
+			return;
+		}
+		held = index;
+		sounding = true;
+		frequency = null;
+		tone.play(frequencyOf(tuning.notes[index], settings.reference));
+	}
+
+	function release() {
+		held = null;
+		tone.stop();
+	}
+
+	function setMode(mode: TunerMode) {
+		release();
+		change({ mode });
+	}
+
 	function choose(key: string) {
+		release();
 		selected = key;
 		const option = options.find((candidate) => candidate.key === key);
 		if (option) change({ tuning: [...option.notes] });
@@ -120,7 +175,9 @@
 		const smoother = createSmoother();
 		try {
 			const opened = await listen((frame, sampleRate) => {
-				frequency = smoother.push(detectPitch(frame, sampleRate)?.frequency ?? null);
+				const heard = sounding ? null : detectPitch(frame, sampleRate);
+				const steady = smoother.push(heard?.frequency ?? null);
+				frequency = sounding ? null : steady;
 			});
 			if (left) {
 				opened.stop();
@@ -164,7 +221,7 @@
 		data-state={problem ?? phase}
 		data-note={note?.name ?? ''}
 		data-cents={cents === null ? '' : Math.round(cents)}
-		data-string={string ? stringNumber(string.index, tuning.notes.length) : ''}
+		data-string={target ? stringNumber(target.index, tuning.notes.length) : ''}
 		data-frequency={frequency === null ? '' : frequency.toFixed(2)}
 	>
 		<h1>Tuner</h1>
@@ -179,54 +236,58 @@
 			</div>
 		{:else if problem === 'unsupported'}
 			<p class="note" role="note">This browser cannot record from a microphone.</p>
-		{:else}
-			<div class="settings">
+		{/if}
+
+		<div class="settings">
+			{#if !problem}
 				<div class="segmented" role="group" aria-label="Mode">
-					{#each MODES as { mode, label } (mode)}
+					{#each MODES as choice (choice.mode)}
 						<button
 							type="button"
-							aria-pressed={settings.mode === mode}
-							onclick={() => change({ mode })}
+							aria-pressed={mode === choice.mode}
+							onclick={() => setMode(choice.mode)}
 						>
-							{label}
+							{choice.label}
 						</button>
 					{/each}
 				</div>
-				{#if settings.mode === 'strings'}
-					<select
-						aria-label="Tuning"
-						value={selected}
-						onchange={(event) => choose(event.currentTarget.value)}
-					>
-						{#each groups as group (group)}
-							<optgroup label={group}>
-								{#each options.filter((option) => option.group === group) as option (option.key)}
-									<option value={option.key}>{option.label}</option>
-								{/each}
-							</optgroup>
-						{/each}
-					</select>
-				{/if}
-				<label class="reference">
-					A4 =
-					<input
-						type="number"
-						aria-label="Reference pitch (A4) in hertz"
-						min={REFERENCE.min}
-						max={REFERENCE.max}
-						step="1"
-						value={settings.reference}
-						onchange={(event) => setReference(event.currentTarget)}
-					/>
-					Hz
-				</label>
-			</div>
+			{/if}
+			{#if mode === 'strings'}
+				<select
+					aria-label="Tuning"
+					value={selected}
+					onchange={(event) => choose(event.currentTarget.value)}
+				>
+					{#each groups as group (group)}
+						<optgroup label={group}>
+							{#each options.filter((option) => option.group === group) as option (option.key)}
+								<option value={option.key}>{option.label}</option>
+							{/each}
+						</optgroup>
+					{/each}
+				</select>
+			{/if}
+			<label class="reference">
+				A4 =
+				<input
+					type="number"
+					aria-label="Reference pitch (A4) in hertz"
+					min={REFERENCE.min}
+					max={REFERENCE.max}
+					step="1"
+					value={settings.reference}
+					onchange={(event) => setReference(event.currentTarget)}
+				/>
+				Hz
+			</label>
+		</div>
 
+		{#if !problem}
 			<div class="display" class:quiet={frequency === null} class:in-tune={inTune}>
 				<p class="target">
-					{#if string}
-						<span class="name">{noteName(string.midi)}</span>
-						<span class="detail">String {stringNumber(string.index, tuning.notes.length)}</span>
+					{#if target}
+						<span class="name">{noteName(target.midi)}</span>
+						<span class="detail">String {stringNumber(target.index, tuning.notes.length)}</span>
 					{:else if note}
 						<span class="name">{note.name}</span>
 					{:else}
@@ -263,18 +324,36 @@
 					{/if}
 				</p>
 			</div>
+		{/if}
 
-			{#if settings.mode === 'strings'}
-				<ol class="strings" aria-label="Strings">
-					{#each tuning.notes as midi, index (index)}
-						<li aria-current={string?.index === index ? 'true' : undefined}>
-							<span class="number">{stringNumber(index, tuning.notes.length)}</span>
+		{#if mode === 'strings'}
+			<ol class="strings" aria-label="Strings">
+				{#each tuning.notes as midi, index (index)}
+					{@const number = stringNumber(index, tuning.notes.length)}
+					<li aria-current={string?.index === index ? 'true' : undefined}>
+						<button
+							type="button"
+							aria-label="String {number}, {noteName(midi)}"
+							aria-pressed={held === index}
+							onclick={() => toggleString(index)}
+						>
+							<span class="number">{number}</span>
 							{noteName(midi)}
-						</li>
-					{/each}
-				</ol>
-			{/if}
+						</button>
+					</li>
+				{/each}
+			</ol>
+			<p class="hint">
+				{#if problem}
+					Click a string to hear its note.
+				{:else}
+					Click a string to hear its note and tune only that string. Click it again to go back to
+					the nearest string.
+				{/if}
+			</p>
+		{/if}
 
+		{#if !problem}
 			<div class="actions">
 				{#if phase === 'listening'}
 					<button type="button" onclick={stop}>Stop</button>
@@ -438,22 +517,24 @@
 		list-style: none;
 	}
 
-	.strings li {
-		display: flex;
+	.strings button {
 		flex-direction: column;
-		align-items: center;
+		gap: 0;
 		min-width: 3rem;
 		padding: 0.375rem 0.5rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
+		line-height: inherit;
 		font-weight: 600;
 	}
 
-	.strings li[aria-current='true'] {
+	/* The string being read is outlined; a held one is filled as well (app.css). */
+	.strings [aria-current='true'] button,
+	.strings button[aria-pressed='true'] {
 		border-color: var(--accent);
-		background: var(--accent-soft);
 		color: var(--accent);
+	}
+
+	.hint {
+		text-align: center;
 	}
 
 	.number {
@@ -477,9 +558,9 @@
 		text-align: center;
 	}
 
-	/* A phone on its side: the reading beside the settings, strings and button. */
+	/* A phone on its side: the reading (if there is a microphone) beside the settings, strings and button. */
 	@media (max-height: 500px) and (min-width: 641px) {
-		.tuner {
+		.tuner:has(.display) {
 			display: grid;
 			grid-template-columns: 1fr 1fr;
 			align-items: start;
@@ -491,8 +572,7 @@
 			grid-column: 2;
 		}
 
-		.tuner > h1,
-		.tuner > .note {
+		.tuner > h1 {
 			grid-column: 1 / -1;
 		}
 
