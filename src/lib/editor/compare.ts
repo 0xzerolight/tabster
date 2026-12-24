@@ -121,8 +121,10 @@ export function changedBars(
 
 /** What changed in one track between two revisions. */
 export interface TrackChanges {
-	/** The track's index in the newer revision (or in the older, if the newer has fewer). */
-	track: number;
+	/** The track's index in the older revision; null when it has no such track. */
+	olderTrack: number | null;
+	/** The same for the newer revision. */
+	newerTrack: number | null;
 	name: string;
 	/** Changed bars of the older revision's track, 0-based; empty when it has no such track. */
 	older: number[];
@@ -131,21 +133,55 @@ export interface TrackChanges {
 	settings: boolean;
 }
 
-/** The changes of every track, by index; a track only one revision has changed throughout. */
+/**
+ * The older track each newer one is compared with, null for none. Tracks come
+ * and go between revisions, so an index alone does not say which is which: the
+ * unchanged tracks are paired first, then those of the same settings, then of
+ * the same name, and only the rest by index.
+ */
+function pairTracks(older: ScoreJson['tracks'], newer: ScoreJson['tracks']): (number | null)[] {
+	const keys: ((track: ScoreJson['tracks'][number], index: number) => string | number)[] = [
+		(track) => [track.settings, ...track.bars].join('|'),
+		(track) => track.settings,
+		(track) => track.name,
+		(_, index) => index
+	];
+	const pairs: (number | null)[] = newer.map(() => null);
+	for (const key of keys) {
+		const olderKeys = older.map(key);
+		newer.map(key).forEach((wanted, index) => {
+			if (pairs[index] !== null) return;
+			const match = olderKeys.findIndex((each, at) => each === wanted && !pairs.includes(at));
+			if (match >= 0) pairs[index] = match;
+		});
+	}
+	return pairs;
+}
+
+/**
+ * The changes of every track: the newer revision's in their order, then those
+ * only the older one has. A track only one revision has changed throughout.
+ */
 export function compareScores(older: ScoreJson, newer: ScoreJson): TrackChanges[] {
-	const count = Math.max(older.tracks.length, newer.tracks.length);
-	return Array.from({ length: count }, (_, track) => {
-		const before = older.tracks[track];
-		const after = newer.tracks[track];
+	const pairs = pairTracks(older.tracks, newer.tracks);
+	const compare = (olderTrack: number | null, newerTrack: number | null): TrackChanges => {
+		const before = olderTrack === null ? undefined : older.tracks[olderTrack];
+		const after = newerTrack === null ? undefined : newer.tracks[newerTrack];
 		const bars = changedBars(before?.bars ?? [], after?.bars ?? []);
 		return {
-			track,
+			olderTrack,
+			newerTrack,
 			name: after?.name ?? before?.name ?? '',
 			older: bars.older,
 			newer: bars.newer,
 			settings: before?.settings !== after?.settings
 		};
-	});
+	};
+	const gone = older.tracks.map((_, index) => index).filter((index) => !pairs.includes(index));
+	return [
+		...pairs.map((olderTrack, newerTrack) => compare(olderTrack, newerTrack)),
+		...gone.map((olderTrack) => compare(olderTrack, null))
+	];
 }
 
 /** "2, 5–7, 9" from 0-based bar indices, numbered from 1. */
