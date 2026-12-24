@@ -320,6 +320,49 @@ describe('listTabs', () => {
 		expect(titles({})).toEqual(songs.map(([title]) => title).reverse());
 	});
 
+	it('sorts names with accents where their plain letters would be', () => {
+		for (const [title, artist] of [
+			['Ärzte', 'Édith Piaf'],
+			['Zebra', 'Zappa'],
+			['café', 'Øystein'],
+			['Cafe', 'edwin'],
+			['Łódź', 'Pugliese']
+		]) {
+			imported(variant('greensleeves', title), `${artist} - ${title}.alphatex`);
+		}
+		const byTitle = [
+			'Apple Tree',
+			'Ärzte',
+			'Banana Boat',
+			// The same letters: in the order they were added.
+			'café',
+			'Cafe',
+			'Cherry Waltz',
+			'Für Elise',
+			'Łódź',
+			'Ode to Joy',
+			'Zebra'
+		];
+		expect(titles({ sort: 'title', dir: 'asc' })).toEqual(byTitle);
+		expect(titles({ sort: 'title', dir: 'desc' })).toEqual(byTitle.toReversed());
+		expect(
+			listTabs(library, { sort: 'artist', dir: 'asc' }).items.map((item) => item.artist)
+		).toEqual([
+			'Accordion Club',
+			'Bluegrass Band',
+			'Calypso Crew',
+			'Édith Piaf',
+			'edwin',
+			'Ludwig van Beethoven',
+			'Ludwig van Beethoven',
+			'Øystein',
+			'Pugliese',
+			'Zappa'
+		]);
+		// None is rated, so the title decides.
+		expect(titles({ sort: 'difficulty', dir: 'asc' })).toEqual(byTitle);
+	});
+
 	it('sorts by last opened, tabs never opened last in both directions', () => {
 		const id = (title: string) => listTabs(library, { q: title }).items[0].id;
 		recordOpened(library, id('Cherry Waltz'));

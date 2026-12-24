@@ -64,6 +64,31 @@ export function migrate(db: Db, migrations: Migration[] = MIGRATIONS): number {
 export const nextId = (table: 'tabs' | 'audio_sources') =>
 	`(SELECT id + 1 FROM last_ids WHERE table_name = '${table}')`;
 
+/** Letters with a stroke, and joined ones: Unicode does not split them into a letter and a mark. */
+const PLAIN_LETTERS: Record<string, string> = {
+	ø: 'o',
+	ł: 'l',
+	đ: 'd',
+	ð: 'd',
+	þ: 'th',
+	æ: 'ae',
+	œ: 'oe',
+	ß: 'ss'
+};
+
+/**
+ * What a name sorts by: lower case, without accents, so "Ärzte" comes under A.
+ * SQL has it as `sort_key(text)`; for ORDER BY only, never in the schema, which
+ * must stay readable without it.
+ */
+function sortKey(text: string): string {
+	return text
+		.normalize('NFKD')
+		.replace(/\p{M}+/gu, '')
+		.toLowerCase()
+		.replace(/[øłđðþæœß]/g, (letter) => PLAIN_LETTERS[letter]);
+}
+
 /** Opens (creating if needed) the SQLite file and migrates it. */
 export function openDatabase(file: string): Db {
 	const db = new Database(file);
@@ -73,6 +98,7 @@ export function openDatabase(file: string): Db {
 		db.pragma('synchronous = NORMAL');
 		db.pragma('foreign_keys = ON');
 		db.pragma('busy_timeout = 5000');
+		db.function('sort_key', { deterministic: true, directOnly: true }, sortKey);
 		migrate(db);
 	} catch (error) {
 		db.close();

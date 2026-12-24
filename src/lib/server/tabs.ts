@@ -301,9 +301,9 @@ export function ftsQuery(text: string): string | null {
 }
 
 const ORDER_BY: Record<LibrarySort, string> = {
-	title: 't.title COLLATE NOCASE {dir}, t.id {dir}',
+	title: 'sort_key(t.title) {dir}, t.id {dir}',
 	// Tabs without an artist come last in both directions.
-	artist: "t.artist = '', t.artist COLLATE NOCASE {dir}, t.title COLLATE NOCASE {dir}, t.id {dir}",
+	artist: "t.artist = '', sort_key(t.artist) {dir}, sort_key(t.title) {dir}, t.id {dir}",
 	added: 't.created_at {dir}, t.id {dir}',
 	// Tabs the history does not hold (never opened, or long ago) come last in both directions.
 	opened:
@@ -311,7 +311,7 @@ const ORDER_BY: Record<LibrarySort, string> = {
 	// Tabs without a difficulty come last in both directions.
 	difficulty: `t.difficulty IS NULL,
 		CASE t.difficulty WHEN 'beginner' THEN 0 WHEN 'intermediate' THEN 1 ELSE 2 END {dir},
-		t.title COLLATE NOCASE, t.id`
+		sort_key(t.title), t.id`
 };
 
 function summarise(tracks: TrackRow[]): Pick<LibraryItem, 'trackCount' | 'instruments' | 'tuning'> {
