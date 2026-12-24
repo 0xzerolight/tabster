@@ -530,7 +530,15 @@ test('the header shows what the offline copies take, and clears them', async ({
 	await appearance.click();
 	// The SoundFont alone is about 30 MB.
 	await expect.poll(megabytes).toBeGreaterThan(25);
-	await row.getByRole('button', { name: 'Clear' }).click();
+	// Away from the server they are all there is: nothing would bring them back.
+	const clear = row.getByRole('button', { name: 'Clear' });
+	const hint = row.getByText('Can be cleared once Tabster can be reached again');
+	await context.setOffline(true);
+	await expect(hint).toBeVisible();
+	await expect(clear).toBeDisabled();
+	await context.setOffline(false);
+	await expect(hint).toHaveCount(0);
+	await clear.click();
 	await expect(row.getByRole('status')).toContainText('Cleared');
 
 	// The app and its sounds stay, and what is opened from now on is kept.
