@@ -219,7 +219,7 @@ describe('instrument change', () => {
 		editor.caret = { ...editor.caret, beat: 2 };
 		expect(editor.setInstrumentChange(null)).toBeNull();
 		const change = editor.setInstrumentChange(30)!;
-		expect(change.firstBar).toBe(2);
+		expect(change.firstBar).toBe(0);
 		const lead = editor.score.tracks[0];
 		expect(instrumentChangeAt(lead, 2)).toBe(30);
 		expect(programChanges(editor.score)).toContainEqual([2 * 3840, 30]);

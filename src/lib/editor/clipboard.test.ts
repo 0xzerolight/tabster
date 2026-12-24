@@ -43,7 +43,7 @@ describe('copy and paste bars', () => {
 		expect(everything(editor.score)).toEqual(before);
 
 		const change = at(editor, 4).pasteBars()!;
-		expect(change.firstBar).toBe(4);
+		expect(change.firstBar).toBe(1);
 		expect(change.caret).toMatchObject({ bar: 4, beat: 0 });
 		const pasted = bars(editor.score);
 		expect(pasted.slice(4, 6)).toEqual(original.slice(0, 2));
@@ -86,7 +86,7 @@ describe('copy and paste bars', () => {
 		const editor = ode();
 		const original = bars(editor.score);
 		const change = at(editor, 1).cutBars({ start: 1, end: 2 })!;
-		expect(change.firstBar).toBe(1);
+		expect(change.firstBar).toBe(0);
 		expect(bars(editor.score).slice(1, 3)).toEqual(['1:e', '1:e']);
 		expect(editor.score.tracks[1].staves[0].bars[1].voices[0].beats[0].isEmpty).toBe(false);
 		at(editor, 5).pasteBars();

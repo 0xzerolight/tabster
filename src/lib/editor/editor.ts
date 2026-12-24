@@ -30,7 +30,7 @@ import {
 } from './model';
 import type { BarRange } from '#lib/player/loop.js';
 import { clearBarsStep, copyBars, pasteStep, type BarsClip } from './clipboard';
-import { captureBars, putBars, restoreBars, type BarsSnapshot } from './snapshot';
+import { captureBars, putBars, redrawFrom, restoreBars, type BarsSnapshot } from './snapshot';
 import {
 	addTrackStep,
 	deleteTrackStep,
@@ -70,14 +70,18 @@ class BarsEdit implements HistoryEntry {
 		public caretAfter: Caret
 	) {}
 
+	get firstBar(): number {
+		return Math.min(redrawFrom(this.before), redrawFrom(this.after));
+	}
+
 	undo(): Change {
 		restoreBars(this.staff, this.before, this.settings);
-		return { firstBar: this.before.first, caret: this.caretBefore };
+		return { firstBar: this.firstBar, caret: this.caretBefore };
 	}
 
 	redo(): Change {
 		restoreBars(this.staff, this.after, this.settings);
-		return { firstBar: this.after.first, caret: this.caretAfter };
+		return { firstBar: this.firstBar, caret: this.caretAfter };
 	}
 
 	absorb(next: HistoryEntry): boolean {
@@ -133,20 +137,24 @@ class ScoreEdit implements HistoryEntry {
 		readonly caretAfter: Caret
 	) {}
 
+	/**
+	 * The bars copied around those the step touches are drawn again too: an arc
+	 * from one of them may have lost its other end, and after undo what is on
+	 * screen refers to their old beats.
+	 */
+	get firstBar(): number {
+		return Math.min(this.step.firstBar, ...[...this.before.values()].map(redrawFrom));
+	}
+
 	undo(): Change {
 		takeBack(this.score, this.settings, this.step, this.before);
-		// The bars put back are drawn again too: what is on screen refers to their old beats.
-		const firstBar = Math.min(
-			this.step.firstBar,
-			...[...this.before.values()].map((bars) => bars.first)
-		);
-		return { firstBar, caret: this.caretBefore, tracks: this.step.tracks };
+		return { firstBar: this.firstBar, caret: this.caretBefore, tracks: this.step.tracks };
 	}
 
 	redo(): Change {
 		this.step.apply();
 		refinishScore(this.score, this.settings);
-		return { firstBar: this.step.firstBar, caret: this.caretAfter, tracks: this.step.tracks };
+		return { firstBar: this.firstBar, caret: this.caretAfter, tracks: this.step.tracks };
 	}
 }
 
@@ -296,10 +304,9 @@ export class Editor {
 			throw error;
 		}
 		this.caret = this.#settle(step.caret ?? this.caret);
-		this.history.push(
-			new ScoreEdit(this.score, this.#settings, step, before, caretBefore, this.caret)
-		);
-		return { firstBar: step.firstBar, caret: this.caret, tracks: step.tracks };
+		const edit = new ScoreEdit(this.score, this.#settings, step, before, caretBefore, this.caret);
+		this.history.push(edit);
+		return { firstBar: edit.firstBar, caret: this.caret, tracks: step.tracks };
 	}
 
 	/** Inserts an empty bar in every track, before or after the caret's bar. */
@@ -443,7 +450,7 @@ export class Editor {
 		const top = merge ? this.#digitEdit : null;
 		this.history.push(entry, top);
 		if (!(top && this.history.top === top)) this.#digitEdit = entry;
-		return { firstBar: from, caret: this.caret };
+		return { firstBar: entry.firstBar, caret: this.caret };
 	}
 }
 

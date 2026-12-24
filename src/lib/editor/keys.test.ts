@@ -169,7 +169,7 @@ describe('editor keys', () => {
 		expect(describeScore(editor.score)).toBe(
 			'4:0.1, 4:1.1, 4:3.1, 4:5.2 | 4:0.1, 4:1.1, 4:3.1, 4:5.2'
 		);
-		expect(performAction(editor, 'cut')?.firstBar).toBe(1);
+		expect(performAction(editor, 'cut')?.firstBar).toBe(0);
 		expect(describeScore(editor.score)).toBe('4:0.1, 4:1.1, 4:3.1, 4:5.2 | 1:e');
 	});
 

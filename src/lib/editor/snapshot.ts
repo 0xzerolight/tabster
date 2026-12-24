@@ -146,6 +146,14 @@ export function captureBars(staff: Staff, first: number, last: number): BarsSnap
 }
 
 /**
+ * The first bar to redraw from when the copied bars change: the first of them,
+ * or an earlier one where a slur into them starts.
+ */
+export function redrawFrom({ first, slurs }: BarsSnapshot): number {
+	return Math.min(first, ...slurs.map(([origin]) => origin[0]));
+}
+
+/**
  * Puts the snapshot's beats back into the staff's bars, as fresh copies, so the
  * snapshot can be put back again. The staff still has to be finished.
  */

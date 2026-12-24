@@ -47,7 +47,7 @@ export interface ScoreStep {
 	 * their other end. Left out when no beat is affected.
 	 */
 	touches?: TouchedBars;
-	/** The first bar to redraw from. */
+	/** The first bar to redraw from; the editor starts further back for `touches`. */
 	firstBar: number;
 	/** Where the caret goes after the change (unchanged when left out). */
 	caret?: Caret;

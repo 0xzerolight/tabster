@@ -163,12 +163,28 @@ describe('undo of a bar change beside linked notes', () => {
 		for (const bar of [1, 3]) {
 			const editor = savedEditor(tex);
 			const before = serialised(editor.score);
-			const change = at(editor, bar).deleteBar();
-			expect(change?.firstBar).toBe(bar - 1);
-			// The bars before it have new beats, so they are drawn again.
-			expect(editor.undo()?.firstBar).toBe(0);
+			at(editor, bar).deleteBar();
+			editor.undo();
 			expect(serialised(editor.score)).toBe(before);
 		}
+	});
+
+	it('redraws from the first bar an arc into the changed bars can start in', () => {
+		const tex = guitarTex(':1 r | r | r | r | 3.1{h} | 5.1 | 7.1 | r');
+		for (const change of ['cut', 'paste', 'deleteBar'] as const) {
+			const editor = at(savedEditor(tex), 7);
+			editor.copyBars(null);
+			expect(notesOf(editor.score, 4)[0].isHammerPullOrigin).toBe(true);
+			at(editor, 5);
+			expect(performAction(editor, change)?.firstBar).toBe(2);
+			// The bars before it have new beats after undo, so they are drawn again as well.
+			expect(editor.undo()?.firstBar).toBe(2);
+			expect(editor.redo()?.firstBar).toBe(2);
+		}
+		// A slur can come from any bar.
+		const slurred = guitarTex(':1 r | 3.1{slur s1} | r | r | r | r | r | 7.1{slur s1}');
+		expect(at(editorFor(slurred), 7).cutBars(null)?.firstBar).toBe(1);
+		expect(at(editorFor(slurred), 7).run('deleteBeat')?.firstBar).toBe(1);
 	});
 
 	it('brings a slur over the deleted bar back', () => {
