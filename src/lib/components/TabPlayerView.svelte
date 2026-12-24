@@ -316,6 +316,7 @@
 		fetch(fileHref, { signal: loading.signal })
 			.then(async (response) => {
 				if (!response.ok) throw new Error(`the server answered ${response.status}`);
+				editor?.received(response);
 				return new Uint8Array(await response.arrayBuffer());
 			})
 			.then(

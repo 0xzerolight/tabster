@@ -143,6 +143,9 @@ const STILL: alphaTab.IScrollHandler = {
 	[Symbol.dispose]() {}
 };
 
+const OTHER_FILE =
+	'What is shown is another version of this tab than the current one, so it cannot be edited. Reload the page once Tabster can be reached.';
+
 async function fetchOk(url: string): Promise<Response> {
 	const response = await fetch(url);
 	if (!response.ok) throw new Error(`the server answered ${response.status}`);
@@ -245,6 +248,8 @@ export class EditorSession {
 	#keepOlder = false;
 	/** Whether the last save of a revision got no answer: the server may have made it. */
 	#unanswered = false;
+	/** Whether the player has another revision's file than the current one's. */
+	#otherFile = false;
 
 	constructor(options: EditorSessionOptions) {
 		this.#player = options.player;
@@ -302,6 +307,17 @@ export class EditorSession {
 		return this.#base?.number ?? null;
 	}
 
+	/**
+	 * Takes note of the file the player gets for the current revision. Offline or
+	 * on a slow network it may be a stored copy of an older one; the entity tag,
+	 * which a proxy may add to or drop, holds the file's hash.
+	 */
+	received(file: Response): void {
+		this.#otherFile = !(file.headers.get('etag') ?? this.revision.hash).includes(
+			this.revision.hash
+		);
+	}
+
 	/** Whether some edit is not on the server yet: leaving now would lose it. */
 	get unsaved(): boolean {
 		return this.#saver.unsaved;
@@ -349,6 +365,10 @@ export class EditorSession {
 			return;
 		}
 		this.asking = false;
+		if (!this.hasDraft && this.#otherFile) {
+			this.error = OTHER_FILE;
+			return;
+		}
 		// A draft was saved already: it has nothing left to lose.
 		const lost = anyway || this.hasDraft ? [] : lostInWords(lostOnSave(this.#player.score));
 		this.losing = lost.length ? lost : null;
@@ -371,8 +391,7 @@ export class EditorSession {
 				await this.#loadDraft();
 			} catch (error) {
 				this.error = `The draft could not be loaded: ${(error as Error).message}.`;
-				this.#player.useSynthOnly(false);
-				this.#player.holdTrack(false);
+				this.#release();
 				return;
 			} finally {
 				this.loading = false;
@@ -407,16 +426,12 @@ export class EditorSession {
 				return;
 			}
 		}
-		this.open = false;
-		this.#editor = null;
-		this.#holdScroll();
-		this.#update();
+		this.#shut();
 		const { score } = this.#player;
 		const lost = score !== null && lostInWords(lostOnSave(score)).length > 0;
 		if (this.source === 'draft' || (lost && this.revision.source === 'edit'))
 			await this.#loadRevision();
-		this.#player.useSynthOnly(false);
-		this.#player.holdTrack(false);
+		this.#release();
 	}
 
 	/** The shown track changed: the caret follows it. */
@@ -580,6 +595,12 @@ export class EditorSession {
 			this.hasDraft = false;
 			this.#onchange();
 			await this.#loadRevision();
+			if (this.open && this.#otherFile) {
+				this.#shut();
+				this.#release();
+				this.error = OTHER_FILE;
+				return true;
+			}
 			if (this.open) this.#attach();
 			this.#update();
 			return true;
@@ -667,6 +688,7 @@ export class EditorSession {
 		this.#know(draft);
 		this.#player.load(bytes, 'gp');
 		this.source = 'draft';
+		this.#otherFile = false;
 	}
 
 	/** Takes the tab to be what the server said it is. */
@@ -715,6 +737,20 @@ export class EditorSession {
 		this.#onchange();
 	}
 
+	/** Closes the editor over the player's score. */
+	#shut(): void {
+		this.open = false;
+		this.#editor = null;
+		this.#holdScroll();
+		this.#update();
+	}
+
+	/** Gives the player back its own audio and track. */
+	#release(): void {
+		this.#player.useSynthOnly(false);
+		this.#player.holdTrack(false);
+	}
+
 	/** A new editor on the player's score, the caret on the shown track. */
 	#attach(): void {
 		const score = this.#player.score;
@@ -738,6 +774,7 @@ export class EditorSession {
 			const saved = this.#unanswered ? await this.#savedBefore() : null;
 			if (saved) await this.#saved(saved);
 			const file = await fetchOk(resolve('/api/tabs/[id]/file', { id: this.#tabId }));
+			this.received(file);
 			this.#player.load(await bytesOf(file), this.revision.format);
 			this.source = 'revision';
 		} catch (error) {
