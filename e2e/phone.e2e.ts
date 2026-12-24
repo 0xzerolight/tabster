@@ -306,6 +306,33 @@ for (const { name, viewport } of sizes) {
 			await expect(player(page)).toHaveAttribute('data-editor', 'off');
 		});
 
+		test('large system text: the track button shortens its name and nothing is cut off', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			for (const size of [160, 200]) {
+				await page.evaluate((percent) => {
+					document.documentElement.style.fontSize = `${percent}%`;
+				}, size);
+				const track = page.getByRole('button', { name: /^Track:/ });
+				await expect(track).toBeInViewport({ ratio: 1 });
+				expect(
+					await page
+						.locator('.top')
+						.evaluate((element) => element.scrollWidth - element.clientWidth),
+					`${size}%`
+				).toBe(0);
+				// Its arrow is still there: the name gave way.
+				const box = (await track.boundingBox())!;
+				const arrow = (await track.locator('svg').last().boundingBox())!;
+				expect(arrow.x + arrow.width).toBeLessThanOrEqual(box.x + box.width);
+			}
+			expect(await overflow(page)).toBe(0);
+		});
+
 		test('the library is a list whose filters fold away, and a tab opens from it', async ({
 			page,
 			request

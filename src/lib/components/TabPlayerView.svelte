@@ -1811,10 +1811,18 @@
 
 	.compact .heading {
 		flex: 1 1 0;
+		min-width: min(4rem, 22vw);
 	}
 
+	/* The track's name gives way (large system text), down to the button's icons. */
 	.compact .track {
-		flex: none;
+		flex: 0 1 auto;
+		min-width: 0;
+	}
+
+	.compact .track > :global(.popover),
+	.compact .track > :global(.popover > button) {
+		min-width: 0;
 	}
 
 	.compact .dock {
