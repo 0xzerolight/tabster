@@ -25,6 +25,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Links to a bar.** `/tab/<id>?bar=12` opens the tab at bar 12.
 - **An artist's tabs, and sorting by last opened and by difficulty (Library).** An artist's name in the table narrows the library to that artist; the Difficulty column and a new Opened column sort the table.
 - **The chords view follows the song and remembers its capo (View -> Chords view).** The playing bar stays in view until the sheet is scrolled by hand; the capo is kept per tab.
+- **Pick the string to tune, and hear its note (Tuner).** A click on a string plays its note and holds it as the target, so a new or very slack string is no longer measured against its neighbour; another click goes back to the nearest string. The notes also play over plain http, where browsers do not offer the microphone.
+- **Undo in the sync editor.** It takes back the last change of the sync points, then the one before it, so a "Bar 1 starts now" pressed in the wrong place no longer costs the points you had set.
+- **Several tabs can be changed at once.** Tick rows in the library (Shift+click for a range, or the box at the top for all shown), then set the artist or album, set the difficulty, add them to a playlist or delete them from the bar at the bottom. It counts as it goes and names any tab that failed.
+- **About Tabster.** The Appearance menu in the header opens a window with the version, the source code, the licence and the credits.
+- **Offline copies can be seen and cleared.** Appearance shows the space Tabster takes in this browser, and Clear removes the stored tabs, pages and recordings. Installed as an app, Tabster asks the browser to keep them when space is short.
+- **Repeats, endings and jumps in the chords view.** The bars show where to go back, how many times, and which ending follows.
+- **Chord diagrams in the chords view.** The song's chords are drawn at the top of the sheet, for the capo you choose, and print with it.
+- **Write on past the last bar.** In the editor, Right at the end of a full last bar adds a new one.
 
 ### Changed
 
@@ -41,6 +49,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Electric guitars through a measured guitar cabinet.** The clean, overdriven and distorted sounds play through the response of a real speaker and microphone (a Celestion Vintage 30 by a Shure SM57, as Jester's Brutal Pack measured them, CC0): fuller mids, tighter lows and far less hiss on top of distortion.
 
 The timings and levels of these are measured on the guitar recordings of the EG-IPT dataset (CC BY 4.0).
+
+- **A smaller Docker image.** It no longer carries about 40 MB of build tools that Tabster never used.
+- **A running download stays in sight.** Making a WAV or MP3 shows its progress under the top bar with a Cancel button, also after the Download menu closes, and says there if it fails. Leaving the tab stops it.
+- **WAV downloads are lighter.** The file is put together while the song renders, so the page no longer freezes at the end and a long song needs far less memory.
+- **The Download menu says what an audio file holds.** WAV and MP3 are the whole song at 100% speed, whatever speed or bars you are practising.
+- **Offline use is ready sooner.** The first page opened no longer downloads the 31 MB of sounds; the first tab that plays them does.
+- **The chords view is a song sheet.** Each chord stands over the syllable it falls on, split words read whole, and all verses are listed.
+- **Play works while the sounds load.** Pressed early, the tab starts by itself as soon as they are ready, and the dock says "Preparing sounds…" once the download is over.
+- **Space presses a button you reached with Tab.** After a mouse click it still plays or pauses.
+- **Choosing another sound for a track no longer stops playback.** The song goes on from the same place, and a recording plays on without a break.
+- **The editor keeps the rhythm you are writing in.** New beats and the first note in an empty bar take the last duration, dot and triplet used.
+- **Jumps and loops late in a long song take less work.** The sound effects are cleared once for each jump, where it used to happen many times over.
+- **A muted electric guitar costs next to no processor time.** Its amp rests while the track is muted, turned down to nothing or silenced by another track's solo.
+- **The last chord's echo fades away at the end of a song.** The player used to cut it off; it now ends as a WAV or MP3 download does, and a playlist's next song starts after it.
+- **The editor on a phone has Done, Undo and Redo in reach.** Done closes the editor from its first line; Undo and Redo are beside the fret pad instead of at the end of the scrolling tools.
+- **Clear history asks first.** My tabs -> Clear history shows a question before the list is emptied.
+- **Small buttons are easier to hit with a finger.** On touch screens they also take taps just beside them; nothing looks different.
 
 ### Fixed
 
@@ -110,6 +135,42 @@ The timings and levels of these are measured on the guitar recordings of the EG-
 - **Making the loop longer or shorter with Shift+Right or Shift+Left threw playback back to its first bar.** It now carries on from where it is, unless the loop ends before that point.
 - **A tab you left before its file had arrived was still loaded in the background.** Leaving now stops the download, so it no longer slows down the tab opened next.
 - **A setting changed just before opening the next song of a playlist was undone there.** The metronome, zoom, volumes and other player settings now carry over at once.
+- **The drum legend called both bongos "Hand".** It now says Bongo high or Bongo low, with hit, mute or slap.
+- **The tuner flooded screen readers.** The reading is now spoken at most once a second, with the note and its string, and only when it has changed.
+- **The rhythm under a tab covers every voice.** A second voice, such as the bass under a fingerstyle melody, now has its stems, beams and rests in the row under the staff. Before, only the first voice did, and a bar where it rested showed nothing.
+- **Words stay under the bars they are sung in.** Where the shown track rests while another one sings, the resting bars are now wide enough for the words, which used to run off the right edge of the page.
+- **A note that dived with the whammy bar and then slid to another note stayed at the bottom of the dive.** The slide now arrives on the next note's pitch, in time.
+- **A bent note tied into a whammy-bar dive dropped for a moment at the tie.** The bend now holds through the tie and the dive starts from there.
+- **Dives, bends and slides out on a tied or slid-to note stopped just short of their pitch.** They now go all the way to the pitch the tab says.
+- **A YouTube video keeps the speed shown.** Changing the speed twice in quick succession could leave the video at the first of the two.
+- **Play past the end of a short recording ends the song.** It used to start the recording from its beginning.
+- **The cursor stays when you change the audio source twice quickly.** Choosing another source, or closing the editor, before the last one was ready sent it back to the start.
+- **Tunings stay on one line in the library.** A long title no longer breaks "E Standard" in two.
+- **Away from home, a stored tab opens after about four seconds.** When the network stays silent instead of failing, Tabster no longer waits for the browser to give up: it opens the copy on the device and shows the offline notice.
+- **The library says so when it opened without the server.** With Tabster stopped but the network up, the stored library page showed no offline notice.
+- **What was deleted in another browser no longer opens offline here.** Once Tabster says a tab, recording or share link is gone, this browser drops its copies too.
+- **A passing bass note no longer renames a chord in 6/8.** One short eighth note in the bass used to turn C into C/E for half a bar.
+- **Detected chords are spelt by the key.** G#m in E major is no longer called Abm, and the chords view spells its names for a capo the same way.
+- **Every section of the chords view starts with its chord.** A chorus that begins on the chord the verse ended with used to start blank.
+- **Tab, Sheet and Both work in the chords view.** They lead back to the notation, and a "Back to the tab" button does too.
+- **A failed sound download no longer needs a page reload.** The dock offers Try again, and the sounds are fetched again when the connection is back.
+- **Space plays and pauses after you move a slider.** The volume, speed and mixer sliders used to swallow it.
+- **The notation stays where you scroll it with the scrollbar or Page Up, Page Down, Home and End** while the tab plays, until Play or a jump.
+- **Tracks for any instrument can be edited in E standard.** A new tab or track for banjo, violin, a synth and others opened without tablature and could not be edited.
+- **Deleting a bar no longer changes how the rest of the song plays.** A tempo or instrument change in the deleted bar, or a piano pedal mark, now carries on from the next bar.
+- **No leftover arcs after cutting, pasting or deleting bars.** A hammer-on or slide arc from an earlier bar could stay on screen until the next full redraw.
+- **An instrument change stays at the start of its bar** when a beat is inserted there.
+- **A ringing guitar note stops at a slap on dead strings.** On clean and acoustic guitars it used to ring on through the slap.
+- **Two drum tracks no longer share one volume, mute and solo.** Each drum track's row in the Mixer now works on that track alone, in the player and in WAV and MP3 downloads.
+- **Closing a dialog keeps your place on the keyboard.** The focus returns to the button, or the menu, that opened it instead of the top of the page.
+- **Small grey text is easier to read.** Hints, table heads, tunings and the position are darker in the light theme and lighter in the dark one, and the light highlight colours are slightly deeper.
+- **Reordering a playlist by keyboard keeps its place.** The button you pressed stays focused, so a tab can be moved several steps in a row.
+- **Titles stay readable with large text on a phone.** A library row puts its buttons under the title when there is little room, and the player shortens the track's name instead of cutting off its button.
+- **Files dropped further down the library show what became of them.** The page scrolls to the Uploads list when an upload starts.
+- **A favourite, learned mark or difficulty that could not be saved says so.** A message appears on the page instead of only in a tooltip.
+- **The phone's player controls stay put.** A panel opens under its row of buttons without moving them, and Download scrolls its list into view.
+- **Revision notes show on phones and in narrow windows.** Each note has a line of its own.
+- **Comparing revisions says "bar 2", not "bars 2", when one bar changed.**
 
 ## [1.0.0] - 2026-12-18
 
