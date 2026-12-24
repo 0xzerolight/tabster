@@ -75,6 +75,16 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 ];
 
 /**
+ * The keys on a drum track: X, which writes a hit in drum tabs, does so. The
+ * others stay bound, so that one a drum track has no use for (drums.ts) does
+ * nothing rather than reach the player.
+ */
+export const DRUM_KEYS: readonly EditorBinding[] = [
+	{ key: 'x', action: 'hit', label: 'X' },
+	...EDITOR_KEYS.filter((binding) => binding.action !== 'deadNote')
+];
+
+/**
  * The digit of a number key that typed something else: "&" on an AZERTY
  * keyboard, "١" on an Arabic one. Not with Shift, whose symbols are their own.
  */

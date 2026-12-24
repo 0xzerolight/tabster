@@ -2,6 +2,7 @@
 // the help panel and tooltips and runs on the editor. Keys are bound to
 // actions in keys.ts; the page applies the change an action returns.
 
+import { ON_DRUMS } from './drums';
 import type { Editor, EditorChange } from './editor';
 import type { Duration } from './model';
 import type { TimeSignature } from '#lib/music.js';
@@ -29,6 +30,7 @@ export const EDITOR_ACTIONS = {
 		label: 'Fret (two digits quickly for 10–24)',
 		run: (editor, { value = 0, time = Date.now() }) => editor.typeDigit(value, time)
 	},
+	hit: { label: 'Hit, or take the hit off', run: (editor) => editor.run('hit') },
 	deleteNote: { label: 'Delete the note', run: (editor) => editor.run('deleteNote') },
 	duration: {
 		label: 'Duration',
@@ -129,5 +131,6 @@ export function performAction(
 	action: EditorAction,
 	input: ActionInput = {}
 ): EditorChange | null {
+	if (editor.staff?.isPercussion && !ON_DRUMS.has(action)) return null;
 	return (EDITOR_ACTIONS[action] as EditorActionInfo).run(editor, input);
 }

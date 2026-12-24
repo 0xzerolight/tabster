@@ -232,11 +232,15 @@ export interface Drawn {
  */
 export function drawn(
 	score: alphaTab.model.Score,
-	{ track = 0, width = 1100 }: { track?: number; width?: number } = {}
+	{
+		track = 0,
+		width = 1100,
+		noteBounds = false
+	}: { track?: number; width?: number; noteBounds?: boolean } = {}
 ): Drawn {
 	const settings = new alphaTab.Settings();
 	settings.fillFromJson({
-		core: { engine: 'svg', enableLazyLoading: false },
+		core: { engine: 'svg', enableLazyLoading: false, includeNoteBounds: noteBounds },
 		notation: {
 			rhythmMode: alphaTab.TabRhythmMode.Hidden,
 			elements: new Map(HIDDEN_ELEMENTS.map((hidden) => [hidden, false]))

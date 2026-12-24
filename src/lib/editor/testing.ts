@@ -3,8 +3,9 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { exportGp7 } from '#lib/player/gp7.js';
+import { pieceOf } from './drums';
 import { Editor } from './editor';
-import type { Beat, Score, Staff } from './model';
+import { beside, type Beat, type Score, type Staff } from './model';
 
 /** Six-string guitar in standard tuning, then the given bars (alphaTex, "|" between bars). */
 export function guitarTex(bars: string, extra = ''): string {
@@ -27,12 +28,15 @@ export function editorFor(tex: string, track = 0): Editor {
  * A beat as text: duration (with "d" for a dot, "t" for a triplet), then its
  * notes as alphaTex writes them (fret.string, string 1 the highest), "-" before
  * a tied note, or "r" for a rest and "e" for an empty beat: "4:3.1 5.2", "8d:r".
+ * On a drum staff its hits by the pieces' ids: "4:38 42".
  */
 export function describeBeat(beat: Beat): string {
 	const count = beat.voice.bar.staff.tuning.length;
 	const length = `${beat.duration}${beat.dots ? 'd' : ''}${beat.hasTuplet ? 't' : ''}`;
 	if (beat.isEmpty) return `${length}:e`;
 	if (beat.notes.length === 0) return `${length}:r`;
+	if (beat.voice.bar.staff.isPercussion)
+		return `${length}:${beat.notes.map(pieceOf).sort().join(' ')}`;
 	const notes = [...beat.notes]
 		.sort((a, b) => b.string - a.string)
 		.map((note) => `${note.isTieDestination ? '-' : ''}${note.fret}.${count - note.string + 1}`);
@@ -48,33 +52,18 @@ export function describeScore(score: Score, track = 0): string {
 	return describeStaff(score.tracks[track].staves[0]);
 }
 
-/**
- * Reads a score beside one being edited. alphaTab numbers beats and notes from 0
- * again for every score it reads, and its Guitar Pro writer goes by those
- * numbers: without putting the counters back, the next edit would reuse some.
- */
-function beside<T>(read: () => T): T {
-	const { Note, Beat, Voice, Bar } = alphaTab.model as unknown as Record<
-		string,
-		Record<string, number>
-	>;
-	const ids = [
-		Note.globalNoteId,
-		Beat._globalBeatId,
-		Voice._globalVoiceId,
-		Bar._globalBarId
-	] as const;
-	try {
-		return read();
-	} finally {
-		[Note.globalNoteId, Beat._globalBeatId, Voice._globalVoiceId, Bar._globalBarId] = ids;
-	}
-}
-
 /** The score saved as the draft is (which throws when a note is on no string) and opened again. */
 export function reopened(score: Score): Score {
 	const settings = new alphaTab.Settings();
 	return alphaTab.importer.ScoreLoader.loadScoreFromBytes(exportGp7(score, settings), settings);
+}
+
+/** A drum track, then the given bars: pieces by their ids, "(38 42)" for two at once. */
+export function drumTex(bars: string): string {
+	return `\\title "Test" \\tempo 120
+\\track "Drums" { instrument percussion }
+\\staff { score }
+${bars}`;
 }
 
 /** What the edited score is when it is opened again. */

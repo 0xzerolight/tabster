@@ -14,6 +14,7 @@ import {
 import {
 	CHOSEN_TUNING,
 	isBassProgram,
+	isFretted,
 	isStandIn,
 	MAX_CAPO,
 	MAX_STRINGS,
@@ -23,7 +24,7 @@ import {
 	TUNING_RANGE
 } from '#lib/tunings.js';
 import type { Caret } from './caret';
-import { editableStaff, type Beat, type Score, type Track } from './model';
+import { type Beat, type Score, type Track } from './model';
 import { blankBar, type ScoreStep } from './structure';
 
 export interface TrackSpec {
@@ -335,7 +336,7 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 	const track = score.tracks[caret.track];
 	if (!track) return false;
 	const before = settingsOf(track);
-	const fretted = editableStaff(track) !== null;
+	const fretted = isFretted(track.staves[0]);
 	const percussion = track.staves.some((staff) => staff.isPercussion);
 	const after: TrackSettings = fretted
 		? {

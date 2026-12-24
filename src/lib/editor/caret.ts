@@ -1,6 +1,7 @@
 // The editor's caret: a place in the first voice of one track's staff. Moving
 // it is pure arithmetic on the score; nothing here changes the model.
 
+import { knownPiece, pieceBeside } from './drums';
 import { rhythmThatFits, stringCount, type Beat, type Rhythm, type Staff } from './model';
 
 export interface Caret {
@@ -12,13 +13,22 @@ export interface Caret {
 	beat: number;
 	/**
 	 * The string as alphaTab numbers it: 1 is the lowest (the bottom line of
-	 * the tab), the string count the highest (the top line).
+	 * the tab), the string count the highest (the top line). On a drum staff
+	 * the caret is on a piece instead.
 	 */
 	string: number;
+	/** The piece of the kit (a `KitPiece`'s key): on a drum staff only. */
+	piece?: string;
 }
 
 export function sameCaret(a: Caret, b: Caret): boolean {
-	return a.track === b.track && a.bar === b.bar && a.beat === b.beat && a.string === b.string;
+	return (
+		a.track === b.track &&
+		a.bar === b.bar &&
+		a.beat === b.beat &&
+		a.string === b.string &&
+		a.piece === b.piece
+	);
 }
 
 /** The beat under the caret. */
@@ -26,26 +36,28 @@ export function beatAt(staff: Staff, caret: Caret): Beat {
 	return staff.bars[caret.bar].voices[0].beats[caret.beat];
 }
 
-/** The caret moved inside the staff: bar, beat and string within their ranges. */
+/** The caret moved inside the staff: bar, beat and string within their ranges, on a drum staff a piece it knows. */
 export function clampCaret(staff: Staff, caret: Caret): Caret {
 	const bar = Math.min(Math.max(0, caret.bar), staff.bars.length - 1);
 	const beats = staff.bars[bar].voices[0].beats.length;
-	return {
+	const inside: Caret = {
 		track: caret.track,
 		bar,
 		beat: Math.min(Math.max(0, caret.beat), beats - 1),
 		string: Math.min(Math.max(1, caret.string), stringCount(staff))
 	};
+	if (staff.isPercussion) inside.piece = knownPiece(staff.track, caret.piece);
+	return inside;
 }
 
-/** Where the caret starts: the first beat, on the top line (the highest string). */
+/** Where the caret starts: the first beat, on the top line (the highest string) or the snare. */
 export function startCaret(staff: Staff, track: number): Caret {
-	return { track, bar: 0, beat: 0, string: stringCount(staff) };
+	return clampCaret(staff, { track, bar: 0, beat: 0, string: stringCount(staff) });
 }
 
 /** The caret placed on a beat of the staff (from a click). */
-export function caretOn(beat: Beat, track: number, string: number): Caret {
-	return { track, bar: beat.voice.bar.index, beat: beat.index, string };
+export function caretOn(beat: Beat, { track, string, piece }: Caret): Caret {
+	return { track, bar: beat.voice.bar.index, beat: beat.index, string, piece };
 }
 
 /**
@@ -84,13 +96,21 @@ export function caretRight(
 	return { ...caret, bar: caret.bar + 1, beat: 0 };
 }
 
-/** Up: one string higher, toward the top line. It stops at the top. */
+/** The caret on the piece above (-1) or below (1) its own. */
+const besidePiece = (staff: Staff, caret: Caret, by: 1 | -1): Caret => ({
+	...caret,
+	piece: pieceBeside(staff.track, knownPiece(staff.track, caret.piece), by)
+});
+
+/** Up: one string or piece higher, toward the top line. It stops at the top. */
 export function caretUp(staff: Staff, caret: Caret): Caret {
+	if (staff.isPercussion) return besidePiece(staff, caret, -1);
 	return { ...caret, string: Math.min(caret.string + 1, stringCount(staff)) };
 }
 
-/** Down: one string lower, toward the bottom line. It stops at the bottom. */
-export function caretDown(_staff: Staff, caret: Caret): Caret {
+/** Down: one string or piece lower, toward the bottom line. It stops at the bottom. */
+export function caretDown(staff: Staff, caret: Caret): Caret {
+	if (staff.isPercussion) return besidePiece(staff, caret, 1);
 	return { ...caret, string: Math.max(caret.string - 1, 1) };
 }
 

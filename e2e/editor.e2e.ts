@@ -470,19 +470,89 @@ test('discards a draft', async ({ page, request }) => {
 	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
 });
 
-test('says it cannot edit a drum track yet', async ({ page, request }) => {
+/** The filled note heads drawn: snares, kicks and toms. */
+const heads = (page: Page) => notation(page).locator('text', { hasText: '\ue0a4' });
+
+test('adds hits to a drum track with a key and saves them as a revision', async ({
+	page,
+	request
+}) => {
 	const id = await upload(request);
 	await open(page, id);
 	await page.getByRole('button', { name: /Track:/ }).click();
 	await redraw(page, () =>
 		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Drums/ }).click()
 	);
-	await page.keyboard.press('e');
-	await expect(player(page)).toHaveAttribute('data-editor', 'on');
-	await expect(player(page)).toHaveAttribute('data-editable', 'no');
-	await expect(editorBar(page).getByText('cannot edit this track yet')).toBeVisible();
-	await page.keyboard.press('5');
-	await expect(player(page)).toHaveAttribute('data-draft', 'none');
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-editable', 'yes');
+	await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+	await expect(player(page)).toHaveAttribute('data-caret-hit', 'no');
+	await expect(player(page)).toHaveAttribute('data-caret-instrument', '');
+	await expect(editorBar(page).getByLabel('Caret', { exact: true })).toHaveText(
+		/Bar 1 · Beat 1 ·\s+Snare · No hit/
+	);
+
+	// A snare on the first beat, beside its kick.
+	const before = await heads(page).count();
+	await redraw(page, () => page.keyboard.press('x'));
+	await expect(player(page)).toHaveAttribute('data-caret-hit', 'yes');
+	await expect(heads(page)).toHaveCount(before + 1);
+
+	// The caret's marker is on the new note head: a click there finds the snare again.
+	const [column, , row] = (await player(page).getAttribute('data-caret'))!.split(':');
+	expect(column).toBe('1');
+	await page.keyboard.press('ArrowUp');
+	await expect(player(page)).toHaveAttribute('data-caret-piece', 'High Tom');
+	await page.keyboard.press('ArrowDown');
+	await expect(player(page)).toHaveAttribute('data-caret', `1:1:${row}`);
+	const marker = (await page.locator('.caret-string').boundingBox())!;
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret', `1:2:${row}`);
+	await page.keyboard.press('ArrowUp');
+	await page.mouse.click(marker.x + marker.width / 2, marker.y + marker.height / 2);
+	await expect(player(page)).toHaveAttribute('data-caret', `1:1:${row}`);
+
+	// What is for strings is off, and its keys do nothing here or in the player.
+	await expect(editorBar(page).getByRole('button', { name: 'Tie' })).toBeDisabled();
+	await expect(editorBar(page).getByRole('button', { name: 'Slide' })).toBeDisabled();
+	await expect(editorBar(page).getByRole('button', { name: 'Dotted' })).toBeEnabled();
+	const drawn = await player(page).getAttribute('data-render-count');
+	for (const key of ['5', 's', 'l', 'p']) await page.keyboard.press(key);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await editorBar(page).getByRole('button', { name: 'Editor keys' }).click();
+	const keys = page.getByRole('dialog', { name: 'Editor keys' });
+	await expect(keys).toContainText('Hit, or take the hit off');
+	await expect(keys).toContainText('Piece above');
+	await expect(keys).not.toContainText('Fret');
+	await expect(keys).not.toContainText('Vibrato');
+	await page.keyboard.press('Escape');
+	expect(await player(page).getAttribute('data-render-count')).toBe(drawn);
+
+	// The last hits of a beat taken off leave a rest.
+	await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-caret-hit', 'yes');
+	await redraw(page, () => page.keyboard.press('r'));
+	await expect(player(page)).toHaveAttribute('data-caret-hit', 'no');
+	await expect(editorBar(page).getByRole('button', { name: 'Rest' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-caret-hit', 'yes');
+
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	await editorBar(page).getByRole('button', { name: 'Save revision' }).click();
+	await page
+		.getByRole('dialog', { name: 'Save revision' })
+		.getByRole('button', { name: /Save as revision/ })
+		.click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await open(page, id);
+	await expect(player(page)).toHaveAttribute('data-track', '2');
+	await expect(heads(page)).toHaveCount(before + 1);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-caret-piece', 'Snare');
+	await expect(player(page)).toHaveAttribute('data-caret-hit', 'yes');
 });
 
 test('adds techniques with keys and from the menus, and undoes them', async ({ page, request }) => {
@@ -743,12 +813,12 @@ test('adds a track, changes its settings and instrument, deletes tracks, and und
 	await expect(player(page)).toHaveAttribute('data-track-count', '3');
 	await expect(player(page)).toHaveAttribute('data-track', '0');
 
-	// A drum track cannot be edited, but it can be deleted.
+	// A drum track can be deleted too.
 	await page.getByRole('button', { name: /Track:/ }).click();
 	await redraw(page, () =>
 		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Drums/ }).click()
 	);
-	await expect(player(page)).toHaveAttribute('data-editable', 'no');
+	await expect(player(page)).toHaveAttribute('data-track', '2');
 	await trackMenu('Delete track');
 	const confirm = page.getByRole('dialog', { name: 'Delete track?' });
 	await expect(confirm).toContainText('“Drums”');

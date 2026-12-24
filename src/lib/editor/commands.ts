@@ -13,6 +13,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { beatAt, type Caret } from './caret';
+import { hitOn, newHit } from './drums';
 import {
 	DURATIONS,
 	Duration,
@@ -45,7 +46,7 @@ export interface Target {
 	/** The bar's first voice, the one the editor edits. */
 	voice: Voice;
 	beat: Beat;
-	/** The note on the caret's string, if the beat has one. */
+	/** The note on the caret's string, or the hit of its piece, if the beat has one. */
 	note: Note | null;
 	/** The rhythm in use: what new beats get, an empty bar's first beat among them. */
 	rhythm: Rhythm;
@@ -77,7 +78,7 @@ export function target(
 		bar,
 		voice: bar.voices[0],
 		beat,
-		note: noteOn(beat, caret.string),
+		note: staff.isPercussion ? hitOn(beat, caret.piece) : noteOn(beat, caret.string),
 		rhythm
 	} satisfies Target;
 }
@@ -159,6 +160,23 @@ export const COMMANDS = {
 			return {};
 		}
 	} satisfies Command<number>,
+
+	/** On a drum staff: adds a hit of the caret's piece to the beat, or takes it off; without hits it is a rest. */
+	hit: {
+		run(target) {
+			const { beat, note, caret } = target;
+			if (caret.piece === undefined) return false;
+			if (note) {
+				beat.removeNote(note);
+				return {};
+			}
+			const hit = newHit(beat, caret.piece);
+			if (!hit) return false;
+			fillEmpty(target);
+			beat.addNote(hit);
+			return {};
+		}
+	} satisfies Command,
 
 	/** Removes the note on the caret's string; a beat left without notes is a rest. */
 	deleteNote: {
