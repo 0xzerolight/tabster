@@ -502,6 +502,45 @@ test('Undo in the sync editor takes back each change, the last one first', async
 	await expect.poll(saved).toEqual(placed);
 });
 
+test('sync points changed in another window are shown, not saved over', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	const url = `/api/tabs/${tab.id}/audio/${audio.id}`;
+	const saved = async () => ((await (await request.get(url)).json()) as Attached).sync;
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Sync', exact: true }).click();
+	const editor = page.getByRole('region', { name: 'Sync editor' });
+	const barOne = editor.getByRole('spinbutton', { name: 'Bar 1 starts at (seconds)' });
+	const later = editor.getByRole('button', { name: 'Bar 1 later' });
+	// Two saves of its own, one after the other, are no conflict.
+	for (const time of [10, 20]) {
+		await later.click();
+		await expect.poll(async () => (await saved())[0]?.time).toBe(time);
+		await expect(player(page)).toHaveAttribute('data-sync-save', 'idle');
+	}
+
+	const elsewhere = [
+		{ bar: 0, occurrence: 0, time: 500 },
+		{ bar: 2, occurrence: 0, time: 4600 }
+	];
+	expect((await request.patch(url, { data: { sync: elsewhere } })).status()).toBe(200);
+	await later.click();
+	await expect(player(page)).toHaveAttribute('data-sync-save', 'conflict');
+	await expect(editor.getByRole('status')).toHaveText(/changed in another window/);
+	await expect(player(page)).toHaveAttribute('data-sync-count', '2');
+	await expect(barOne).toHaveValue('0.500');
+	expect(await saved()).toEqual(elsewhere);
+
+	// From there it goes on.
+	await later.click();
+	await expect.poll(async () => (await saved()).map((point) => point.time)).toEqual([510, 4600]);
+	await expect(player(page)).toHaveAttribute('data-sync-save', 'idle');
+});
+
 test('sync points follow their bars into a revision saved from the editor', async ({
 	page,
 	request

@@ -52,6 +52,7 @@
 	import { showPlaying, takeMediaControls } from '#lib/player/media-session.js';
 	import { fontReady, readFontFamily, readPaperColours } from '#lib/player/paper.js';
 	import { createSaver, type SaveState, type Saver } from '#lib/player/persist.js';
+	import { createSyncSaver } from '#lib/player/sync-save.js';
 	import { TabPlayer } from '#lib/player/player.svelte.js';
 	import { YouTubeMedia } from '#lib/player/youtube-media.js';
 	import { tunerQuery } from '#lib/tuner/settings.js';
@@ -267,9 +268,14 @@
 		const saveSync = (audioId: number, sync: SyncPoint[]) => {
 			let saver = syncSavers.get(audioId);
 			if (!saver) {
-				saver = createSaver<{ sync: SyncPoint[] }>(
+				saver = createSyncSaver(
 					resolve('/api/tabs/[id]/audio/[audioId]', { id, audioId: String(audioId) }),
-					{ onstate: (state) => (syncSave = state) }
+					{
+						id: audioId,
+						saved: savedSync,
+						onstate: (state) => (syncSave = state),
+						onconflict: (stored) => player === instance && instance.takeSync(stored)
+					}
 				);
 				syncSavers.set(audioId, saver);
 			}
@@ -385,9 +391,18 @@
 	// Attached, renamed or removed audio (the page's data again). After a saved
 	// revision the server has moved the sync points to the new revision's bars.
 	let syncMoved = false;
+	/** By source, the sync points the server is known to have, which the player's were made from. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- read as a save goes out, not state
+	const savedSync = new Map<number, SyncPoint[]>();
 	$effect(() => {
 		const list = audio;
-		untrack(() => player?.setAudio(list, syncMoved));
+		untrack(() => {
+			// The player keeps its own points over a later list's, unless they moved: so does this.
+			for (const { id, sync } of list) {
+				if (syncMoved || !player || !savedSync.has(id)) savedSync.set(id, sync);
+			}
+			player?.setAudio(list, syncMoved);
+		});
 		syncMoved = false;
 	});
 

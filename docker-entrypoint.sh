@@ -28,9 +28,11 @@ if [ "$(id -u)" != "0" ]; then
 fi
 
 mkdir -p "$DATA_DIR"
-# Skip the recursive chown when ownership already matches: it is slow on a
-# large library and buys nothing when nothing changed.
-if [ "$(stat -c %u "$DATA_DIR")" != "$PUID" ] || [ "$(stat -c %g "$DATA_DIR")" != "$PGID" ]; then
+# Skip the recursive chown when everything already matches: it is slow on a
+# large library and buys nothing when nothing changed. The folder's own owner is
+# not enough: a backup unpacked as root puts root's files into a folder that
+# still matches.
+if [ -n "$(find "$DATA_DIR" \( ! -user "$PUID" -o ! -group "$PGID" \) -print -quit)" ]; then
     chown -R "$PUID:$PGID" "$DATA_DIR"
 fi
 

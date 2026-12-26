@@ -26,6 +26,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { instrumentName } from '#lib/music.js';
+import { decodeText } from '#lib/text-encoding.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
 import { planSwitches, trackActivity } from './autoswitch';
 import { CHORD_ROOM, CHORD_TEXT, chordRooms, placeChords, type ChordLabel } from './chord-labels';
@@ -253,7 +254,7 @@ const SOUND_NAMES: Record<TrackSound, string> = {
 function trackDetail(track: alphaTab.model.Track, sound: TrackSound | null): string {
 	const instrument = sound
 		? SOUND_NAMES[sound]
-		: instrumentName(track.playbackInfo.program, isPercussion(track));
+		: instrumentName(track.playbackInfo.program, isPercussion(track), track.name);
 	const capo = track.staves[0]?.capo;
 	return capo ? `${instrument}, capo ${capo}` : instrument;
 }
@@ -266,7 +267,7 @@ function trackLookup(index: number): Set<number> {
 /** Reads a tab file the way the server did: alphaTex by its parser, the rest by signature. */
 export function parseScore(bytes: Uint8Array, format: ScoreFormat, settings: alphaTab.Settings) {
 	return format === 'alphatex'
-		? alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(bytes), settings)
+		? alphaTab.importer.ScoreLoader.loadAlphaTex(decodeText(bytes), settings)
 		: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
 }
 
@@ -1163,12 +1164,15 @@ export class TabPlayer {
 	setSync(points: SyncPoint[]): void {
 		const audio = this.syncSource;
 		if (!audio) return;
-		this.#audio = this.#audio.map((entry) =>
-			entry.id === audio.id ? { ...entry, sync: points } : entry
-		);
+		this.takeSync({ ...audio, sync: points });
+		this.#options.saveSync?.(audio.id, points);
+	}
+
+	/** Shows an attached source as given, its sync points too, without saving them. */
+	takeSync(audio: AudioSource): void {
+		this.#audio = this.#audio.map((entry) => (entry.id === audio.id ? audio : entry));
 		this.sources = this.#sourceOptions();
 		this.#refreshSync();
-		this.#options.saveSync?.(audio.id, points);
 	}
 
 	/**

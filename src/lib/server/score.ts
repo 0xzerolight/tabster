@@ -4,6 +4,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { tooLargeReason } from '#lib/limits.js';
 import { instrumentName, tuningName, tuningNoteName } from '#lib/music.js';
+import { decodeText } from '#lib/text-encoding.js';
 import { isFretted } from '#lib/tunings.js';
 import type { ScoreFormat, Track } from '#lib/types.js';
 
@@ -64,11 +65,11 @@ export function checkSize(bytes: Uint8Array, maxBytes: number): void {
 	if (bytes.length > maxBytes) throw new ScoreRejectedError('too-large', tooLargeReason(maxBytes));
 }
 
-/** The bytes as text when they are UTF-8 without NUL characters; null for binary data. */
+/** The bytes as text when they are UTF-8 or marked UTF-16 without NUL characters; null for binary data. */
 function asText(bytes: Uint8Array): string | null {
 	let text: string;
 	try {
-		text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+		text = decodeText(bytes, true);
 	} catch {
 		return null;
 	}
@@ -104,9 +105,7 @@ function detectBinaryFormat(bytes: Uint8Array): ScoreFormat | null {
 	if (head === 'BCFZ' || head === 'BCFS') return 'gpx';
 	const version = /^FICHIER GUITAR PRO [vL]([345])/.exec(ascii(bytes, 1, 30));
 	if (version) return `gp${version[1]}` as ScoreFormat;
-	const utf16 =
-		(bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff);
-	if (utf16 || /^\s*</.test(new TextDecoder().decode(bytes.subarray(0, 512)))) return 'musicxml';
+	if (/^\s*</.test(decodeText(bytes.subarray(0, 512)))) return 'musicxml';
 	return null;
 }
 
@@ -117,6 +116,8 @@ function alphaTexReason(error: unknown): string {
 			: null;
 	if (!diagnostics) return UNREADABLE;
 	for (const diagnostic of diagnostics.iterateDiagnostics()) {
+		if (diagnostic.severity !== alphaTab.importer.alphaTex.AlphaTexDiagnosticsSeverity.Error)
+			continue;
 		const where = diagnostic.start
 			? `line ${diagnostic.start.line}, column ${diagnostic.start.col}: `
 			: '';
@@ -209,13 +210,15 @@ export function readMetadata(score: Score): ScoreMetadata {
 
 /**
  * Title and artist from an uploaded filename: "Artist - Title.gp5" gives both,
- * anything else gives the bare name as the title. Underscores count as spaces.
+ * anything else gives the bare name as the title. Underscores count as spaces. One or
+ * two digits before the dash are the place on an album, not an artist, and left out.
  */
 export function namesFromFilename(filename: string): { title: string; artist: string } {
 	const base = filename.split(/[\\/]/).pop() ?? '';
 	const stem = clean(base.replace(/(.)\.[^.]*$/, '$1').replaceAll('_', ' '));
-	const match = /^(.+?)\s+[-–—]\s+(.+)$/.exec(stem);
-	return match ? { artist: match[1], title: match[2] } : { artist: '', title: stem };
+	const name = stem.replace(/^\d{1,2}\s+[-–—]\s+(?=.)/, '');
+	const match = /^(.+?)\s+[-–—]\s+(.+)$/.exec(name);
+	return match ? { artist: match[1], title: match[2] } : { artist: '', title: name };
 }
 
 /**

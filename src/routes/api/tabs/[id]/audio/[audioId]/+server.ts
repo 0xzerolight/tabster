@@ -21,7 +21,11 @@ export const GET: RequestHandler = ({ params }) => {
 	return audio ? json(audio) : apiError(404, NOT_FOUND);
 };
 
-/** Renames it and/or replaces its sync points: JSON `{ label?, sync? }`; answers the source. */
+/**
+ * Renames it and/or replaces its sync points: JSON `{ label?, sync?, from? }`;
+ * answers the source. 409 with the source, unchanged, when `from` (the points
+ * `sync` was made from) is not what it has.
+ */
 export const PATCH: RequestHandler = async ({ params, request }) => {
 	const found = ids(params);
 	if (!found) return apiError(400, INVALID_ID);
@@ -29,8 +33,9 @@ export const PATCH: RequestHandler = async ({ params, request }) => {
 	if (read instanceof Response) return read;
 	const checked = checkAudioPatch(read.body);
 	if ('error' in checked) return apiError(400, checked.error);
-	const audio = updateAudio(getLibrary(), found.tabId, found.audioId, checked.patch);
-	return audio ? json(audio) : apiError(404, NOT_FOUND);
+	const result = updateAudio(getLibrary(), found.tabId, found.audioId, checked.patch);
+	if (result.status === 'not-found') return apiError(404, NOT_FOUND);
+	return json(result.audio, { status: result.status === 'conflict' ? 409 : 200 });
 };
 
 /**
