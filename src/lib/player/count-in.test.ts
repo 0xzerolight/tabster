@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { installCountIn } from './count-in';
 import { SOUNDFONT, SOUNDS } from './sound-set';
 import { songMidi } from './synth-export';
-import { GUITAR, livePlayer, peak, song, soundFile } from './testing';
+import { GUITAR, livePlayer, peak, SAMPLE_RATE, song, soundFile } from './testing';
 
 installCountIn(alphaTab);
 
@@ -21,6 +21,18 @@ function playerOf(...tempos: number[]) {
 	live.synth.loadSoundFont(soundFile(SOUNDFONT), false);
 	live.synth.loadMidiFile(songMidi(score, settings, SOUNDS).midi);
 	return live;
+}
+
+/** When each click starts, in seconds. */
+function clicks(audio: Float32Array): number[] {
+	const step = 2 * Math.round(SAMPLE_RATE / 500);
+	const starts: number[] = [];
+	for (let at = 0; at < audio.length; at += step) {
+		const time = at / 2 / SAMPLE_RATE;
+		if (peak(audio.subarray(at, at + step)) < 0.05) continue;
+		if (time - (starts.at(-1) ?? -1) > 0.15) starts.push(time);
+	}
+	return starts;
 }
 
 describe('the count-in', () => {
@@ -59,5 +71,31 @@ describe('the count-in', () => {
 		expect(ticks.at(-1)).toBeGreaterThan(400);
 		expect(ticks.at(-1)).toBeLessThan(560);
 		expect(peak(listened(3))).toBeLessThan(0.01);
+	});
+
+	it('clicks at the tempo of the bar it leads to, at every speed', () => {
+		// At 70% the third bar's time comes out a hair before its tempo change.
+		for (const speed of [1, 0.7]) {
+			const { synth, listened } = playerOf(60, 120, 90);
+			synth.playbackSpeed = speed;
+			synth.countInVolume = 1;
+			synth.metronomeVolume = 1;
+			for (const [bar, tempo] of [
+				[1, 120],
+				[0, 60],
+				[2, 90]
+			]) {
+				synth.tickPosition = bar * BAR;
+				synth.play();
+				const beat = 60 / tempo / speed;
+				const starts = clicks(listened(beat * 5.5));
+				synth.pause();
+				synth.tickPosition = 0;
+				expect(starts).toHaveLength(6);
+				for (const [index, start] of starts.slice(1).entries()) {
+					expect(Math.abs(start - starts[index] - beat)).toBeLessThan(0.03);
+				}
+			}
+		}
 	});
 });

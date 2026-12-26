@@ -1,7 +1,8 @@
 // The count-in, inside alphaTab's synthesizer. alphaTab clicks it on the
-// metronome's channel: this keeps it audible whatever the metronome is told
-// meanwhile, and has a new volume reach it at once (none ends it, and the song
-// goes on).
+// metronome's channel, at the tempo of the last bar it played: this keeps it
+// audible whatever the metronome is told meanwhile, has a new volume reach it
+// at once (none ends it, and the song goes on), and takes the tempo of the
+// place it leads to.
 //
 // It wraps methods of alphaTab's internal player and sequencer, as the effects
 // do (effects/hook.ts), and is put in where they are (vite.config.ts).
@@ -13,12 +14,20 @@ import { silentOutput } from './effects/hook';
 type Core = Pick<typeof AlphaTab, 'synth'>;
 
 interface Synth {
+	/** The tempo of the last tempo change it played. */
+	currentTempo: number;
 	/** The channel of the metronome's and the count-in's clicks, and their volume. */
 	setupMetronomeChannel: (channel: number, volume: number) => void;
 }
 
 interface Sequencer {
+	_synthesizer: Synth;
+	/** Where the song is, in milliseconds at full speed, and the tempo there. */
+	_mainState: { currentTime: number; currentTempo: number };
+	/** Has a state's tempo be that of a time. */
+	_updateCurrentTempo: (state: Sequencer['_mainState'], time: number) => void;
 	isPlayingCountIn: boolean;
+	startCountIn: (this: Sequencer) => void;
 	/** Back to the song. */
 	resetCountIn: () => void;
 	metronomeChannel: number;
@@ -79,8 +88,13 @@ export function installCountIn(alphaTab: Core): void {
 	const proto = Object.getPrototypeOf(probe) as Player;
 	if (PATCHED.has(proto)) return;
 	PATCHED.add(proto);
-	if (typeof proto._playInternal !== 'function') {
-		throw new Error("alphaTab's player has no _playInternal: Tabster's count-in needs updating.");
+	const sequencer = Object.getPrototypeOf(probe.sequencer) as Sequencer;
+	if (
+		typeof proto._playInternal !== 'function' ||
+		typeof sequencer.startCountIn !== 'function' ||
+		typeof sequencer._updateCurrentTempo !== 'function'
+	) {
+		throw new Error("alphaTab's player counts in another way: Tabster's count-in needs updating.");
 	}
 
 	wrapSetter(proto, 'metronomeVolume', (player, value, original) => {
@@ -99,4 +113,15 @@ export function installCountIn(alphaTab: Core): void {
 		player.timePosition = player.sequencer.currentTime;
 		if (player.state === PLAYING) player._playInternal();
 	});
+
+	const startCountIn = sequencer.startCountIn;
+	sequencer.startCountIn = function (this: Sequencer) {
+		// Until it plays the bar, the synthesizer has not heard of a new tempo at its
+		// start. At some speeds the bar's time, divided and multiplied by them, comes
+		// out a hair before it: hence the millisecond, which alphaTab allows for too.
+		const song = this._mainState;
+		this._updateCurrentTempo(song, song.currentTime + 1);
+		this._synthesizer.currentTempo = song.currentTempo;
+		startCountIn.call(this);
+	};
 }
