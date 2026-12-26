@@ -312,6 +312,74 @@ describe('a page whose data the server sends anew', () => {
 	});
 });
 
+describe('a setting for every tab', () => {
+	const change = { method: 'PATCH', body: '{"metronome":true}' };
+	/** How many changes the server has taken, which its pages say. */
+	let version = 0;
+	/** What the worker asked the server for. */
+	let asked: string[] = [];
+	beforeEach(() => {
+		version = 0;
+		asked = [];
+		network = (url) => {
+			asked.push(url.pathname + url.search);
+			if (url.pathname === '/api/preferences/player') version++;
+			return new Response(`${url.pathname}${url.search} ${version}`);
+		};
+	});
+
+	it('is in the stored copies of all of them once it is saved, and of nothing else', async () => {
+		const worker = await running('1');
+		for (const path of ['/', '/tab/1', '/tab/2/__data.json?playlist=3', '/tab/2/revisions']) {
+			await worker.text(path);
+		}
+		expect(await worker.text('/api/preferences/player', change)).toBe('/api/preferences/player 1');
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 1');
+		expect(await worker.text('/tab/2/__data.json?playlist=3')).toBe(
+			'/tab/2/__data.json?playlist=3 1'
+		);
+		expect(await worker.text('/')).toBe('/ 0');
+		expect(await worker.text('/tab/2/revisions')).toBe('/tab/2/revisions 0');
+	});
+
+	it('changed again while the copies are asked for, has them asked for once more', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		asked = [];
+		const server = network;
+		const held: (() => void)[] = [];
+		network = (url) =>
+			url.pathname === '/tab/1'
+				? new Promise((resolve) => {
+						const answer = server(url);
+						held.push(() => resolve(answer));
+					})
+				: server(url);
+		const first = worker.request('/api/preferences/player', change);
+		const done = first.done();
+		await vi.waitUntil(() => held.length === 1);
+		const others = [1, 2].map(() => worker.request('/api/preferences/player', change));
+		await Promise.all(others.map(({ answer }) => answer));
+		network = server;
+		held[0]();
+		await Promise.all([done, ...others.map((other) => other.done())]);
+		expect(asked.filter((path) => path === '/tab/1')).toHaveLength(2);
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 3');
+	});
+
+	it('refused by the server or never sent leaves them as they are', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		network = () => new Response('', { status: 400 });
+		await worker.text('/api/preferences/player', change);
+		network = offline;
+		await expect(worker.request('/api/preferences/player', change).answer).rejects.toThrow();
+		expect(await worker.text('/tab/1')).toBe('/tab/1 0');
+	});
+});
+
 describe('offline, a tab opened before', () => {
 	it('opens from a playlist and from the library, whichever it was opened from', async () => {
 		network = (url) => new Response(`server: ${url.pathname}${url.search}`);
@@ -358,8 +426,8 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		network = down;
 		await worker.text('/');
 		expect(await worker.reachable()).toEqual([
-			{ type: 'reachable', value: false },
-			{ type: 'copy', page: `${ORIGIN}/` }
+			{ type: 'copy', page: `${ORIGIN}/` },
+			{ type: 'reachable', value: false }
 		]);
 	});
 
@@ -403,11 +471,25 @@ describe('where the server’s network drops what is sent to it', () => {
 		answerLate('newer');
 		await done();
 		const outdated = { type: 'outdated', page: `${ORIGIN}/tab/1` };
-		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }, outdated]);
+		expect(notices.slice(2)).toEqual([outdated, { type: 'reachable', value: true }]);
 		// A page that listens only later hears it on asking.
-		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }, copy, outdated]);
+		expect(await worker.reachable()).toEqual([outdated, { type: 'reachable', value: true }]);
 		network = offline;
 		expect(await worker.text('/tab/1')).toBe('newer');
+	});
+
+	it('a late answer that is the page shown says so before the server is back', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		const answerLate = hold();
+		const { done } = worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(5000);
+		answerLate('server: /tab/1');
+		await done();
+		expect(notices.slice(2)).toEqual([
+			{ type: 'answered', page: `${ORIGIN}/tab/1` },
+			{ type: 'reachable', value: true }
+		]);
 	});
 
 	it('what a page asks for after it comes from its copy at once, for a while', async () => {

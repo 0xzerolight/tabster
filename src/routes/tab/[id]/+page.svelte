@@ -9,7 +9,6 @@
 	import ShareDialog from '#lib/components/ShareDialog.svelte';
 	import TabPlayerView from '#lib/components/TabPlayerView.svelte';
 	import type { EditorSession } from '#lib/editor/session.svelte.js';
-	import { keepChanged } from '#lib/offline/connection.svelte.js';
 	import type { AudioSource } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
@@ -51,9 +50,6 @@
 	/** Around the player: over the whole screen, it stays there from one song of a playlist to the next. */
 	let screen = $state.raw<HTMLDivElement>();
 
-	/** A mark or the difficulty changed: the page's stored copy shows it offline too. */
-	const marked = () => keepChanged(location.href);
-
 	/** `?bar=12` opens the tab at bar 12. */
 	function barParam(): number | undefined {
 		const bar = Number(page.url.searchParams.get('bar'));
@@ -88,7 +84,6 @@
 					mark="favourite"
 					on={data.tab.favourite}
 					title={data.tab.title}
-					onchange={marked}
 				/>
 			{/snippet}
 			{#snippet extras(close: () => void, editor: EditorSession | null)}
@@ -100,7 +95,6 @@
 							on={data.tab.learned}
 							title={data.tab.title}
 							labelled
-							onchange={marked}
 						/>
 					</li>
 					<li>
@@ -131,7 +125,7 @@
 				</ul>
 				<label class="difficulty">
 					<span><Icon name="gauge" /> Difficulty</span>
-					<DifficultySelect tabId={data.tab.id} value={data.tab.difficulty} onchange={marked} />
+					<DifficultySelect tabId={data.tab.id} value={data.tab.difficulty} />
 				</label>
 			{/snippet}
 			{#snippet notice()}

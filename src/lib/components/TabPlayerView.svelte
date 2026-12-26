@@ -37,7 +37,7 @@
 	import { editorBindingFor } from '#lib/editor/keys.js';
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
-	import { connection, keep, keepChanged } from '#lib/offline/connection.svelte.js';
+	import { connection, keep } from '#lib/offline/connection.svelte.js';
 	import { CHORD_TEXT } from '#lib/player/chord-labels.js';
 	import { EXPORTS } from '#lib/player/export.js';
 	import { FileExport } from '#lib/player/file-export.svelte.js';
@@ -267,22 +267,15 @@
 	/** Makes the player and loads the tab; returns the cleanup. */
 	function start(font: string): () => void {
 		const id = String(tab.id);
-		// What is saved below is part of the page, which opens offline from its copy.
-		// The last save may go out once another page has the address.
-		const address = location.href;
-		const saves = (show: (state: SaveState) => void) => (state: SaveState) => {
-			show(state);
-			if (state === 'idle') keepChanged(address);
-		};
 		// A shared page remembers nothing: its savers drop every change.
 		const states = owner
 			? createSaver<TabState>(resolve('/api/tabs/[id]/state', { id }), {
-					onstate: saves((state) => (stateSave = state))
+					onstate: (state) => (stateSave = state)
 				})
 			: null;
 		const preferences = owner
 			? createSaver<PlayerPreferences>(resolve('/api/preferences/player'), {
-					onstate: saves((state) => (preferenceSave = state))
+					onstate: (state) => (preferenceSave = state)
 				})
 			: null;
 		// One saver per source edited, so quick nudges merge into one PATCH.
@@ -296,7 +289,7 @@
 					{
 						id: audioId,
 						saved: savedSync,
-						onstate: saves((state) => (syncSave = state)),
+						onstate: (state) => (syncSave = state),
 						onconflict: (stored) => player === instance && instance.takeSync(stored)
 					}
 				);

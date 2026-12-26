@@ -120,6 +120,23 @@ describe('a page opened from its stored copy', () => {
 		expect(app.invalidateAll).toHaveBeenCalledOnce();
 	});
 
+	it('loads its data again when another window hears that Tabster is back', async () => {
+		hear(copy);
+		network = () => Promise.resolve(new Response(''));
+		hear({ type: 'reachable', value: true });
+		await answered();
+		expect(app.invalidateAll).toHaveBeenCalledOnce();
+	});
+
+	it('is no copy any more once the answer to it has come, however late', async () => {
+		hear(copy);
+		network = () => Promise.resolve(new Response(''));
+		hear({ type: 'answered', page: copy.page });
+		hear({ type: 'reachable', value: true });
+		await answered();
+		expect(app.invalidateAll).not.toHaveBeenCalled();
+	});
+
 	it('is loaded whole where the tab has another revision by now', async () => {
 		hear(copy);
 		app.fresh = { tab: { revision: { id: 2 } } };

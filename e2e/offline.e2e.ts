@@ -325,6 +325,88 @@ test('what was saved in the player and its editor is there offline', async ({
 	await context.setOffline(false);
 });
 
+test('a setting for every tab is in the stored copy of each, not only where it was changed', async ({
+	page,
+	context,
+	request
+}) => {
+	const setMetronome = (metronome: boolean) =>
+		request.patch('/api/preferences/player', { data: { metronome } });
+	await setMetronome(false);
+	const [first, second] = [await upload(request), await upload(request)];
+	const open = async (tab: { id: number }) => {
+		await page.goto(`/tab/${tab.id}`);
+		await ready(page);
+	};
+	for (const tab of [first, second]) {
+		await open(tab);
+		await expect
+			.poll(() => stored(page, [`/tab/${tab.id}`, SOUNDFONT]), { timeout: 20_000 })
+			.toBe(true);
+	}
+	const metronome = page.getByRole('button', { name: 'Metronome', exact: true });
+	await metronome.click();
+	const copy = () =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), `/tab/${first.id}`);
+	await expect.poll(copy).toContain('metronome:true');
+
+	await context.setOffline(true);
+	await open(first);
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+	await context.setOffline(false);
+	await setMetronome(false);
+});
+
+test('what is changed as the window closes is saved, and is there offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const path = `/tab/${tab.id}`;
+	await page.goto(path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
+	const other = await context.newPage();
+	await other.goto('/tuner');
+
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await page.close({ runBeforeUnload: true });
+	const saved = async () =>
+		((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { speed: number }).speed;
+	await expect.poll(saved).toBe(50);
+	const copy = () => other.evaluate(async (url) => (await caches.match(url))!.text(), path);
+	await expect.poll(copy).toContain('speed:50');
+});
+
+test('two windows opened from their copies both show what is new once one hears the server', async ({
+	page,
+	context,
+	request,
+	baseURL
+}) => {
+	const tab = await upload(request);
+	const path = `/tab/${tab.id}`;
+	await using proxy = await startProxy(baseURL!);
+	await page.goto(proxy.origin + path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	proxy.down = true;
+	const title = `${tab.title} renamed`;
+	expect((await request.patch(`/api/tabs/${tab.id}`, { data: { title } })).status()).toBe(200);
+	await page.goto(proxy.origin + path);
+	await ready(page);
+	await expect(offlineNotice(page)).toBeVisible();
+	await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
+
+	proxy.down = false;
+	const other = await context.newPage();
+	await other.goto(proxy.origin);
+	await expect(offlineNotice(page)).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+});
+
 test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s error', async ({
 	page,
 	request,

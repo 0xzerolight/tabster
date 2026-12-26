@@ -295,6 +295,29 @@ function makeCurrent(library: Library, facts: FileFacts, tabId: number, revision
 	if (before) followBars(library, facts, tabId, before, revision.hash);
 }
 
+/**
+ * Reads the tracks of the tabs a migration put on the list for it from their
+ * files again, one after another while the server answers. A file that cannot
+ * be read is reported in the server's log and tried at the next start.
+ */
+export async function rereadTracks(library: Library): Promise<void> {
+	const { db } = library;
+	const reread = db.transaction((facts: FileFacts, tabId: number) => {
+		const hash = currentHash(db, tabId);
+		if (hash) replaceTracks(db, tabId, facts.tracks(hash));
+		db.prepare('DELETE FROM tracks_to_read WHERE tab_id = ?').run(tabId);
+	});
+	const waiting = db.prepare('SELECT tab_id FROM tracks_to_read').pluck().all() as number[];
+	for (const tabId of waiting) {
+		try {
+			await withFileFacts(library, (facts) => reread(facts, tabId));
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			console.error(`Tabster could not read the tracks of tab ${tabId} again: ${reason}`);
+		}
+	}
+}
+
 /** A tab's revision by its number, or null. */
 export function getRevisionByNumber(
 	library: Library,

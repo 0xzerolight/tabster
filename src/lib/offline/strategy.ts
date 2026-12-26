@@ -14,8 +14,7 @@
 //   the network fails or does not answer within `PATIENCE`, or a proxy answers
 //   for a stopped server. A new version of the app asks for the stored
 //   pages again, since each belongs to the build that rendered it; one it could
-//   not get stays, with the old build, until it can. A page's data sent anew
-//   (something on it was saved) has its stored copies renewed too. A page opened
+//   not get stays, with the old build, until it can. A page's data sent anew has its stored copies renewed too. A page opened
 //   from its copy loads itself again when the late answer is another page, and
 //   its data once the server is back where no answer came.
 // - Attached audio files: the network first; a full copy is stored the first
@@ -25,7 +24,9 @@
 //   backup, the editor's drafts, the app's version check) passes through
 //   untouched; a delete of a tab, an attached audio or a share drops the stored
 //   copies it made stale, and so does Tabster's word that one of them is no
-//   longer there.
+//   longer there. The stored copies a change shows in are asked for again once
+//   the server has taken it (the player's settings are in every tab's), also when
+//   the page that made the change has closed since.
 
 import { unreachable } from './unreachable';
 
@@ -75,7 +76,7 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 }
 
 /** A tab's page and its data. */
-const TAB_PAGE = /^\/tab\/\d+(\/__data\.json)?$/;
+const TAB_PAGE = /^\/tab\/(\d+)(?:\/__data\.json)?$/;
 
 /** The tuner's page and its data. */
 const TUNER_PAGE = /^\/tuner(\/__data\.json)?$/;
@@ -394,6 +395,25 @@ export function offlinePage(path: string): string {
 <p>Tabs you have opened here still open and play: <a href="/">go to the library</a>.</p>
 </body>
 </html>`;
+}
+
+/** What of a tab its page is sent with: its details, player state, marks and the audio's sync points. */
+const TAB_CHANGE = /^\/api\/tabs\/(\d+)(?:\/state|\/favourite|\/learned|\/audio\/\d+)?$/;
+
+/**
+ * The stored pages and data, by their paths, that no longer read as they did
+ * once the server has taken a change; null for a request that changes none.
+ */
+export function changedBy(
+	url: URL,
+	method: string,
+	origin: string
+): ((path: string) => boolean) | null {
+	if (!['PATCH', 'PUT', 'DELETE'].includes(method) || url.origin !== origin) return null;
+	// The player's settings are every tab's, and each tab's page is sent with them.
+	if (url.pathname === '/api/preferences/player') return (path) => TAB_PAGE.test(path);
+	const tab = TAB_CHANGE.exec(url.pathname)?.[1];
+	return tab ? (path) => TAB_PAGE.exec(path)?.[1] === tab : null;
 }
 
 /** What is no longer on the server, which makes stored copies stale. */
