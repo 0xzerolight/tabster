@@ -129,6 +129,18 @@ test('Escape closes the Add tabs and Appearance menus, back on their buttons', a
 	}
 });
 
+test('the Appearance menu takes the height a low window leaves it', async ({ page }) => {
+	// A phone on its side, where 70% of the height was too little for its rows.
+	await page.setViewportSize({ width: 844, height: 310 });
+	await page.goto('/my');
+	const menu = page.getByRole('dialog', { name: 'Appearance' });
+	await expect(async () => {
+		await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+		await expect(menu).toBeVisible({ timeout: 1000 });
+	}).toPass();
+	await expect(menu.getByRole('button', { name: 'About Tabster…' })).toBeInViewport({ ratio: 1 });
+});
+
 test('About Tabster, in the Appearance menu, names the version, the source and the credits', async ({
 	page,
 	request
