@@ -1407,6 +1407,58 @@ test('a track keeps its mixer channel while a draft has other tracks than the re
 	await expect(player(page)).toHaveAttribute('data-track-count', '2');
 });
 
+test('a deleted track that comes back is mixed as it was', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	const mute = mixer.getByRole('button', { name: 'Mute Lead Guitar' });
+	const volume = mixer.getByRole('slider', { name: 'Volume: Lead Guitar' });
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await mute.click();
+	await volume.fill('40');
+	await page.keyboard.press('Escape');
+	const asLeft = async () => {
+		await expect(player(page)).toHaveAttribute('data-track-count', '3');
+		await page.getByRole('button', { name: 'Mixer' }).click();
+		await expect(mute).toHaveAttribute('aria-pressed', 'true');
+		await expect(volume).toHaveValue('40');
+		await page.keyboard.press('Escape');
+	};
+	const deleteTrack = async () => {
+		await editorBar(page).getByRole('button', { name: 'Track', exact: true }).click();
+		await page
+			.getByRole('dialog', { name: 'Track' })
+			.getByRole('button', { name: 'Delete track' })
+			.click();
+		const confirm = page.getByRole('dialog', { name: 'Delete track?' });
+		await redraw(page, () => confirm.getByRole('button', { name: 'Delete track' }).click());
+		await expect(player(page)).toHaveAttribute('data-track-count', '2');
+	};
+
+	await enterEditor(page);
+	await deleteTrack();
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await asLeft();
+
+	await deleteTrack();
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	// Another track's volume is saved without it.
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await mixer.getByRole('slider', { name: 'Volume: Bass' }).fill('70');
+	await page.keyboard.press('Escape');
+	await editorBar(page).getByRole('button', { name: 'Discard draft' }).click();
+	await redraw(page, () =>
+		page
+			.getByRole('dialog', { name: 'Discard the draft?' })
+			.getByRole('button', { name: 'Discard' })
+			.click()
+	);
+	await asLeft();
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await open(page, id);
+	await asLeft();
+});
+
 test('copies, cuts and pastes bars with the keys', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

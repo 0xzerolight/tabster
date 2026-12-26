@@ -186,6 +186,21 @@ export interface Rect {
 	h: number;
 }
 
+/** What the mixer is set to for a track, of the score now or gone from it. */
+interface MixEntry {
+	/** As `keyOf` names it, */
+	key: string;
+	/** and itself, for as long as its score is the one loaded. */
+	track: alphaTab.model.Track | null;
+	/** Where it is among them all. */
+	place: number;
+	mix: TrackMix;
+}
+
+const DEFAULT_MIX: TrackMix = { volume: 100, mute: false, solo: false };
+const isDefault = ({ volume, mute, solo }: TrackMix) =>
+	volume === DEFAULT_MIX.volume && !mute && !solo;
+
 export interface PlayerOptions {
 	/** The element alphaTab draws into. */
 	element: HTMLElement;
@@ -333,6 +348,12 @@ export class TabPlayer {
 	 * before these were kept, which goes by index.
 	 */
 	#listed: string[] | null = null;
+	/**
+	 * The mixer's settings for tracks that are not in the score now, each with
+	 * its place among all of them: an undo or the saved revision brings a
+	 * deleted track back, a draft the ones added in it.
+	 */
+	#gone: MixEntry[] = [];
 	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
 	#audio: AudioSource[] = [];
 	/** The audio bytes the loaded file carries (Guitar Pro 8), if any. */
@@ -917,11 +938,24 @@ export class TabPlayer {
 		this.#saveMixer();
 	}
 
+	/** The mixer's settings with the tracks they are for (`keys`), those of tracks that are gone among them. */
+	#mixEntries(keys: readonly string[]): MixEntry[] {
+		const entries = keys.map((key, place): MixEntry => ({
+			key,
+			place,
+			track: this.#mixed[place] ?? null,
+			mix: this.mixer[place] ?? DEFAULT_MIX
+		}));
+		for (const gone of this.#gone) entries.splice(gone.place, 0, gone);
+		return entries;
+	}
+
 	/** Saves the mixer with the tracks it is for: the saved lists are never for different tracks. */
 	#saveMixer(): void {
+		const entries = this.#mixEntries(this.#mixed.map(keyOf));
 		const patch: Partial<TabState> = {
-			tracks: this.#mixed.map(keyOf),
-			mixer: this.mixer.map((mix) => ({ ...mix }))
+			tracks: entries.map(({ key }) => key),
+			mixer: entries.map(({ mix }) => ({ ...mix }))
 		};
 		Object.assign(this.state, patch);
 		this.#options.saveState(patch);
@@ -1522,12 +1556,15 @@ export class TabPlayer {
 		// score finds them by its tracks' names and instruments: a draft and its
 		// revision need not have the same tracks.
 		const keys = score.tracks.map(keyOf);
+		const listed = this.#listed ?? keys;
+		const entries = this.#mixEntries(listed);
 		const edited = score.tracks.some((track) => this.#mixed.includes(track));
 		const places = edited
-			? score.tracks.map((track) => this.#mixed.indexOf(track))
-			: this.#listed
-				? trackPlaces(this.#listed, keys)
-				: keys.map((_, index) => index);
+			? score.tracks.map((track) => entries.findIndex((entry) => entry.track === track))
+			: trackPlaces(
+					entries.map(({ key }) => key),
+					keys
+				);
 		this.tracks = score.tracks.map((track) => {
 			const sound = usualSound(track, SOUNDS);
 			return {
@@ -1539,13 +1576,17 @@ export class TabPlayer {
 				sound
 			};
 		});
-		const listed = this.#listed ?? [];
 		const moved =
 			edited &&
 			(keys.length !== listed.length ||
-				keys.some((key, index) => key !== listed[index] || places[index] !== index));
-		const mixer = this.mixer;
-		this.mixer = places.map((place) => mixer[place] ?? { volume: 100, mute: false, solo: false });
+				keys.some(
+					(key, index) => key !== listed[index] || score.tracks[index] !== this.#mixed[index]
+				));
+		this.mixer = places.map((place) => ({ ...(entries[place]?.mix ?? DEFAULT_MIX) }));
+		// Kept while the score is edited; after that, only what was set by hand.
+		this.#gone = entries
+			.map((entry, place) => ({ ...entry, place, track: edited ? entry.track : null }))
+			.filter(({ place, mix }) => !places.includes(place) && (edited || !isDefault(mix)));
 		this.#mixed = [...score.tracks];
 		this.#listed = keys;
 		// Tracks came, went or changed: the mixer is written again.
