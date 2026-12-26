@@ -7,8 +7,8 @@
 // synthesizer with the mixer, pitch and selection kept.
 //
 // The reactive fields (`status`, `state`, `preferences`, `tracks`, `mixer`,
-// `selection`, `looping`, `selectionRects`, `chordLabels`, `overlay`, `sources`, `source`) are
-// what the page renders; change them only through the methods, which apply the change
+// `selection`, `looping`, `selectionRects`, `chordLabels`, `overlay`, `pitchPlace`,
+// `sources`, `source`) are what the page renders; change them only through the methods, which apply the change
 // to alphaTab and save what is remembered on the server.
 //
 // What plays is the synthesizer or real audio (`setSource`): an attached file
@@ -20,11 +20,12 @@
 // so exports and drafts never pick up an attached source's).
 //
 // The notation is alphaTab's with the app's look (paper.ts, notation.ts), and
-// two things drawn over it by the page (`overlay`): the rhythm row under a
-// tab staff and the song's words (overlay.ts).
+// three things drawn over it by the page: the rhythm row under a tab staff and
+// the song's words (`overlay`, overlay.ts), and the pitch button over the start
+// of the first line (`pitchPlace`, pitch-place.ts).
 
 import * as alphaTab from '@coderline/alphatab';
-import { noteName, tuningName } from '#lib/music.js';
+import { instrumentName } from '#lib/music.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
 import { planSwitches, trackActivity } from './autoswitch';
 import { CHORD_ROOM, CHORD_TEXT, chordRooms, placeChords, type ChordLabel } from './chord-labels';
@@ -54,9 +55,10 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import { KIT_SOUNDS, type TrackSound } from './banks';
+import { pitchPlace, pitchRoom, type PitchPlace } from './pitch-place';
+import type { TrackSound } from './banks';
 import { ChannelMix } from './channel-mix';
-import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
+import { kitsOf, programsOf, rewriteMidi, usualSound, type TrackSounds } from './realism';
 import { Postponed } from './postponed';
 import { sectionsOf, type Section } from './sections';
 import { soundFilesFor } from './sound-files';
@@ -80,7 +82,6 @@ import {
 	type Layout,
 	type Notation,
 	type PlayerPreferences,
-	type SoundChoice,
 	type TrackMix,
 	type SourceKey,
 	type TabState,
@@ -105,6 +106,9 @@ export const FONT_DIRECTORY = '/font/';
 
 /** The room around the notation, sideways and above and below: it runs nearly edge to edge. */
 const NOTATION_PADDING = [20, 16];
+
+/** Left of the first bar, at 100% zoom: the padding, and the bracket or the tuning letters. */
+const BEFORE_FIRST_BAR = 40;
 
 /**
  * How long typing in the editor must pause before the edited song's MIDI is
@@ -166,17 +170,11 @@ export interface TrackInfo {
 	index: number;
 	name: string;
 	isPercussion: boolean;
-	/** "Drums", or the tuning and capo: "Drop D, capo 2". */
+	/** Its instrument and capo: "Drums", "Overdriven Guitar, capo 2". */
 	detail: string;
 	/** The open strings as MIDI notes from the lowest; empty without strings. */
 	tuning: number[];
-	/** The sounds it may be told to play in place of its program's own (banks.ts), */
-	sounds: TrackSound[];
-	/** what its owner chose of them, */
-	choice: SoundChoice;
-	/** the one its name or tuning asks for (what `auto` plays), */
-	usual: TrackSound | null;
-	/** and the one it plays, if any. */
+	/** The sound its name or tuning asks for in place of its program's own (realism.ts `usualSound`), if any. */
 	sound: TrackSound | null;
 }
 
@@ -228,14 +226,23 @@ function trackTuning(track: alphaTab.model.Track): number[] {
 	return isPercussion(track) || !staff || !hasTablature(staff) ? [] : [...staff.tuning].reverse();
 }
 
-/** What the track picker says under a track's name. */
-function trackDetail(track: alphaTab.model.Track): string {
-	if (isPercussion(track)) return 'Drums';
-	const staff = track.staves[0];
-	const strings = trackTuning(track);
-	const tuning = strings.length ? (tuningName(strings) ?? strings.map(noteName).join(' ')) : '';
-	const capo = staff?.capo ? `capo ${staff.capo}` : '';
-	return [tuning, capo].filter(Boolean).join(', ');
+/** What the track picker calls the sounds that no program names. */
+const SOUND_NAMES: Record<TrackSound, string> = {
+	twelve: '12-string guitar',
+	unison: 'Mandolin',
+	ukulele: 'Ukulele',
+	standard: 'Standard kit',
+	jazz: 'Jazz kit',
+	brush: 'Brush kit'
+};
+
+/** What the track picker says beside a track's name: the instrument it sounds as, and its capo. */
+function trackDetail(track: alphaTab.model.Track, sound: TrackSound | null): string {
+	const instrument = sound
+		? SOUND_NAMES[sound]
+		: instrumentName(track.playbackInfo.program, isPercussion(track));
+	const capo = track.staves[0]?.capo;
+	return capo ? `${instrument}, capo ${capo}` : instrument;
 }
 
 /** The shown track, as alphaTab's tick lookup takes it. */
@@ -312,6 +319,8 @@ export class TabPlayer {
 	chordLabels = $state.raw<ChordLabel[]>([]);
 	/** The rhythm row and the words to draw over the notation as last drawn. */
 	overlay = $state.raw<Overlay>(NO_OVERLAY);
+	/** Where the pitch button goes on the notation as last drawn; null until it is. */
+	pitchPlace = $state.raw<PitchPlace | null>(null);
 
 	#options: PlayerOptions;
 	#unsubscribe: (() => void)[] = [];
@@ -319,8 +328,8 @@ export class TabPlayer {
 	/** The tracks `mixer` was last read for, in its order. */
 	#mixed: alphaTab.model.Track[] = [];
 	/**
-	 * The tracks `mixer` and the state's `sounds` are for, as `keyOf` names
-	 * them: null for lists saved before these were kept, which go by index.
+	 * The tracks `mixer` is for, as `keyOf` names them: null for a list saved
+	 * before these were kept, which goes by index.
 	 */
 	#listed: string[] | null = null;
 	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
@@ -339,7 +348,7 @@ export class TabPlayer {
 	/** Those files, the one every song loads first. */
 	#soundFiles: string[] = [SOUNDFONT];
 	#ticker: ReturnType<typeof setInterval> | null = null;
-	/** Set while alphaTab must leave the playing media alone (new sync points or MIDI mid-play). */
+	/** Set while alphaTab must leave the playing media alone (new sync points mid-play). */
 	#holdMedia = false;
 	/** The source that failed to play; the synth stands in until another is chosen. */
 	#failed: SourceKey | null = null;
@@ -590,29 +599,6 @@ export class TabPlayer {
 	/** The tracks that play another sound than their program's, by index (realism.ts). */
 	get trackSounds(): TrackSounds {
 		return Object.fromEntries(this.tracks.map((track) => [track.index, track.sound]));
-	}
-
-	/**
-	 * Tells a track what to sound like; the song's MIDI is made again. That
-	 * stops alphaTab: a song that played goes on from the same place, once the
-	 * new sound is there. A recording, where it cannot be heard, plays on.
-	 */
-	setTrackSound(index: number, choice: SoundChoice): void {
-		const track = this.tracks[index];
-		if (!track || track.choice === choice) return;
-		this.state.sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
-		this.#saveTracks();
-		if (this.score) this.#readScore(this.score);
-		const playing = this.status.playback === 'playing';
-		if (playing) this.starting = true;
-		this.#holdMedia = playing;
-		try {
-			this.#reloadMidi();
-			this.#start();
-		} finally {
-			this.#holdMedia = false;
-		}
-		if (playing && this.#media) this.#externalOutput()?.updatePosition(this.#media.time);
 	}
 
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
@@ -916,20 +902,12 @@ export class TabPlayer {
 		this.#saveMixer();
 	}
 
+	/** Saves the mixer with the tracks it is for: the saved lists are never for different tracks. */
 	#saveMixer(): void {
-		this.state.mixer ??= [];
-		this.#saveTracks();
-	}
-
-	/**
-	 * Saves what is remembered by track (each one's sound, the mixer). The
-	 * lists go together, with the tracks they are for: the saved ones are
-	 * never for different tracks.
-	 */
-	#saveTracks(): void {
-		const patch: Partial<TabState> = { tracks: this.#mixed.map(keyOf) };
-		if (this.state.sounds) patch.sounds = [...this.state.sounds];
-		if (this.state.mixer) patch.mixer = this.mixer.map((mix) => ({ ...mix }));
+		const patch: Partial<TabState> = {
+			tracks: this.#mixed.map(keyOf),
+			mixer: this.mixer.map((mix) => ({ ...mix }))
+		};
 		Object.assign(this.state, patch);
 		this.#options.saveState(patch);
 	}
@@ -1156,6 +1134,7 @@ export class TabPlayer {
 		this.preferences.zoom = zoom;
 		this.#options.savePreferences({ zoom });
 		this.api.settings.display.scale = zoom / 100;
+		if (this.score) this.#leaveRoom(this.score);
 		this.#rerender();
 	}
 
@@ -1203,6 +1182,7 @@ export class TabPlayer {
 			display: {
 				layoutMode: alphaTab.LayoutMode.Page,
 				resources: lightPaperColours(),
+				firstSystemPaddingTop: 0,
 				firstNotationStaffPaddingTop: 0,
 				notationStaffPaddingBottom: 0,
 				lastNotationStaffPaddingBottom: 0,
@@ -1336,8 +1316,7 @@ export class TabPlayer {
 		const chosen = this.state.track;
 		let target = chosen;
 		if (this.preferences.autoSwitch && !this.#holdTrack) {
-			// Stopped for new MIDI (a track's new sound), it is about to go on.
-			if (this.status.playback === 'paused' || this.starting) return;
+			if (this.status.playback === 'paused') return;
 			if (this.status.playback === 'playing') {
 				this.#plan ??= planSwitches(trackActivity(score), chosen);
 				target = this.#plan[this.status.bar] ?? chosen;
@@ -1357,8 +1336,8 @@ export class TabPlayer {
 
 	/**
 	 * Sets what depends on the shown track: its dynamics, and the room for
-	 * what the page draws under it (the rhythm row under each tab staff, the
-	 * words under each line of the notation).
+	 * what the page draws over the first line (the pitch button) and under each
+	 * (the rhythm row under a tab staff, the words under the line).
 	 * The words' room is the line's and not its last staff's: with one track
 	 * shown, alphaTab 1.9 gives the last staff's padding to the line's first
 	 * staff, which put the words over the tab staff of the Both view. Call
@@ -1373,9 +1352,22 @@ export class TabPlayer {
 		const words = roomUnder(false, sung ? lyricLines(sung).length : 0);
 		this.#room = row;
 		const between = this.#linePadding.between + words;
-		if (display.notationStaffPaddingBottom === row && display.systemPaddingBottom === between) {
+		const above = pitchRoom(score.tracks[this.shown], display.scale, NOTATION_PADDING[1]);
+		// alphaTab scrolls to the cursor's bar itself. These bring the first one to
+		// the page's very edge, or it would open with the pitch button cut off.
+		const player = this.api.settings.player;
+		const down = -Math.ceil((NOTATION_PADDING[1] + above) * display.scale);
+		if (
+			display.notationStaffPaddingBottom === row &&
+			display.systemPaddingBottom === between &&
+			display.firstSystemPaddingTop === above &&
+			player.scrollOffsetY === down
+		) {
 			return;
 		}
+		player.scrollOffsetY = down;
+		player.scrollOffsetX = -Math.ceil(BEFORE_FIRST_BAR * display.scale);
+		display.firstSystemPaddingTop = above;
 		display.notationStaffPaddingBottom = row;
 		display.lastNotationStaffPaddingBottom = row;
 		display.systemPaddingBottom = between;
@@ -1383,15 +1375,17 @@ export class TabPlayer {
 		this.api.updateSettings();
 	}
 
-	/** The rhythm row and the words for the notation just drawn. */
+	/** The rhythm row, the words and the pitch button for the notation just drawn. */
 	#drawOverlay(): void {
 		const score = this.score;
 		const lookup = this.api.boundsLookup;
 		if (!score || !lookup) {
 			this.overlay = NO_OVERLAY;
+			this.pitchPlace = null;
 			return;
 		}
 		const scale = this.api.settings.display.scale;
+		this.pitchPlace = pitchPlace(lookup, scale);
 		this.overlay = readOverlay(lookup, {
 			scale,
 			room: this.#room,
@@ -1528,11 +1522,10 @@ export class TabPlayer {
 
 	/** Track list, mixer channels and bar count from a new or changed score. */
 	#readScore(score: Score): void {
-		// Where each track's entry is in what is remembered by track (its sound,
-		// its mixer channel). In the same score (edited), a track keeps its own
-		// when tracks before it come or go. A newly loaded score finds them by
-		// its tracks' names and instruments: a draft and its revision need not
-		// have the same tracks.
+		// Where each track's channel is in the mixer. In the same score (edited), a
+		// track keeps its own when tracks before it come or go. A newly loaded
+		// score finds them by its tracks' names and instruments: a draft and its
+		// revision need not have the same tracks.
 		const keys = score.tracks.map(keyOf);
 		const edited = score.tracks.some((track) => this.#mixed.includes(track));
 		const places = edited
@@ -1540,28 +1533,14 @@ export class TabPlayer {
 			: this.#listed
 				? trackPlaces(this.#listed, keys)
 				: keys.map((_, index) => index);
-		const before = this.state.sounds ?? [];
-		const choices = places.map((place) => before[place] ?? 'auto');
-		if (this.state.sounds) this.state.sounds = choices;
-		this.tracks = score.tracks.map((track, index) => {
-			const sounds: TrackSound[] = isPercussion(track)
-				? KIT_SOUNDS
-				: soundsOf(track.playbackInfo.program, SOUNDS);
-			// A choice made for another track's program (the file changed) is none.
-			const wanted = choices[index];
-			const choice =
-				wanted === 'auto' || wanted === 'own' || sounds.includes(wanted) ? wanted : 'auto';
-			const usual = usualSound(track, SOUNDS);
-			const sound = choice === 'auto' ? usual : choice === 'own' ? null : choice;
+		this.tracks = score.tracks.map((track) => {
+			const sound = usualSound(track, SOUNDS);
 			return {
 				index: track.index,
 				name: track.name.trim() || `Track ${track.index + 1}`,
 				isPercussion: isPercussion(track),
-				detail: trackDetail(track),
+				detail: trackDetail(track, sound),
 				tuning: trackTuning(track),
-				sounds,
-				choice,
-				usual,
 				sound
 			};
 		});
@@ -1574,8 +1553,8 @@ export class TabPlayer {
 		this.mixer = places.map((place) => mixer[place] ?? { volume: 100, mute: false, solo: false });
 		this.#mixed = [...score.tracks];
 		this.#listed = keys;
-		// Tracks came, went or changed: what is remembered by track is written again.
-		if (moved && (this.state.sounds || this.state.mixer)) this.#saveTracks();
+		// Tracks came, went or changed: the mixer is written again.
+		if (moved && this.state.mixer) this.#saveMixer();
 		this.#detected = null;
 		this.#plan = null;
 		this.status.barCount = score.masterBars.length;

@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- **The track selector is at the bottom of the player.** It stands beside the play button and the time, and its list opens upwards; on a phone too.
+- **Tracks show their instrument.** The track button and its list say what plays, such as Overdriven Guitar, in place of the tuning; a capo still shows after it. On a phone the button has only the track's name.
+- **Pitch shift is a small button over the tuning letters.** It stands at the start of the first line, scrolls with the notation and shows the shift when there is one, such as +2.
+- **Tab, Sheet and Both are in the View menu.** They are its first row; Shift+N still steps through them.
+
+### Removed
+
+- **The Sound and Kit choices in the Tracks menu.** Every track plays as written. A track named or tuned as a twelve-string guitar, a mandolin or a ukulele, and a drum track named jazz or brushes, still gets that sound by itself. Choices made before are ignored.
+- **Library search in the player.** The search button and the `/` key are gone from the player; the library keeps its own search.
+
+### Fixed
+
+- **The Horizontal layout opens at the very start.** It used to open slightly scrolled to the right, which cut off the tuning letters.
+
 ## [1.1.0] - 2026-12-24
 
 Recorded sounds for every instrument, with effects, a jazz and a brush kit and paired-string guitars. The editor writes drum tracks, more techniques, endings, section and chord names and lyrics. The player gains a speed trainer, section jumps, library search and media keys; the library gains bulk edit and a backup download. A full audit of the app is behind most of the fixes.

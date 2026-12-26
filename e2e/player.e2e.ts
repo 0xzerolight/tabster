@@ -144,7 +144,7 @@ async function barBox(page: Page) {
 	return box;
 }
 
-/** The View menu (chords, layout, zoom, theme), opened. */
+/** The View menu (tab or sheet, chords, layout, zoom, theme), opened. */
 async function viewMenu(page: Page) {
 	const menu = page.getByRole('dialog', { name: 'View' });
 	if (!(await menu.isVisible())) {
@@ -152,6 +152,10 @@ async function viewMenu(page: Page) {
 	}
 	return menu;
 }
+
+/** Tab, Sheet and Both, the first of the View menu, opened. */
+const notationMenu = async (page: Page) =>
+	(await viewMenu(page)).getByRole('group', { name: 'Notation' });
 
 /** A button of the View menu's chords ("Detect chords", "Chords view"), with the menu open. */
 async function chordsMenu(page: Page, name: 'Detect chords' | 'Chords view') {
@@ -716,40 +720,20 @@ test('a WAV download holds the sounds of a pack', async ({ page, request }) => {
 	expect(samples.some((sample) => Math.abs(sample) > 100)).toBe(true);
 });
 
-test('a track plays as the instrument it is told to be: in a WAV, after a reload and on a share link', async ({
+test('a track named after an instrument no file can name plays as it: in a WAV and on a share link', async ({
 	page,
 	request,
 	browser
 }) => {
-	const tab = await upload(request, 'frere-jacques');
-	await open(page, tab.id);
+	const plain = await upload(request, 'frere-jacques');
+	await open(page, plain.id);
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own');
 	await openDownloads(page);
 	const written = (await downloaded(page, 'WAV audio (.wav)')).bytes;
-	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', { name: 'Track: Piano' }).click();
-	const tracks = page.getByRole('dialog', { name: 'Tracks' });
-	// The steel guitar may be a twelve-string or a mandolin; a piano is a piano.
-	await expect(tracks.getByRole('combobox')).toHaveCount(1);
-	const sound = tracks.getByRole('combobox', { name: 'Sound of Guitar' });
-	await expect(sound).toHaveValue('auto');
-	await expect(sound.getByRole('option')).toHaveText([
-		'Automatic (as written)',
-		'As written',
-		'12-string guitar',
-		'Mandolin'
-	]);
-	const saved = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'PATCH' &&
-			new URL(response.url()).pathname === `/api/tabs/${tab.id}/state`
+	const tab = await upload(request, 'frere-jacques', (text) =>
+		text.replace('\\track "Guitar"', '\\track "12-string"')
 	);
-	await sound.selectOption({ label: '12-string guitar' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own twelve');
-	expect((await saved).status()).toBe(200);
-	await page.keyboard.press('Escape');
-
 	await open(page, tab.id);
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own twelve');
 	await openDownloads(page);
@@ -768,13 +752,55 @@ test('a track plays as the instrument it is told to be: in a WAV, after a reload
 	await visitor.close();
 });
 
-test('a nylon guitar tuned as a ukulele plays as one, until it is told otherwise', async ({
-	page,
-	request
-}) => {
+test('the track button and its list name each track’s instrument', async ({ page, request }) => {
+	const text = `\\title "Instruments ${unique()}"
+\\tempo 100
+\\track "Lead" { instrument overdrivenguitar }
+\\staff { tabs }
+\\tuning (D4 A3 F3 C3 G2 D2)
+0.1 |
+\\track "Steel" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+\\capo 2
+0.1 |
+\\track "Uke" { instrument acousticguitarnylon }
+\\staff { tabs }
+\\tuning (A4 E4 C4 G4)
+0.1 |
+\\track "Drums (brushes)" { instrument percussion }
+\\staff { score }
+\\articulation defaults
+KickHit |`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'band.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	await open(page, ((await response.json()) as { id: number }).id);
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own ukulele brush');
+
+	const button = page.getByRole('button', { name: /^Track:/ });
+	await expect(button).toHaveText(/Lead\s*Overdriven Guitar\s*$/);
+	await button.click();
+	const tracks = page.getByRole('dialog', { name: 'Tracks' });
+	await expect(tracks.getByRole('listitem')).toHaveText([
+		/^\s*Lead\s*Overdriven Guitar\s*$/,
+		/^\s*Steel\s*Acoustic Guitar \(steel\), capo 2\s*$/,
+		/^\s*Uke\s*Ukulele\s*$/,
+		/^\s*Drums \(brushes\)\s*Brush kit\s*$/
+	]);
+	// Every sound is as the file and its names say: nothing to choose here but the track.
+	await expect(tracks.getByRole('combobox')).toHaveCount(0);
+	await redraw(page, () => tracks.getByRole('button', { name: /^Uke/ }).click());
+	await expect(button).toHaveText(/Uke\s*Ukulele\s*$/);
+});
+
+test('a nylon guitar tuned as a ukulele plays as one', async ({ page, request }) => {
 	const text = `\\title "Open strings ${unique()}"
 \\tempo 100
-\\track "Uke" { instrument acousticguitarnylon }
+\\track "Track 1" { instrument acousticguitarnylon }
 \\staff { tabs }
 \\tuning (A4 E4 C4 G4)
 :4 0.4 0.3 0.2 0.1 | (0.4 0.3 0.2 3.1).1 |`;
@@ -790,19 +816,9 @@ test('a nylon guitar tuned as a ukulele plays as one, until it is told otherwise
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
-
-	await page.getByRole('button', { name: 'Track: Uke' }).click();
-	const sound = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Uke' });
-	await expect(sound.getByRole('option').first()).toHaveText('Automatic (ukulele)');
-	await sound.selectOption({ label: 'As written' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own');
-	await sound.selectOption({ label: 'Ukulele' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'ukulele');
 });
 
-test('a drum track plays the kit it is told to, from a file fetched for it; its name may say the kit', async ({
+test('a drum track named after a kit plays it, from a file fetched for it', async ({
 	page,
 	request
 }) => {
@@ -835,185 +851,23 @@ test('a drum track plays the kit it is told to, from a file fetched for it; its 
 	const standard = (await downloaded(page, 'WAV audio (.wav)')).bytes;
 	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', { name: 'Track: Drums' }).click();
-	const kit = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' });
-	await expect(kit.getByRole('option')).toHaveText([
-		'Automatic (as written)',
-		'As written',
-		'Standard kit',
-		'Jazz kit',
-		'Brush kit'
-	]);
-	const fetched = page.waitForResponse((response) => new URL(response.url()).pathname === brush);
-	await kit.selectOption({ label: 'Brush kit' });
+	asked.length = 0;
+	await open(page, await uploaded('Drums (brushes)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'brush');
-	expect((await fetched).ok()).toBe(true);
-	await page.keyboard.press('Escape');
-	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	expect([...asked].sort()).toEqual([brush, SOUNDFONT].sort());
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
-
-	// Remembered, and in the audio a download holds.
-	asked.length = 0;
-	await open(page, id);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'brush');
-	expect([...asked].sort()).toEqual([brush, SOUNDFONT].sort());
 	await openDownloads(page);
 	const brushed = (await downloaded(page, 'WAV audio (.wav)')).bytes;
 	expect(brushed.subarray(0, 4).toString('latin1')).toBe('RIFF');
 	expect(brushed.equals(standard)).toBe(false);
 
-	// A drum track named after a kit plays it without being told.
 	asked.length = 0;
 	await open(page, await uploaded('Drums (jazz kit)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'jazz');
 	expect([...asked].sort()).toEqual([jazz, SOUNDFONT].sort());
-});
-
-test('a new sound for a track keeps the cursor where it is', async ({ page, request }) => {
-	const tab = await upload(request, 'ode-to-joy');
-	await open(page, tab.id);
-	const first = await barBox(page);
-	await page.mouse.click(first.x + first.width * 2.5, first.y + first.height / 2);
-	await expect(player(page)).toHaveAttribute('data-bar', '2');
-	const time = await number(page, 'time');
-	expect(time).toBeGreaterThanOrEqual(4000);
-	const playPause = (name: 'Play' | 'Pause') =>
-		page.getByRole('button', { name, exact: true }).click();
-	const choose = async (kit: string) => {
-		await page.getByRole('button', { name: /^Track:/ }).click();
-		await page
-			.getByRole('dialog', { name: 'Tracks' })
-			.getByRole('combobox', { name: 'Sound of Drums' })
-			.selectOption({ label: kit });
-		await page.keyboard.press('Escape');
-		await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
-	};
-	// A kit whose file has yet to be fetched, then one the synthesizer has.
-	await choose('Brush kit');
-	expect(await playedFrom(page, () => playPause('Play'))).toBe(time);
-	await playPause('Pause');
-	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
-	const paused = await number(page, 'time');
-	await choose('Standard kit');
-	expect(await playedFrom(page, () => playPause('Play'))).toBeGreaterThanOrEqual(paused - 5);
-	await playPause('Pause');
-});
-
-test('a new sound for a track while it plays: the song goes on from the same place', async ({
-	page,
-	request
-}) => {
-	const tab = await upload(request, 'ode-to-joy');
-	await open(page, tab.id);
-	const first = await barBox(page);
-	await page.mouse.click(first.x + first.width * 1.5, first.y + first.height / 2);
-	await expect(player(page)).toHaveAttribute('data-bar', '1');
-	await page.getByRole('button', { name: /^Track:/ }).click();
-	const kit = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' });
-	await page.getByRole('button', { name: 'Play', exact: true }).focus();
-	await page.keyboard.press('Space');
-	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(2500);
-	// A kit whose file has yet to be fetched, then one the synthesizer has.
-	for (const label of ['Brush kit', 'Standard kit']) {
-		const before = await number(page, 'time');
-		const began = await playedFrom(page, () => kit.selectOption({ label }));
-		expect(began).toBeGreaterThanOrEqual(before - 5);
-		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-		await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
-	}
-	// Another sound before the first is there, as arrow keys on the list choose them.
-	const before = await number(page, 'time');
-	const began = await playedFrom(page, () =>
-		kit.evaluate(async (element) => {
-			const list = element as HTMLSelectElement;
-			const view = list.closest('.player')!;
-			const pick = (label: string) => {
-				list.value = [...list.options].find((option) => option.label === label)!.value;
-				list.dispatchEvent(new Event('change', { bubbles: true }));
-			};
-			pick('Brush kit');
-			await new Promise<void>((resolve) => {
-				const observer = new MutationObserver(() => {
-					if (view.getAttribute('data-playback') !== 'stopped') return;
-					observer.disconnect();
-					resolve();
-				});
-				observer.observe(view, { attributes: true });
-			});
-			pick('As written');
-		})
-	);
-	expect(began).toBeGreaterThanOrEqual(before - 5);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', /own$/);
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
-	// It plays once: Pause pauses it.
-	await page.getByRole('button', { name: 'Pause', exact: true }).click();
-	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
-});
-
-test('a new sound for a track leaves a recording playing', async ({ page, request }) => {
-	// Every pause and jump of the page's audio element.
-	await page.addInitScript(() => {
-		const breaks: string[] = [];
-		(window as unknown as { breaks: string[] }).breaks = breaks;
-		const pause = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'pause')!;
-		HTMLMediaElement.prototype.pause = function () {
-			breaks.push('pause');
-			(pause.value as () => void).call(this);
-		};
-		const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
-		Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
-			...time,
-			set(value: number) {
-				breaks.push(`seek ${value}`);
-				time.set!.call(this, value);
-			}
-		});
-	});
-	const tab = await upload(request, 'ode-to-joy');
-	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
-		multipart: {
-			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: silence(30) },
-			label: 'Take'
-		}
-	});
-	expect(attached.status()).toBe(201);
-	const { id } = (await attached.json()) as { id: number };
-	const source = await request.patch(`/api/tabs/${tab.id}/state`, {
-		data: { source: `audio:${id}` }
-	});
-	expect(source.status()).toBe(200);
-	await open(page, tab.id);
-	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${id}`);
-	await page.getByRole('button', { name: /^Track:/ }).click();
-	const kit = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' });
-	await page.getByRole('button', { name: 'Play', exact: true }).focus();
-	await page.keyboard.press('Space');
-	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(1000);
-	const breaks = () => page.evaluate(() => (window as unknown as { breaks: string[] }).breaks);
-	const before = await breaks();
-	const time = await number(page, 'time');
-	await kit.selectOption({ label: 'Brush kit' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', /brush/);
-	// The cursor goes on with it.
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(time + 500);
-	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	expect(await breaks()).toEqual(before);
-	const [cursor, media] = [await number(page, 'time'), await number(page, 'media-time')];
-	expect(Math.abs(cursor - media)).toBeLessThan(250);
-	await page.keyboard.press('Space');
-	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('changes the playback speed', async ({ page, request }) => {
@@ -1511,6 +1365,118 @@ test('shifts the pitch and remembers it', async ({ page, request }) => {
 	expect(await state.json()).toMatchObject({ pitch: -1 });
 });
 
+test('the pitch button stands over the tuning letters at the start of the first line', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const button = page.locator('.viewport').getByRole('button', { name: /^Pitch [+−\d]/ });
+	const box = async (what: Locator) => (await what.boundingBox())!;
+	const middle = (at: { y: number; height: number }) => at.y + at.height / 2;
+	const letters = notation(page).locator('text', { hasText: /^[A-G]$/ });
+	const first = async (text: RegExp) =>
+		box(notation(page).locator('text', { hasText: text }).first());
+	/** Over the first letter, and left of the tempo mark and the first section's name. */
+	const placed = async () => {
+		// The page opens with it in sight: no scrolling to the first bar cuts it off.
+		await expect(button).toBeInViewport({ ratio: 1 });
+		const at = await box(button);
+		const letter = await box(letters.first());
+		// A letter's box is taller than the letter.
+		expect(at.y + at.height).toBeLessThan(middle(letter));
+		expect(letter.y - (at.y + at.height)).toBeLessThan(at.height);
+		expect(at.x).toBeLessThanOrEqual(letter.x + 1);
+		expect(at.x + at.width).toBeLessThanOrEqual((await first(/^Verse$/)).x);
+		expect(at.x + at.width).toBeLessThanOrEqual((await first(/= 160$/)).x);
+	};
+	await placed();
+	expect(await box(button)).toMatchObject({ height: 20 });
+
+	// It shows a shift, and keeps its place with it, at another zoom too.
+	await button.click();
+	for (let step = 0; step < 2; step++) {
+		await page.getByRole('button', { name: 'Pitch up' }).click();
+	}
+	await expect(button).toHaveText('+2');
+	await placed();
+	await page.keyboard.press('Escape');
+	const menu = await viewMenu(page);
+	for (const zoom of ['50', '200']) {
+		await redraw(page, () => menu.getByLabel('Zoom').selectOption(zoom));
+		await placed();
+	}
+	await redraw(page, () => menu.getByLabel('Zoom').selectOption('100'));
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('horizontal'));
+	await placed();
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
+
+	// Without letters it is over the start of the first staff all the same.
+	await redraw(page, () => menu.getByRole('button', { name: 'Sheet' }).click());
+	const staff = await barBox(page);
+	const sheet = await box(button);
+	expect(sheet.y + sheet.height).toBeLessThanOrEqual(staff.y);
+	expect(Math.abs(sheet.x - staff.x)).toBeLessThan(2);
+
+	// It scrolls with the notation, and goes while the chords cover it.
+	await page.keyboard.press('Escape');
+	await redraw(page, () => page.setViewportSize({ width: 700, height: 330 }));
+	const before = middle(await box(button));
+	await page.locator('.viewport').hover();
+	await page.mouse.wheel(0, 40);
+	await expect.poll(async () => middle(await box(button))).toBeLessThan(before - 20);
+	await redraw(page, () => page.setViewportSize({ width: 1280, height: 720 }));
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(player(page)).toHaveAttribute('data-view', 'chords');
+	await expect(button).toHaveCount(0);
+});
+
+test('the dock keeps to one line: a long track name, bars selected, sections, a recording', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+	);
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: {
+			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: silence(16) },
+			label: 'A recording with a long name'
+		}
+	});
+	expect(attached.status()).toBe(201);
+	const { id } = (await attached.json()) as { id: number };
+	for (const source of ['synth', `audio:${id}`]) {
+		const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+			data: { source, loop: { start: 4, end: 5 } }
+		});
+		expect(saved.status()).toBe(200);
+		await open(page, tab.id);
+		await expect(page.getByText('Bars 5–6')).toBeVisible();
+		for (const width of [1280, 1024, 800]) {
+			await page.setViewportSize({ width, height: 768 });
+			const dock = await page.locator('.dock').evaluate((element) => ({
+				rows: new Set(
+					[...element.querySelectorAll('.group')].map((group) => {
+						const { top, height } = group.getBoundingClientRect();
+						return Math.round(top + height / 2);
+					})
+				).size,
+				right: Math.max(
+					...[...element.querySelectorAll('button')].map(
+						(button) => button.getBoundingClientRect().right
+					)
+				),
+				name: element.querySelector('.track .name')!.getBoundingClientRect().width
+			}));
+			const where = `${source} at ${width}`;
+			expect(dock.rows, where).toBe(1);
+			expect(dock.right, where).toBeLessThanOrEqual(width);
+			expect(dock.name, where).toBeGreaterThan(40);
+		}
+	}
+});
+
 test('switching the track redraws it, drums included', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
@@ -1604,7 +1570,13 @@ test('Alt+L and the Legend button show the drum legend of a drum track', async (
 test('switches between tab, sheet and both', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
+	// It is in the View menu alone, over its other rows.
 	const group = page.getByRole('group', { name: 'Notation' });
+	await expect(group).toHaveCount(0);
+	const menu = await viewMenu(page);
+	const chords = (await menu.getByRole('button', { name: 'Detect chords' }).boundingBox())!;
+	const place = (await group.boundingBox())!;
+	expect(place.y + place.height).toBeLessThanOrEqual(chords.y);
 	await expect(group.getByRole('button', { name: 'Tab' })).toHaveAttribute('aria-pressed', 'true');
 	const tabView = await notation(page).innerHTML();
 
@@ -1681,16 +1653,14 @@ test('the tab view: tuning beside the strings, a rhythm row and the words under 
 	);
 	await expect(words).toHaveText(sung);
 	await expect.poll(stemCount).toBeGreaterThan(0);
-	await redraw(page, () =>
-		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Sheet' }).click()
-	);
+	const sheet = (await notationMenu(page)).getByRole('button', { name: 'Sheet' });
+	await redraw(page, () => sheet.click());
 	await expect(stems).toHaveCount(0);
 	await expect(words).toHaveText(sung);
 
 	// With both staves shown the words stand under the lower one, the tab.
-	await redraw(page, () =>
-		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Both' }).click()
-	);
+	const both = (await notationMenu(page)).getByRole('button', { name: 'Both' });
+	await redraw(page, () => both.click());
 	await expect(words).toHaveText(sung);
 	const staves = await barBox(page);
 	expect((await words.first().boundingBox())!.y).toBeGreaterThan(staves.y + staves.height);
@@ -1888,6 +1858,9 @@ test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ pa
 	await expect(keys).toBeVisible();
 	await expect(keys.getByText('Zoom in')).toBeVisible();
 	await expect(keys.getByText('Open or close the tab editor')).toBeVisible();
+	// The library's search is the library's: no key and no button for it here.
+	await expect(keys.getByText(/search/i)).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /search/i })).toHaveCount(0);
 	await keys.getByRole('button', { name: 'Close' }).click();
 	await expect(keys).toHaveCount(0);
 	await page.keyboard.press('f');
@@ -1902,56 +1875,6 @@ test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ pa
 	await expect(keys).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(keys).toHaveCount(0);
-});
-
-test('searches the library from the player and opens what is chosen', async ({ page, request }) => {
-	const ode = await upload(request, 'ode-to-joy');
-	const grace = await upload(request, 'amazing-grace');
-	const token = (tab: Uploaded) => tab.title.split(' ').at(-1)!;
-	await open(page, ode.id);
-	const dialog = page.getByRole('dialog', { name: 'Search the library' });
-	const box = dialog.getByRole('searchbox');
-	const results = dialog.getByRole('list', { name: 'Search results' });
-
-	await page.keyboard.press('Slash');
-	await expect(box).toBeFocused();
-	await page.keyboard.type('nothing-is-called-this');
-	await expect(dialog.getByText('No tabs match')).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(dialog).toHaveCount(0);
-	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
-
-	const button = page.getByRole('button', { name: 'Search', exact: true });
-	await button.click();
-	await expect(box).toHaveValue('');
-	// A part of the title is enough, as in the library; the player's keys are off here.
-	await page.keyboard.type(`amaz ${token(grace)}`);
-	await expect(results.getByRole('listitem')).toHaveCount(1);
-	await results.getByRole('link', { name: grace.title }).click();
-	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
-	await expect(page.getByRole('heading', { name: grace.title })).toBeVisible();
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await expect(dialog).toHaveCount(0);
-
-	// The tab already open: the dialog goes, the tab stays.
-	await button.click();
-	await box.fill(grace.title);
-	await results.getByRole('link', { name: grace.title }).click();
-	await expect(dialog).toHaveCount(0);
-	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
-
-	// A shared page has no way into the library.
-	const share = await request.post(`/api/tabs/${grace.id}/share`);
-	const { token: shared } = (await share.json()) as { token: string };
-	await page.goto(`/s/${shared}`);
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await expect(button).toHaveCount(0);
-	await page.keyboard.press('Slash');
-	await page.keyboard.press('Shift+Slash');
-	const keys = page.getByRole('dialog', { name: 'Player keys' });
-	await expect(keys).toBeVisible();
-	await expect(keys.getByText('Search the library')).toHaveCount(0);
-	await expect(dialog).toHaveCount(0);
 });
 
 test('shows the lyrics and chord names in the file', async ({ page, request }) => {
@@ -2176,14 +2099,13 @@ test('Tab, Sheet, Both and "Back to the tab" leave the chords view', async ({ pa
 	await expect(view).toHaveCount(0);
 
 	// The notation already chosen, another one, and the key that swaps them.
-	const notations = page.getByRole('group', { name: 'Notation' });
 	for (const [name, notation] of [
 		['Tab', 'tab'],
 		['Sheet', 'score'],
 		['Both', 'both']
 	]) {
 		await show();
-		await notations.getByRole('button', { name }).click();
+		await (await notationMenu(page)).getByRole('button', { name }).click();
 		await expect(view).toHaveCount(0);
 		await expect(player(page)).toHaveAttribute('data-notation', notation);
 	}

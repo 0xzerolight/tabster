@@ -73,7 +73,6 @@ export const STRING_SOUNDS: readonly StringSound[] = ['twelve', 'unison', 'ukule
 
 /** A sound a track is told to play in place of its own: a string track one of `STRING_SOUNDS`, a drum track a kit. */
 export type TrackSound = StringSound | Kit;
-export const TRACK_SOUNDS: readonly TrackSound[] = [...STRING_SOUNDS, ...KIT_SOUNDS];
 
 export const isKit = (sound: TrackSound): sound is Kit => sound in KITS;
 

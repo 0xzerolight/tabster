@@ -795,28 +795,6 @@ test('the cursor stays when the source changes again before the last one is read
 	await expect(player(page)).toHaveAttribute('data-media-time', String(time));
 });
 
-test('a new sound for a track leaves the audio where it is', async ({ page, request }) => {
-	const tab = await upload(request);
-	const audio = await attachFile(request, tab.id, 'Original');
-	await remember(request, tab.id, { source: `audio:${audio.id}` });
-	await open(page, tab.id);
-	const bar = await page.locator('.at-cursor-bar').boundingBox();
-	await page.mouse.click(bar!.x + bar!.width * 2.5, bar!.y + bar!.height / 2);
-	await expect(player(page)).toHaveAttribute('data-bar', '2');
-	const time = await number(page, 'time');
-	expect(time).toBeGreaterThanOrEqual(4000);
-
-	await page.getByRole('button', { name: /^Track:/ }).click();
-	await page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' })
-		.selectOption({ label: 'Brush kit' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own brush');
-	await expect(player(page)).toHaveAttribute('data-time', String(time));
-	await expect(player(page)).toHaveAttribute('data-media-time', String(time));
-	await expect(player(page)).toHaveAttribute('data-bar', '2');
-});
-
 test('leaving a tab while the editor closes leaves its player alone', async ({ page, request }) => {
 	const tab = await upload(request);
 	const audio = await attachFile(request, tab.id, 'Original');

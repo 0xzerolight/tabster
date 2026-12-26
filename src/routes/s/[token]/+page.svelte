@@ -6,8 +6,6 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	let tabState = $derived({ ...DEFAULT_TAB_STATE, sounds: data.sounds, tracks: data.tracks });
 </script>
 
 <!-- Read-only: no owner, so no editor, nothing saved and no link into the library. -->
@@ -15,7 +13,7 @@
 	tab={data.tab}
 	fileHref={resolve('/s/[token]/file', { token: data.token })}
 	extension={data.extension}
-	state={tabState}
+	state={DEFAULT_TAB_STATE}
 	preferences={DEFAULT_PREFERENCES}
 	audio={data.audio}
 	audioHref={(audio: AudioSource) =>
