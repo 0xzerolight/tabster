@@ -50,17 +50,14 @@ class Connection {
 		this.network = navigator.onLine;
 		on('online', () => {
 			this.network = true;
-			this.server = true;
+			// Any network brings this, and Tabster need not be reachable on it.
+			if (!this.server) this.#ask();
 		});
 		on('offline', () => (this.network = false));
 
 		// Tried again now and then, so the notice goes once the server is back.
 		const retry = setInterval(() => {
-			if (!this.network || this.server) return;
-			fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(
-				(response) => (this.server = !unreachable(response.status)),
-				() => {}
-			);
+			if (this.network && !this.server) this.#ask();
 		}, RETRY);
 		cleanups.push(() => clearInterval(retry));
 
@@ -112,6 +109,14 @@ class Connection {
 			if (matchMedia('(display-mode: standalone)').matches) protect();
 		}
 		return () => cleanups.forEach((cleanup) => cleanup());
+	}
+
+	/** Asks Tabster itself whether it can be reached again. */
+	#ask(): void {
+		fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(
+			(response) => (this.server = !unreachable(response.status)),
+			() => {}
+		);
 	}
 
 	/**
