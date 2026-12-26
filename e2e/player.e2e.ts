@@ -1644,6 +1644,39 @@ test('the pitch button stands over the tuning letters at the start of the first 
 	await expect(button).toHaveCount(0);
 });
 
+test('without a tempo mark the pitch button is clear of the letters and the bar number, in both layouts', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints', (text) => text.replace(/\\tempo \S+/, ''));
+	await open(page, tab.id);
+	const button = page.locator('.viewport').getByRole('button', { name: 'Pitch 0' });
+	const drawn = notation(page).locator('text');
+	const middle = async (what: Locator) => {
+		const { y, height } = (await what.boundingBox())!;
+		return y + height / 2;
+	};
+	const menu = await viewMenu(page);
+	/** From the button to the first letter and to the bar number, which are lower. */
+	const under = async () => {
+		await expect(button).toBeInViewport({ ratio: 1 });
+		const { y, height } = (await button.boundingBox())!;
+		const letter = await middle(drawn.filter({ hasText: /^[A-G]$/ }).first());
+		const number = await middle(drawn.filter({ hasText: /^1$/ }).first());
+		return { letter: letter - y - height, number: number - y - height };
+	};
+	const page100 = await under();
+	expect(page100.letter).toBeGreaterThan(5);
+	expect(page100.number).toBeGreaterThan(3);
+	// Changed to while the tab is shown, the horizontal layout has it at the same place.
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('horizontal'));
+	const horizontal = await under();
+	expect(horizontal.letter).toBeCloseTo(page100.letter, 0);
+	expect(horizontal.number).toBeCloseTo(page100.number, 0);
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
+	expect(await under()).toEqual(page100);
+});
+
 test('the dock keeps to one line: a long track name, bars selected, sections, a recording', async ({
 	page,
 	request
