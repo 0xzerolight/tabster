@@ -73,8 +73,14 @@ class Connection {
 			const workers = navigator.serviceWorker;
 			const onmessage = (event: MessageEvent<ServiceWorkerNotice>) => {
 				const notice = event.data;
-				if (notice?.type === 'reachable') this.server = notice.value;
+				if (notice?.type === 'reachable') {
+					this.server = notice.value;
+					// Another window may have heard the server first. The page itself is asked
+					// for: on a slow network the late answer to it is still on its way.
+					if (this.server && this.#copies.has(shownPage())) this.#ask();
+				}
 				if (notice?.type === 'copy') this.#copies.add(notice.page);
+				if (notice?.type === 'answered') this.#copies.delete(notice.page);
 				if (notice?.type === 'outdated') {
 					this.#outdated = notice.page;
 					this.renew();
@@ -137,7 +143,7 @@ class Connection {
 	 */
 	renew(): void {
 		if (this.editing) return;
-		const shown = cacheKey(new URL(location.href));
+		const shown = shownPage();
 		if (this.#outdated === shown) location.reload();
 		else if (this.online && this.#copies.delete(shown)) void this.#reload();
 	}
@@ -168,6 +174,9 @@ class Connection {
 }
 
 export const connection = new Connection();
+
+/** The page's address as the worker's notices have it. */
+const shownPage = () => cacheKey(new URL(location.href));
 
 /** The revision of the tab the page is about, if it is about one. */
 const shownRevision = () => (page.data as { tab?: Tab }).tab?.revision.id;

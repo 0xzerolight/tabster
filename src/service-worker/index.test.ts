@@ -426,8 +426,8 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		network = down;
 		await worker.text('/');
 		expect(await worker.reachable()).toEqual([
-			{ type: 'reachable', value: false },
-			{ type: 'copy', page: `${ORIGIN}/` }
+			{ type: 'copy', page: `${ORIGIN}/` },
+			{ type: 'reachable', value: false }
 		]);
 	});
 
@@ -471,11 +471,25 @@ describe('where the server’s network drops what is sent to it', () => {
 		answerLate('newer');
 		await done();
 		const outdated = { type: 'outdated', page: `${ORIGIN}/tab/1` };
-		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }, outdated]);
+		expect(notices.slice(2)).toEqual([outdated, { type: 'reachable', value: true }]);
 		// A page that listens only later hears it on asking.
-		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }, copy, outdated]);
+		expect(await worker.reachable()).toEqual([outdated, { type: 'reachable', value: true }]);
 		network = offline;
 		expect(await worker.text('/tab/1')).toBe('newer');
+	});
+
+	it('a late answer that is the page shown says so before the server is back', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		const answerLate = hold();
+		const { done } = worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(5000);
+		answerLate('server: /tab/1');
+		await done();
+		expect(notices.slice(2)).toEqual([
+			{ type: 'answered', page: `${ORIGIN}/tab/1` },
+			{ type: 'reachable', value: true }
+		]);
 	});
 
 	it('what a page asks for after it comes from its copy at once, for a while', async () => {

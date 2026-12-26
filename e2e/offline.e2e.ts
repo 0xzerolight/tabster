@@ -380,6 +380,33 @@ test('what is changed as the window closes is saved, and is there offline', asyn
 	await expect.poll(copy).toContain('speed:50');
 });
 
+test('two windows opened from their copies both show what is new once one hears the server', async ({
+	page,
+	context,
+	request,
+	baseURL
+}) => {
+	const tab = await upload(request);
+	const path = `/tab/${tab.id}`;
+	await using proxy = await startProxy(baseURL!);
+	await page.goto(proxy.origin + path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	proxy.down = true;
+	const title = `${tab.title} renamed`;
+	expect((await request.patch(`/api/tabs/${tab.id}`, { data: { title } })).status()).toBe(200);
+	await page.goto(proxy.origin + path);
+	await ready(page);
+	await expect(offlineNotice(page)).toBeVisible();
+	await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
+
+	proxy.down = false;
+	const other = await context.newPage();
+	await other.goto(proxy.origin);
+	await expect(offlineNotice(page)).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+});
+
 test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s error', async ({
 	page,
 	request,
