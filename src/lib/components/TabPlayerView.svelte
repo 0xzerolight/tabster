@@ -433,9 +433,14 @@
 		if (player) showPlaying(player.status.playback === 'playing');
 	});
 
-	// A page opened from an old stored copy loads itself again, but not under the editor.
+	// A page opened from an old stored copy loads itself again, but not under the
+	// editor: once that closes, with every edit on the server.
+	let edited = false;
 	$effect(() => {
-		connection.editing = session?.open ?? false;
+		const open = session?.open ?? false;
+		connection.editing = open;
+		if (edited && !open) untrack(() => connection.renew());
+		edited = open;
 		return () => (connection.editing = false);
 	});
 

@@ -378,6 +378,8 @@ test('a page opened from its copy on a slow network loads itself again when the 
 	request,
 	baseURL
 }) => {
+	// The network has its time (`PATIENCE`) three times over.
+	test.setTimeout(60_000);
 	const tab = await upload(request);
 	const path = `/tab/${tab.id}`;
 	await using proxy = await startProxy(baseURL!);
@@ -434,13 +436,17 @@ test('a page opened from its copy on a slow network loads itself again when the 
 	await expect(first).toHaveCount(1);
 
 	// With the editor open the page stays as it is.
-	await rename(`${tab.title} third`);
+	const third = await rename(`${tab.title} third`);
 	await openSlowly(second);
 	await page.keyboard.press('e');
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
 	await answered();
 	await expect(first).toHaveCount(1);
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	// Closed, it gives way to the newer page.
+	await page.keyboard.press('e');
+	await expect(heading(third)).toBeVisible();
+	await expect(first).toHaveCount(0);
 });
 
 test('a tab opened within the app from old data loads itself again, so its sync points are the newest', async ({
