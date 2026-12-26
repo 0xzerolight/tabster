@@ -20,8 +20,12 @@ interface Uploaded {
 }
 
 /** Ode to Joy: 8 bars of 4/4 at 120 bpm, so bar n starts at 2(n-1) seconds. */
-async function upload(request: APIRequestContext, name = 'ode-to-joy'): Promise<Uploaded> {
-	const text = fixture(name).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
+async function upload(
+	request: APIRequestContext,
+	name = 'ode-to-joy',
+	change = (text: string) => text
+): Promise<Uploaded> {
+	const text = change(fixture(name)).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
 			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
@@ -610,6 +614,28 @@ test('speed, loop and seeking work on audio', async ({ page, request }) => {
 					.audioVolume
 		)
 		.toBe(40);
+});
+
+test('pausing while bars play for the second time leaves the recording there', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy', (text) =>
+		text.replace(
+			':4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 |',
+			'\\ro :4 0.1 0.1 1.1 3.1 | \\rc 2 3.1 1.1 0.1 3.2 |'
+		)
+	);
+	const audio = await attachFile(request, tab.id, 'Original');
+	await remember(request, tab.id, { source: `audio:${audio.id}` });
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(() => number(page, 'media-time'), { timeout: 10_000 }).toBeGreaterThan(4700);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	expect(await number(page, 'media-time')).toBeGreaterThan(4400);
+	expect(await number(page, 'time')).toBeGreaterThan(4400);
+	expect(await number(page, 'bar')).toBeLessThan(2);
 });
 
 test('a recording speeds up while looping, also where it ends before the bars do', async ({

@@ -361,6 +361,8 @@ export class TabPlayer {
 	 * reports the first of those bars, or the start.
 	 */
 	#putBackTick: number | null = null;
+	/** Where the song plays, for a pause to stay there (`#stay`). */
+	#playingTick = 0;
 	/** An edited song's MIDI, made once typing pauses (`renewMidi`), */
 	#edited = new Postponed(() => this.#reloadMidi(), MIDI_PAUSE);
 	/** and the beat the cursor goes to then: the one asked for last (the editor's caret). */
@@ -506,8 +508,13 @@ export class TabPlayer {
 			const playing = event.state === alphaTab.synth.PlayerState.Playing;
 			if (playing && this.status.audio === 'ready') this.starting = false;
 			// Play follows the cursor again, wherever the reader had scrolled to.
-			if (playing && this.status.playback !== 'playing') this.#followScroll(true);
+			if (playing && this.status.playback !== 'playing') {
+				this.#followScroll(true);
+				this.#playingTick = api.tickPosition;
+			}
+			const paused = !playing && !event.stopped && this.status.playback === 'playing';
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
+			if (paused) this.#stay();
 			this.#follow();
 		});
 		onEvent(api.playerFinished, () => {
@@ -521,6 +528,8 @@ export class TabPlayer {
 			const jumps = [0, this.#toldRange?.startTick ?? 0];
 			if (!event.isSeek || !jumps.some((tick) => Math.abs(event.currentTick - tick) <= 1))
 				this.#putBackTick = null;
+			if (api.playerState === alphaTab.synth.PlayerState.Playing)
+				this.#playingTick = event.currentTick;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
 			// At the song's end, where it waits for its echo, the last bar is still the one playing.
@@ -1394,6 +1403,18 @@ export class TabPlayer {
 		const bar = this.api.tickCache?.findBeat(this.#trackLookup, tick)?.masterBar;
 		const change = bar?.tempoChanges.findLast((each) => each.tick <= tick) ?? bar?.tempoChanges[0];
 		return change?.tempo ?? this.score?.tempo ?? 0;
+	}
+
+	/**
+	 * Paused, alphaTab has just sent the cursor to the start of its beat, but
+	 * where bars that repeat play for the first time, whichever time it was: to
+	 * that beat's start in the time that was playing.
+	 */
+	#stay(): void {
+		// The cursor waits for another source, or for new MIDI.
+		if (this.#resumeTick !== null) return;
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.#playingTick);
+		if (found && found.start !== this.api.tickPosition) this.api.tickPosition = found.start;
 	}
 
 	/** Moves the cursor; with bars selected it stays among them (see `withinRange`). */

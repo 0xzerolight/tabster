@@ -244,6 +244,34 @@ test('draws the tab, plays and pauses it with one button and goes back to the st
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
 });
 
+/** Ode to Joy with its first two bars, four seconds, played twice. */
+const repeated = (text: string) =>
+	text.replace(
+		':4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 |',
+		'\\ro :4 0.1 0.1 1.1 3.1 | \\rc 2 3.1 1.1 0.1 3.2 |'
+	);
+
+test('pausing while bars play for the second time stays there', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy', repeated);
+	await open(page, tab.id);
+	await expect(page.getByLabel('Position')).toContainText('0:00 / 0:20');
+	await page.keyboard.press('Space');
+	await expect.poll(() => number(page, 'time'), { timeout: 10_000 }).toBeGreaterThan(4700);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// At the start of the beat it was in, half a second long.
+	const onBeat = async () => {
+		const time = await number(page, 'time');
+		return time % 500 === 0 ? time : -1;
+	};
+	await expect.poll(onBeat).toBeGreaterThanOrEqual(4500);
+	const paused = await onBeat();
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBe(paused);
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(paused + 200);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('the last chord’s echo dies away before the song is over, the cursor on its last bar', async ({
 	page,
 	request
