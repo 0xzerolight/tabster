@@ -400,6 +400,57 @@ test('the theme, the highlight colour and the tuner’s settings are in the stor
 	await reset();
 });
 
+test('a new title and a favourite mark are in the stored lists offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const playlist = (await (
+		await request.post('/api/playlists', { data: { name: unique() } })
+	).json()) as { id: number };
+	await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: tab.id } });
+	const library = `/?q=${encodeURIComponent(tab.title)}`;
+	const lists = [library, '/my', `/playlists/${playlist.id}`, `/tab/${tab.id}/revisions`];
+	for (const path of lists) {
+		await page.goto(path);
+		await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	}
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	const star = page.getByRole('button', { name: `Favourite ${tab.title}` });
+	await star.click();
+	const renamed = `${tab.title} renamed`;
+	await page.evaluate(
+		([url, title]) =>
+			fetch(url, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ title })
+			}),
+		[`/api/tabs/${tab.id}`, renamed]
+	);
+	for (const path of lists) {
+		const copy = () =>
+			page.evaluate(async (url) => {
+				const key = new URL(url, location.href);
+				key.search = new URLSearchParams(key.search).toString();
+				return (await caches.match(key.href))!.text();
+			}, path);
+		await expect.poll(copy, path).toContain(renamed);
+	}
+
+	await context.setOffline(true);
+	for (const path of lists.slice(0, 3)) {
+		await page.goto(path);
+		await expect(page.getByRole('link', { name: renamed }).first()).toBeVisible();
+		await expect(star.first()).toHaveAttribute('aria-pressed', 'true');
+	}
+	await page.goto(lists[3]);
+	await expect(page).toHaveTitle(`Revisions · ${renamed} · Tabster`);
+	await context.setOffline(false);
+});
+
 test('what is changed as the window closes is saved, and is there offline', async ({
 	page,
 	context,

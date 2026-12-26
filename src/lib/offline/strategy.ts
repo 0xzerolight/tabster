@@ -26,8 +26,8 @@
 //   copies it made stale, and so does Tabster's word that one of them is no
 //   longer there. The stored copies a change shows in are asked for again once
 //   the server has taken it (the player's settings are in every tab's, the
-//   theme in every page), also when the page that made the change has closed
-//   since.
+//   theme in every page, a tab's title in every list), also when the page that
+//   made the change has closed since.
 
 import { unreachable } from './unreachable';
 
@@ -398,8 +398,17 @@ export function offlinePage(path: string): string {
 </html>`;
 }
 
-/** What of a tab its page is sent with: its details, player state, marks and the audio's sync points. */
-const TAB_CHANGE = /^\/api\/tabs\/(\d+)(?:\/state|\/favourite|\/learned|\/audio\/\d+)?$/;
+/** What of a tab only its own page is sent with: its player state and the audio's sync points. */
+const TAB_CHANGE = /^\/api\/tabs\/(\d+)\/(?:state|audio\/\d+)$/;
+
+/** What of a tab the pages that list it are sent with too: its details and marks. */
+const DETAILS_CHANGE = /^\/api\/tabs\/(\d+)(?:\/favourite|\/learned)?$/;
+
+/** The pages and data that may show any tab's details: the library, My tabs, the playlists and the shared tabs. */
+const LISTS = /^\/(?:(?:my|playlists\/\d+|s\/[^/]+)(?:\/__data\.json)?|__data\.json)?$/;
+
+/** A tab's revisions page and its data. */
+const REVISIONS_PAGE = /^\/tab\/(\d+)\/revisions(?:\/__data\.json)?$/;
 
 /**
  * The stored pages and data, by their paths, that no longer read as they did
@@ -421,8 +430,12 @@ export function changedBy(
 		case '/api/preferences/tuner':
 			return (path) => TUNER_PAGE.test(path);
 	}
-	const tab = TAB_CHANGE.exec(url.pathname)?.[1];
-	return tab ? (path) => TAB_PAGE.exec(path)?.[1] === tab : null;
+	const own = TAB_CHANGE.exec(url.pathname)?.[1];
+	if (own) return (path) => TAB_PAGE.exec(path)?.[1] === own;
+	const tab = DETAILS_CHANGE.exec(url.pathname)?.[1];
+	if (!tab) return null;
+	return (path) =>
+		LISTS.test(path) || (TAB_PAGE.exec(path) ?? REVISIONS_PAGE.exec(path))?.[1] === tab;
 }
 
 /** What is no longer on the server, which makes stored copies stale. */
