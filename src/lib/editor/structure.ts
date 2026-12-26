@@ -169,18 +169,26 @@ function moveOpeningTempo(from: MasterBar, to: MasterBar): () => void {
 	};
 }
 
-/** Inserts an empty bar before (`at` = the caret's bar) or after it; the caret moves into it. */
+/**
+ * Inserts an empty bar before (`at` = the caret's bar) or after it; the caret moves
+ * into it. Only the first bar can be a pickup, so one that gets a bar before it
+ * becomes as long as the others: a Guitar Pro file would make it so.
+ */
 export function insertBarStep(score: Score, caret: Caret, where: 'before' | 'after'): ScoreStep {
 	const at = where === 'before' ? caret.bar : caret.bar + 1;
 	const column = blankColumn(score, caret.bar);
+	const [opening] = score.masterBars;
+	const pickup = at === 0 && opening.isAnacrusis;
 	let undoTempo = () => {};
 	return {
 		apply() {
 			insertColumns(score, at, [column]);
-			if (at === 0) undoTempo = moveOpeningTempo(score.masterBars[1], column.master);
+			if (pickup) opening.isAnacrusis = false;
+			if (at === 0) undoTempo = moveOpeningTempo(opening, column.master);
 		},
 		revert() {
 			undoTempo();
+			if (pickup) opening.isAnacrusis = true;
 			removeColumns(score, at, 1);
 		},
 		touches: { staves: allStaves(score), first: at, last: at - 1 },

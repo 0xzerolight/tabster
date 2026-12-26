@@ -5,7 +5,7 @@ import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
 import { barFill, type Score } from './model';
 import { barInfo, tempoAt, TRIPLET_FEELS } from './structure';
-import { describeScore, describeStaff, editorFor, guitarTex, serialised } from './testing';
+import { describeScore, describeStaff, editorFor, guitarTex, saved, serialised } from './testing';
 
 const { TripletFeel } = alphaTab.model;
 
@@ -21,6 +21,13 @@ function everything(score: Score): string[] {
 		track.staves.map((staff) => `${staff.bars.length}: ${describeStaff(staff)}`).join(' / ')
 	);
 }
+
+/** A pickup of a quarter note, and a second track that rests in it. */
+const PICKUP = `\\track "A" \\staff { tabs } \\ac :4 0.1 | :1 1.1 | 3.1
+\\track "B" \\staff { tabs } r.1 | r | r`;
+
+/** When the notes of the first track play, in ticks. */
+const noteTicks = (score: Score) => played(midiOfScore(score)).map((note) => note.tick);
 
 const ode = () => editorFor(fixtureText('ode-to-joy'));
 
@@ -144,6 +151,21 @@ describe('insert and delete bars', () => {
 		editor.undo();
 		editor.undo();
 		expect(serialised(editor.score)).toBe(before);
+	});
+
+	it('makes a pickup bar a full one when a bar goes in before it', () => {
+		// Guitar Pro keeps a pickup as the first bar only.
+		const editor = at(editorFor(PICKUP), 0);
+		const before = serialised(editor.score);
+		editor.insertBar('before');
+		const inserted = noteTicks(editor.score);
+		expect(inserted).toEqual([3840, 7680, 11520]);
+		expect(noteTicks(saved(editor.score))).toEqual(inserted);
+		editor.undo();
+		expect(noteTicks(editor.score)).toEqual([0, 960, 4800]);
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		expect(noteTicks(editor.score)).toEqual(inserted);
 	});
 
 	it('mixes with note edits in one undo history', () => {
