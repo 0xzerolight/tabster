@@ -2200,6 +2200,21 @@ test('the chords view keeps the playing bar in view, until it is scrolled by han
 	const bar = await number(page, 'bar');
 	await expect.poll(() => number(page, 'bar'), { timeout: 10_000 }).toBeGreaterThan(bar);
 	expect(await scrollTop()).toBe(0);
+
+	// By its scrollbar too, which headless Chromium does not draw: a press at the
+	// view's right edge, on nothing in it. One on the margins is no scrolling.
+	const press = (x: 'left' | 'right') =>
+		view.evaluate((element, edge) => {
+			const clientX = element.getBoundingClientRect()[edge];
+			element.dispatchEvent(new PointerEvent('pointerdown', { clientX, bubbles: true }));
+		}, x);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await press('left');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await press('right');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });
 
