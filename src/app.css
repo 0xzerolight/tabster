@@ -25,7 +25,7 @@
 	--text: #1a1c1f;
 	--text-2: #596068;
 	--text-3: #62686f;
-	--danger: #c43c2c;
+	--danger: #c03a2a;
 	--ok: #17804f;
 	--shadow: 0 8px 28px #1a1c1f24, 0 1px 2px #1a1c1f1f;
 	--backdrop: #1a1c1f59;
@@ -51,7 +51,7 @@
 	--tab-ink-secondary: #1a1c1f73;
 	--tab-line: #b4b9c0;
 	--tab-bar: #7a8088;
-	--tab-number: #8a9098;
+	--tab-number: #6b7178;
 	/* The rhythm row and the words under the staff. */
 	--tab-rhythm: #4c5259;
 	--tab-muted: #6b7178;
