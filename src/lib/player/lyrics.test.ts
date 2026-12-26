@@ -6,8 +6,9 @@ import {
 	lyricLines,
 	lyricStaff,
 	placeLyrics,
-	roomForWords,
 	sungIn,
+	widthForRooms,
+	wordRooms,
 	type LyricBar
 } from './lyrics';
 
@@ -80,13 +81,14 @@ describe('the joining signs of a file’s words', () => {
 	});
 });
 
-describe('roomForWords', () => {
+describe('wordRooms and widthForRooms', () => {
 	/** The room for a bar of a voice, ten pixels a letter. */
 	const room = (notes: string, bar = 0) => {
 		const staff = alphaTab.importer.ScoreLoader.loadAlphaTex(
 			`\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)\n${notes}`
 		).tracks[0].staves[0];
-		return roomForWords(staff.bars[bar], lyricLines(staff), (text) => text.length * 10);
+		const rooms = wordRooms(staff.bars[bar], lyricLines(staff), (text) => text.length * 10);
+		return widthForRooms(rooms, staff.bars[bar].masterBar.calculateDuration());
 	};
 
 	it('is none for a bar without words', () => {

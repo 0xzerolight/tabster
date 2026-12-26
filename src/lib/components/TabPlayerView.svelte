@@ -39,6 +39,7 @@
 	import { EditorSession, isEditorPanel, type EditorPanel } from '#lib/editor/session.svelte.js';
 	import type { BarInfo } from '#lib/editor/structure.js';
 	import { connection } from '#lib/offline/connection.svelte.js';
+	import { CHORD_TEXT } from '#lib/player/chord-labels.js';
 	import { EXPORTS } from '#lib/player/export.js';
 	import { FileExport } from '#lib/player/file-export.svelte.js';
 	import {
@@ -903,7 +904,8 @@
 							<li
 								style:left="{label.x}px"
 								style:top="{label.y}px"
-								style:font-size="{(12 * player.preferences.zoom) / 100}px"
+								style:font-size="{(CHORD_TEXT.size * player.preferences.zoom) / 100}px"
+								style:font-weight={CHORD_TEXT.weight}
 							>
 								{label.name}
 							</li>
@@ -1774,7 +1776,6 @@
 		position: absolute;
 		color: var(--tab-chord);
 		font-family: var(--font);
-		font-weight: 600;
 		line-height: 1;
 		white-space: nowrap;
 	}

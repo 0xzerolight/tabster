@@ -1,7 +1,7 @@
 // A bar the track rests through is drawn as narrow as a single short note, as
 // on Songsterr, instead of as wide as a whole bar's rest; one that words are
-// sung in is as wide as they need (another track's, shown under it), and so is
-// one of long notes under many words. alphaTab spaces a beat by its display
+// sung in, or detected chords named over, is as wide as they need (the words are
+// another track's, shown under it), and so is one of long notes under many words. alphaTab spaces a beat by its display
 // duration, which it lets a score override; the override is set on the beats of
 // such bars for drawing only. It is taken off again while the score is edited
 // (`widenBars`) or copied to be played (`withFileWidths`): alphaTab also reads
@@ -12,13 +12,14 @@ import * as alphaTab from '@coderline/alphatab/core';
 import {
 	lyricLines,
 	lyricStaff,
-	roomForWords,
 	shareAfter,
+	widthForRooms,
 	wordRooms,
 	type WordRoom
 } from './lyrics';
 
 type Score = alphaTab.model.Score;
+type Track = alphaTab.model.Track;
 type Bar = alphaTab.model.Bar;
 type Beat = alphaTab.model.Beat;
 
@@ -63,7 +64,7 @@ const isLong = (beat: Beat) =>
  */
 function lengthsForWords(bars: readonly Bar[], rooms: readonly WordRoom[]): Map<Beat, number> {
 	const none = new Map<Beat, number>();
-	if (!rooms.length) return none;
+	if (!bars.length || !rooms.length) return none;
 	const beats = beatsOf(bars).filter((beat) => beat.graceType === alphaTab.model.GraceType.None);
 	const starts = [...new Set(beats.map((beat) => beat.displayStart))].sort((a, b) => a - b);
 	const last = starts[starts.length - 1];
@@ -114,26 +115,32 @@ function lengthsFor(beats: readonly Beat[], room: number): number[] {
  * Narrows every bar without notes and gives back its width to a bar that got
  * some. `wordWidth` measures a word at 100% zoom where the page draws the
  * song's words under the staff: bars with words get the room for them.
+ * `chordRooms` says what the chord names the page draws over a track's bars
+ * need: a resting bar gets that too.
  */
-export function narrowEmptyBars(score: Score, wordWidth?: (text: string) => number): void {
+export function narrowEmptyBars(
+	score: Score,
+	wordWidth?: (text: string) => number,
+	chordRooms?: (track: Track) => (bar: number) => WordRoom[]
+): void {
 	score.tracks.forEach((track, index) => {
 		const sung = wordWidth ? lyricStaff(score, index) : null;
 		const lines = sung ? lyricLines(sung) : [];
-		score.masterBars.forEach((_, at) => {
+		const named = chordRooms?.(track);
+		score.masterBars.forEach((masterBar, at) => {
 			const bars = track.staves.map((staff) => staff.bars[at]);
 			const playing = bars.filter((bar) => !bar.isRestOnly);
-			// Where a staff plays, its notes set the bar's width.
-			const rests = playing.length === 0;
-			const lengths = lengthsForWords(
-				playing,
-				sung && wordWidth ? wordRooms(sung.bars[at], lines, wordWidth) : []
-			);
+			const words = sung && wordWidth ? wordRooms(sung.bars[at], lines, wordWidth) : [];
+			const lengths = lengthsForWords(playing, words);
 			for (const beat of beatsOf(playing)) {
 				restoreLength(beat);
 				const ticks = lengths.get(beat);
 				if (ticks !== undefined) setLength(beat, ticks);
 			}
-			const room = rests && sung && wordWidth ? roomForWords(sung.bars[at], lines, wordWidth) : 0;
+			// Where a staff plays, its notes set the bar's width.
+			const room = playing.length
+				? 0
+				: widthForRooms([...words, ...(named?.(at) ?? [])], masterBar.calculateDuration());
 			for (const bar of bars) {
 				if (!bar.isRestOnly) continue;
 				bar.voices.forEach((voice, number) => {

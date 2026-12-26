@@ -27,7 +27,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
 import { planSwitches, trackActivity } from './autoswitch';
-import { CHORD_ROOM, placeChords, type ChordLabel } from './chord-labels';
+import { CHORD_ROOM, CHORD_TEXT, chordRooms, placeChords, type ChordLabel } from './chord-labels';
 import { detectChords, suggestedChords, trackChords, type ChordMark } from './chords';
 import { cursorHandler, staffSpan } from './cursor';
 import { narrowEmptyBars, widenBars } from './empty-bars';
@@ -371,7 +371,7 @@ export class TabPlayer {
 	#opened = false;
 	/** Set by `destroy`: a file or a choice that comes later (the page was left) does nothing. */
 	#destroyed = false;
-	/** Measures the words under the staff (see `#wordWidth`). */
+	/** Measures what the page draws over the notation (see `#textWidth`). */
 	#ruler: CanvasRenderingContext2D | null = null;
 	/** The room left under a tab staff for its rhythm row (`#leaveRoom`), at 100% zoom. */
 	#room = 0;
@@ -646,7 +646,7 @@ export class TabPlayer {
 		}
 		this.#opened = true;
 		applyNotation(score, this.state.notation);
-		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
+		if (!this.#holdTrack) this.#narrowBars(score);
 		this.shown = this.state.track;
 		this.#leaveRoom(score);
 		this.api.renderScore(score, [this.state.track]);
@@ -683,7 +683,7 @@ export class TabPlayer {
 		}
 		if (this.selection && this.selection.end >= this.status.barCount) this.select(null);
 		applyNotation(score, this.state.notation);
-		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
+		if (!this.#holdTrack) this.#narrowBars(score);
 		const target = score.tracks[this.state.track];
 		this.shown = this.state.track;
 		this.#leaveRoom(score);
@@ -883,7 +883,7 @@ export class TabPlayer {
 		const score = this.score;
 		if (score) {
 			if (on) widenBars(score);
-			else narrowEmptyBars(score, this.#wordWidth(1));
+			else this.#narrowBars(score);
 			this.api.render();
 		}
 		this.#follow();
@@ -1173,6 +1173,7 @@ export class TabPlayer {
 		this.preferences.detectChords = on;
 		this.#options.savePreferences({ detectChords: on });
 		this.api.settings.display.firstNotationStaffPaddingTop = this.#chordRoom();
+		if (this.score && !this.#holdTrack) this.#narrowBars(this.score);
 		this.#rerender();
 	}
 
@@ -1187,7 +1188,7 @@ export class TabPlayer {
 		// Another track's words are not on the paper: the bars it rests through need no room for them.
 		if (!this.#holdTrack) narrowEmptyBars(score);
 		const copy = printCopy(score, this.api.settings);
-		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
+		if (!this.#holdTrack) this.#narrowBars(score);
 		// alphaTab prints the tracks its api shows: this one shows the copy's.
 		const api = Object.create(this.api, {
 			score: { value: copy },
@@ -1299,11 +1300,29 @@ export class TabPlayer {
 			if (this.chordLabels.length) this.chordLabels = [];
 			return;
 		}
+		const { scale } = this.api.settings.display;
+		const marks = this.#suggested(score, track);
+		this.chordLabels = placeChords(lookup, track, marks, this.#chordWidth(scale), scale);
+	}
+
+	/** The detected chords named over a track. */
+	#suggested(score: Score, track: alphaTab.model.Track): ChordMark[] {
 		this.#detected ??= detectChords(score);
-		this.chordLabels = placeChords(
-			lookup,
-			track,
-			suggestedChords(this.#detected, trackChords(track))
+		return suggestedChords(this.#detected, trackChords(track));
+	}
+
+	/**
+	 * Narrows the bars each track rests through, with room for the words under
+	 * them and, while they show, the detected chords over them. Before a render.
+	 */
+	#narrowBars(score: Score): void {
+		const width = this.#chordWidth(1);
+		narrowEmptyBars(
+			score,
+			this.#wordWidth(1),
+			this.preferences.detectChords
+				? (track) => chordRooms(this.#suggested(score, track), width)
+				: undefined
 		);
 	}
 
@@ -1384,9 +1403,22 @@ export class TabPlayer {
 
 	/** Measures a word as the page draws it at a zoom (1 for 100%). */
 	#wordWidth(scale: number): (text: string) => number {
+		return this.#textWidth(LYRICS.size * scale, 400);
+	}
+
+	/** Measures a detected chord's name as the page draws it at a zoom. */
+	#chordWidth(scale: number): (text: string) => number {
+		return this.#textWidth(CHORD_TEXT.size * scale, CHORD_TEXT.weight);
+	}
+
+	#textWidth(size: number, weight: number): (text: string) => number {
 		const ruler = (this.#ruler ??= document.createElement('canvas').getContext('2d'));
-		if (ruler) ruler.font = `${LYRICS.size * scale}px ${this.#options.font}`;
-		return (text) => ruler?.measureText(text).width ?? text.length * LYRICS.size * 0.5 * scale;
+		const font = `${weight} ${size}px ${this.#options.font}`;
+		return (text) => {
+			if (!ruler) return text.length * size * 0.5;
+			ruler.font = font;
+			return ruler.measureText(text).width;
+		};
 	}
 
 	/** The bar playing at a tick (playedBeatChanged does not fire on seeks while paused). */

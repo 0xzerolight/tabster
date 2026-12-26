@@ -2014,6 +2014,49 @@ test('Detect chords suggests chord names above the tab and leaves the file alone
 	await expect(player(page)).toHaveAttribute('data-chords', 'off');
 });
 
+test('Detect chords keeps the names apart over the bars a track rests through', async ({
+	page,
+	request
+}) => {
+	const Fmaj7 = '(F3 A3 C4 E4)';
+	const Csm7b5 = '(C#3 G3 B3 E4)';
+	const text = `\\title "Resting ${unique()}" \\tempo 120
+\\track "Lead" { instrument distortionguitar } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+${':1 r | '.repeat(12)} :1 3.3 |
+\\track "Piano" { instrument acousticgrandpiano } \\staff { score }
+${`:2 ${Fmaj7} ${Csm7b5} | `.repeat(13)}`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'resting.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+	const drawnTo = () => notation(page).evaluate((element) => element.clientHeight);
+	const narrow = await drawnTo();
+	const toggle = await chordsMenu(page, 'Detect chords');
+	await redraw(page, () => toggle.click());
+	const names = page.getByRole('list', { name: 'Detected chords' }).getByRole('listitem');
+	await expect(names).toHaveCount(26);
+	const boxes = await names.evaluateAll((items) =>
+		items.map((item) => {
+			const { left, right, top } = item.getBoundingClientRect();
+			return { left, right, top };
+		})
+	);
+	const edge = await notation(page).evaluate((element) => element.getBoundingClientRect().right);
+	boxes.forEach((box, index) => {
+		expect(box.right).toBeLessThanOrEqual(edge);
+		const before = boxes[index - 1];
+		if (before?.top === box.top) expect(box.left).toBeGreaterThan(before.right);
+	});
+	// Off again, the resting bars are as narrow as before.
+	await redraw(page, () => toggle.click());
+	await expect(names).toHaveCount(0);
+	expect(await drawnTo()).toBe(narrow);
+});
+
 test('Detect chords waits while the tab editor is open', async ({ page, request }) => {
 	const tab = await upload(request, 'saints');
 	await open(page, tab.id);
