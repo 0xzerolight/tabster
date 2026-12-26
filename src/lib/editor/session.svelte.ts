@@ -401,13 +401,21 @@ export class EditorSession {
 		if (this.hasDraft && this.source !== 'draft') {
 			this.loading = true;
 			try {
-				await this.#loadDraft();
+				if (!(await this.#loadDraft())) {
+					this.#release();
+					if (!(await this.#draftGone())) return;
+				}
 			} catch (error) {
 				this.error = `The draft could not be loaded: ${(error as Error).message}.`;
 				this.#release();
 				return;
 			} finally {
 				this.loading = false;
+			}
+			if (!this.hasDraft) {
+				// Open as a tab without a draft; the note positions were asked for just now.
+				if (noteBounds) api.render();
+				return this.enter();
 			}
 		} else if (noteBounds) {
 			api.render();
@@ -685,7 +693,7 @@ export class EditorSession {
 		this.busy = true;
 		this.error = null;
 		try {
-			await this.#loadDraft();
+			if (!(await this.#loadDraft())) throw new Error('it is gone');
 			this.conflict = null;
 			this.#take(conflict);
 			await this.#saver.settle('saved');
@@ -699,6 +707,10 @@ export class EditorSession {
 	}
 
 	// Internals
+
+	get #tabUrl(): string {
+		return resolve('/api/tabs/[id]', { id: this.#tabId });
+	}
 
 	get #draftUrl(): string {
 		return resolve('/api/tabs/[id]/draft', { id: this.#tabId });
@@ -723,15 +735,40 @@ export class EditorSession {
 		this.#base = { id: draft.baseRevisionId, number: draft.baseRevisionNumber };
 	}
 
-	/** Loads the server's draft into the player. */
-	async #loadDraft(): Promise<void> {
-		const response = await fetchOk(this.#draftUrl);
+	/** Loads the server's draft into the player; false when the tab has none any more. */
+	async #loadDraft(): Promise<boolean> {
+		const response = await fetch(this.#draftUrl);
+		if (response.status === 404) return false;
+		if (!response.ok) throw new Error(`the server answered ${response.status}`);
 		const draft = JSON.parse(response.headers.get(DRAFT_HEADER)!) as Draft;
 		const bytes = await bytesOf(response);
 		this.#know(draft);
 		this.#player.load(bytes, 'gp');
 		this.source = 'draft';
 		this.#otherFile = false;
+		return true;
+	}
+
+	/**
+	 * The draft was discarded in another window or browser, or saved as a revision
+	 * there: then that one is loaded. False when it could not be.
+	 */
+	async #draftGone(): Promise<boolean> {
+		const response = await fetchOk(this.#tabUrl);
+		const { revision, lastRevisionNumber } = (await response.json()) as Tab;
+		const known = this.revision;
+		if (revision.id !== known.id) {
+			this.revision = revision;
+			if (!(await this.#loadRevision())) {
+				this.revision = known;
+				return false;
+			}
+		}
+		this.lastRevisionNumber = lastRevisionNumber;
+		await this.#saver.settle('none');
+		this.hasDraft = false;
+		this.#onchange();
+		return true;
 	}
 
 	/** Takes the tab to be what the server said it is. */
@@ -806,7 +843,7 @@ export class EditorSession {
 
 	/** The tab's current revision if the editor saved it after the last one known here, else null. */
 	async #savedBefore(): Promise<Revision | null> {
-		const response = await fetchOk(resolve('/api/tabs/[id]', { id: this.#tabId }));
+		const response = await fetchOk(this.#tabUrl);
 		const { revision } = (await response.json()) as Tab;
 		return this.#isNewEdit(revision) ? revision : null;
 	}

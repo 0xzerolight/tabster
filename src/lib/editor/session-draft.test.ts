@@ -86,7 +86,7 @@ function fakeServer() {
 			return Response.json(current, { status: 201 });
 		}
 		if (url.endsWith('/file')) return fileOf(copy ?? current.number);
-		return Response.json({ id: 1, revision: current });
+		return Response.json({ id: 1, revision: current, lastRevisionNumber: last });
 	};
 	vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
 		const method = init?.method ?? 'GET';
@@ -114,6 +114,8 @@ function fakeServer() {
 		},
 		/** Another browser saves its own draft over the one there is. */
 		draftElsewhere: () => (draft = { writer: 'phone', base: current.id, at: ++clock }),
+		/** Another browser drops the draft. */
+		discardElsewhere: () => (draft = null),
 		/** Another browser makes another revision current, and the draft its own way. */
 		reviseElsewhere(source: Revision['source']) {
 			if (source === 'edit') draft = null;
@@ -406,6 +408,49 @@ describe('changes that no save keeps, loaded into the open editor', () => {
 		session.perform('insertBarAfter');
 		expect(await session.discardDraft()).toBe(true);
 		expect(session).toMatchObject({ open: true, losing: null, source: 'revision' });
+	});
+});
+
+describe('a draft that is gone when the editor opens', () => {
+	const gone = () => {
+		server.draftElsewhere();
+		const draft = server.details();
+		server.discardElsewhere();
+		return draft;
+	};
+
+	it('opens on the revision when it was discarded in another browser', async () => {
+		const onchange = vi.fn();
+		const session = await openSession(onchange, undefined, gone());
+		expect(session).toMatchObject({ open: true, hasDraft: false, source: 'revision', error: null });
+		expect(session).toMatchObject({ draftState: 'none', loading: false });
+		expect(session.loaded).not.toHaveBeenCalled();
+		expect(onchange).toHaveBeenCalled();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.draftState).toBe('saved');
+		expect(server.stored?.base).toBe(1);
+	});
+
+	it('opens on the revision it was saved as there', async () => {
+		const draft = gone();
+		server.reviseElsewhere('edit');
+		const session = await openSession(undefined, undefined, draft);
+		expect(session).toMatchObject({ open: true, hasDraft: false, source: 'revision', error: null });
+		expect(session.loaded).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'gp');
+		expect(session).toMatchObject({ revision: { number: 2 }, lastRevisionNumber: 2 });
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.conflict).toBeNull();
+		expect(server.stored?.base).toBe(2);
+	});
+
+	it('asks first about changes in the revision that no save keeps', async () => {
+		const draft = gone();
+		server.reviseElsewhere('upload');
+		const session = await openSession(undefined, undefined, draft, FADING);
+		expect(session).toMatchObject({ open: false, hasDraft: false });
+		expect(session.losing).toEqual(['1 volume change inside a track is lost.']);
 	});
 });
 
