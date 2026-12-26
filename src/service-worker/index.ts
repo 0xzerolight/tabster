@@ -91,13 +91,9 @@ self.addEventListener('fetch', (event) => {
 	const request = event.request;
 	const url = new URL(request.url);
 	const removal = removalFor(url, request.method, self.location.origin);
-	if (removal) {
-		event.respondWith(remove(request, removal));
-		return;
-	}
 	const changed = changedBy(url, request.method, self.location.origin);
-	if (changed) {
-		event.respondWith(save(event, changed));
+	if (removal || changed) {
+		event.respondWith(save(event, removal, changed));
 		return;
 	}
 	if (request.method === 'HEAD' && url.origin === self.location.origin) {
@@ -126,6 +122,11 @@ self.addEventListener('message', (event) => {
 	// A page loaded before the worker took control (or moved within the app)
 	// hands over what it fetched, so it opens offline too.
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
+	// The new tabs came after the answer to the request for them.
+	if (message?.type === 'imported') {
+		const { origin } = self.location;
+		event.waitUntil(renewChanged(changedBy(new URL('/api/tabs', origin), 'POST', origin)!));
+	}
 	// A page opened from its stored copy was not there yet when the pages were told.
 	if (message?.type === 'reachable') {
 		const { source } = event;
@@ -146,16 +147,16 @@ async function renewPages(): Promise<void> {
 			const key = cacheKey(new URL(url));
 			if (!(await pages.match(key))) missing.add(key);
 		}
-		await renew([...missing], renewal(pages));
+		await renew([...missing], renewal);
 	}
 }
 
-/** How the copies in `pages` are asked for again. */
-const renewal = (pages: Cache): Renewal => ({
+/** How stored copies are asked for again. */
+const renewal: Renewal = {
 	fetch: (url) => fetch(url),
-	write: (url, response) => pages.put(url, response),
+	write: async (url, response) => (await caches.open(storeFor(new URL(url)))).put(url, response),
 	drop: (url) => forgetAt(new URL(url))
-});
+};
 
 /**
  * Brings this version's files of sounds where tabs played with older ones,
@@ -387,41 +388,51 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 }
 
 /**
- * Sends a delete the stored copies depend on (a tab, an attached audio, a
- * share); once the server has done it, drops every copy it made stale before
- * the page hears back, so nothing deleted opens offline and a reused id never
- * gets the old copy.
+ * Sends a change the stored copies depend on. Once the server has taken it, every
+ * copy that what it removed (a tab, an attached audio, a share) made stale is
+ * dropped before the page hears back, so nothing deleted opens offline and a
+ * reused id never gets the old copy; the copies the change shows in are renewed.
  */
-async function remove(request: Request, removal: Removal): Promise<Response> {
-	const response = await fetch(request);
-	if (response.ok) await forget(removal);
-	return response;
-}
-
-/** Sends a change; once the server has taken it, the copies it shows in are renewed. */
-async function save(event: FetchEvent, changed: (path: string) => boolean): Promise<Response> {
+async function save(
+	event: FetchEvent,
+	removal: Removal | null,
+	changed: ((stored: URL) => boolean) | null
+): Promise<Response> {
 	const response = await fetch(event.request);
-	if (response.ok) event.waitUntil(renewChanged(changed));
+	if (response.ok) {
+		if (removal) await forget(removal);
+		if (changed) event.waitUntil(renewChanged(changed));
+	}
 	return response;
 }
 
-/** The stored pages and data that were changed since they were last asked for. */
+/** The stored copies that were changed since they were last asked for. */
 const outOfDate = new Set<string>();
 /** Asks for them; one that is changed meanwhile is asked for once more. */
 let refreshing: Promise<void> | undefined;
 
-async function renewChanged(changed: (path: string) => boolean): Promise<void> {
-	const pages = await caches.open(PAGES);
-	for (const { url } of await pages.keys()) if (changed(new URL(url).pathname)) outOfDate.add(url);
-	if (outOfDate.size) await (refreshing ??= refresh(pages));
+async function renewChanged(changed: (stored: URL) => boolean): Promise<void> {
+	for (const name of [PAGES, DATA]) {
+		for (const { url } of await (await caches.open(name)).keys()) {
+			if (changed(new URL(url))) outOfDate.add(url);
+		}
+	}
+	if (outOfDate.size) await (refreshing ??= refresh());
 }
 
-async function refresh(pages: Cache): Promise<void> {
+async function refresh(): Promise<void> {
 	try {
 		while (outOfDate.size) {
 			const urls = [...outOfDate];
 			outOfDate.clear();
-			await renew(urls, renewal(pages));
+			await renew(urls, {
+				...renewal,
+				// One dropped while it was asked for (its tab was deleted) stays dropped.
+				write: async (url, response) => {
+					const cache = await caches.open(storeFor(new URL(url)));
+					if (await cache.match(url)) await cache.put(url, response);
+				}
+			});
 		}
 	} finally {
 		refreshing = undefined;

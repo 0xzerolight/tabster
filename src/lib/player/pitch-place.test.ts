@@ -59,14 +59,14 @@ describe('pitchRoom', () => {
 	function top(tex: string, scale: number, notation: Notation = 'tab') {
 		const { score, first } = shown(tex, notation);
 		const track = score.tracks[0];
-		// The notation is drawn at 100% here, with alphaTab's padding of 20.
-		const staff = first.bars[0].visualBounds.y + pitchRoom(track, scale, 20);
+		// The notation is drawn at 100% here, with alphaTab's padding of 20, which no zoom changes.
+		const staff = (first.bars[0].visualBounds.y - 20 + pitchRoom(track, scale, 20)) * scale + 20;
 		const { y } = pitchPlace(
 			{
 				staffSystems: [
 					{
 						realBounds: { x: 0 },
-						bars: [{ bars: first.bars.map(() => ({ visualBounds: { y: staff * scale } })) }]
+						bars: [{ bars: first.bars.map(() => ({ visualBounds: { y: staff } })) }]
 					}
 				]
 			} as unknown as alphaTab.rendering.BoundsLookup,
@@ -85,8 +85,12 @@ describe('pitchRoom', () => {
 	});
 
 	it('adds none where alphaTab leaves enough', () => {
-		const { score } = shown(`${TABS} \\tempo 120 :1 3.3 |`);
-		expect(pitchRoom(score.tracks[0], 1, 16)).toBe(0);
-		expect(pitchRoom(score.tracks[0], 0.5, 16)).toBeGreaterThan(0);
+		const [marked, plain] = [`${TABS} \\tempo 120 :1 3.3 |`, `${TABS} :1 3.3 |`].map(
+			(tex) => shown(tex).score.tracks[0]
+		);
+		for (const scale of [0.5, 1, 2]) {
+			expect(pitchRoom(marked, scale, 16)).toBe(0);
+			expect(pitchRoom(plain, scale, 16)).toBeGreaterThan(0);
+		}
 	});
 });

@@ -36,12 +36,13 @@ const buttonHeight = (scale: number) =>
 
 /**
  * The room to add above the first line for the button, at 100% zoom, where
- * what alphaTab leaves there (`padding`, its own round the notation, and the
- * marks over the first bar) is too little: a small zoom, or no tempo mark.
+ * what alphaTab leaves there (`padding`, its own round the notation in pixels at
+ * any zoom, and the marks over the first bar) is too little: no tempo mark, or
+ * staves under each other.
  */
 export function pitchRoom(track: alphaTab.model.Track, scale: number, padding: number): number {
 	const tempo = track.score.masterBars[0]?.tempoAutomations.some((change) => change.isVisible);
-	const there = padding + (tempo ? ABOVE.tempo : ABOVE.number);
+	const there = padding / scale + (tempo ? ABOVE.tempo : ABOVE.number);
 	const staves = track.staves.flatMap((staff) =>
 		[staff.showStandardNotation, staff.showTablature].filter(Boolean)
 	);

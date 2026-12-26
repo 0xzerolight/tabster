@@ -1644,37 +1644,49 @@ test('the pitch button stands over the tuning letters at the start of the first 
 	await expect(button).toHaveCount(0);
 });
 
-test('without a tempo mark the pitch button is clear of the letters and the bar number, in both layouts', async ({
+test('without a tempo mark the pitch button is clear of the letters and the bar number, at every zoom', async ({
 	page,
 	request
 }) => {
-	const tab = await upload(request, 'saints', (text) => text.replace(/\\tempo \S+/, ''));
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace(/\\tempo \S+/, '').replace('\\section "Verse"', '')
+	);
 	await open(page, tab.id);
 	const button = page.locator('.viewport').getByRole('button', { name: 'Pitch 0' });
 	const drawn = notation(page).locator('text');
-	const middle = async (what: Locator) => {
-		const { y, height } = (await what.boundingBox())!;
-		return y + height / 2;
+	const box = async (what: Locator) => (await what.boundingBox())!;
+	/** From the page's edge to the button, and from it to the topmost of these marks: a text's box has room round it. */
+	const above = async () => (await box(button)).y - (await box(notation(page))).y;
+	const under = async (mark: RegExp) => {
+		const { y, height } = await box(button);
+		const marks = drawn.filter({ hasText: mark });
+		await expect(marks.first()).toBeVisible();
+		const boxes = await Promise.all((await marks.all()).map(box));
+		return Math.min(...boxes.map((at) => at.y + at.height * 0.2)) - y - height;
 	};
 	const menu = await viewMenu(page);
-	/** From the button to the first letter and to the bar number, which are lower. */
-	const under = async () => {
-		await expect(button).toBeInViewport({ ratio: 1 });
-		const { y, height } = (await button.boundingBox())!;
-		const letter = await middle(drawn.filter({ hasText: /^[A-G]$/ }).first());
-		const number = await middle(drawn.filter({ hasText: /^1$/ }).first());
-		return { letter: letter - y - height, number: number - y - height };
-	};
-	const page100 = await under();
-	expect(page100.letter).toBeGreaterThan(5);
-	expect(page100.number).toBeGreaterThan(3);
-	// Changed to while the tab is shown, the horizontal layout has it at the same place.
-	await redraw(page, () => menu.getByLabel('Layout').selectOption('horizontal'));
-	const horizontal = await under();
-	expect(horizontal.letter).toBeCloseTo(page100.letter, 0);
-	expect(horizontal.number).toBeCloseTo(page100.number, 0);
-	await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
-	expect(await under()).toEqual(page100);
+	for (const shown of ['Tab', 'Sheet', 'Both']) {
+		const choice = menu.getByRole('button', { name: shown, exact: true });
+		if (shown !== 'Tab') await redraw(page, () => choice.click());
+		for (const zoom of ['50', '75', '150', '200', '100']) {
+			await redraw(page, () => menu.getByLabel('Zoom').selectOption(zoom));
+			const places = [];
+			// Changed to while the tab is shown, the horizontal layout has it at the same place.
+			for (const layout of ['page', 'horizontal']) {
+				const select = menu.getByLabel('Layout');
+				if (layout === 'horizontal') await redraw(page, () => select.selectOption(layout));
+				const where = `${shown}, ${layout}, ${zoom}%`;
+				const at = { above: await above(), number: await under(/^1$/) };
+				expect(at.above, where).toBeGreaterThanOrEqual(4);
+				expect(at.number, where).toBeGreaterThan(0);
+				if (shown !== 'Sheet') expect(await under(/^[A-G]$/), where).toBeGreaterThan(0);
+				places.push(at);
+			}
+			expect(places[1].above).toBeCloseTo(places[0].above, 0);
+			expect(places[1].number).toBeCloseTo(places[0].number, 0);
+			await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
+		}
+	}
 });
 
 test('the dock keeps to one line: a long track name, bars selected, sections, a recording', async ({

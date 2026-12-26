@@ -142,6 +142,7 @@ async function start(version: string) {
 		install: () => send('install'),
 		activate: () => send('activate'),
 		keep: (urls: string[]) => send('message', { data: { type: 'keep', urls } }),
+		imported: () => send('message', { data: { type: 'imported' } }),
 		/** What a page hears that asks whether the server answers. */
 		async reachable() {
 			const heard: unknown[] = [];
@@ -377,6 +378,87 @@ describe('a setting for every tab', () => {
 		network = offline;
 		await expect(worker.request('/api/preferences/player', change).answer).rejects.toThrow();
 		expect(await worker.text('/tab/1')).toBe('/tab/1 0');
+	});
+});
+
+describe('a change of the library', () => {
+	/** How many changes the server has taken, which its pages and files say. */
+	let version = 0;
+	/** What the worker asked the server for. */
+	let asked: string[] = [];
+	beforeEach(() => {
+		version = 0;
+		asked = [];
+		vi.stubGlobal('fetch', async (key: Key, init?: RequestInit) => {
+			const { pathname, search } = new URL(href(key));
+			const method = key instanceof Request ? key.method : (init?.method ?? 'GET');
+			if (method !== 'GET') version++;
+			asked.push(pathname + search);
+			return network(new URL(href(key)));
+		});
+		network = (url) => new Response(`${url.pathname}${url.search} ${version}`);
+	});
+
+	it('is in the stored lists once a tab is deleted, and in the places in its playlists', async () => {
+		const worker = await running('1');
+		for (const path of ['/?q=ode', '/my', '/tab/2?playlist=3', '/tab/2', '/tab/1']) {
+			await worker.text(path);
+		}
+		await worker.text('/api/tabs/1', { method: 'DELETE' });
+		network = offline;
+		for (const path of ['/?q=ode', '/my', '/tab/2?playlist=3']) {
+			expect(await worker.text(path)).toBe(`${path} 1`);
+		}
+		expect(await worker.text('/tab/2')).toBe('/tab/2 0');
+		expect((await worker.request('/tab/1').answer).type).toBe('error');
+	});
+
+	it('brings a new revision’s file with the page that plays it', async () => {
+		const worker = await running('1');
+		const paths = ['/tab/1', '/api/tabs/1/file', '/'];
+		for (const path of paths) await worker.text(path);
+		await worker.text('/api/tabs/1/revisions', { method: 'POST', body: '{}' });
+		network = offline;
+		for (const path of paths) expect(await worker.text(path)).toBe(`${path} 1`);
+	});
+
+	it('is in the stored lists once a folder import is done', async () => {
+		const worker = await running('1');
+		for (const path of ['/', '/?q=ode', '/tab/1']) await worker.text(path);
+		version++;
+		await worker.imported();
+		network = offline;
+		expect(await worker.text('/')).toBe('/ 1');
+		expect(await worker.text('/?q=ode')).toBe('/?q=ode 1');
+		expect(await worker.text('/tab/1')).toBe('/tab/1 0');
+	});
+
+	it('many times at once asks for a stored list twice, and brings no deleted tab back', async () => {
+		const worker = await running('1');
+		for (const path of ['/', '/tab/1?playlist=3', '/tab/2?playlist=3']) await worker.text(path);
+		const server = network;
+		const held: (() => void)[] = [];
+		network = (url) =>
+			url.pathname === '/tab/2'
+				? new Promise((resolve) => {
+						const answer = server(url);
+						held.push(() => resolve(answer));
+					})
+				: server(url);
+		asked = [];
+		const remove = (id: number) => worker.request(`/api/tabs/${id}`, { method: 'DELETE' });
+		const first = remove(1);
+		const done = first.done();
+		await vi.waitUntil(() => held.length === 1);
+		// The second is deleted while its page is asked for.
+		const others = [2, 3, 4, 5].map(remove);
+		await Promise.all(others.map(({ answer }) => answer));
+		held[0]();
+		await Promise.all([done, ...others.map((other) => other.done())]);
+		expect(asked.filter((path) => path === '/')).toHaveLength(2);
+		network = offline;
+		expect(await worker.text('/')).toBe('/ 5');
+		expect((await worker.request('/tab/2?playlist=3').answer).type).toBe('error');
 	});
 });
 

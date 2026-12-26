@@ -2029,6 +2029,8 @@
 	.pitch-place {
 		position: absolute;
 		z-index: 1010;
+		/* A line of text would be taller than the small button, and put it lower. */
+		display: flex;
 	}
 
 	/* Sized as the notation is, in its pixels. */

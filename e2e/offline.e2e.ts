@@ -451,6 +451,96 @@ test('a new title and a favourite mark are in the stored lists offline', async (
 	await context.setOffline(false);
 });
 
+test('a deleted tab, a new one, a new revision and changes of a playlist are in the stored lists offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const token = unique();
+	const names = ['First', 'Second', 'Third'].map((name) => `${name} ${token}`);
+	const text = (title: string) =>
+		fixture('ode-to-joy').replace(/\\title "[^"]*"/, `\\title "${title}"`);
+	const [first, second] = [await upload(request), await upload(request)];
+	for (const [index, { id }] of [first, second].entries()) {
+		await request.patch(`/api/tabs/${id}`, { data: { title: names[index] } });
+	}
+	const playlist = (await (
+		await request.post('/api/playlists', { data: { name: `Old ${token}` } })
+	).json()) as { id: number };
+	for (const { id } of [first, second]) {
+		await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: id } });
+	}
+	const [library, my, list] = [`/?q=${token}`, '/my', `/playlists/${playlist.id}`];
+	const [opened, revisions] = [
+		`/tab/${first.id}?playlist=${playlist.id}`,
+		`/tab/${first.id}/revisions`
+	];
+	const file = `/api/tabs/${first.id}/file`;
+	for (const path of [library, my, list, revisions, opened]) {
+		await page.goto(path);
+		await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	}
+	await ready(page);
+	await expect.poll(() => stored(page, [file])).toBe(true);
+	const copy = (path: string) =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), new URL(path, page.url()).href);
+	/** Sends a change through the page, so through the worker; as JSON, or a tab file. */
+	const change = async (method: string, url: string, body?: { json: object } | { file: string }) =>
+		expect(
+			await page.evaluate(
+				async ([method, url, body]) => {
+					const form = new FormData();
+					if (body && 'file' in body) form.append('file', new File([body.file], 'tab.alphatex'));
+					const sent =
+						body && 'json' in body
+							? {
+									headers: { 'content-type': 'application/json' },
+									body: JSON.stringify(body.json)
+								}
+							: { body: body && form };
+					return (await fetch(url, { method, ...sent })).ok;
+				},
+				[method, url, body] as const
+			)
+		).toBe(true);
+
+	// Opening the tab above is in the history.
+	await expect.poll(() => copy(my)).toContain(names[0]);
+
+	await change('PATCH', `/api/playlists/${playlist.id}`, { json: { name: `New ${token}` } });
+	for (const path of [my, list, opened]) {
+		await expect.poll(() => copy(path), path).toContain(`New ${token}`);
+	}
+	// The next tab of the playlist is named on the page of the one before it.
+	names[1] = `Renamed ${token}`;
+	await change('PATCH', `/api/tabs/${second.id}`, { json: { title: names[1] } });
+	await expect.poll(() => copy(opened)).toContain(names[1]);
+	await change('POST', `/api/tabs/${first.id}/revisions`, { file: text(`Again ${token}`) });
+	await expect.poll(() => copy(file)).toContain(`Again ${token}`);
+	await expect.poll(() => copy(revisions)).toContain('lastRevisionNumber:2');
+	await change('POST', '/api/tabs', { file: text(names[2]) });
+	await expect.poll(() => copy(library)).toContain(names[2]);
+	await change('DELETE', `/api/tabs/${second.id}`);
+	for (const path of [library, list, opened]) {
+		await expect.poll(() => copy(path), path).not.toContain(names[1]);
+	}
+
+	await context.setOffline(true);
+	const link = (name: string) => page.getByRole('link', { name }).first();
+	await page.goto(library);
+	await expect(link(names[2])).toBeVisible();
+	await expect(link(names[0])).toBeVisible();
+	await expect(page.getByText(names[1])).toHaveCount(0);
+	await page.goto(my);
+	await expect(link(`New ${token}`)).toBeVisible();
+	await expect(link(names[0])).toBeVisible();
+	await page.goto(opened);
+	await ready(page);
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(page.getByText('1 of 1')).toBeVisible();
+	await context.setOffline(false);
+});
+
 test('what is changed as the window closes is saved, and is there offline', async ({
 	page,
 	context,
