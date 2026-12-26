@@ -52,17 +52,15 @@ import {
 	ALL_KEYS,
 	BEND,
 	bendTime,
-	FAR,
 	FRET,
 	fretTimes,
-	isWound,
+	isScraped,
 	LEAVES,
 	MOST_LOST,
-	packFade,
-	packGrip,
+	packDecibels,
 	packShake,
 	packStill,
-	SCRAPED,
+	scrapeRise,
 	slideLoss,
 	slideSeconds,
 	type Way
@@ -673,11 +671,14 @@ export function rewriteBends(
 		const family = familyOf(program);
 		const fretted =
 			note.isStringed && (family === 'guitar' || (family === 'bass' && program !== FRETLESS));
-		/** Whether the synthesizer may take the note up from another fret's recording: not one of a muted or harmonic sound. */
-		const takesUp = !note.isDead && !note.isPalmMute && note.harmonicType === HarmonicType.None;
-		const wound = note.isStringed && isWound(note.stringTuning, program);
-		/** The key whose recording sounds, and the decibels its slides have taken. */
-		let recorded = on.noteKey;
+		/** Whether its string scrapes over the frets of a slide: a wound one, unless it is damped or sounds a harmonic. */
+		const scrapes =
+			note.isStringed &&
+			isScraped(note.stringTuning, program) &&
+			!note.isDead &&
+			!note.isPalmMute &&
+			note.harmonicType === HarmonicType.None;
+		/** The decibels its slides have taken. */
 		let lost = 0;
 		/** What the synthesizer is told of the note, after its note-on. */
 		const told: MidiEvent[] = [];
@@ -992,17 +993,12 @@ export function rewriteBends(
 										: LEAVES / 2
 									: slideLoss(i + 1, down) - (i > 0 ? slideLoss(i, down) : 0);
 								if (!leads) lost = Math.min(MOST_LOST, lost);
-								tell(tick, CONTROLLERS.fade, packFade(on.noteKey, lost));
+								tell(tick, CONTROLLERS.fade, packDecibels(on.noteKey, lost));
+								if (scrapes) {
+									const rise = scrapeRise(frets, down);
+									tell(tick, CONTROLLERS.scrape, packDecibels(on.noteKey, rise));
+								}
 							});
-							const target = key + (down ? -1 : 1) * (leads ? Math.ceil(frets / 2) : frets);
-							if (takesUp && (wound || Math.abs(target - recorded) > FAR)) {
-								tell(
-									leaves[Math.floor((frets - 1) / 2)],
-									CONTROLLERS.scrape,
-									packGrip({ key: on.noteKey, from: target, age: wound ? SCRAPED : null })
-								);
-								recorded = target;
-							}
 						}
 					}
 					for (const bend of bends) marks.shaken.add(bend);

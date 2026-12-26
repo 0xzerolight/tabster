@@ -44,7 +44,7 @@ import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
 import { highsOf, Join, joinAt, levelAt, PICK, RISES, SLURS, soundingAt, TopEnd } from './slur';
-import { Strings, type StringSynth, type StringVoice } from './strings';
+import { Strings, type StringSynth } from './strings';
 import { Tail } from './tail';
 import { voicingOf, type Voicing } from './voicings';
 
@@ -539,7 +539,7 @@ function patchSynth(proto: Synth): void {
 		if (controller === bus) effectsOf(this).gather(channel, value);
 		else if (controller === hammer) effectsOf(this).slur(channel, 'hammer', up);
 		else if (controller === pull) effectsOf(this).slur(channel, 'pull', up);
-		else if (controller === scrape) effectsOf(this).strings.grip(synth, channel, value);
+		else if (controller === scrape) effectsOf(this).strings.scrape(synth, channel, value);
 		else if (controller === fade) effectsOf(this).strings.fade(synth, channel, value);
 		else if (controller === shake) effectsOf(this).strings.shake(synth, channel, value);
 		else control.call(this, channel, controller, value);
@@ -787,7 +787,7 @@ function slurred(synth: Synth, kind: Slur, up: number | null): void {
 		if (from?.region) {
 			const age = from.sourceSamplePosition / from.region.sampleRate;
 			at = Math.max(PICK, Math.min(OLDEST, age)) * region.sampleRate;
-			const lost = effects.strings.lost(from as unknown as StringVoice);
+			const lost = effects.strings.lost(from);
 			const gain = from.noteGainDb + 20 * Math.log10(from.ampEnv.level + 1e-6) - lost;
 			const now = levelAt(from.region, from.sourceSamplePosition) + gain;
 			const muted = isMuted(synth.presets?.[from.playingPreset]);
@@ -904,12 +904,8 @@ function patchVoice(proto: Voice): void {
 		const bus = filling.busOf(synth, this, frames);
 		const { strings } = filling;
 		const played = () =>
-			strings.play(
-				synth as unknown as StringSynth,
-				this as unknown as StringVoice,
-				bus.buffer,
-				frames,
-				(into) => render.call(this, synth, into, 0, frames, muted)
+			strings.play(synth as unknown as StringSynth, this, bus.buffer, frames, muted, (into) =>
+				render.call(this, synth, into, 0, frames, muted)
 			);
 		if (!bus.amp) {
 			played();

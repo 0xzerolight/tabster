@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
 	bendTime,
 	fretTimes,
-	packFade,
-	packGrip,
+	packDecibels,
 	packShake,
 	packStill,
-	readFade,
-	readGrip,
+	readDecibels,
 	readShake,
 	Shaking,
 	slideLoss,
@@ -31,10 +29,7 @@ const shaken = (of: Parameters<typeof packShake>[0]) => {
 
 describe('moves', () => {
 	it('carries what a hand does in one controller value', () => {
-		const grip = readGrip(packGrip({ key: 62, from: 60, age: 0.08 }));
-		expect([grip.key, grip.from]).toEqual([62, 60]);
-		expect(grip.age).toBeCloseTo(0.08, 2);
-		expect(readFade(packFade(62, 2.5))).toEqual({ key: 62, decibels: 2.5 });
+		expect(readDecibels(packDecibels(62, 2.5))).toEqual({ key: 62, decibels: 2.5 });
 		const read = readShake(packShake(shake));
 		expect([read.key, read.way]).toEqual([64, 'up']);
 		expect(read.hertz).toBeCloseTo(5, 1);

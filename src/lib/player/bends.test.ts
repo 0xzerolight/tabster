@@ -1,5 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { CONTROLLERS } from './banks';
 import {
 	BEND_CENTRE,
 	SEMITONE,
@@ -8,7 +9,7 @@ import {
 	VIBRATO_DELAY,
 	VIBRATO_SPREAD
 } from './bends';
-import { BEND, FRET, slideSeconds, UNEVEN } from './moves';
+import { BEND, FRET, readDecibels, slideSeconds, UNEVEN } from './moves';
 import { bendsOn, pitchesAt, Q, rewrittenMidi } from './testing';
 
 /** Ticks in a second at the tests' tempo, 120. */
@@ -623,5 +624,36 @@ describe('rewriteMidi: slides', () => {
 		expect(curve.filter((pitch) => pitch > 60 && pitch < 61).length * 4).toBeLessThanOrEqual(
 			FRET * SECOND
 		);
+	});
+
+	/** What a slide's MIDI tells the synthesizer: the decibels lost, and the scrapes' rises. */
+	const told = (notes: string, program = 30) => {
+		const midi = rewrittenMidi(program, notes);
+		const of = (controller: number) =>
+			midi.events.flatMap((event) =>
+				event instanceof alphaTab.midi.ControlChangeEvent &&
+				(event.controller as number) === controller
+					? [readDecibels(event.value).decibels]
+					: []
+			);
+		return { lost: of(CONTROLLERS.fade), scrapes: of(CONTROLLERS.scrape) };
+	};
+
+	it('scrapes over each fret of a wound string, less where it sinks one fret back', () => {
+		expect(told(':2 5.5{sl} 8.5 |').scrapes).toEqual([12, 12, 12]);
+		expect(told(':2 8.5{sl} 6.5 |').scrapes).toEqual([12, 12]);
+		expect(told(':2 8.5{sl} 7.5 |').scrapes).toEqual([4]);
+		// Its third string is wound on a steel-string guitar alone.
+		expect(told(':2 5.3{sl} 7.3 |').scrapes).toEqual([]);
+		expect(told(':2 5.3{sl} 7.3 |', 25).scrapes).toEqual([12, 12]);
+		// A muted string and a harmonic do not.
+		expect(told(':2 5.5{pm sl} 7.5 |').scrapes).toEqual([]);
+		expect(told(':2 12.5{nh sl} 14.5 |').scrapes).toEqual([]);
+	});
+
+	it('loses more of the string towards the nut, and so much at most', () => {
+		expect(told(':2 5.3{sl} 7.3 |').lost.at(-1)).toBeCloseTo(0.6, 1);
+		expect(told(':2 7.3{sl} 5.3 |').lost.at(-1)).toBeCloseTo(2.8, 1);
+		expect(told(':4 17.3{sl} 9.3{sl} 1.3 r |').lost.at(-1)).toBe(9);
 	});
 });

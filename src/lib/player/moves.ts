@@ -4,10 +4,9 @@
 // in controllers of Tabster's own (banks.ts):
 //
 // - a slide crosses frets: its pitch climbs in steps of a semitone, each fret
-//   standing for a moment. It takes a little of the string's sound, and a
-//   wound string scrapes over each fret, which wakes its top end again: the
-//   synthesizer takes the note up anew from the recording of the fret it goes
-//   to (`CONTROLLERS.scrape`), as loud as it was;
+//   standing for a moment. It takes a little of the string's sound
+//   (`CONTROLLERS.fade`), and a wound string scrapes over each fret, which
+//   wakes its top end again (`CONTROLLERS.scrape`);
 // - a vibrato shakes in seconds, not in ticks: at half the playback speed a
 //   hand shakes as fast as ever (`CONTROLLERS.shake`).
 //
@@ -19,28 +18,10 @@ import { chance } from './performance';
 export const ALL_KEYS = 128;
 const KEYS = 256;
 
-/** A sounding note (by the key it was struck as) goes on as the recording of another key, as if struck so many seconds ago: null for as long as it has rung. */
-export interface Grip {
-	key: number;
-	from: number;
-	age: number | null;
-}
-const NATURAL = 511;
-export const packGrip = ({ key, from, age }: Grip): number =>
-	key + KEYS * (from + KEYS * (age === null ? NATURAL : Math.round(age * 100)));
-export const readGrip = (value: number): Grip => {
-	const age = Math.floor(value / KEYS / KEYS);
-	return {
-		key: value % KEYS,
-		from: Math.floor(value / KEYS) % KEYS,
-		age: age === NATURAL ? null : age / 100
-	};
-};
-
-/** A sounding note is so many decibels softer than it was struck, from here on. */
-export const packFade = (key: number, decibels: number): number =>
+/** So many decibels, of a sounding note (by the key it was struck as): what its slides have taken of it by now, or how far a scrape rises. */
+export const packDecibels = (key: number, decibels: number): number =>
 	key + KEYS * Math.round(Math.max(0, decibels) * 10);
-export const readFade = (value: number) => ({
+export const readDecibels = (value: number) => ({
 	key: value % KEYS,
 	decibels: Math.floor(value / KEYS) / 10
 });
@@ -166,13 +147,20 @@ export const MOST_LOST = 9;
 /** Decibels a slide that leads nowhere fades by, for each fret: the finger lets go on the way. */
 export const LEAVES = 1.6;
 
-/** The age a wound string sounds at once it has been slid: scraping over a fret wakes it nearly as a pick does. */
-export const SCRAPED = 0.08;
-/** The highest open string that is wound, on an electric or nylon-string guitar (D) and on a steel-string one (G). */
-export const isWound = (open: number, program: number): boolean =>
-	open <= (program === 25 ? 55 : 52);
-/** Frets from its recording past which a plain string is heard to be another's: its next slide takes up the right one. */
-export const FAR = 2;
+/**
+ * Decibels a wound string's top end rises by where a finger scrapes over a
+ * fret: it wakes it nearly as a pick does, but for a single fret towards the
+ * nut, where the string sinks on to the fret behind.
+ */
+export const scrapeRise = (frets: number, down: boolean): number => (down && frets === 1 ? 4 : 12);
+/**
+ * Whether an open string is one that scrapes: a wound one, up to the D of an
+ * electric guitar and the G of a steel-string one. A nylon-string guitar's
+ * are wound too, but so soft in their top end that the same scrape stood out
+ * twice as far as an electric's (22 dB), and no real one was there to measure.
+ */
+export const isScraped = (open: number, program: number): boolean =>
+	program !== 24 && open <= (program === 25 ? 55 : 52);
 
 /** Seconds a hand takes to bend a string by a semitone; by more, the root of their number as long. */
 export const BEND = 0.14;
