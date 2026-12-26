@@ -13,7 +13,7 @@ import {
 	resolveNames,
 	ScoreRejectedError
 } from './score';
-import { fixtureBytes, fixtureGp7 } from './testing';
+import { fixtureBytes, fixtureGp7, utf16 } from './testing';
 
 const PNG_HEADER = new Uint8Array([
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52
@@ -138,6 +138,24 @@ describe('parseScore and readMetadata', () => {
 		const { score, format } = parseScore(new TextEncoder().encode('C4 D4 E4'));
 		expect(format).toBe('alphatex');
 		expect(score.tracks).toHaveLength(1);
+	});
+
+	it.each(['LE', 'BE'] as const)('tells alphaTex from MusicXML in UTF-16 %s', (order) => {
+		const tex = parseScore(utf16('\\title "Café"\n3.3.4 5.3 7.3 8.3', order));
+		expect([tex.format, tex.score.title]).toEqual(['alphatex', 'Café']);
+
+		const xml = parseScore(
+			utf16(
+				`<?xml version="1.0" encoding="UTF-16"?>
+<score-partwise version="4.0"><work><work-title>Café</work-title></work>
+<part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+</measure></part></score-partwise>`,
+				order
+			)
+		);
+		expect([xml.format, xml.score.title]).toEqual(['musicxml', 'Café']);
 	});
 
 	it('rejects junk with a reason', () => {

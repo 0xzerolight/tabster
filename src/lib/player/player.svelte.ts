@@ -25,6 +25,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { noteName, tuningName } from '#lib/music.js';
+import { decodeText } from '#lib/text-encoding.js';
 import { isFretted } from '#lib/tunings.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
 import { planSwitches, trackActivity } from './autoswitch';
@@ -247,7 +248,7 @@ function trackLookup(index: number): Set<number> {
 /** Reads a tab file the way the server did: alphaTex by its parser, the rest by signature. */
 export function parseScore(bytes: Uint8Array, format: ScoreFormat, settings: alphaTab.Settings) {
 	return format === 'alphatex'
-		? alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(bytes), settings)
+		? alphaTab.importer.ScoreLoader.loadAlphaTex(decodeText(bytes), settings)
 		: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
 }
 
