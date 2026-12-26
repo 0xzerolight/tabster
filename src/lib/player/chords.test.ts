@@ -201,6 +201,9 @@ ${bass} |`);
 		['D', ['D', 'Bb', 'C', 'F#m', 'Bb5', 'A#dim']],
 		['G', ['G', 'Bb', 'Eb', 'F', 'D#m', 'Eb/Bb']],
 		['F', ['F', 'Bb', 'Eb', 'Gm', 'Dbm', 'A7/C#']],
+		// A diminished chord leads up to the next root, in flat keys as well; in the key it is the key's.
+		['F', ['F', 'F#dim', 'Gm', 'C#dim', 'Edim']],
+		['Bb', ['Bb', 'Bdim', 'Cm', 'Adim']],
 		['Ab', ['Ab', 'Db', 'Bbm', 'Gb']],
 		['Gb', ['Gb', 'Cb', 'Ebm']],
 		// No signature: the key the chords themselves fit.

@@ -109,12 +109,15 @@ export interface ChordName {
 
 /** A name that says a minor or diminished chord. */
 const MINOR = /^(m(?!a(j|\d|$))|-|dim|°|o|ø)/;
+/** One that says a diminished chord. */
+const DIMINISHED = /^(dim|°|o|ø|m7\(?b5)/;
 
 /**
  * A chord's name in a key: a root of the key as the key spells it; another one
  * in the key's direction (sharps or flats), but in a sharp key a chord that is
  * not minor by its usual name, for the Bb, Eb and Ab that songs in G or D
- * borrow. A bass outside the key is spelt as the interval it makes with the
+ * borrow, and a diminished chord always with a sharp: it leads up to the next
+ * root, as F#dim does to Gm in F. A bass outside the key is spelt as the interval it makes with the
  * root: A7/C#, C7/Bb.
  */
 function spell({ root, suffix, bass }: ChordName, key: number): string {
@@ -123,7 +126,9 @@ function spell({ root, suffix, bass }: ChordName, key: number): string {
 		return within <= key + 5 ? within : outside();
 	};
 	const direction = key < 0 ? FLATS : key > 0 && MINOR.test(suffix) ? SHARPS : USUAL;
-	const rootPlace = place(root, () => placeFrom(root, direction));
+	const rootPlace = place(root, () =>
+		placeFrom(root, DIMINISHED.test(suffix) ? SHARPS : direction)
+	);
 	const name = placeName(rootPlace) + suffix;
 	if (bass === null) return name;
 	const bassPlace = place(bass, () => {
