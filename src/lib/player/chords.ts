@@ -17,6 +17,7 @@
 
 import type * as alphaTab from '@coderline/alphatab';
 import { relabel } from './labels';
+import { playedBar } from './simile';
 
 type Score = alphaTab.model.Score;
 
@@ -236,7 +237,7 @@ interface Placed {
 	end: number;
 }
 
-/** Every pitched note of every track in each master bar. */
+/** Every pitched note of every track in each master bar, those of the bars before where it repeats them. */
 function placedNotes(score: Score): Placed[][] {
 	const bars: Placed[][] = score.masterBars.map(() => []);
 	for (const track of score.tracks) {
@@ -245,7 +246,7 @@ function placedNotes(score: Score): Placed[][] {
 			for (const bar of staff.bars) {
 				const placed = bars[bar.index];
 				if (!placed) continue;
-				for (const voice of bar.voices) {
+				for (const voice of playedBar(bar).voices) {
 					for (const beat of voice.beats) {
 						const start = beat.playbackStart;
 						const end = start + beat.playbackDuration;
@@ -440,33 +441,34 @@ export function suggestedChords(
 }
 
 /**
- * The chord names written on a track, in order (from its first staff that has
- * any), with "#" and "b" for the music signs Guitar Pro writes.
+ * The chord names written on a staff, in order, with "#" and "b" for the music
+ * signs Guitar Pro writes. `read` is the bar whose names count for one.
  */
+function staffChords(
+	staff: alphaTab.model.Staff,
+	read = (bar: alphaTab.model.Bar) => bar
+): ChordMark[] {
+	return staff.bars.flatMap((bar) =>
+		(read(bar).voices[0]?.beats ?? []).flatMap((beat) => {
+			const name = relabel(beat.chord?.name.trim() ?? '');
+			return name ? [{ bar: bar.index, start: beat.playbackStart, name }] : [];
+		})
+	);
+}
+
+/** The chord names as they stand on a track (on its first staff that has any). */
 export function trackChords(track: alphaTab.model.Track): ChordMark[] {
-	for (const staff of track.staves) {
-		const marks: ChordMark[] = [];
-		for (const bar of staff.bars) {
-			for (const beat of bar.voices[0]?.beats ?? []) {
-				const name = relabel(beat.chord?.name.trim() ?? '');
-				if (name) marks.push({ bar: bar.index, start: beat.playbackStart, name });
-			}
-		}
-		if (marks.length) return marks;
-	}
-	return [];
+	return track.staves.map((staff) => staffChords(staff)).find((marks) => marks.length) ?? [];
 }
 
 /**
  * The chord names written in the file, on the first track that has any (a
- * file's chords usually sit on one guitar track), in order.
+ * file's chords usually sit on one guitar track), in order. A bar that repeats
+ * others has theirs.
  */
 export function storedChords(score: Score): ChordMark[] {
-	for (const track of score.tracks) {
-		const marks = trackChords(track);
-		if (marks.length) return marks;
-	}
-	return [];
+	const staves = score.tracks.flatMap((track) => track.staves);
+	return staves.map((staff) => staffChords(staff, playedBar)).find((marks) => marks.length) ?? [];
 }
 
 const CHORD_NAME = /^([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?$/;

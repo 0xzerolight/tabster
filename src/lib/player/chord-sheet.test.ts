@@ -144,6 +144,29 @@ ${bars}`)
 		]);
 	});
 
+	it('has the chords of the bars a repeat sign stands for', () => {
+		const song = (bars: string) =>
+			lines(
+				chordSheet(
+					alphaTab.importer.ScoreLoader
+						.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) :1 ${bars}`)
+				)
+			);
+		const C = '(3.5 2.4 0.3 1.2 0.1)';
+		const G = '(3.6 2.5 0.4 0.3 0.2 3.1)';
+		const Am = '(0.5 2.4 2.3 1.2 0.1)';
+		const twoBars = '\\simile firstofdouble r | \\simile secondofdouble r';
+		expect(song(`${C} | ${G} | ${twoBars} | ${Am} | \\simile simple r | ${G} |`)).toEqual([
+			'C | G | C | G',
+			'Am |  | G'
+		]);
+		// Named in the file on the bars played.
+		expect(song(`${C}{ch "Cadd9"} | ${G}{ch "G6"} | ${twoBars} |`)).toEqual([
+			'Cadd9 | G6 | Cadd9 | G6'
+		]);
+	});
+
 	it('uses the chord names in the file when it has any, four bars a line', () => {
 		const sheet = chordSheet(load('amazing-grace'));
 		expect(sheet).toMatchObject({ named: true, detected: false });
