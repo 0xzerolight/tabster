@@ -435,11 +435,23 @@ for (const { name, viewport } of sizes) {
 				await expect(panel).toHaveCount(0);
 			}
 
-			await sheet.getByRole('button', { name: 'Download', exact: true }).tap();
+			const download = sheet.getByRole('button', { name: 'Download', exact: true });
+			const back = sheet.getByRole('button', { name: 'Back', exact: true });
+			await download.tap();
 			await expect(sheet.getByRole('link', { name: /^Original file/ })).toBeInViewport({
 				ratio: 1
 			});
+			// The focus stays in the sheet, so its keys go on working.
+			await expect(back).toBeFocused();
+			await back.tap();
+			await expect(download).toBeFocused();
+			await download.tap();
+			await expect(back).toBeFocused();
+			await page.keyboard.press('Escape');
+			await expect(sheet).toHaveCount(0);
+			await expect(more).toBeFocused();
 
+			await more.tap();
 			await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
 			await expect(sheet).toHaveCount(0);
 			await expect(more).toBeFocused();

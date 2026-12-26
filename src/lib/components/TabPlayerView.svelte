@@ -162,6 +162,13 @@
 	let panel = $state<Panel | null>(null);
 	/** The More menu shows the downloads in place of its rows. */
 	let downloads = $state(false);
+	/** Set by its Back button: the Download row, there again, takes the focus. */
+	let fromDownloads = false;
+	const focus = (node: HTMLElement) => node.focus();
+	const refocus = (node: HTMLElement) => {
+		if (fromDownloads) node.focus();
+		fromDownloads = false;
+	};
 	/** The download being made, which goes on when the menu closes. */
 	const fileExport = new FileExport();
 	const toggle = (name: Panel) => {
@@ -1281,7 +1288,11 @@
 				type="button"
 				class="ghost icon"
 				aria-label="Back"
-				onclick={() => (downloads = false)}
+				onclick={() => {
+					fromDownloads = true;
+					downloads = false;
+				}}
+				{@attach focus}
 			>
 				<Icon name="chevron-left" />
 			</button>
@@ -1315,7 +1326,7 @@
 				</button>
 			</li>
 			<li>
-				<button type="button" onclick={() => (downloads = true)}>
+				<button type="button" onclick={() => (downloads = true)} {@attach refocus}>
 					<Icon name="download" />
 					Download
 					<span class="end" aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
