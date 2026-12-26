@@ -129,6 +129,12 @@ export class Strings {
 			this.#of(voice).shaking = shake.hertz > 0 ? new Shaking(shake) : null;
 	}
 
+	/** How many decibels of its sound a voice has lost to slides. */
+	lost(voice: StringVoice): number {
+		const moved = this.#voices.get(voice);
+		return moved?.playIndex === voice.playIndex ? moved.wanted : 0;
+	}
+
 	/** Takes a note up from another key's recording, as loud as it is. */
 	grip(synth: StringSynth, channel: number, value: number): void {
 		const { key, from, age } = readGrip(value);

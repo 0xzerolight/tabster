@@ -6,8 +6,9 @@
 // metronome and the count-in stay as alphaTab plays them.
 // It gives each drum track a channel of its own, which alphaTab plays all on
 // one: their volumes, mutes, solos and kits are theirs alone (banks.ts).
-// It also starts the SoundFont's legato sounds past the pick, and carries a
-// string's sound on into a note hammered, pulled or tapped on it (slur.ts).
+// It also carries a string's sound on into a note hammered, pulled or tapped
+// on it (slur.ts), and moves a sounding string as the fretting hand does
+// (strings.ts).
 //
 // An electric guitar's bus goes through an amp (amp.ts). Its voices play into
 // it as the guitar gives them, in mono and at the level of the note alone;
@@ -32,7 +33,6 @@ import {
 	CONTROLLERS,
 	DRUM_CHANNEL,
 	DRUM_TRACKS,
-	LEGATO_SKIP,
 	MAX_TAKES,
 	SLUR_FROM,
 	type Slur
@@ -43,7 +43,7 @@ import { Chorus } from './chorus';
 import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
-import { highsOf, Join, joinAt, levelAt, PICK, SLURS } from './slur';
+import { highsOf, Join, joinAt, levelAt, PICK, RISES, SLURS, soundingAt, TopEnd } from './slur';
 import { Strings, type StringSynth, type StringVoice } from './strings';
 import { Tail } from './tail';
 import { voicingOf, type Voicing } from './voicings';
@@ -565,11 +565,6 @@ function patchSynth(proto: Synth): void {
 		loadPresets.apply(this, args);
 		for (const preset of this.presets ?? []) {
 			if (preset.bank !== PERCUSSION_BANK) coverKeys(preset.regions ?? []);
-			// The legato sounds start past the pick (banks.ts `LEGATO_SKIP`).
-			if (preset.bank < BANKS.legato || preset.bank >= BANKS.legato + MAX_TAKES) continue;
-			for (const region of preset.regions ?? []) {
-				region.offset = Math.min(Math.round(LEGATO_SKIP * region.sampleRate), region.end);
-			}
 		}
 		// alphaTab finds a channel's sound when the channel is told its program,
 		// and not again: one told before the file that holds its sound was loaded
@@ -749,6 +744,13 @@ function coverKeys(regions: readonly Region[]): void {
 	for (const region of highest) region.hiKey = 127;
 }
 
+/** Whether a sound is a string's that the palm mutes or a finger stops dead. */
+const isMuted = (preset: Preset | undefined) =>
+	!!preset &&
+	[BANKS.palmMute, BANKS.dead].some(
+		(bank) => preset.bank >= bank && preset.bank < bank + MAX_TAKES
+	);
+
 /**
  * Joins the voices a note-on just started to the string's sound they take over
  * (slur.ts): the note `up` keys above the new one on the same track.
@@ -771,39 +773,43 @@ function slurred(synth: Synth, kind: Slur, up: number | null): void {
 			old = old[0] && voice.playIndex === old[0].playIndex ? [...old, voice] : [voice];
 		}
 	}
+	const rate = synth.outSampleRate;
 	for (const [i, voice] of fresh.entries()) {
 		const region = voice.region;
 		if (!region) continue;
 		const from = old[i] ?? old[0];
-		const picked = levelAt(region, PICK * region.sampleRate) + voice.noteGainDb;
+		const pick = PICK * region.sampleRate;
+		const picked = levelAt(region, pick) + voice.noteGainDb;
 		let level = picked + settings.still;
 		let at = STILL * region.sampleRate;
+		/** The most its fresh top end may be, in decibels. */
+		let highest = Infinity;
 		if (from?.region) {
 			const age = from.sourceSamplePosition / from.region.sampleRate;
 			at = Math.max(PICK, Math.min(OLDEST, age)) * region.sampleRate;
-			at = joinAt(from, voice, at, synth.outSampleRate);
-			const now =
-				levelAt(from.region, from.sourceSamplePosition) +
-				from.noteGainDb +
-				20 * Math.log10(from.ampEnv.level + 1e-6);
-			level = Math.max(
-				picked + settings.least,
-				Math.min(picked + settings.most, now + settings.level)
-			);
+			const lost = effects.strings.lost(from as unknown as StringVoice);
+			const gain = from.noteGainDb + 20 * Math.log10(from.ampEnv.level + 1e-6) - lost;
+			const now = levelAt(from.region, from.sourceSamplePosition) + gain;
+			const muted = isMuted(synth.presets?.[from.playingPreset]);
+			const least = (muted ? settings.leastMuted : settings.least) - lost;
+			level = Math.max(picked + least, Math.min(picked + settings.most, now + settings.level));
+			if (!muted) highest = TopEnd.level(from, from.sourceSamplePosition, rate) + gain + RISES;
 		}
+		at = soundingAt(region, at);
+		if (from?.region) at = joinAt(from, voice, at, rate);
 		at = Math.min(at, region.end - 1);
 		voice.sourceSamplePosition = at;
-		const own = voice.noteGainDb;
+		const highs = Math.min(
+			level - levelAt(region, pick) + highsOf(settings, voice.pitchInputTimecents / 100),
+			highest - TopEnd.level(voice, pick, rate)
+		);
 		voice.noteGainDb = level - levelAt(region, at);
-		voice.ampEnv.nextSegment(2, synth.outSampleRate);
-		const key = voice.pitchInputTimecents / 100;
-		const hertz = 440 * 2 ** ((key - 69) / 12);
+		voice.ampEnv.nextSegment(2, rate);
 		JOINS.set(
 			voice,
-			new Join(false, synth.outSampleRate, {
-				from: region.offset + settings.attack * region.sampleRate,
-				gain: 10 ** ((own + highsOf(settings, key) - voice.noteGainDb) / 20),
-				hertz: Math.max(600, Math.min(2500, 5 * hertz))
+			new Join(false, rate, {
+				top: new TopEnd(voice, region.offset + settings.attack * region.sampleRate, rate),
+				gain: 10 ** ((highs - voice.noteGainDb) / 20)
 			})
 		);
 	}
@@ -835,15 +841,13 @@ const hertz = (cents: number) => 8.176 * 2 ** (cents / 1200);
  * is under the dynamic their samples were recorded at (voicings.ts `duller`).
  * A SoundFont says this with a modulator, which alphaTab does not read. Not
  * for a sound whose filter moves as it plays (a palm mute): alphaTab sets
- * that one anew for every block; nor for a note the fretting hand sounds,
- * whose sound is duller already.
+ * that one anew for every block.
  */
 function soften(synth: Synth, presetIndex: number, velocity: number): void {
 	const preset = synth.presets?.[presetIndex];
 	if (!preset) return;
 	const duller = voicingOf(preset.presetNumber, preset.bank === PERCUSSION_BANK).duller;
 	if (!duller) return;
-	if (preset.bank >= BANKS.legato && preset.bank < BANKS.legato + MAX_TAKES) return;
 	if (typeof synth._voicePlayIndex !== 'number') {
 		throw new Error(
 			"alphaTab's synthesizer does not count its notes: Tabster's effects need updating."

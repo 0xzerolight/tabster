@@ -1,65 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BANKS, LEGATO_SKIP, MAX_TAKES, CONTROLLERS, SLUR_FROM } from '../banks';
-import { SOUNDS } from '../sound-set';
+import { CONTROLLERS, SLUR_FROM } from '../banks';
 import { ACOUSTIC_DUO, GUITAR, SAMPLE_RATE, exporterOf, rendered, side } from '../testing';
 import { recordedAt } from './hook';
 
-// hook.ts: how it starts single notes (legato, hammered, pulled, soft ones).
+// hook.ts: how it starts single notes (hammered, pulled, soft ones).
 
 // Each test renders the song through the whole synthesizer: under 2 s here,
 // but a shared CI runner can take three times as long.
 vi.setConfig({ testTimeout: 30_000 });
 
-describe('the legato sounds', () => {
-	it('start past the pick, the others at their sample’s start', () => {
-		const { synthesizer } = exporterOf(ACOUSTIC_DUO, true);
-		const presets = (
-			synthesizer as {
-				presets: {
-					presetNumber: number;
-					bank: number;
-					regions: { offset: number; sampleRate: number }[];
-				}[];
-			}
-		).presets.filter((preset) => preset.presetNumber === 25);
-		const isLegato = (preset: { bank: number }) =>
-			preset.bank >= BANKS.legato && preset.bank < BANKS.legato + MAX_TAKES;
-		const legato = presets.filter(isLegato);
-		// One for each take of the guitar's notes.
-		expect(legato).toHaveLength(SOUNDS[25].tails?.length ?? 1);
-		for (const region of legato.flatMap((preset) => preset.regions)) {
-			expect(region.offset).toBe(Math.round(LEGATO_SKIP * region.sampleRate));
-		}
-		const others = presets.filter((preset) => !isLegato(preset));
-		expect(others.length).toBeGreaterThan(1);
-		expect(others.every((preset) => preset.regions.every((region) => region.offset === 0))).toBe(
-			true
-		);
-	});
-
-	it('come in duller than a picked note', () => {
-		/** How bright the first 20 ms of every second note are, over two bars of pairs on four strings. */
-		const brightness = (first: string) => {
-			const pairs = [3, 2, 4, 1].map((string) => `5.${string}${first} 7.${string}`);
-			const tab = `\\tempo 120\n${GUITAR.replace('30', '25')}:4 ${pairs.slice(0, 2).join(' ')} | ${pairs.slice(2).join(' ')} |`;
-			const audio = side(rendered(exporterOf(tab, true)), 0);
-			let sum = 0;
-			for (let pair = 0; pair < 4; pair++) {
-				const from = Math.round((pair + 0.505) * SAMPLE_RATE);
-				for (let i = from; i < from + 0.02 * SAMPLE_RATE; i++)
-					sum += (audio[i] - audio[i - 1]) ** 2;
-			}
-			return sum;
-		};
-		expect(brightness('{h}')).toBeLessThan(brightness('') / 2);
-	});
-});
-
 describe('a hammered or pulled note', () => {
 	const acoustic = GUITAR.replace('30', '25');
 	/** The left side of a one-guitar tab, dry. */
-	const sound = (notes: string) =>
-		side(rendered(exporterOf(`\\tempo 120\n${acoustic}${notes}`, true)), 0);
+	const sound = (notes: string, track = acoustic) =>
+		side(rendered(exporterOf(`\\tempo 120\n${track}${notes}`, true)), 0);
 	/** The level of a stretch of it, in decibels. */
 	const level = (audio: Float32Array, from: number, to: number) => {
 		let sum = 0;
@@ -90,7 +44,7 @@ describe('a hammered or pulled note', () => {
 		const run = ':8 5.3{h} 7.3{h} 9.3{h} 7.3{h} 5.3{h} 7.3{h} 9.3{h} 7.3 |';
 		const audio = sound(run);
 		const notes = Array.from({ length: 8 }, (_, i) => level(audio, i / 4 + 0.03, i / 4 + 0.23));
-		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 16);
+		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 22);
 		// It has sunk by the fifth note as far as it does.
 		expect(Math.min(...notes.slice(6))).toBeGreaterThan(Math.min(...notes.slice(4, 6)) - 2);
 	});
@@ -99,8 +53,44 @@ describe('a hammered or pulled note', () => {
 		const audio = sound(':1 5.3{tr 7 16} |');
 		const eighths = Array.from({ length: 8 }, (_, i) => level(audio, i / 4, (i + 1) / 4));
 		expect(eighths[7]).toBeLessThan(eighths[0] - 3);
-		expect(eighths[7]).toBeGreaterThan(eighths[0] - 12);
+		expect(eighths[7]).toBeGreaterThan(eighths[0] - 22);
 		expect(Math.abs(eighths[7] - eighths[5])).toBeLessThan(2);
+	});
+
+	it('comes in duller than a picked note', () => {
+		/** How bright the first 20 ms of every second note are, over two bars of pairs on four strings. */
+		const brightness = (first: string) => {
+			const pairs = [3, 2, 4, 1].map((string) => `5.${string}${first} 7.${string}`);
+			const audio = sound(`:4 ${pairs.slice(0, 2).join(' ')} | ${pairs.slice(2).join(' ')} |`);
+			let sum = 0;
+			for (let pair = 0; pair < 4; pair++) {
+				const from = Math.round((pair + 0.505) * SAMPLE_RATE);
+				for (let i = from; i < from + 0.02 * SAMPLE_RATE; i++)
+					sum += (audio[i] - audio[i - 1]) ** 2;
+			}
+			return sum;
+		};
+		expect(brightness('{h}')).toBeLessThan(brightness('') / 2);
+	});
+
+	it('comes in as softly as a slide has left its string', () => {
+		for (const string of [2, 4, 6]) {
+			const audio = sound(`:8 13.${string}{sl} 5.${string}{h} :2 7.${string} :4 r |`);
+			expect(level(audio, 0.51, 0.55) - level(audio, 0.46, 0.495)).toBeLessThan(2);
+		}
+	});
+
+	it('is no louder than a pick where its sample is a short one', () => {
+		// General MIDI's muted guitar: late in its sample there is only a tail, which is not turned up.
+		const muted = GUITAR.replace('30', '28');
+		for (const length of [8, 4, 2]) {
+			const at = 2 / length;
+			const [hammered, picked] = ['{h}', ''].map((slur) =>
+				sound(`:${length} 5.4${slur} 7.4 | r |`, muted)
+			);
+			expect(level(hammered, at, at + 0.2)).toBeLessThan(level(picked, at, at + 0.2));
+			expect(level(hammered, at, at + 0.2)).toBeGreaterThan(level(picked, at, at + 0.2) - 26);
+		}
 	});
 
 	it('leaves no gap and no click where it takes over', () => {

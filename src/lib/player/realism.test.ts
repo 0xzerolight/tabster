@@ -495,6 +495,22 @@ describe('rewriteMidi: legato', () => {
 		const picked = rewritten(27, run.replaceAll('{h}', ''), TAKES);
 		expect(new Set(banksOf(picked)).size).toBeGreaterThan(1);
 	});
+
+	it('takes one of the string’s own takes after a mute with more of them', () => {
+		const sounds = {
+			30: {
+				tails: [6, 6],
+				banks: { plain: [0, 71], palmMute: [80, 81, 82, 83, 84, 85] },
+				recorded: { palmMute: [1, 1, 1, 1, 1, 1] }
+			}
+		};
+		const banks = banksOf(
+			rewritten(30, ':8 5.3{pm h} 7.3 5.3{pm h} 7.3 r r r r | '.repeat(8), sounds)
+		);
+		const muted = banks.filter((_, i) => i % 2 === 0);
+		expect(new Set(muted).size).toBeGreaterThan(3);
+		for (const bank of banks.filter((_, i) => i % 2 === 1)) expect([0, 71]).toContain(bank);
+	});
 });
 
 /**

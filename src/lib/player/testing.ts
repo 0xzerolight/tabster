@@ -18,7 +18,7 @@ import { SOUNDFONT, SOUNDS as TABSTER_SOUNDS } from './sound-set';
 import { ALL_KEYS, readShake, Shaking, type Shake } from './moves';
 import { songExporter, type SongExporter } from './synth-export';
 
-const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103], legato: [104] };
+const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103] };
 
 /** A SoundFont's table with one take of everything: steel, clean and distorted guitars with technique sounds. */
 export const SOUNDS: SoundTable = {
@@ -29,8 +29,7 @@ export const SOUNDS: SoundTable = {
 
 /**
  * The same with takes, as Tabster's has them: four of the clean guitar's
- * notes, the last two short, with palm mutes and legato notes of each and one
- * harmonic, in two layers of samples.
+ * notes, the last two short, with palm mutes of each and one harmonic, in two layers of samples.
  */
 export const TAKES: SoundTable = {
 	27: {
@@ -38,8 +37,7 @@ export const TAKES: SoundTable = {
 		banks: {
 			plain: [0, 71, 72, 73],
 			palmMute: [80, 81, 82, 83],
-			harmonic: [100],
-			legato: [110, 111, 112, 113]
+			harmonic: [100]
 		},
 		layers: [72]
 	}

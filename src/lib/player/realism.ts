@@ -10,7 +10,8 @@
 //   (scripts/sounds/build.ts): the channel switches to the bank just for the
 //   note's start, so the other notes of a chord and the mixer are untouched;
 // - hammered-on, pulled-off and tapped notes and the later notes of a trill
-//   play a sound without the pick's attack, another of those banks;
+//   play their string's own sound, and tell the synthesizer which note it
+//   carries on from (effects/slur.ts);
 // - a note the SoundFont holds several takes of plays the one performance.ts
 //   picks, in the same way: each take is a bank;
 // - a chord's strings start one after the other, as a pick crosses them, the
@@ -86,8 +87,7 @@ export interface ProgramSounds {
 	/**
 	 * The sounds a track may be told to play in the program's place (banks.ts
 	 * `EXTRAS`), each with the bank and length of each of its takes and its own
-	 * layers. Only a plain note plays one: its muted, dead and hammered notes
-	 * and its harmonics are the program's own.
+	 * layers. Its muted and dead notes and its harmonics are the program's own.
 	 */
 	readonly extras?: Readonly<
 		Partial<
@@ -461,12 +461,11 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 				}
 			}
 			if (mine) {
+				// What the fretting hand sounds goes on with the string's own sound.
+				const kind = sound === 'legato' ? 'plain' : sound;
 				const told = trackSounds[note.beat.voice.bar.staff.track.index];
 				const other =
-					(sound === 'plain' || slur) && told && !isKit(told)
-						? mine.extras?.[extraOf(told, note)]
-						: undefined;
-				const kind = slur ? 'plain' : sound;
+					kind === 'plain' && told && !isKit(told) ? mine.extras?.[extraOf(told, note)] : undefined;
 				const takes = other ? other.banks : mine.banks[kind];
 				const tails = other
 					? other.tails

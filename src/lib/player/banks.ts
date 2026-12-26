@@ -1,6 +1,6 @@
 // The banks of Tabster's SoundFont beyond General MIDI's bank 0: the build
 // fills them (scripts/sounds/build.ts), realism.ts switches to them note by
-// note, and the synthesizer's effects (effects/hook.ts) know the legato ones
+// note, and the synthesizer's effects (effects/hook.ts) know the muted ones
 // by number.
 
 /**
@@ -76,14 +76,6 @@ export type TrackSound = StringSound | Kit;
 export const TRACK_SOUNDS: readonly TrackSound[] = [...STRING_SOUNDS, ...KIT_SOUNDS];
 
 export const isKit = (sound: TrackSound): sound is Kit => sound in KITS;
-
-/**
- * Seconds of each sample a legato sound leaves out at its start: the pick.
- * The build cuts every sample so that its attack starts at the same point, so
- * one number does for all. The synthesizer skips them (effects/hook.ts):
- * alphaTab drops a SoundFont's own start offsets for compressed samples.
- */
-export const LEGATO_SKIP = 0.025;
 
 /**
  * The MIDI controllers of Tabster's own, which realism.ts and bends.ts tell

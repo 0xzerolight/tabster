@@ -37,13 +37,16 @@ export interface SlurKind {
 	/** Decibels the new note stands above the string just before it. */
 	level: number;
 	/**
-	 * Decibels its top end, which the finger strikes or plucks anew, is under a
-	 * picked note's: on a low string (key 45), how much it changes for each key
-	 * above, and the least and the most of it.
+	 * Decibels its top end, which the finger strikes or plucks anew, is under
+	 * that of a note picked to the level it comes in at: on a low string (key
+	 * 45), how much it changes for each key above, and the least of it.
 	 */
-	highs: { low: number; perKey: number; least: number; most: number };
-	/** The least and the most it stands beside a picked note, in decibels. */
+	highs: { low: number; perKey: number; least: number };
+	/** The least it stands beside a picked note, in decibels: from a string that rings, */
 	least: number;
+	/** and from one muted by the palm or stopped dead, which it strikes nearly anew. */
+	leastMuted: number;
+	/** The most it stands beside a picked note. */
 	most: number;
 	/** Beside a picked note, for a string that was still. */
 	still: number;
@@ -54,25 +57,30 @@ export interface SlurKind {
 export const SLURS: Record<Slur, SlurKind> = {
 	hammer: {
 		level: -1.3,
-		highs: { low: -6, perKey: -0.3, least: -12, most: -6 },
-		least: -9,
+		highs: { low: -6, perKey: -0.3, least: -12 },
+		least: -18,
+		leastMuted: -9,
 		most: -1.5,
 		still: -5,
 		attack: 0.004
 	},
 	pull: {
 		level: -3.3,
-		highs: { low: -4.5, perKey: 0, least: -4.5, most: -4.5 },
-		least: -10,
+		highs: { low: -5, perKey: 0, least: -5 },
+		least: -20,
+		leastMuted: -10,
 		most: -3,
 		still: -6,
 		attack: 0.014
 	}
 };
 
-/** Decibels a key's fresh top end is beside a picked note's. */
+/** Decibels a key's fresh top end is beside that of a note picked as loud. */
 export const highsOf = ({ highs }: SlurKind, key: number): number =>
-	Math.max(highs.least, Math.min(highs.most, highs.low + (key - 45) * highs.perKey));
+	Math.max(highs.least, highs.low + Math.max(0, key - 45) * highs.perKey);
+
+/** Decibels a slurred note's fresh top end is above its string's just before, at most. */
+export const RISES = 6;
 
 /** Seconds of the pick at a sample's start no slurred note plays. */
 export const PICK = 0.025;
@@ -96,11 +104,30 @@ export function levelAt(region: SlurRegion, from: number): number {
 	return db(sum / Math.max(1, end - start));
 }
 
+/** How far under its level past the pick a sample may have sunk where a slurred note starts, in decibels. */
+const SUNK = 12;
+
+/**
+ * The latest frame of a sample, `from` at most, at which it still sounds: a
+ * short one (a muted guitar's) has died away where a string goes on, and its
+ * tail turned up to the string's level is no note.
+ */
+export function soundingAt(region: SlurRegion, from: number): number {
+	const pick = PICK * region.sampleRate;
+	const least = levelAt(region, pick) - SUNK;
+	let at = from;
+	while (at > pick && levelAt(region, at) < least) at -= (WINDOW / 2) * region.sampleRate;
+	return Math.max(pick, at);
+}
+
+/** Frames of its sample a voice plays in a frame. */
+export const stepOf = (voice: SlurVoice) =>
+	2 ** (voice.pitchInputTimecents / 1200) * voice.pitchOutputFactor;
+
 /** A voice's period in frames of its sample. */
 function periodOf(voice: SlurVoice, sampleRate: number): number {
 	const hertz = 440 * 2 ** ((voice.pitchInputTimecents / 100 - 69) / 12);
-	const ratio = 2 ** (voice.pitchInputTimecents / 1200) * voice.pitchOutputFactor;
-	return (sampleRate / hertz) * ratio;
+	return (sampleRate / hertz) * stepOf(voice);
 }
 
 const POINTS = 96;
@@ -147,19 +174,23 @@ export interface Playing extends SlurVoice {
 	mixVolume: number;
 }
 
-/** A second-order high-pass (Butterworth). */
+/** The gain a voice plays its sample at, before its place between the speakers. */
+export const gainOf = (voice: Playing) =>
+	10 ** (voice.noteGainDb / 20) * voice.ampEnv.level * voice.mixVolume;
+
+/** A second-order high-pass; `q` says how it bends at its edge. */
 class HighPass {
 	readonly #b0: number;
 	readonly #a1: number;
 	readonly #a2: number;
 	#z1 = 0;
 	#z2 = 0;
-	constructor(hertz: number, sampleRate: number) {
+	constructor(hertz: number, q: number, sampleRate: number) {
 		const k = Math.tan((Math.PI * hertz) / sampleRate);
-		const norm = 1 / (1 + Math.SQRT2 * k + k * k);
+		const norm = 1 / (1 + k / q + k * k);
 		this.#b0 = norm;
 		this.#a1 = 2 * (k * k - 1) * norm;
-		this.#a2 = (1 - Math.SQRT2 * k + k * k) * norm;
+		this.#a2 = (1 - k / q + k * k) * norm;
 	}
 	run(x: number): number {
 		const y = x * this.#b0 + this.#z1;
@@ -169,31 +200,77 @@ class HighPass {
 	}
 }
 
-/** The top end of a note's own sample from its start, played with the note from further into it. */
-export interface Fresh {
-	/** Where it starts, in frames of the sample. */
-	from: number;
-	/** Its gain beside the note's own. */
-	gain: number;
-	/** What is under this many hertz is left out. */
+/** What counts as a sound's top end: what is above `hertz`, let through by a high-pass of each of these `edges` (Butterworth: one of 0.707 is of the second order). */
+export interface Top {
 	hertz: number;
+	edges: readonly number[];
 }
 
-/** What a slurred voice's render goes through: its way in or out, and its fresh top end. */
+/** The top end of a slurred note: from its fifth overtone or so. */
+const topOf = (voice: SlurVoice): Top => ({
+	hertz: Math.max(
+		600,
+		Math.min(2500, 5 * 440 * 2 ** ((voice.pitchInputTimecents / 100 - 69) / 12))
+	),
+	edges: [Math.SQRT1_2]
+});
+
+/** The top end of a voice's sample, from a frame of it on, as the voice plays it. */
+export class TopEnd {
+	readonly #region: SlurRegion;
+	readonly #highs: readonly HighPass[];
+	#place: number;
+
+	constructor(voice: SlurVoice, from: number, sampleRate: number, { hertz, edges } = topOf(voice)) {
+		this.#region = voice.region!;
+		this.#highs = edges.map((q) => new HighPass(hertz, q, sampleRate));
+		this.#place = from;
+	}
+
+	/** Its next frame, for a voice that plays `step` frames of its sample in one. */
+	next(step: number): number {
+		const { samples, end } = this.#region;
+		if (this.#place >= end - 1) return 0;
+		const whole = Math.floor(this.#place);
+		const a = samples[whole];
+		let value = a + (this.#place - whole) * (samples[whole + 1] - a);
+		for (const high of this.#highs) value = high.run(value);
+		this.#place += step;
+		return value;
+	}
+
+	/**
+	 * The mean power of a voice's top end over `WINDOW` from a frame of its
+	 * sample on, in decibels, before the voice's own gain.
+	 */
+	static level(voice: SlurVoice, from: number, sampleRate: number, part = topOf(voice)): number {
+		const step = stepOf(voice);
+		// The filter needs a moment to settle: a start is not a click of the note's.
+		const settling = Math.min(Math.round(from / step), Math.round(0.005 * sampleRate));
+		const top = new TopEnd(voice, from - settling * step, sampleRate, part);
+		for (let i = 0; i < settling; i++) top.next(step);
+		const frames = Math.round(WINDOW * sampleRate);
+		let sum = 0;
+		for (let i = 0; i < frames; i++) sum += top.next(step) ** 2;
+		return db(sum / frames);
+	}
+}
+
+/** What a slurred voice's render goes through: its way in or out, and its fresh top end, at its gain beside the note's own. */
 export class Join {
 	readonly leaving: boolean;
 	readonly #frames: number;
-	readonly #fresh: Fresh | null;
-	readonly #high: HighPass | null;
+	readonly #fresh: { top: TopEnd; gain: number } | null;
 	#at = 0;
-	#place: number;
 
-	constructor(leaving: boolean, sampleRate: number, fresh: Fresh | null = null) {
+	constructor(
+		leaving: boolean,
+		sampleRate: number,
+		fresh: { top: TopEnd; gain: number } | null = null
+	) {
 		this.leaving = leaving;
 		this.#frames = Math.round(JOIN * sampleRate);
 		this.#fresh = fresh;
-		this.#high = fresh && new HighPass(fresh.hertz, sampleRate);
-		this.#place = fresh?.from ?? 0;
 	}
 
 	/** Whether the voice has gone. */
@@ -210,26 +287,18 @@ export class Join {
 		frames: number,
 		muted: boolean
 	): void {
-		const region = voice.region;
 		const fresh = this.#fresh;
-		const high = this.#high;
-		const gain =
-			fresh && !muted
-				? fresh.gain * 10 ** (voice.noteGainDb / 20) * voice.ampEnv.level * voice.mixVolume
-				: 0;
-		const step = 2 ** (voice.pitchInputTimecents / 1200) * voice.pitchOutputFactor;
+		const gain = fresh && !muted ? fresh.gain * gainOf(voice) : 0;
+		const step = stepOf(voice);
 		for (let i = 0; i < frames; i++) {
 			const share = Math.min(1, (this.#at + 0.5) / this.#frames);
 			this.#at++;
 			let left = block[2 * i];
 			let right = block[2 * i + 1];
-			if (high && region && this.#place < region.end - 1) {
-				const whole = Math.floor(this.#place);
-				const a = region.samples[whole];
-				const value = high.run(a + (this.#place - whole) * (region.samples[whole + 1] - a)) * gain;
+			if (fresh) {
+				const value = fresh.top.next(step) * gain;
 				left += value * voice.panFactorLeft;
 				right += value * voice.panFactorRight;
-				this.#place += step;
 			}
 			const way = this.leaving ? 1 - share : share;
 			out[offset + 2 * i] += left * way;
