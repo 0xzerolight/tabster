@@ -117,6 +117,28 @@ const sizes = [
 	{ name: 'on its side', viewport: { width: 844, height: 390 } }
 ];
 
+test.describe('a narrow phone', () => {
+	test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+	test('the editor’s menus of techniques show every choice', async ({ page, request }) => {
+		const tab = await upload(request, 'ode-to-joy');
+		await page.goto(`/tab/${tab.id}`);
+		await ready(page);
+		await page.getByRole('button', { name: 'More', exact: true }).tap();
+		const sheet = page.getByRole('dialog', { name: 'Player controls' });
+		await sheet.getByRole('button', { name: 'Edit', exact: true }).tap();
+		await expect(player(page)).toHaveAttribute('data-editor', 'on');
+		for (const name of ['Bend', 'Other techniques']) {
+			await page.getByRole('button', { name, exact: true }).tap();
+			const menu = page.getByRole('dialog', { name, exact: true });
+			await expect(menu).toBeInViewport();
+			expect(await menu.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+			await page.keyboard.press('Escape');
+			await expect(menu).toHaveCount(0);
+		}
+	});
+});
+
 for (const { name, viewport } of sizes) {
 	test.describe(`a phone ${name}`, () => {
 		test.use({ viewport, hasTouch: true, isMobile: true });

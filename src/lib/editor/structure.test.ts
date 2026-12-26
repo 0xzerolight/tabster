@@ -4,8 +4,8 @@ import { midiOfScore, played } from '#lib/player/testing.js';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
 import { barFill, type Score } from './model';
-import { barInfo, tempoAt, TRIPLET_FEELS } from './structure';
-import { describeScore, describeStaff, editorFor, guitarTex, serialised } from './testing';
+import { barInfo, beamingAt, tempoAt, TRIPLET_FEELS } from './structure';
+import { describeScore, describeStaff, editorFor, guitarTex, saved, serialised } from './testing';
 
 const { TripletFeel } = alphaTab.model;
 
@@ -21,6 +21,13 @@ function everything(score: Score): string[] {
 		track.staves.map((staff) => `${staff.bars.length}: ${describeStaff(staff)}`).join(' / ')
 	);
 }
+
+/** A pickup of a quarter note, and a second track that rests in it. */
+const PICKUP = `\\track "A" \\staff { tabs } \\ac :4 0.1 | :1 1.1 | 3.1
+\\track "B" \\staff { tabs } r.1 | r | r`;
+
+/** When the notes of the first track play, in ticks. */
+const noteTicks = (score: Score) => played(midiOfScore(score)).map((note) => note.tick);
 
 const ode = () => editorFor(fixtureText('ode-to-joy'));
 
@@ -146,6 +153,63 @@ describe('insert and delete bars', () => {
 		expect(serialised(editor.score)).toBe(before);
 	});
 
+	it('makes a pickup bar a full one when a bar goes in before it', () => {
+		// Guitar Pro keeps a pickup as the first bar only.
+		const editor = at(editorFor(PICKUP), 0);
+		const before = serialised(editor.score);
+		editor.insertBar('before');
+		const inserted = noteTicks(editor.score);
+		expect(inserted).toEqual([3840, 7680, 11520]);
+		expect(noteTicks(saved(editor.score))).toEqual(inserted);
+		editor.undo();
+		expect(noteTicks(editor.score)).toEqual([0, 960, 4800]);
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		expect(noteTicks(editor.score)).toEqual(inserted);
+	});
+
+	it('plays a pickup bar as long as its notes, whatever they were before', () => {
+		const editor = at(editorFor(PICKUP), 0);
+		const starts = [noteTicks(editor.score)];
+		for (const duration of [8, 2, 4]) {
+			editor.run('setDuration', duration);
+			starts.push(noteTicks(editor.score));
+			expect(noteTicks(saved(editor.score))).toEqual(starts.at(-1));
+			expect(editor.score.masterBars.map((bar) => bar.start)).toEqual(starts.at(-1));
+			// The other track rests for as long.
+			const [rest] = editor.score.tracks[1].staves[0].bars[0].voices[0].beats;
+			expect(rest.playbackDuration).toBe(starts.at(-1)![1]);
+		}
+		expect(starts.map(([, second]) => second)).toEqual([960, 480, 1920, 960]);
+		at(editor, 1).setSection('Verse');
+		at(editor, 0).run('setDuration', 2);
+		at(editor, 1).setSection('Chorus');
+		expect(noteTicks(editor.score)).toEqual([0, 1920, 5760]);
+		while (editor.history.canUndo) editor.undo();
+		expect(noteTicks(editor.score)).toEqual([0, 960, 4800]);
+	});
+
+	it('starts a repeat at the next bar when its first bar is deleted', () => {
+		const order = (score: Score) =>
+			played(midiOfScore(score))
+				.map((note) => note.key - 64)
+				.join(' ');
+		const editor = at(editorFor(guitarTex(':1 0.1 | \\ro 1.1 | 3.1 | \\rc 2 5.1 | 7.1')), 1);
+		const before = serialised(editor.score);
+		expect(order(editor.score)).toBe('0 1 3 5 1 3 5 7');
+		editor.deleteBar();
+		expect(order(editor.score)).toBe('0 3 5 3 5 7');
+		// Two bars become one, repeated by itself; the last one takes the repeat with it.
+		editor.deleteBar();
+		for (const score of [editor.score, roundTrip(editor.score)])
+			expect(order(score)).toBe('0 5 5 7');
+		editor.deleteBar();
+		expect(order(editor.score)).toBe('0 7');
+		expect(barInfo(editor.score, 1).repeatStart).toBe(false);
+		for (let step = 0; step < 3; step++) editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+	});
+
 	it('mixes with note edits in one undo history', () => {
 		const editor = at(ode(), 0, 0);
 		const original = everything(editor.score);
@@ -187,6 +251,46 @@ describe('time signature', () => {
 		at(editor, 2).setTimeSignature({ numerator: 2, denominator: 2 });
 		expect(signatures()).toEqual(['4/4', '4/4', '2/2', '2/2']);
 		expect(barInfo(editor.score, 3)).toMatchObject({ numerator: 2, denominator: 2 });
+	});
+
+	it('joins the notes as the new metre does where the file says how to join them', () => {
+		// As most Guitar Pro files do: eighths in twos from bar 1 on. Bar 4 only follows that.
+		const bars = Array(6).fill('0.1.8 0.1.8 0.1.8 0.1.8 0.1.8 0.1.8 0.1.8 0.1.8');
+		bars[0] = `\\beaming (8 2 2 2 2) ${bars[0]}`;
+		bars[3] = `\\ts 3 4 ${bars[3]}`;
+		const editor = at(editorFor(guitarTex(bars.join(' | '))), 0);
+		const groups = (score: Score) =>
+			score.masterBars.map((bar) =>
+				[...(beamingAt(bar)?.groups ?? [])]
+					.map(([value, sizes]) => `${value}: ${sizes.join('+')}`)
+					.join()
+			);
+		const [twos, before] = ['8: 2+2+2+2', serialised(editor.score)];
+		expect(groups(editor.score)).toEqual(Array(6).fill(twos));
+
+		editor.setTimeSignature({ numerator: 6, denominator: 8 });
+		const threes = Array(3).fill('8: 3+3').concat(Array(3).fill(twos));
+		expect(groups(editor.score)).toEqual(threes);
+		expect(groups(saved(editor.score))).toEqual(threes);
+		// A second change further on, and odd metres.
+		at(editor, 1).setTimeSignature({ numerator: 7, denominator: 8 });
+		const odd = ['8: 3+3', '8: 4+3', '8: 4+3', twos, twos, twos];
+		expect(groups(editor.score)).toEqual(odd);
+		expect(groups(saved(editor.score))).toEqual(odd);
+		at(editor, 3).setTimeSignature({ numerator: 5, denominator: 16 });
+		expect(groups(editor.score).slice(3)).toEqual(Array(3).fill('16: 3+2'));
+
+		for (let step = 0; step < 3; step++) editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		expect(groups(editor.score)).toEqual(Array(6).fill(twos));
+		editor.redo();
+		expect(groups(editor.score)).toEqual(threes);
+	});
+
+	it('leaves the joining to alphaTab in a file that says nothing of it', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | 0.1')), 0);
+		editor.setTimeSignature({ numerator: 6, denominator: 8 });
+		expect(editor.score.masterBars.map(beamingAt)).toEqual([undefined, undefined]);
 	});
 });
 

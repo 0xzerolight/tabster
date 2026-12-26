@@ -6,7 +6,9 @@
 // A change is applied by `player.refresh` with the first changed bar as a
 // render hint (alphaTab redraws from that bar's line). The player makes the
 // MIDI once typing pauses, or as soon as it is needed, so what plays is always
-// the song as edited. The scroll position stays (`player.holdTrack`).
+// the song as edited. The scroll position stays as long as the caret is in view
+// (`player.holdTrack`): the page scrolls to the caret only when it goes, or
+// something is edited, out of sight.
 //
 // The tab may change in another window or browser meanwhile. Every save says
 // what this editor takes the tab to be, and the server refuses one made over
@@ -46,7 +48,7 @@ import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
 import { techniquesOf } from './techniques';
-import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
+import { instrumentChangeAt, openingProgram, trackSpecOf, type TrackSpec } from './tracks';
 
 /**
  * What the page shows about the caret. Bar, beat and string count from 1; string
@@ -233,6 +235,8 @@ export class EditorSession {
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
 	/** Who writes the draft, for the server to tell this editor from another one. */
 	#writerId = newWriterId();
+	/** How many saves of the draft it has begun. */
+	#saves = 0;
 	/** `updatedAt` of the newest draft of another editor (or an earlier visit) known here. */
 	#seen: string | null = null;
 	#onchange: () => void;
@@ -242,6 +246,8 @@ export class EditorSession {
 	#unanswered = false;
 	/** Whether the player has another revision's file than the current one's. */
 	#otherFile = false;
+	/** Whether the page still has to scroll to the caret: at once, or once an edit is drawn. */
+	#showing: 'no' | 'now' | 'drawn' = 'no';
 
 	constructor(options: EditorSessionOptions) {
 		this.#player = options.player;
@@ -256,7 +262,7 @@ export class EditorSession {
 		this.#onchange = options.onchange ?? (() => {});
 		this.#saver = createDraftSaver({
 			url: this.#draftUrl,
-			headers: () => this.#writerHeader(),
+			headers: () => this.#writerHeader(++this.#saves),
 			build: () => this.#exportScore(),
 			initial: options.draft ? 'saved' : 'none',
 			onstate: (state, problem) => {
@@ -271,7 +277,10 @@ export class EditorSession {
 		});
 		const api = this.#player.api;
 		this.#unsubscribe.push(
-			api.postRenderFinished.on(() => this.#measure()),
+			api.postRenderFinished.on(() => {
+				if (this.#showing === 'drawn') this.#showing = 'now';
+				this.#measure();
+			}),
 			api.beatMouseDown.on((beat) => this.#click(beat)),
 			api.noteMouseDown.on((note) => this.#click(note.beat, pieceOf(note) ?? note.string))
 		);
@@ -326,7 +335,7 @@ export class EditorSession {
 		this.#going = going;
 		if (going) this.#file.hurry();
 		try {
-			return await this.#saver.flush();
+			return await this.#saver.flush(going);
 		} finally {
 			this.#going = false;
 		}
@@ -356,6 +365,11 @@ export class EditorSession {
 			return;
 		}
 		this.asking = false;
+		// Edits that were discarded are still in the player when their revision could not be loaded.
+		if (!this.hasDraft && this.source === 'draft') {
+			this.error = null;
+			if (!(await this.#loadRevision())) return;
+		}
 		if (!this.hasDraft && this.#otherFile) {
 			this.error = OTHER_FILE;
 			return;
@@ -379,13 +393,21 @@ export class EditorSession {
 		if (this.hasDraft && this.source !== 'draft') {
 			this.loading = true;
 			try {
-				await this.#loadDraft();
+				if (!(await this.#loadDraft())) {
+					this.#release();
+					if (!(await this.#draftGone())) return;
+				}
 			} catch (error) {
 				this.error = `The draft could not be loaded: ${(error as Error).message}.`;
 				this.#release();
 				return;
 			} finally {
 				this.loading = false;
+			}
+			if (!this.hasDraft) {
+				// Open as a tab without a draft; the note positions were asked for just now.
+				if (noteBounds) api.render();
+				return this.enter();
 			}
 		} else if (noteBounds) {
 			api.render();
@@ -429,6 +451,16 @@ export class EditorSession {
 		if (!this.#editor || this.#editor.caret.track === track) return;
 		this.#editor.setTrack(track);
 		this.#update();
+	}
+
+	/**
+	 * Goes to the start of a bar (a section of the song), the caret with the
+	 * cursor; while the song plays only the cursor goes.
+	 */
+	goToBar(bar: number): void {
+		this.#player.goToBar(bar);
+		const beat = this.#editor?.staff?.bars[bar]?.voices[0].beats[0];
+		if (beat && this.#player.status.playback !== 'playing') this.#click(beat);
 	}
 
 	/** Whether the caret is on a drum track, where it moves over the kit. */
@@ -588,7 +620,14 @@ export class EditorSession {
 			await this.#saver.settle('none');
 			this.hasDraft = false;
 			this.#onchange();
-			await this.#loadRevision();
+			if (!(await this.#loadRevision())) {
+				// What the player still has is not to be edited, or it would be saved again.
+				if (this.open) {
+					this.#shut();
+					this.#release();
+				}
+				return true;
+			}
 			if (this.open && this.#otherFile) {
 				this.#shut();
 				this.#release();
@@ -645,7 +684,7 @@ export class EditorSession {
 		this.busy = true;
 		this.error = null;
 		try {
-			await this.#loadDraft();
+			if (!(await this.#loadDraft())) throw new Error('it is gone');
 			this.conflict = null;
 			this.#take(conflict);
 			await this.#saver.settle('saved');
@@ -660,6 +699,10 @@ export class EditorSession {
 
 	// Internals
 
+	get #tabUrl(): string {
+		return resolve('/api/tabs/[id]', { id: this.#tabId });
+	}
+
 	get #draftUrl(): string {
 		return resolve('/api/tabs/[id]/draft', { id: this.#tabId });
 	}
@@ -673,8 +716,8 @@ export class EditorSession {
 		};
 	}
 
-	#writerHeader(): Record<string, string> {
-		return { [DRAFT_WRITER_HEADER]: JSON.stringify(this.#writer()) };
+	#writerHeader(save?: number): Record<string, string> {
+		return { [DRAFT_WRITER_HEADER]: JSON.stringify({ ...this.#writer(), save }) };
 	}
 
 	/** This draft is the one worked on from now. */
@@ -683,15 +726,40 @@ export class EditorSession {
 		this.#base = { id: draft.baseRevisionId, number: draft.baseRevisionNumber };
 	}
 
-	/** Loads the server's draft into the player. */
-	async #loadDraft(): Promise<void> {
-		const response = await fetchOk(this.#draftUrl);
+	/** Loads the server's draft into the player; false when the tab has none any more. */
+	async #loadDraft(): Promise<boolean> {
+		const response = await fetch(this.#draftUrl);
+		if (response.status === 404) return false;
+		if (!response.ok) throw new Error(`the server answered ${response.status}`);
 		const draft = JSON.parse(response.headers.get(DRAFT_HEADER)!) as Draft;
 		const bytes = await bytesOf(response);
 		this.#know(draft);
 		this.#player.load(bytes, 'gp');
 		this.source = 'draft';
 		this.#otherFile = false;
+		return true;
+	}
+
+	/**
+	 * The draft was discarded in another window or browser, or saved as a revision
+	 * there: then that one is loaded. False when it could not be.
+	 */
+	async #draftGone(): Promise<boolean> {
+		const response = await fetchOk(this.#tabUrl);
+		const { revision, lastRevisionNumber } = (await response.json()) as Tab;
+		const known = this.revision;
+		if (revision.id !== known.id) {
+			this.revision = revision;
+			if (!(await this.#loadRevision())) {
+				this.revision = known;
+				return false;
+			}
+		}
+		this.lastRevisionNumber = lastRevisionNumber;
+		await this.#saver.settle('none');
+		this.hasDraft = false;
+		this.#onchange();
+		return true;
 	}
 
 	/** Takes the tab to be what the server said it is. */
@@ -760,16 +828,18 @@ export class EditorSession {
 			? new Editor(score, this.#player.api.settings, this.#player.state.track)
 			: null;
 		if (this.#editor) this.#editor.clipboard = this.#clipboard;
+		this.#showing = 'no';
 	}
 
 	/** The tab's current revision if the editor saved it after the last one known here, else null. */
 	async #savedBefore(): Promise<Revision | null> {
-		const response = await fetchOk(resolve('/api/tabs/[id]', { id: this.#tabId }));
+		const response = await fetchOk(this.#tabUrl);
 		const { revision } = (await response.json()) as Tab;
 		return this.#isNewEdit(revision) ? revision : null;
 	}
 
-	async #loadRevision(): Promise<void> {
+	/** Loads the current revision into the player; false, with the error said, when that fails. */
+	async #loadRevision(): Promise<boolean> {
 		this.loading = true;
 		try {
 			// The save that got no answer may have made the revision that is loaded here.
@@ -779,8 +849,10 @@ export class EditorSession {
 			this.received(file);
 			this.#player.load(await bytesOf(file), this.revision.format);
 			this.source = 'revision';
+			return true;
 		} catch (error) {
 			this.error = `The saved revision could not be loaded: ${(error as Error).message}.`;
+			return false;
 		} finally {
 			this.loading = false;
 		}
@@ -810,6 +882,9 @@ export class EditorSession {
 			}
 			// The playback cursor follows the caret, as in Guitar Pro (an edit stops playback).
 			if (change.firstBar !== null || this.#player.status.playback !== 'playing') {
+				// What an edit changed is where the next render puts it.
+				if (change.firstBar !== null) this.#showing = 'drawn';
+				else if (this.#showing === 'no') this.#showing = 'now';
 				const staff = editor.staff;
 				if (staff) this.#player.seekToBeat(beatAt(staff, editor.caret));
 			}
@@ -845,7 +920,7 @@ export class EditorSession {
 				percussion,
 				spec: fretted
 					? trackSpecOf(track)
-					: { name: track.name, instrument: track.playbackInfo.program, tuning: [], capo: 0 },
+					: { name: track.name, instrument: openingProgram(track), tuning: [], capo: 0 },
 				bar: editor.caret.bar + 1,
 				// alphaTex names one on a drum track's first beat; drums play their kit.
 				instrumentChange: percussion ? null : instrumentChangeAt(track, editor.caret.bar)
@@ -926,6 +1001,10 @@ export class EditorSession {
 			string = { x, y: y - size / 2, w: width, h: size };
 		}
 		this.caretRects = { column, string };
+		if (this.#showing === 'now') {
+			this.#showing = 'no';
+			this.#player.showRect(column);
+		}
 	}
 
 	/** Where a piece's line of the drum staff is, and how high its marker is. */

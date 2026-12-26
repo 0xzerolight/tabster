@@ -11,11 +11,15 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { TEMPO_LIMITS, validTimeSignature, type TimeSignature } from '#lib/music.js';
+import { beamGroups } from '#lib/player/rhythm.js';
 import type { Caret } from './caret';
 import { sectionName } from './names';
 import {
 	clearDerived,
+	Duration,
+	durationTicks,
 	emptyBeat,
+	finishPickups,
 	lastChanges,
 	type Bar,
 	type Score,
@@ -94,7 +98,7 @@ export function refinishScore(score: Score, settings: Settings | null): void {
 			clearDerived(staff);
 		});
 	});
-	score.finish(settings as Settings);
+	finishPickups(score, () => score.finish(settings as Settings));
 }
 
 // Bars
@@ -169,18 +173,26 @@ function moveOpeningTempo(from: MasterBar, to: MasterBar): () => void {
 	};
 }
 
-/** Inserts an empty bar before (`at` = the caret's bar) or after it; the caret moves into it. */
+/**
+ * Inserts an empty bar before (`at` = the caret's bar) or after it; the caret moves
+ * into it. Only the first bar can be a pickup, so one that gets a bar before it
+ * becomes as long as the others: a Guitar Pro file would make it so.
+ */
 export function insertBarStep(score: Score, caret: Caret, where: 'before' | 'after'): ScoreStep {
 	const at = where === 'before' ? caret.bar : caret.bar + 1;
 	const column = blankColumn(score, caret.bar);
+	const [opening] = score.masterBars;
+	const pickup = at === 0 && opening.isAnacrusis;
 	let undoTempo = () => {};
 	return {
 		apply() {
 			insertColumns(score, at, [column]);
-			if (at === 0) undoTempo = moveOpeningTempo(score.masterBars[1], column.master);
+			if (pickup) opening.isAnacrusis = false;
+			if (at === 0) undoTempo = moveOpeningTempo(opening, column.master);
 		},
 		revert() {
 			undoTempo();
+			if (pickup) opening.isAnacrusis = true;
 			removeColumns(score, at, 1);
 		},
 		touches: { staves: allStaves(score), first: at, last: at - 1 },
@@ -255,8 +267,8 @@ function handOverPedal(before: Bar | undefined, deleted: Bar, next: Bar): void {
 /**
  * Deletes the caret's bar in every track; false for the only bar. What the bar
  * set for those after it (tempo, instrument, volume, balance, the pedal, the
- * ending or section it started) goes to the bar that takes its place, so the
- * rest of the song plays as before.
+ * repeat, ending or section it started) goes to the bar that takes its place, so
+ * the rest of the song plays as before.
  */
 export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 	if (score.masterBars.length <= 1) return false;
@@ -271,15 +283,17 @@ export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 			undoNext = () => {};
 			if (!next) return;
 			const [column] = removed;
-			const { tempoAutomations, alternateEndings, section } = next;
+			const { tempoAutomations, alternateEndings, section, isRepeatStart } = next;
 			const pedals = staves.map((staff) => staff.bars[at].sustainPedals);
 			undoNext = () => {
-				Object.assign(next, { tempoAutomations, alternateEndings, section });
+				Object.assign(next, { tempoAutomations, alternateEndings, section, isRepeatStart });
 				staves.forEach((staff, index) => (staff.bars[at].sustainPedals = pedals[index]));
 			};
 			handOverTempo(column.master, next);
 			handOverEnding(score.masterBars[at - 1], column.master, next);
 			next.section ??= column.master.section;
+			// A repeat of that bar alone goes with it.
+			if (column.master.isRepeatStart && !column.master.isRepeatEnd) next.isRepeatStart = true;
 			for (const track of score.tracks) {
 				const deleted = column.bars.filter((_, index) => staves[index].track === track);
 				handOverChanges(track, deleted, at);
@@ -318,10 +332,34 @@ function barsLike(
 	return [first, ...(change < 0 ? after : after.slice(0, change))];
 }
 
+type BeamingRules = alphaTab.model.BeamingRules;
+
+/** What the file says of joining a bar's notes, there or at a bar before it; undefined for nothing. */
+export function beamingAt(masterBar: MasterBar | undefined): BeamingRules | undefined {
+	let source = masterBar;
+	while (source && !source.beamingRules) source = source.previousMasterBar ?? undefined;
+	return source?.beamingRules;
+}
+
+/** How many eighths (or the metre's own notes, when those are shorter) each beam of a bar joins. */
+function beamingOf({ numerator, denominator }: TimeSignature): BeamingRules {
+	const value = Math.max(Duration.Eighth, denominator);
+	const groups = beamGroups(numerator, denominator).map((ticks) => ticks / durationTicks(value));
+	const rules = new alphaTab.model.BeamingRules();
+	const sizes: number[] = [];
+	for (let left = (numerator * value) / denominator; left > 0; left -= sizes.at(-1)!) {
+		sizes.push(Math.min(left, groups[sizes.length % groups.length]));
+	}
+	rules.groups.set(value, sizes);
+	return rules;
+}
+
 /**
  * Sets the time signature from bar `at` up to the next change of time
  * signature, as Guitar Pro does. The beats stay as they are; bars that no
- * longer add up are marked.
+ * longer add up are marked. Most files say how to join a bar's notes, and
+ * alphaTab goes on with that in every bar after it, whatever its metre: then the
+ * changed bars get the grouping of theirs, and the bar after them keeps its own.
  */
 export function timeSignatureStep(
 	score: Score,
@@ -342,10 +380,22 @@ export function timeSignatureStep(
 	const before = bars.map((bar) => ({
 		numerator: bar.timeSignatureNumerator,
 		denominator: bar.timeSignatureDenominator,
-		common: bar.timeSignatureCommon
+		common: bar.timeSignatureCommon,
+		rules: bar.beamingRules
 	}));
+	const next = score.masterBars.at(at + bars.length);
+	const rulesAfter = next?.beamingRules;
+	const beamed = beamingAt(bars.at(-1)) !== undefined;
 	return {
 		apply() {
+			if (beamed) {
+				if (next && !rulesAfter) {
+					next.beamingRules = new alphaTab.model.BeamingRules();
+					next.beamingRules.groups = new Map(beamingAt(bars.at(-1))!.groups);
+				}
+				for (const bar of bars) bar.beamingRules = undefined;
+				first.beamingRules = beamingOf(signature);
+			}
 			for (const bar of bars) {
 				bar.timeSignatureNumerator = signature.numerator;
 				bar.timeSignatureDenominator = signature.denominator;
@@ -357,7 +407,9 @@ export function timeSignatureStep(
 				bar.timeSignatureNumerator = before[index].numerator;
 				bar.timeSignatureDenominator = before[index].denominator;
 				bar.timeSignatureCommon = before[index].common;
+				bar.beamingRules = before[index].rules;
 			});
+			if (next) next.beamingRules = rulesAfter;
 		},
 		firstBar: Math.max(0, at - 1)
 	};

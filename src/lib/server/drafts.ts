@@ -62,21 +62,31 @@ const isId = (value: unknown): value is number => Number.isSafeInteger(value) &&
 
 /** Checks a {@link DraftWriter} as a request sends it: the writer, or the problem. */
 export function checkWriter(value: unknown): { writer: DraftWriter } | { error: string } {
-	const { id, current, base, draft, ...rest } = (value ?? {}) as Record<string, unknown>;
+	const { id, current, base, draft, save, ...rest } = (value ?? {}) as Record<string, unknown>;
 	if (
 		typeof id !== 'string' ||
 		!/^[\w-]{1,64}$/.test(id) ||
 		!isId(current) ||
 		(base !== null && !isId(base)) ||
 		(draft !== null && typeof draft !== 'string') ||
+		(save !== undefined && !isId(save)) ||
 		Object.keys(rest).length > 0
 	) {
 		return {
 			error:
-				'The writer must be { id, current, base, draft }: its id, two revision ids and the time of the draft it knows (the last two may be null).'
+				'The writer must be { id, current, base, draft, save? }: its id, two revision ids, the time of the draft it knows (the last two may be null) and which of its saves this is, from 1.'
 		};
 	}
-	return { writer: { id, current, base, draft } };
+	return { writer: { id, current, base, draft, ...(save !== undefined && { save }) } };
+}
+
+/** By tab, who saved its draft last, and which of its saves that was. */
+const lastSaves = new WeakMap<Library, Map<number, Required<Pick<DraftWriter, 'id' | 'save'>>>>();
+
+/** The tab's draft when the writer has saved it since this save of its: that one stays. */
+function newerDraft(library: Library, tabId: number, { id, save = 0 }: DraftWriter): Draft | null {
+	const last = lastSaves.get(library)?.get(tabId);
+	return last?.id === id && last.save > save ? getDraft(library, tabId) : null;
 }
 
 const CHANGED_ELSEWHERE =
@@ -127,6 +137,7 @@ export type DraftWriteResult =
  * Stores the file as the tab's draft, replacing the one it had, unless the
  * writer has not seen what the tab has now. The draft remembers the revision
  * it was made from, so the editor can tell when another one became current.
+ * Of a writer's own saves the newest stays, whichever is read last.
  * Without a writer nothing is refused, and a new draft starts from the tab's
  * current revision. Throws ScoreRejectedError for a file that is empty, too
  * large, unreadable or not Guitar Pro 7.
@@ -147,6 +158,8 @@ export async function saveDraft(
 		if (current === undefined) return { status: 'no-tab' };
 		const conflict = conflictWith(library, tabId, writer);
 		if (conflict) return { status: 'conflict', conflict };
+		const newer = writer && newerDraft(library, tabId, writer);
+		if (newer) return { status: 'saved', draft: newer };
 		const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		db.prepare(
 			`INSERT INTO drafts (tab_id, bytes, base_revision_id, updated_at, writer)
@@ -160,6 +173,10 @@ export async function saveDraft(
 			now: now(),
 			writer: writer?.id ?? null
 		});
+		if (writer) {
+			if (!lastSaves.has(library)) lastSaves.set(library, new Map());
+			lastSaves.get(library)!.set(tabId, { id: writer.id, save: writer.save ?? 0 });
+		}
 		return { status: 'saved', draft: getDraft(library, tabId)! };
 	})();
 }

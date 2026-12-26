@@ -58,7 +58,7 @@ class Player {
 		return from[this.#below(from.length)];
 	}
 
-	/** Instruments for the caret's track. A piano made a guitar would get strings from the save. */
+	/** Instruments for the caret's track; Track settings can give a piano strings, a change cannot. */
 	#programs(): readonly number[] {
 		return this.editor.editable ? STRINGED : [0, 40, 73];
 	}
@@ -129,7 +129,7 @@ class Player {
 				return {
 					variant: {
 						name: `Track ${this.#below(100)}`,
-						instrument: this.#pick(name === 'addTrack' ? STRINGED : this.#programs()),
+						instrument: this.#pick(name === 'addTrack' ? STRINGED : [...this.#programs(), 25]),
 						tuning: this.#pick([
 							standardTuning(4),
 							[...STAND_IN_TUNINGS.first].reverse(),

@@ -11,11 +11,13 @@
 		open: boolean;
 		ontoggle: () => void;
 		onclose: () => void;
+		/** Goes to a section's first bar (from 0). */
+		onjump: (bar: number) => void;
 		/** A section was chosen: whatever covers the notation gives way. */
 		onchosen: () => void;
 	}
 
-	let { player, open, ontoggle, onclose, onchosen }: Props = $props();
+	let { player, open, ontoggle, onclose, onjump, onchosen }: Props = $props();
 </script>
 
 <Popover
@@ -39,7 +41,7 @@
 					class="jump"
 					onclick={() => {
 						onchosen();
-						player.goToBar(range.start);
+						onjump(range.start);
 					}}
 				>
 					<span class="name">{name}</span>
