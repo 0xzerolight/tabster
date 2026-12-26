@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { LEGATO_AGE, PULL_OFF } from '../../src/lib/player/banks.ts';
-import { GLIDE, VIBRATO, VIBRATO_DELAY, VIBRATO_GROWS } from '../../src/lib/player/bends.ts';
+import { GLIDE, VIBRATO, VIBRATO_DELAY } from '../../src/lib/player/bends.ts';
 import { attackStart, CACHE } from './build.ts';
 import { directory, files, halved, pitch } from './egipt.ts';
 import { parseWav } from './sfz.ts';
@@ -356,7 +356,7 @@ export async function main(): Promise<void> {
 			),
 			`${VIBRATO_DELAY} at most`
 		);
-		line('crest it is full at', spread(found.map((note) => note.grows)), `${VIBRATO_GROWS}`);
+		line('crest it is full at', spread(found.map((note) => note.grows)), '2');
 		line('cents above the troughs before', spread(found.map((note) => note.before)), '0');
 	}
 

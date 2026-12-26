@@ -42,6 +42,8 @@ import { Chorus } from './chorus';
 import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
+import { FADE_CONTROLLER, GRIP_CONTROLLER, SHAKE_CONTROLLER } from '../moves';
+import { Strings, type StringSynth, type StringVoice } from './strings';
 import { Tail } from './tail';
 import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
 
@@ -264,6 +266,8 @@ export class Effects {
 	/** The sound of each of the synthesizer's presets: its program, or KIT. */
 	#presets: Preset[] | null = null;
 	#sounds: number[] = [];
+	/** What the fretting hands do to the notes. */
+	readonly strings = new Strings();
 	#send = new Float32Array(0);
 	#hallSend = new Float32Array(0);
 	#mono = new Float64Array(0);
@@ -513,6 +517,12 @@ function patchSynth(proto: Synth): void {
 		if (controller === BUS_CONTROLLER) effectsOf(this).gather(channel, value);
 		else if (controller === AGE_CONTROLLER) {
 			effectsOf(this).rung(channel, (value / 127) * LEGATO_AGE);
+		} else if (controller === GRIP_CONTROLLER) {
+			effectsOf(this).strings.grip(this as unknown as StringSynth, channel, value);
+		} else if (controller === FADE_CONTROLLER) {
+			effectsOf(this).strings.fade(this as unknown as StringSynth, channel, value);
+		} else if (controller === SHAKE_CONTROLLER) {
+			effectsOf(this).strings.shake(this as unknown as StringSynth, channel, value);
 		} else control.call(this, channel, controller, value);
 	};
 
@@ -808,8 +818,17 @@ function patchVoice(proto: Voice): void {
 			return;
 		}
 		const bus = filling.busOf(synth, this, frames);
+		const { strings } = filling;
+		const played = () =>
+			strings.play(
+				synth as unknown as StringSynth,
+				this as unknown as StringVoice,
+				bus.buffer,
+				frames,
+				(into) => render.call(this, synth, into, 0, frames, muted)
+			);
 		if (!bus.amp) {
-			render.call(this, synth, bus.buffer, 0, frames, muted);
+			played();
 			return;
 		}
 		// Into an amp: the note alone, in the left half. What its channel and the
@@ -822,7 +841,7 @@ function patchVoice(proto: Voice): void {
 		this.mixVolume = 1;
 		bus.muted = muted;
 		try {
-			render.call(this, synth, bus.buffer, 0, frames, muted);
+			played();
 		} finally {
 			this.noteGainDb = noteGainDb;
 			this.panFactorLeft = panFactorLeft;
