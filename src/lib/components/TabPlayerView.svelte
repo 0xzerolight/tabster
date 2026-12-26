@@ -590,7 +590,11 @@
 	 */
 	let tabbed = false;
 
+	/** The key held down whose press was the player's: its repeats are too, or the browser takes them. */
+	let taken = '';
+
 	function onkeydown(event: KeyboardEvent) {
+		if (!event.repeat) taken = '';
 		const inDialog = event.target instanceof Element && event.target.closest('dialog');
 		if (event.key === 'Tab' && !inDialog) tabbed = true;
 		if (event.defaultPrevented || !player) return;
@@ -612,11 +616,15 @@
 			player.lookAway();
 		}
 		const binding = bindingFor(event);
-		if (!binding) return;
+		if (!binding) {
+			if (event.repeat && event.code === taken) event.preventDefault();
+			return;
+		}
 		if (binding.action === 'playPause' && tabbed && event.target instanceof HTMLButtonElement) {
 			return;
 		}
 		event.preventDefault();
+		taken = event.code;
 		run(binding.action, player);
 	}
 

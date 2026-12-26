@@ -2331,6 +2331,31 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	await popup.close();
 });
 
+test('Space held a moment too long plays, without pressing the button that was clicked', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	// Pressed again while down, a key repeats.
+	for (let press = 0; press < 3; press++) await page.keyboard.down('Space');
+	await page.keyboard.up('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Reached with Tab, the button is what Space presses.
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.press('Tab');
+	for (let press = 0; press < 3; press++) await page.keyboard.down('Space');
+	await page.keyboard.up('Space');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('Up and Down move the cursor a line of the notation, outside the editor', async ({
 	page,
 	request
