@@ -282,6 +282,28 @@ test('a filter, a search and an order chosen before the last one has loaded all 
 	await expect(rows(page)).toHaveCount(1);
 });
 
+test('Next and Previous go on from the listing asked for last', async ({ page, request }) => {
+	const token = unique();
+	const names = Array.from({ length: 51 }, (_, index) => `Air ${index + 1}`);
+	await seed(request, token, names);
+	const next = page.getByRole('link', { name: 'Next' });
+
+	// A filter, its answer on the way, then Next.
+	await openLibrary(page, `/?q=${token}`, 50);
+	const release = await holdAnswers(page);
+	await page.getByRole('group', { name: 'Filters' }).getByLabel('Learned').selectOption('no');
+	await next.click();
+	release();
+	await expect(page).toHaveURL(`/?q=${token}&learned=no&page=2`);
+	await expect(rows(page)).toHaveCount(1);
+
+	// A page past the last shows the last, and Previous the one before that.
+	await openLibrary(page, `/?q=${token}&page=9`, 1);
+	await page.getByRole('link', { name: 'Previous' }).click();
+	await expect(page).toHaveURL(`/?q=${token}`);
+	await expect(rows(page)).toHaveCount(50);
+});
+
 test('a tab or a page opened right after typing in the search stays open', async ({
 	page,
 	request

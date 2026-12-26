@@ -33,7 +33,7 @@
 
 	/**
 	 * The listing asked for last: the one that is loading, otherwise the one shown.
-	 * A filter, a search or an order is added to this one, so that a choice made
+	 * A filter, a search, an order or a page is added to this one, so that a choice made
 	 * before the last one's answer is here keeps that one.
 	 */
 	let wanted = $derived(
@@ -317,7 +317,7 @@
 				}}
 				onmarked={relist}
 			/>
-			<Pager query={data.query} page={data.page} />
+			<Pager query={data.query} {wanted} page={data.page} />
 		{/if}
 	</section>
 </div>
