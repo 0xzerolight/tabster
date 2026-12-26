@@ -18,6 +18,11 @@ const WHOLE = 3840;
 /** The groups set here, each with what the bar had from the file. */
 const corrected = new WeakMap<BeamingRules, BeamingRules | undefined>();
 
+/** The groups the file sets on a bar itself, whatever `correctBeaming` gave it. */
+export function fileBeaming({ beamingRules }: MasterBar): BeamingRules | undefined {
+	return beamingRules && corrected.has(beamingRules) ? corrected.get(beamingRules) : beamingRules;
+}
+
 const metreOf = (bar: MasterBar) => `${bar.timeSignatureNumerator}/${bar.timeSignatureDenominator}`;
 
 /** Whether the groups add up to the bar's length, for every note value they are set for. */
@@ -60,10 +65,7 @@ export function correctBeaming(score: alphaTab.model.Score): void {
 	/** The groups that would go on into the bar, and the metre they fit. */
 	let standing: { rules: BeamingRules; metre: string; ofFile: boolean } | null = null;
 	for (const bar of score.masterBars as MasterBar[]) {
-		if (bar.beamingRules && corrected.has(bar.beamingRules)) {
-			bar.beamingRules = corrected.get(bar.beamingRules);
-		}
-		const own = bar.beamingRules;
+		const own = (bar.beamingRules = fileBeaming(bar));
 		const metre = metreOf(bar);
 		if (own) file = { rules: own, metre };
 		if (!file) continue;

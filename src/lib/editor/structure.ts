@@ -11,6 +11,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { TEMPO_LIMITS, validTimeSignature, type TimeSignature } from '#lib/music.js';
+import { fileBeaming } from '#lib/player/beaming.js';
 import { beamGroups } from '#lib/player/rhythm.js';
 import type { Caret } from './caret';
 import { sectionName } from './names';
@@ -224,6 +225,24 @@ function handOverEnding(before: MasterBar | undefined, deleted: MasterBar, next:
 	next.alternateEndings = deleted.alternateEndings;
 }
 
+const sameMetre = (a: MasterBar, b: MasterBar) =>
+	a.timeSignatureNumerator === b.timeSignatureNumerator &&
+	a.timeSignatureDenominator === b.timeSignatureDenominator;
+
+/**
+ * Lets the first bar after a deleted one that is joined by the groups the file
+ * set there carry them: the first of its metre, unless the file sets others
+ * before it. Returns what puts that bar back.
+ */
+function handOverBeaming(deleted: MasterBar, after: readonly MasterBar[]): () => void {
+	const rules = fileBeaming(deleted);
+	const heir = after.find((bar) => fileBeaming(bar) || sameMetre(bar, deleted));
+	if (!rules || !heir || fileBeaming(heir)) return () => {};
+	const before = heir.beamingRules;
+	heir.beamingRules = rules;
+	return () => (heir.beamingRules = before);
+}
+
 /**
  * Gives a track's last instrument, volume and balance change in a deleted bar
  * (its bar in each staff) to the next bar, unless that one starts with its own.
@@ -266,9 +285,9 @@ function handOverPedal(before: Bar | undefined, deleted: Bar, next: Bar): void {
 
 /**
  * Deletes the caret's bar in every track; false for the only bar. What the bar
- * set for those after it (tempo, instrument, volume, balance, the pedal, the
- * repeat, ending or section it started) goes to the bar that takes its place, so
- * the rest of the song plays as before.
+ * set for those after it (tempo, instrument, volume, balance, the pedal, how
+ * notes are joined, the repeat, ending or section it started) goes to the bar
+ * that takes its place, so the rest of the song goes on as before.
  */
 export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 	if (score.masterBars.length <= 1) return false;
@@ -285,7 +304,9 @@ export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 			const [column] = removed;
 			const { tempoAutomations, alternateEndings, section, isRepeatStart } = next;
 			const pedals = staves.map((staff) => staff.bars[at].sustainPedals);
+			const undoBeaming = handOverBeaming(column.master, score.masterBars.slice(at));
 			undoNext = () => {
+				undoBeaming();
 				Object.assign(next, { tempoAutomations, alternateEndings, section, isRepeatStart });
 				staves.forEach((staff, index) => (staff.bars[at].sustainPedals = pedals[index]));
 			};
@@ -316,9 +337,7 @@ export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 // Time signature
 
 const sameSignature = (a: MasterBar, b: MasterBar) =>
-	a.timeSignatureNumerator === b.timeSignatureNumerator &&
-	a.timeSignatureDenominator === b.timeSignatureDenominator &&
-	a.timeSignatureCommon === b.timeSignatureCommon;
+	sameMetre(a, b) && a.timeSignatureCommon === b.timeSignatureCommon;
 
 /** Bar `at` and those after it up to the first that is not the `same`. */
 function barsLike(
