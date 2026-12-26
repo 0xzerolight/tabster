@@ -645,6 +645,35 @@ test('Play while the sounds load starts the tab once they are ready', async ({ p
 	expect(said).not.toContain('Loading sounds… 100%');
 });
 
+test('a double-click while the sounds load plays from there once they are ready', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(`**${SOUNDFONT}`, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/tab/${tab.id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
+	const first = await barBox(page);
+	const pause = page.getByRole('button', { name: 'Pause', exact: true });
+	// A second one does not take it back, as a second press of Play does.
+	for (let times = 0; times < 2; times++) {
+		await page.mouse.dblclick(first.x + first.width * 2.2, first.y + first.height / 2);
+		await expect(player(page)).toHaveAttribute('data-bar', '2');
+		await expect(pause).toBeEnabled();
+	}
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	release();
+	expect(await playedFrom(page, () => expect(pause).toBeEnabled(), 'data-bar')).toBe(2);
+	await pause.click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('fetches sounds that could not be loaded again: on Try again, and when the connection is back', async ({
 	page,
 	request

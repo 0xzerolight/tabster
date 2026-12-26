@@ -586,6 +586,8 @@ export class TabPlayer {
 		const doubleClick = () => {
 			this.renewMidi();
 			if (this.status.audio === 'ready') this.api.play();
+			// Once the sounds are there, as Play does; asked again it would not.
+			else if (!this.starting) this.playPause();
 		};
 		window.addEventListener('mouseup', release);
 		element.addEventListener('dblclick', doubleClick);
