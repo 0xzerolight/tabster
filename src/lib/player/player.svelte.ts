@@ -382,6 +382,8 @@ export class TabPlayer {
 	#holdTrack = false;
 	/** Set by `load` until the song's MIDI is there: the cursor has yet to go to the remembered bars. */
 	#opened = false;
+	/** The bar the song opens at, until it is drawn and the cursor is there, whichever comes first. */
+	#openAt: number | null = null;
 	/** Set by `destroy`: a file or a choice that comes later (the page was left) does nothing. */
 	#destroyed = false;
 	/** Measures the words under the staff (see `#wordWidth`). */
@@ -518,7 +520,15 @@ export class TabPlayer {
 			const playing = event.state === alphaTab.synth.PlayerState.Playing;
 			if (playing && this.status.audio === 'ready') this.starting = false;
 			// Play follows the cursor again, wherever the reader had scrolled to.
-			if (playing && this.status.playback !== 'playing') this.followsScroll = true;
+			if (playing && this.status.playback !== 'playing') {
+				this.followsScroll = true;
+				this.#revealCursor();
+			}
+			// Over, the song goes back to its first bar to play; the editor stays at its caret.
+			const over = event.stopped && this.status.playback === 'playing';
+			if (over && this.followsScroll && !this.#holdTrack) {
+				this.#revealBar(this.selection?.start ?? 0);
+			}
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
 			this.#follow();
 		});
@@ -551,7 +561,9 @@ export class TabPlayer {
 			this.#drawOverlay();
 			// Drawn anew (another zoom, track or width), the cursor may be anywhere. An
 			// edit leaves the notation where it is.
-			if (this.followsScroll && !this.#holdTrack) this.#revealCursor();
+			if (this.#openAt !== null) this.#revealBar(this.#openAt);
+			else if (this.followsScroll && !this.#holdTrack) this.#revealCursor();
+			if (!this.#opened) this.#openAt = null;
 			this.#start();
 		});
 		on(api.error, (error) => {
@@ -647,6 +659,9 @@ export class TabPlayer {
 			this.training = null;
 		}
 		this.#opened = true;
+		const asked = this.#options.startBar;
+		this.#openAt =
+			asked !== undefined && asked < this.status.barCount ? asked : (this.selection?.start ?? null);
 		applyNotation(score, this.state.notation);
 		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
 		this.shown = this.state.track;
@@ -747,10 +762,11 @@ export class TabPlayer {
 		if (this.status.audio === 'ready') this.api.play();
 	}
 
-	/** Backspace: to the start of the selection, or of the song. */
+	/** Backspace: to the start of the selection, or of the song, in view. */
 	toLoopStart(): void {
 		this.renewMidi();
 		this.#seekTick(this.selection ? this.#rangeTicks(this.selection).startTick : 0);
+		this.#revealBar(this.selection?.start ?? 0);
 	}
 
 	/**
@@ -767,14 +783,16 @@ export class TabPlayer {
 		if (tick !== undefined) this.#seekTick(tick);
 	}
 
-	/** Left/Right: the cursor to the previous or next beat of the shown track. */
+	/** Left/Right: the cursor to the previous or next beat of the shown track, in view. */
 	moveCursor(direction: -1 | 1): void {
 		this.renewMidi();
 		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
 		if (!found) return;
 		const target =
 			direction > 0 ? (found.nextBeat?.beat ?? found.beat.nextBeat) : found.beat.previousBeat;
-		if (target) this.seekToBeat(target);
+		if (!target) return;
+		this.seekToBeat(target);
+		this.#revealCursor();
 	}
 
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
@@ -828,7 +846,8 @@ export class TabPlayer {
 
 	#revealCursor(): void {
 		// Waiting at the song's end, the cursor is still in the last bar.
-		this.#revealBar(this.#barAt(Math.min(this.api.tickPosition, this.api.endTick - 1)));
+		const tick = this.#resumeTick ?? Math.min(this.api.tickPosition, this.api.endTick - 1);
+		this.#revealBar(this.#barAt(tick));
 	}
 
 	// Tracks and mixer

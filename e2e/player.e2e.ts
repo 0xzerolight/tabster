@@ -57,7 +57,7 @@ const player = (page: Page) => page.locator('.player');
  * reports the render finished; until then its bar cursor is a 1×1 box at the
  * notation's top left, which a test must not measure.
  */
-async function open(page: Page, id: number, origin = '') {
+async function open(page: Page, id: number | string, origin = '') {
 	await page.goto(`${origin}/tab/${id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
@@ -343,6 +343,12 @@ const threeTimes = (text: string) =>
 		.replace('\\tempo 120', '\\tempo 240')
 		.replace(/(?<=\(E4 B3 G3 D3 A2 E2\)\n)(:4.*\n:4.*\n)/, '$1$1$1');
 
+/** Whether the cursor's bar is inside the visible part of the notation. */
+async function cursorInView(page: Page) {
+	const [bar, view] = await Promise.all([barBox(page), page.locator('.viewport').boundingBox()]);
+	return bar.y >= view!.y - 1 && bar.y + bar.height <= view!.y + view!.height + 1;
+}
+
 test('a new line scrolls the notation only when it or the next one is out of view', async ({
 	page,
 	request
@@ -387,13 +393,15 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await expect.poll(scrollTop).toBeGreaterThan(100);
 	await expect(player(page)).toHaveAttribute('data-follow', 'on');
 
-	// While it plays, the notation stays where the reader put it.
+	// Play goes back to the cursor's line; while it plays, the notation stays
+	// where the reader puts it.
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	await page.mouse.wheel(0, 300);
+	await expect.poll(scrollTop).toBe(0);
+	await page.mouse.wheel(0, 900);
 	await expect(player(page)).toHaveAttribute('data-follow', 'off');
-	await expect.poll(scrollTop).toBeGreaterThan(300);
-	const put = await scrollTop();
+	const put = 900;
+	await expect.poll(scrollTop).toBe(put);
 	await expect(player(page)).toHaveAttribute('data-bar', '2', { timeout: 10_000 });
 	expect(await scrollTop()).toBe(put);
 
@@ -404,6 +412,54 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await expect(player(page)).toHaveAttribute('data-follow', 'on');
 	await expect.poll(scrollTop, { timeout: 10_000 }).toBeLessThan(put - 100);
 	await page.keyboard.press('Space');
+});
+
+test('the notation goes to the cursor on Play, when a key moves it, at the end and on opening', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 500 });
+	const tab = await upload(request, 'ode-to-joy', threeTimes);
+	await open(page, tab.id);
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const inView = () => expect.poll(() => cursorInView(page)).toBe(true);
+	const scrollAway = async () => {
+		await viewport.hover();
+		await page.mouse.wheel(0, 3000);
+		await expect.poll(scrollTop).toBeGreaterThan(400);
+		await expect.poll(() => cursorInView(page)).toBe(false);
+	};
+
+	await scrollAway();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	expect(await number(page, 'bar')).toBe(0);
+	await inView();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	for (const key of ['Backspace', 'ArrowRight']) {
+		await scrollAway();
+		await page.keyboard.press(key);
+		await inView();
+	}
+
+	// A link to a bar, whose song then plays to its end; bars remembered to loop.
+	await open(page, `${tab.id}?bar=24`);
+	await inView();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped', { timeout: 10_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await inView();
+	const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { loop: { start: 20, end: 21 } }
+	});
+	expect(saved.status()).toBe(200);
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-bar', '20');
+	await inView();
 });
 
 test('Page Down, End and the scrollbar stop the notation following the cursor too', async ({
