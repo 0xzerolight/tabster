@@ -233,7 +233,7 @@
 		text-overflow: ellipsis;
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.steps a span {
 			max-width: 6rem;
 		}

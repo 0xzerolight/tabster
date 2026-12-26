@@ -572,6 +572,45 @@ test('a tuning stays on one line beside a long title', async ({ page, request })
 	expect(lines).toBe(1);
 });
 
+test('a browser with text twice as large gets the layouts for narrow windows', async ({
+	playwright,
+	baseURL,
+	request
+}) => {
+	const token = unique();
+	const [id] = await seed(request, token, ['A rather long title for a tab']);
+	const browser = await playwright.chromium.launch({
+		args: ['--blink-settings=defaultFontSize=32']
+	});
+	try {
+		const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } });
+		/** Every button stands inside the window, and the page does not scroll sideways. */
+		const expectInside = async () => {
+			await expect(async () => {
+				const found = await page.evaluate(() => ({
+					page: document.documentElement.scrollWidth,
+					cut: [...document.querySelectorAll('main button, main .button')]
+						.filter((button) => button.getBoundingClientRect().right > innerWidth)
+						.map((button) => button.ariaLabel || button.textContent.trim())
+				}));
+				expect(found).toEqual({ page: 1280, cut: [] });
+			}).toPass({ timeout: 5000 });
+		};
+		await page.goto(`/?q=${token}`);
+		await expect(rows(page)).toHaveCount(1);
+		await expectInside();
+		await page.goto(`/tab/${id}/revisions`);
+		await expect(page.getByRole('link', { name: 'Download' }).first()).toBeVisible();
+		await expectInside();
+		await page.goto(`/tab/${id}`);
+		await expect(page.locator('.player')).toHaveAttribute('data-status', 'ready');
+		await expectInside();
+		await expect(page.locator('.player')).toHaveClass(/compact/);
+	} finally {
+		await browser.close();
+	}
+});
+
 test.describe('a library row on a phone', () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

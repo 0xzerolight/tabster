@@ -410,7 +410,7 @@
 	}
 
 	/* A phone: the card is the page. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.page {
 			padding: 0;
 		}

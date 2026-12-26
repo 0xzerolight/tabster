@@ -230,7 +230,7 @@
 		padding: 1rem;
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.tools {
 			flex-basis: 100%;
 			margin-left: 0;

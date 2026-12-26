@@ -1324,7 +1324,7 @@
 		font-weight: 600;
 	}
 
-	@media (min-width: 641px) {
+	@media (min-width: 40.0625em) {
 		.pad {
 			grid-template-columns: repeat(17, 1fr);
 		}

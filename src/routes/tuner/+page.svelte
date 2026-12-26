@@ -576,7 +576,7 @@
 	}
 
 	/* A phone on its side: the reading (if there is a microphone) beside the settings, strings and button. */
-	@media (max-height: 500px) and (min-width: 641px) {
+	@media (max-height: 31.25em) and (min-width: 40.0625em) {
 		.tuner:has(.display) {
 			display: grid;
 			grid-template-columns: 1fr 1fr;

@@ -405,7 +405,7 @@
 		}
 	}
 
-	@media (max-width: 900px) {
+	@media (max-width: 56.25em) {
 		.sort {
 			display: flex;
 		}
@@ -421,7 +421,7 @@
 	}
 
 	/* A phone: a list, each tab's title and artist between its star and its buttons. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.scroller {
 			container-type: inline-size;
 		}

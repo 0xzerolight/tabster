@@ -350,7 +350,7 @@
 	}
 
 	/* A narrow window: a revision's number, date and buttons, its note on a line of its own. */
-	@media (max-width: 900px) {
+	@media (max-width: 56.25em) {
 		.wide,
 		thead {
 			display: none;
@@ -388,7 +388,7 @@
 	}
 
 	/* A phone: the buttons under the rest. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.actions {
 			flex: 1 1 100%;
 			order: 1;

@@ -175,7 +175,7 @@
 	}
 
 	/* A phone: the count over the buttons, two in a row. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		section {
 			bottom: 0;
 			padding: 0.375rem 0.75rem 0.625rem;

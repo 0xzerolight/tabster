@@ -202,9 +202,11 @@
 
 	// A phone, upright or on its side: a short header, the transport along the
 	// bottom (play, loop, speed) and the other controls in a sheet, so the
-	// notation keeps most of the screen. The same query is in the styles below
-	// and in the root layout, which hides the app's header here.
-	const compact = new MediaQuery('(max-width: 640px), (max-height: 500px)');
+	// notation keeps most of the screen. In em, as every layout's limits are: that
+	// is the browser's text size, so large text gets the narrow layout too. The same
+	// query is in the styles below and in the root layout, which hides the app's
+	// header here.
+	const compact = new MediaQuery('(max-width: 40em), (max-height: 31.25em)');
 	/** The sheet with the controls the compact transport has no room for. */
 	let more = $state(false);
 	const closeMore = () => {
@@ -2059,20 +2061,20 @@
 	}
 
 	/* A narrower window: the buttons keep their icons and lose their words. */
-	@media (max-width: 1260px) {
+	@media (max-width: 78.75em) {
 		.dock :global(.dock-label) {
 			display: none;
 		}
 	}
 
 	/* A recording's name, volume and sync need the words' room sooner. */
-	@media (max-width: 1440px) {
+	@media (max-width: 90em) {
 		.dock.recording :global(.dock-label) {
 			display: none;
 		}
 	}
 
-	@media (max-width: 1100px) {
+	@media (max-width: 68.75em) {
 		.dock {
 			gap: 0.25rem 0.5rem;
 			padding-inline: 0.75rem;
@@ -2087,7 +2089,7 @@
 		}
 	}
 
-	@media (max-width: 900px) {
+	@media (max-width: 56.25em) {
 		.top :global(.bar-label),
 		.dock.recording :global(.current) {
 			display: none;
@@ -2170,7 +2172,7 @@
 	}
 
 	/* The narrowest phones: the track's name has the room of what can be told without. */
-	@media (max-width: 420px) {
+	@media (max-width: 26.25em) {
 		.position .more,
 		.dock .track :global(.instrument),
 		.dock .group :global(.popover > button > .icon) {
@@ -2197,7 +2199,7 @@
 		box-shadow: none;
 	}
 
-	@media (min-width: 641px) {
+	@media (min-width: 40.0625em) {
 		.compact .stage {
 			flex-direction: row;
 		}

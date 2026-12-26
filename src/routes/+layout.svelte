@@ -271,7 +271,7 @@
 		min-height: 0;
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		header {
 			gap: 1rem;
 			padding: 0 0.75rem;
