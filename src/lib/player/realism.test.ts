@@ -196,6 +196,17 @@ describe('rewriteMidi: takes', () => {
 		expect(notes.every((note) => note.program === 27)).toBe(true);
 	});
 
+	it('takes turns with every take of a recorded technique, however many the track’s own sound has', () => {
+		const recorded = {
+			30: { banks: { plain: [0], palmMute: [80, 81, 82] }, recorded: { palmMute: [1, 1, 1] } }
+		};
+		const banks = banksOf(
+			rewritten(30, ':8 0.6{pm} 0.6{pm} 0.6{pm} 0.6{pm} | '.repeat(8), recorded)
+		);
+		expect(banks.every((bank, i) => bank !== banks[i - 1])).toBe(true);
+		expect(new Set(banks)).toEqual(new Set([80, 81, 82]));
+	});
+
 	it('plays the first take of a sound that has fewer, and the plain sound for one the program lacks', () => {
 		const harmonics = rewritten(27, ':8 12.3{nh} 12.3{nh} 12.3{nh} 12.3{nh} r r r r |', TAKES);
 		expect(banksOf(harmonics)).toEqual([100, 100, 100, 100]);
@@ -421,9 +432,18 @@ describe('rewriteMidi: ringing strings', () => {
 			3 * Q,
 			4 * Q
 		]);
-		const muted = rewritten(27, ':4 0.6{pm} 0.5{st} 0.4 0.3 |');
-		expect(muted[0].end).toBeLessThan(Q);
-		expect(muted[1].end).toBe(Q + Q / 2);
+		// alphaTab plays every palm mute for a twelfth of a second, however long it is written.
+		const muted = rewritten(30, ':4 0.6{pm} 0.5{pm st} :2 0.4{pm} |');
+		expect(muted.map((note) => note.end)).toEqual([Q, expect.any(Number), 4 * Q]);
+		expect(muted[1].end).toBeLessThan(2 * Q);
+		expect(rewritten(27, ':4 x.6 0.5{st} 0.4 0.3 |')[1].end).toBe(Q + Q / 2);
+	});
+
+	it('holds a palm mute to the end of its tie, and lets a clean guitar’s ring under the palm', () => {
+		const tied = rewritten(30, ':4 0.6 0.6 0.6 0.6{pm} | -.6{pm} 0.6 0.6 0.6 |');
+		expect(tied[3].end).toBe(5 * Q);
+		const clean = rewritten(27, ':4 0.6{pm} 0.5{pm} 0.6{pm} 0.4 |');
+		expect(clean.map((note) => note.end)).toEqual([2 * Q, 4 * Q, 4 * Q, 4 * Q]);
 	});
 
 	it('plays a track whose file names another bank with the SoundFont’s own sounds', () => {

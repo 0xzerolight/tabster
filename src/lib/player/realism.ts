@@ -77,6 +77,8 @@ export interface ProgramSounds {
 	 * has. A sound with fewer takes than the program plays its first for the rest.
 	 */
 	readonly banks: Readonly<Partial<Record<'plain' | Technique, readonly number[]>>>;
+	/** Seconds each take of a technique sound recorded as such lasts: it has takes of its own, not the program's. */
+	readonly recorded?: Readonly<Partial<Record<Technique, readonly number[]>>>;
 	/**
 	 * The lowest velocity of each layer of samples above its softest, when it
 	 * has several: a note struck harder or softer than written stays in the
@@ -422,7 +424,7 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			if (dead) switches.set(index, { bank: dead[0], program, age: null });
 			const played = traced.get(event);
 			if (!played) return;
-			const end = RINGING_PROGRAMS.has(program) ? ringEnd(played) : null;
+			const end = (RINGING_PROGRAMS.has(program) ? ringEnd(played) : null) ?? muteEnd(played);
 			if (end !== null) ring(events, index, end + tickShift, moved);
 			const { note, beat, bar } = played;
 			const performer = performers.get(note.beat.voice.bar.staff.track)!;
@@ -443,7 +445,9 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 						? mine.extras?.[extraOf(told, note)]
 						: undefined;
 				const takes = other ? other.banks : mine.banks[sound];
-				const tails = other ? other.tails : mine.tails;
+				const tails = other
+					? other.tails
+					: (sound !== 'plain' && mine.recorded?.[sound]) || mine.tails;
 				if (other) layers = other.layers;
 				// A tapped note is struck anew, and a trill's later notes follow too fast to tell.
 				const slurred = sound === 'legato' && !!takes && picked && !tapped(note);
@@ -697,7 +701,7 @@ function struck(velocity: number, decibels: number, layers: readonly number[] = 
  * voice next plays its string, slaps the dead strings or rests, else at the
  * end of its bar. A note
  * that ties or legato slides carry on rings from the chain's last note. Null
- * for notes whose length is part of how they are played (muted, staccato, let
+ * for notes whose length is part of how they are played (dead, staccato, let
  * ring, bent, slid off, trilled, tremolo picked, strummed rasgueado), and for
  * notes on a beat with a whammy bar or vibrato, whose bends move the whole
  * channel and so would bend a note still ringing from it.
@@ -708,7 +712,6 @@ function ringEnd({ note, bar }: Played): number | null {
 	const held = chain.every(
 		(link, i) =>
 			!link.isDead &&
-			!link.isPalmMute &&
 			!link.isStaccato &&
 			!link.isLetRing &&
 			!link.hasBend &&
@@ -730,6 +733,21 @@ function ringEnd({ note, bar }: Played): number | null {
 			return lastBar.start + next.playbackStart;
 	}
 	return lastBar.end;
+}
+
+/**
+ * Where a palm-muted note is let go, in the score's ticks: at the end of its
+ * written length, that of the last note tied to it. alphaTab ends every one
+ * after a twelfth of a second, which cuts a low string's off in its first
+ * swings: the palm damps a string, and does not stop it. Null for any other
+ * note, and for a staccato one.
+ */
+function muteEnd({ note, bar }: Played): number | null {
+	if (!note.isPalmMute || note.isDead || note.isStaccato) return null;
+	const chain = chainOf(note);
+	const last = chain[chain.length - 1];
+	const lastBar = barOf(bar, last);
+	return lastBar && lastBar.start + last.beat.playbackStart + last.beat.playbackDuration;
 }
 
 /** The event that ends the note the note-on at `index` starts, if any does: its channel's next note-off of its key. */
