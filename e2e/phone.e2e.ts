@@ -239,10 +239,7 @@ for (const { name, viewport } of sizes) {
 			await expect(page.locator('.selection > div')).toHaveCount(0);
 		});
 
-		test('the speed trainer, the sections and the search are in reach', async ({
-			page,
-			request
-		}) => {
+		test('the speed trainer and the sections are in reach', async ({ page, request }) => {
 			const tab = await upload(request, 'saints');
 			await page.goto(`/tab/${tab.id}`);
 			await ready(page);
@@ -266,12 +263,6 @@ for (const { name, viewport } of sizes) {
 			expect(await speed.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
 			await page.getByRole('button', { name: /^Speed \d+%/ }).tap();
 			await expect(speed).toHaveCount(0);
-
-			await page.getByRole('button', { name: 'Search', exact: true }).tap();
-			const search = page.getByRole('dialog', { name: 'Search the library' });
-			await search.getByRole('searchbox').fill(tab.title);
-			await expect(search.getByRole('link', { name: tab.title })).toBeInViewport();
-			expect(await overflow(page)).toBe(0);
 		});
 
 		test('the audio dialog fits with audio attached', async ({ page, request }) => {

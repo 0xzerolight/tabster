@@ -1738,6 +1738,9 @@ test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ pa
 	await expect(keys).toBeVisible();
 	await expect(keys.getByText('Zoom in')).toBeVisible();
 	await expect(keys.getByText('Open or close the tab editor')).toBeVisible();
+	// The library's search is the library's: no key and no button for it here.
+	await expect(keys.getByText(/search/i)).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /search/i })).toHaveCount(0);
 	await keys.getByRole('button', { name: 'Close' }).click();
 	await expect(keys).toHaveCount(0);
 	await page.keyboard.press('f');
@@ -1752,56 +1755,6 @@ test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ pa
 	await expect(keys).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(keys).toHaveCount(0);
-});
-
-test('searches the library from the player and opens what is chosen', async ({ page, request }) => {
-	const ode = await upload(request, 'ode-to-joy');
-	const grace = await upload(request, 'amazing-grace');
-	const token = (tab: Uploaded) => tab.title.split(' ').at(-1)!;
-	await open(page, ode.id);
-	const dialog = page.getByRole('dialog', { name: 'Search the library' });
-	const box = dialog.getByRole('searchbox');
-	const results = dialog.getByRole('list', { name: 'Search results' });
-
-	await page.keyboard.press('Slash');
-	await expect(box).toBeFocused();
-	await page.keyboard.type('nothing-is-called-this');
-	await expect(dialog.getByText('No tabs match')).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(dialog).toHaveCount(0);
-	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
-
-	const button = page.getByRole('button', { name: 'Search', exact: true });
-	await button.click();
-	await expect(box).toHaveValue('');
-	// A part of the title is enough, as in the library; the player's keys are off here.
-	await page.keyboard.type(`amaz ${token(grace)}`);
-	await expect(results.getByRole('listitem')).toHaveCount(1);
-	await results.getByRole('link', { name: grace.title }).click();
-	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
-	await expect(page.getByRole('heading', { name: grace.title })).toBeVisible();
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await expect(dialog).toHaveCount(0);
-
-	// The tab already open: the dialog goes, the tab stays.
-	await button.click();
-	await box.fill(grace.title);
-	await results.getByRole('link', { name: grace.title }).click();
-	await expect(dialog).toHaveCount(0);
-	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
-
-	// A shared page has no way into the library.
-	const share = await request.post(`/api/tabs/${grace.id}/share`);
-	const { token: shared } = (await share.json()) as { token: string };
-	await page.goto(`/s/${shared}`);
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await expect(button).toHaveCount(0);
-	await page.keyboard.press('Slash');
-	await page.keyboard.press('Shift+Slash');
-	const keys = page.getByRole('dialog', { name: 'Player keys' });
-	await expect(keys).toBeVisible();
-	await expect(keys.getByText('Search the library')).toHaveCount(0);
-	await expect(dialog).toHaveCount(0);
 });
 
 test('shows the lyrics and chord names in the file', async ({ page, request }) => {

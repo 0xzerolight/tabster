@@ -28,7 +28,6 @@
 	import Mixer from '#lib/components/Mixer.svelte';
 	import NotationOverlay from '#lib/components/NotationOverlay.svelte';
 	import Popover from '#lib/components/Popover.svelte';
-	import SearchDialog from '#lib/components/SearchDialog.svelte';
 	import SectionMenu from '#lib/components/SectionMenu.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
@@ -182,8 +181,6 @@
 	let chordsView = $state(false);
 	/** The list of the player's keys (?). */
 	let keysShown = $state(false);
-	/** The search of the library over the tab (the owner's page). */
-	let searching = $state(false);
 	/** Whether the browser can put the player over the whole screen (an iPhone cannot). */
 	let canFullscreen = $state(false);
 	let fullscreen = $state(false);
@@ -505,10 +502,10 @@
 		else if (canFullscreen) void root.requestFullscreen();
 	}
 
-	/** The player's keys for the list: one row per action; the editor and the search are the owner's. */
+	/** The player's keys for the list: one row per action; the editor is the owner's. */
 	let keyRows = $derived(
 		(Object.keys(PLAYER_ACTIONS) as PlayerAction[])
-			.filter((action) => owner || (action !== 'editor' && action !== 'search'))
+			.filter((action) => owner || action !== 'editor')
 			.map((action) => ({ action, keys: keyLabels(action), label: PLAYER_ACTIONS[action] }))
 	);
 
@@ -561,8 +558,6 @@
 				return toggleFullscreen();
 			case 'keys':
 				return void (keysShown = true);
-			case 'search':
-				return void (searching = owner !== null);
 			case 'print':
 				return print(current);
 			// The drum legend is there while a drum track is shown.
@@ -733,11 +728,8 @@
 					onclose={close}
 				/>
 			</div>
-			{#if compact.current}
-				{@render searchButton()}
-			{:else}
+			{#if !compact.current}
 				<div class="tools">
-					{@render searchButton()}
 					{@render notationSwitch(player)}
 					<Popover
 						title="View"
@@ -1029,24 +1021,6 @@
 		</section>
 	</Sheet>
 {/if}
-
-{#snippet searchButton()}
-	{#if owner}
-		<button
-			type="button"
-			class="ghost icon"
-			aria-label="Search"
-			aria-haspopup="dialog"
-			title={`Search the library (${keyLabel('search')})`}
-			onclick={() => {
-				close();
-				searching = true;
-			}}
-		>
-			<Icon name="search" />
-		</button>
-	{/if}
-{/snippet}
 
 {#snippet playButton(current: TabPlayer)}
 	{@const { phase, audio, playback } = current.status}
@@ -1597,10 +1571,6 @@
 			<button type="button" onclick={() => (keysShown = false)}>Close</button>
 		</div>
 	</Dialog>
-{/if}
-
-{#if searching}
-	<SearchDialog onclose={() => (searching = false)} />
 {/if}
 
 {#if managing && owner}
