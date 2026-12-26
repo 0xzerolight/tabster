@@ -582,6 +582,14 @@
 		text-align: center;
 	}
 
+	/* On a phone the tuning has a row of its own, under the mode and A4, and reads whole. */
+	@media (max-width: 640px) {
+		.settings select {
+			order: 1;
+			flex-basis: 100%;
+		}
+	}
+
 	/* A phone on its side: the reading (if there is a microphone) beside the settings, strings and button. */
 	@media (max-height: 500px) and (min-width: 641px) {
 		.tuner:has(.display) {
