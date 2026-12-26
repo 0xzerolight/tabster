@@ -20,13 +20,15 @@ import {
 	MAX_STRINGS,
 	MIN_STRINGS,
 	NAME_MAX_LENGTH,
+	STAND_IN_TUNINGS,
 	TITLE_MAX_LENGTH,
 	TUNING_RANGE
 } from '#lib/tunings.js';
 import { DRUM_CHANNEL } from '#lib/player/banks.js';
+import { exportGp7 } from '#lib/player/gp7.js';
 import type { Caret } from './caret';
 import { kitArticulations } from './drums';
-import { type Beat, type Score, type Track } from './model';
+import { beside, ensureBeats, type Beat, type Score, type Track } from './model';
 import { blankBar, type ScoreStep } from './structure';
 import { keepTrillFrets } from './techniques';
 
@@ -356,12 +358,52 @@ function ownInstrumentAutomations(track: Track): alphaTab.model.Automation[] {
 }
 
 /**
+ * Gives the staves of a track that have none the strings and frets a saved file
+ * gives them (it needs them on every note), at the pitches they have; read from
+ * such a file, as alphaTab finds them while it writes one.
+ */
+function findStrings(score: Score, track: Track): () => void {
+	const settings = new alphaTab.Settings();
+	const file = beside(() =>
+		alphaTab.importer.ScoreLoader.loadScoreFromBytes(exportGp7(score, settings), settings)
+	);
+	const found = file.tracks[track.index].staves.map(({ stringTuning, bars }) => ({
+		stringTuning,
+		places: bars.map((bar) =>
+			bar.voices.map((voice) =>
+				voice.beats.map((beat) => beat.notes.map(({ string, fret }) => ({ string, fret })))
+			)
+		)
+	}));
+	return () => {
+		track.staves.forEach((staff, index) => {
+			if (staff.tuning.length > 0) return;
+			const { stringTuning, places } = found[index];
+			staff.stringTuning = stringTuning;
+			for (const bar of staff.bars) {
+				for (const voice of bar.voices) {
+					for (const beat of voice.beats) {
+						for (const note of beat.notes) {
+							const place = places[bar.index][voice.index][beat.index][note.index];
+							Object.assign(note, place, { octave: NaN, tone: NaN });
+						}
+					}
+				}
+			}
+		});
+		// A place for the caret, as when it goes to a track that has strings.
+		ensureBeats(track.staves[0]);
+	};
+}
+
+/**
  * Changes a track's name, instrument, tuning and capo. Frets stay as they are
  * (the pitch follows the new tuning). With more or fewer strings the notes
  * keep their string counted from the top, as Guitar Pro does: a seventh
  * string is added below, and notes on strings that are taken away are
  * deleted. A track without strings (drums, piano) only takes the name, and
- * the instrument unless it is percussion. False when nothing changes.
+ * the instrument unless it is percussion; a guitar or a bass gives it strings.
+ * False when nothing changes.
  */
 export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): ScoreStep | false {
 	const track = score.tracks[caret.track];
@@ -387,6 +429,14 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 			};
 	if (!reinstrumented && sameSettings(before, after)) return false;
 
+	// A save would give the track strings, and leave it a guitar with them.
+	const { first: standIn } = STAND_IN_TUNINGS;
+	const strung =
+		reinstrumented && !track.staves[0].tuning.length && !isStandIn(spec.instrument, standIn, 0)
+			? findStrings(score, track)
+			: null;
+	const tunings = track.staves.map((staff) => staff.stringTuning);
+
 	// Strings counted from the top stay: alphaTab numbers them from the bottom.
 	const shift = fretted ? after.tuning.tunings.length - before.tuning.tunings.length : 0;
 	return {
@@ -404,14 +454,18 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 					}
 				}
 			});
+			strung?.();
 		},
-		revert: () => restoreSettings(track, before),
+		revert() {
+			restoreSettings(track, before);
+			track.staves.forEach((staff, index) => (staff.stringTuning = tunings[index]));
+		},
 		touches:
 			!reinstrumented && sameSettings({ ...before, name: after.name }, after)
 				? undefined
 				: { staves: track.staves, first: 0, last: score.masterBars.length - 1 },
 		firstBar: 0,
-		caret: { ...caret, string: caret.string + shift },
+		caret: { ...caret, string: strung ? standIn.length : caret.string + shift },
 		tracks: true
 	};
 }

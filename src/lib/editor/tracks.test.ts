@@ -175,6 +175,55 @@ describe('a tuning chosen for an instrument that is not a guitar or a bass', () 
 	});
 });
 
+describe('a track without strings that becomes a guitar', () => {
+	const PIANO = `\\track "Piano" { instrument acousticgrandpiano }
+\\staff { score } :4 C4 (C4 E4 G4) (G3 E4 C5) E4 | :2 D4{tr 64} - | \\ts 3 4 :4 r A3 E2
+\\staff { score } :1 C2 | G1 | C2`;
+	const pitches = (score: Score) =>
+		score.tracks[0].staves.map((staff) =>
+			staff.bars.map((bar) =>
+				bar.voices[0].beats.map((beat) =>
+					beat.notes.map((note) => [note.realValue, note.isTrill ? note.trillValue : null])
+				)
+			)
+		);
+
+	it('has strings at once, as after a save, at the same pitches', () => {
+		const editor = editorFor(PIANO);
+		const [before, played] = [serialised(editor.score), pitches(editor.score)];
+		expect(editor.editable).toBe(false);
+		const spec = { ...trackSpecOf(editor.score.tracks[0]), name: 'Guitar' };
+		// Another piano has none.
+		editor.editTrack({ ...spec, instrument: 4 });
+		expect(editor.editable).toBe(false);
+		editor.undo();
+
+		const change = editor.editTrack({ ...spec, instrument: 25 });
+		expect(editor.editable).toBe(true);
+		expect(change?.caret).toEqual({ track: 0, bar: 0, beat: 0, string: 6 });
+		expect(pitches(editor.score)).toEqual(played);
+		expect(trackSpecOf(editor.score.tracks[0]).tuning).toEqual(standardTuning(6));
+		const back = reopened(editor.score);
+		for (const index of [0, 1]) {
+			const [here, there] = [editor.score, back].map((score) => score.tracks[0].staves[index]);
+			expect(describeStaff(here)).toBe(describeStaff(there));
+			expect([here.tuning, here.tuningName]).toEqual([there.tuning, there.tuningName]);
+		}
+		// It takes frets like any other.
+		editor.typeDigit(7, 0);
+		expect(describeScore(editor.score).split(', ')[0]).toMatch(/7\.1/);
+		const typed = serialised(editor.score);
+
+		editor.undo();
+		editor.undo();
+		expect(editor.editable).toBe(false);
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		editor.redo();
+		expect(serialised(editor.score)).toBe(typed);
+	});
+});
+
 describe('edit a track', () => {
 	it('changes name, instrument and capo, and undoes it', () => {
 		const editor = ode();
