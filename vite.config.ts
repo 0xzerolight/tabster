@@ -65,6 +65,11 @@ function nodeWorker(): Plugin {
 		configResolved(config) {
 			cacheDir = config.cacheDir;
 		},
+		// Vitest keeps transformed modules between runs, by their own source: this
+		// one would go on naming a bundle made before the worker's imports changed.
+		configureVitest({ defineCacheKeyGenerator }) {
+			defineCacheKeyGenerator(({ id }) => (id.endsWith(suffix) ? false : undefined));
+		},
 		async load(id) {
 			if (!id.endsWith(suffix)) return;
 			const entry = id.slice(0, -suffix.length);
