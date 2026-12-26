@@ -1467,11 +1467,11 @@ export class TabPlayer {
 		const words = roomUnder(false, sung ? lyricLines(sung).length : 0);
 		this.#room = row;
 		const between = this.#linePadding.between + words;
-		const room = pitchRoom(score.tracks[this.shown], display.scale, NOTATION_PADDING[1]);
-		const horizontal = display.layoutMode === alphaTab.LayoutMode.Horizontal;
-		const above = horizontal ? 0 : room;
 		const [side, edge] = NOTATION_PADDING;
 		// The padding is in pixels, whatever the zoom.
+		const room = pitchRoom(score.tracks[this.shown], display.scale, edge);
+		const horizontal = display.layoutMode === alphaTab.LayoutMode.Horizontal;
+		const above = horizontal ? 0 : room;
 		const top = horizontal ? edge + room * display.scale : edge;
 		if (
 			display.notationStaffPaddingBottom === row &&
