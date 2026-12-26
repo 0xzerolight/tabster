@@ -258,6 +258,86 @@ test('plays what was typed just before Play, from the caret', async ({ page, req
 	await expect.poll(centre).toBeLessThan(8);
 });
 
+/** Sixty bars of one note each, a section on every tenth. */
+async function uploadLong(request: APIRequestContext): Promise<number> {
+	const bars = Array.from({ length: 60 }, (_, bar) =>
+		bar % 10 ? '3.1.1' : `\\section "Part ${bar / 10 + 1}" 3.1.1`
+	);
+	const tex = `\\title "Long ${unique()}" \\tempo 120
+\\track "Guitar" { instrument acousticguitarsteel } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+${bars.join(' | ')}`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'long.alphatex', mimeType: 'text/plain', buffer: Buffer.from(tex) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	return ((await response.json()) as { id: number }).id;
+}
+
+test('the page follows the caret where it moves, edits and undoes', async ({ page, request }) => {
+	await page.setViewportSize({ width: 1280, height: 560 });
+	const id = await uploadLong(request);
+	await open(page, id);
+	await enterEditor(page);
+	const viewport = page.locator('.viewport');
+	/** How far the caret reaches out of the notation's view, in pixels. */
+	const outside = async () => {
+		const [caret, view] = [
+			(await page.locator('.caret-beat').boundingBox())!,
+			(await viewport.boundingBox())!
+		];
+		return Math.max(
+			view.y - caret.y,
+			caret.y + caret.height - view.y - view.height,
+			view.x - caret.x,
+			caret.x + caret.width - view.x - view.width
+		);
+	};
+	const scrolled = () => viewport.evaluate((element) => [element.scrollLeft, element.scrollTop]);
+	const start = await scrolled();
+	const walk = async (key: string, presses: number, bar: number) => {
+		for (let press = 0; press < presses; press++) await page.keyboard.press(key);
+		await expect(player(page)).toHaveAttribute('data-caret', `${bar}:1:1`);
+	};
+
+	// Within the first line nothing moves; down the page it keeps up.
+	await walk('ArrowRight', 1, 2);
+	expect(await scrolled()).toEqual(start);
+	await walk('ArrowRight', 48, 50);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	expect((await scrolled())[1]).toBeGreaterThan(0);
+	await walk('ArrowLeft', 10, 40);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+
+	// Scrolled away by hand, the next note and its undo bring the caret back.
+	const away = async () => {
+		await viewport.evaluate((element) => (element.scrollTop = 0));
+		expect(await outside()).toBeGreaterThan(1);
+	};
+	await away();
+	await redraw(page, () => page.keyboard.press('7'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	await away();
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+
+	// One long line: sideways.
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	const layout = page.getByRole('dialog', { name: 'View' }).getByLabel('Layout');
+	await redraw(page, () => layout.selectOption('horizontal'));
+	await page.keyboard.press('Escape');
+	await walk('ArrowRight', 10, 50);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	expect((await scrolled())[0]).toBeGreaterThan(0);
+	await walk('ArrowLeft', 45, 5);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	const back = await request.patch('/api/preferences/player', { data: { layout: 'page' } });
+	expect(back.status()).toBe(200);
+});
+
 test('undo shows the track it changes', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

@@ -6,9 +6,10 @@
 // A change is applied by `player.refresh` with the first changed bar as a
 // render hint (alphaTab redraws from that bar's line). The player makes the
 // MIDI once typing pauses, or as soon as it is needed, so what plays is always
-// the song as edited. The scroll position stays: while the editor is open and
-// nothing plays, alphaTab's scrolling to the cursor after each render is
-// switched off.
+// the song as edited. The scroll position stays as long as the caret is in view:
+// while the editor is open and nothing plays, alphaTab's scrolling to the cursor
+// after each render is switched off, and the page scrolls to the caret only when
+// it goes, or something is edited, out of sight.
 //
 // The tab may change in another window or browser meanwhile. Every save says
 // what this editor takes the tab to be, and the server refuses one made over
@@ -251,6 +252,8 @@ export class EditorSession {
 	#unanswered = false;
 	/** Whether the player has another revision's file than the current one's. */
 	#otherFile = false;
+	/** Whether the page still has to scroll to the caret: at once, or once an edit is drawn. */
+	#showing: 'no' | 'now' | 'drawn' = 'no';
 
 	constructor(options: EditorSessionOptions) {
 		this.#player = options.player;
@@ -280,7 +283,10 @@ export class EditorSession {
 		});
 		const api = this.#player.api;
 		this.#unsubscribe.push(
-			api.postRenderFinished.on(() => this.#measure()),
+			api.postRenderFinished.on(() => {
+				if (this.#showing === 'drawn') this.#showing = 'now';
+				this.#measure();
+			}),
 			api.playerStateChanged.on(() => this.#holdScroll()),
 			api.beatMouseDown.on((beat) => this.#click(beat)),
 			api.noteMouseDown.on((note) => this.#click(note.beat, pieceOf(note) ?? note.string))
@@ -773,6 +779,7 @@ export class EditorSession {
 			? new Editor(score, this.#player.api.settings, this.#player.state.track)
 			: null;
 		if (this.#editor) this.#editor.clipboard = this.#clipboard;
+		this.#showing = 'no';
 	}
 
 	/** The tab's current revision if the editor saved it after the last one known here, else null. */
@@ -823,6 +830,9 @@ export class EditorSession {
 			}
 			// The playback cursor follows the caret, as in Guitar Pro (an edit stops playback).
 			if (change.firstBar !== null || this.#player.status.playback !== 'playing') {
+				// What an edit changed is where the next render puts it.
+				if (change.firstBar !== null) this.#showing = 'drawn';
+				else if (this.#showing === 'no') this.#showing = 'now';
 				const staff = editor.staff;
 				if (staff) this.#player.seekToBeat(beatAt(staff, editor.caret));
 			}
@@ -948,6 +958,10 @@ export class EditorSession {
 			string = { x, y: y - size / 2, w: width, h: size };
 		}
 		this.caretRects = { column, string };
+		if (this.#showing === 'now') {
+			this.#showing = 'no';
+			this.#player.showRect(column);
+		}
 	}
 
 	/** Where a piece's line of the drum staff is, and how high its marker is. */

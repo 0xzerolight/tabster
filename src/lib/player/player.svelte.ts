@@ -832,6 +832,18 @@ export class TabPlayer {
 		}
 	}
 
+	/** Scrolls no further than it takes to show a rectangle of the notation (the editor's caret). */
+	showRect({ x, y, w, h }: Rect): void {
+		const { element, viewport } = this.#options;
+		const [notation, view] = [element.getBoundingClientRect(), viewport.getBoundingClientRect()];
+		const nearest = (start: number, size: number, scroll: number, room: number) =>
+			Math.min(start, Math.max(scroll, start + size - room));
+		const left = notation.left - view.left + viewport.scrollLeft + x;
+		const top = notation.top - view.top + viewport.scrollTop + y;
+		viewport.scrollLeft = nearest(left, w, viewport.scrollLeft, viewport.clientWidth);
+		viewport.scrollTop = nearest(top, h, viewport.scrollTop, viewport.clientHeight);
+	}
+
 	// Tracks and mixer
 
 	/** Shows one track; the others keep playing. */
