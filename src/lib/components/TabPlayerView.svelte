@@ -28,7 +28,6 @@
 	import Mixer from '#lib/components/Mixer.svelte';
 	import NotationOverlay from '#lib/components/NotationOverlay.svelte';
 	import Popover from '#lib/components/Popover.svelte';
-	import SearchDialog from '#lib/components/SearchDialog.svelte';
 	import SectionMenu from '#lib/components/SectionMenu.svelte';
 	import Sheet from '#lib/components/Sheet.svelte';
 	import SourcePicker from '#lib/components/SourcePicker.svelte';
@@ -65,8 +64,9 @@
 	} from '#lib/player/state.js';
 	import type { AudioSource, Draft, SyncPoint, Tab } from '#lib/types.js';
 
-	// The player screen: a top bar for the tab (title, track, view, edit, more),
-	// the notation over the whole width, and playback in a dock along the bottom.
+	// The player screen: a top bar for the tab (title, view, edit, more), the
+	// notation over the whole width, and a dock along the bottom (playback and
+	// the track shown).
 	// The owner's page (/tab/[id]) adds the editor and saves what the player
 	// remembers; a shared page (/s/[token], `owner` null) is read-only: no
 	// editor, nothing saved, no link into the library, and no request outside
@@ -182,8 +182,6 @@
 	let chordsView = $state(false);
 	/** The list of the player's keys (?). */
 	let keysShown = $state(false);
-	/** The search of the library over the tab (the owner's page). */
-	let searching = $state(false);
 	/** Whether the browser can put the player over the whole screen (an iPhone cannot). */
 	let canFullscreen = $state(false);
 	let fullscreen = $state(false);
@@ -505,10 +503,10 @@
 		else if (canFullscreen) void root.requestFullscreen();
 	}
 
-	/** The player's keys for the list: one row per action; the editor and the search are the owner's. */
+	/** The player's keys for the list: one row per action; the editor is the owner's. */
 	let keyRows = $derived(
 		(Object.keys(PLAYER_ACTIONS) as PlayerAction[])
-			.filter((action) => owner || (action !== 'editor' && action !== 'search'))
+			.filter((action) => owner || action !== 'editor')
 			.map((action) => ({ action, keys: keyLabels(action), label: PLAYER_ACTIONS[action] }))
 	);
 
@@ -561,8 +559,6 @@
 				return toggleFullscreen();
 			case 'keys':
 				return void (keysShown = true);
-			case 'search':
-				return void (searching = owner !== null);
 			case 'print':
 				return print(current);
 			// The drum legend is there while a drum track is shown.
@@ -725,20 +721,8 @@
 			{@render star?.()}
 		{/if}
 		{#if player}
-			<div class="track">
-				<TrackPicker
-					{player}
-					open={panel === 'tracks'}
-					ontoggle={() => toggle('tracks')}
-					onclose={close}
-				/>
-			</div>
-			{#if compact.current}
-				{@render searchButton()}
-			{:else}
+			{#if !compact.current}
 				<div class="tools">
-					{@render searchButton()}
-					{@render notationSwitch(player)}
 					<Popover
 						title="View"
 						open={panel === 'view'}
@@ -746,13 +730,14 @@
 						onclose={close}
 						align="end"
 						label="View"
-						hint="Chords, layout, zoom and theme"
+						hint="Tab or sheet, chords, layout, zoom and theme"
 					>
 						{#snippet button()}
 							<Icon name="view" />
 							<span class="bar-label" aria-hidden="true">View</span>
 							<Icon name="chevron-down" size={14} />
 						{/snippet}
+						{@render notationSwitch(player)}
 						{@render viewOptions(player)}
 					</Popover>
 					{@render drumLegend(player)}
@@ -896,6 +881,7 @@
 				<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
 				{#if player}
 					<NotationOverlay overlay={player.overlay} scale={player.preferences.zoom / 100} />
+					{@render pitchShift(player)}
 				{/if}
 				{#if player?.chordLabels.length}
 					<ol class="suggestions" aria-label="Detected chords">
@@ -936,7 +922,7 @@
 		></div>
 	</div>
 
-	<footer class="dock opens-up">
+	<footer class={['dock opens-up', player && !player.onSynth && 'recording']}>
 		{#if player && compact.current}
 			{#if player.selection || (player.status.audio !== 'ready' && player.status.phase !== 'error')}
 				<div class="readout">
@@ -947,6 +933,7 @@
 			<div class="group left">
 				{@render playButton(player)}
 				{@render position(player)}
+				{@render tracks(player)}
 			</div>
 			<div class="group right">
 				{@render loop(player)}
@@ -974,6 +961,7 @@
 			<div class="group left">
 				{@render playButton(player)}
 				{@render position(player)}
+				{@render tracks(player)}
 				{@render audioStatus(player)}
 			</div>
 			<div class="group centre">
@@ -1030,24 +1018,6 @@
 	</Sheet>
 {/if}
 
-{#snippet searchButton()}
-	{#if owner}
-		<button
-			type="button"
-			class="ghost icon"
-			aria-label="Search"
-			aria-haspopup="dialog"
-			title={`Search the library (${keyLabel('search')})`}
-			onclick={() => {
-				close();
-				searching = true;
-			}}
-		>
-			<Icon name="search" />
-		</button>
-	{/if}
-{/snippet}
-
 {#snippet playButton(current: TabPlayer)}
 	{@const { phase, audio, playback } = current.status}
 	{@const playing = playback === 'playing' || current.starting}
@@ -1066,12 +1036,25 @@
 {#snippet position(current: TabPlayer)}
 	<p class="position" aria-label="Position">
 		<span class="time">
-			<strong>{minutes(current.status.time)}</strong> / {minutes(current.status.endTime)}
+			<strong>{minutes(current.status.time)}</strong>
+			<span class="more">/ {minutes(current.status.endTime)}</span>
 		</span>
 		<span class="bars">
-			Bar {Math.min(current.status.bar + 1, current.status.barCount)} / {current.status.barCount}
+			<span class="more">Bar</span>
+			{Math.min(current.status.bar + 1, current.status.barCount)} / {current.status.barCount}
 		</span>
 	</p>
+{/snippet}
+
+{#snippet tracks(current: TabPlayer)}
+	<div class="track">
+		<TrackPicker
+			player={current}
+			open={panel === 'tracks'}
+			ontoggle={() => toggle('tracks')}
+			onclose={close}
+		/>
+	</div>
 {/snippet}
 
 {#snippet audioStatus(current: TabPlayer)}
@@ -1410,7 +1393,7 @@
 	{/if}
 {/snippet}
 
-<!-- Practice with the synth: count-in, metronome, pitch. -->
+<!-- Practice with the synth: count-in, metronome. -->
 {#snippet practiceControls(current: TabPlayer)}
 	{@const synthOnly = current.onSynth ? '' : ' (synth only)'}
 	<button
@@ -1437,55 +1420,70 @@
 		<Icon name="metronome" />
 		<span class="dock-label" aria-hidden="true">Metronome</span>
 	</button>
-	<Popover
-		title="Pitch"
-		open={panel === 'pitch' && current.onSynth}
-		ontoggle={() => toggle('pitch')}
-		onclose={close}
-		label={`Pitch ${signed(current.state.pitch)}`}
-		hint={`Pitch shift in semitones${synthOnly}`}
-		disabled={!current.onSynth}
-		kind="ghost"
-	>
-		{#snippet button()}
-			<Icon name="pitch" />
-			<span class="dock-label" aria-hidden="true">Pitch</span>
-			<span class="dock-value" aria-hidden="true">{signed(current.state.pitch)}</span>
-		{/snippet}
-		<div class="pitch" role="group" aria-label="Pitch">
-			<button
-				type="button"
-				class="icon"
-				aria-label="Pitch down"
-				title="Pitch down a semitone"
-				disabled={current.state.pitch <= PITCH_LIMITS.min}
-				onclick={() => current.setPitch(current.state.pitch - 1)}
+{/snippet}
+
+<!-- The pitch shift, over the tuning letters it moves (where Songsterr has it). -->
+{#snippet pitchShift(current: TabPlayer)}
+	{@const { pitch } = current.state}
+	{#if current.pitchPlace && !chordsView}
+		<div
+			class={['pitch-place', pitch !== 0 && 'shifted']}
+			style:left="{current.pitchPlace.x}px"
+			style:top="{current.pitchPlace.y}px"
+			style:--height="{current.pitchPlace.height}px"
+		>
+			<Popover
+				title="Pitch"
+				open={panel === 'pitch' && current.onSynth}
+				ontoggle={() => toggle('pitch')}
+				onclose={close}
+				label={`Pitch ${signed(pitch)}`}
+				hint={`Pitch shift in semitones${current.onSynth ? '' : ' (synth only)'}`}
+				disabled={!current.onSynth}
 			>
-				<Icon name="minus" />
-			</button>
-			<output aria-label="Pitch shift" title="Pitch shift in semitones">
-				{signed(current.state.pitch)}
-			</output>
-			<button
-				type="button"
-				class="icon"
-				aria-label="Pitch up"
-				title="Pitch up a semitone"
-				disabled={current.state.pitch >= PITCH_LIMITS.max}
-				onclick={() => current.setPitch(current.state.pitch + 1)}
-			>
-				<Icon name="plus" />
-			</button>
-			<button
-				type="button"
-				class="ghost"
-				disabled={current.state.pitch === 0}
-				onclick={() => current.setPitch(0)}
-			>
-				Reset
-			</button>
+				{#snippet button()}
+					{#if pitch === 0}
+						<Icon name="pitch" />
+					{:else}
+						<span aria-hidden="true">{signed(pitch)}</span>
+					{/if}
+				{/snippet}
+				<div class="pitch" role="group" aria-label="Pitch">
+					<button
+						type="button"
+						class="icon"
+						aria-label="Pitch down"
+						title="Pitch down a semitone"
+						disabled={pitch <= PITCH_LIMITS.min}
+						onclick={() => current.setPitch(pitch - 1)}
+					>
+						<Icon name="minus" />
+					</button>
+					<output aria-label="Pitch shift" title="Pitch shift in semitones">
+						{signed(pitch)}
+					</output>
+					<button
+						type="button"
+						class="icon"
+						aria-label="Pitch up"
+						title="Pitch up a semitone"
+						disabled={pitch >= PITCH_LIMITS.max}
+						onclick={() => current.setPitch(pitch + 1)}
+					>
+						<Icon name="plus" />
+					</button>
+					<button
+						type="button"
+						class="ghost"
+						disabled={pitch === 0}
+						onclick={() => current.setPitch(0)}
+					>
+						Reset
+					</button>
+				</div>
+			</Popover>
 		</div>
-	</Popover>
+	{/if}
 {/snippet}
 
 {#snippet mixer(current: TabPlayer)}
@@ -1599,10 +1597,6 @@
 	</Dialog>
 {/if}
 
-{#if searching}
-	<SearchDialog onclose={() => (searching = false)} />
-{/if}
-
 {#if managing && owner}
 	<AudioDialog
 		tabId={tab.id}
@@ -1650,7 +1644,7 @@
 		margin: 0;
 	}
 
-	/* ---- The top bar: the tab, its track, how it is shown ---- */
+	/* ---- The top bar: the tab, how it is shown ---- */
 	.top {
 		display: flex;
 		align-items: center;
@@ -1686,11 +1680,6 @@
 		font-size: var(--size-s);
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.track {
-		display: flex;
-		margin-left: 0.75rem;
 	}
 
 	.tools {
@@ -1856,13 +1845,26 @@
 		gap: 0.25rem;
 	}
 
-	.group.left,
-	.group.right {
-		flex: 1 1 0;
+	/* The track's button gets the room to spare; without any, its name gives way. */
+	.group.left {
+		flex: 3 1 0;
+		min-width: 13rem;
 	}
 
 	.group.right {
+		flex: 1 1 0;
 		justify-content: flex-end;
+	}
+
+	.track {
+		display: flex;
+		min-width: 0;
+		margin-left: 0.5rem;
+	}
+
+	.track > :global(.popover),
+	.track > :global(.popover > button) {
+		min-width: 0;
 	}
 
 	.play {
@@ -1901,7 +1903,9 @@
 	}
 
 	.audio {
-		margin-left: 0.75rem;
+		flex: 1 1 4.5rem;
+		min-width: 4.5rem;
+		margin-left: 0.5rem;
 		color: var(--text-2);
 		font-size: var(--size-s);
 	}
@@ -1948,6 +1952,36 @@
 		width: 5.5rem;
 	}
 
+	/* Over alphaTab's cursors, whose z-index is 1000 and more. */
+	.pitch-place {
+		position: absolute;
+		z-index: 1010;
+	}
+
+	/* Sized as the notation is, in its pixels. */
+	.pitch-place > :global(.popover > button) {
+		min-width: calc(var(--height) * 1.2);
+		min-height: 0;
+		height: var(--height);
+		padding: 0 calc(var(--height) * 0.2);
+		border-radius: var(--radius-s);
+		background: var(--tab-bg);
+		color: var(--text-2);
+		font-size: calc(var(--height) * 0.55);
+		font-weight: 600;
+	}
+
+	.pitch-place > :global(.popover > button > .icon) {
+		max-width: calc(var(--height) * 0.6);
+		max-height: calc(var(--height) * 0.6);
+	}
+
+	.pitch-place.shifted > :global(.popover > button) {
+		border-color: transparent;
+		background: var(--accent-soft);
+		color: var(--accent);
+	}
+
 	.pitch {
 		display: flex;
 		align-items: center;
@@ -1966,6 +2000,10 @@
 	}
 
 	/* ---- Menus ---- */
+	.segmented button {
+		flex: 1;
+	}
+
 	.setting {
 		display: flex;
 		align-items: center;
@@ -2021,28 +2059,48 @@
 	}
 
 	/* A narrower window: the buttons keep their icons and lose their words. */
-	@media (max-width: 1180px) {
+	@media (max-width: 1260px) {
 		.dock :global(.dock-label) {
 			display: none;
 		}
 	}
 
-	@media (max-width: 900px) {
-		.top :global(.bar-label) {
+	/* A recording's name, volume and sync need the words' room sooner. */
+	@media (max-width: 1440px) {
+		.dock.recording :global(.dock-label) {
 			display: none;
 		}
+	}
 
-		.track {
-			margin-left: 0.25rem;
+	@media (max-width: 1100px) {
+		.dock {
+			gap: 0.25rem 0.5rem;
+			padding-inline: 0.75rem;
 		}
 
-		.track :global(.name) {
-			max-width: 8rem;
+		.dock :global(button.ghost) {
+			padding-inline: 0.375rem;
+		}
+
+		.dock .volume input {
+			width: 4rem;
+		}
+	}
+
+	@media (max-width: 900px) {
+		.top :global(.bar-label),
+		.dock.recording :global(.current) {
+			display: none;
 		}
 	}
 
 	/* Compact (a phone, see `compact`): one header row, the transport's main
 	   buttons along the bottom where a thumb reaches, the rest in the sheet. */
+	/* As low as the screen, or large system text would push the dock out of it. */
+	.player.compact {
+		min-height: 0;
+	}
+
 	.compact .top {
 		min-height: 2.75rem;
 		padding: 0.25rem 0.5rem;
@@ -2053,15 +2111,11 @@
 		min-width: min(4rem, 22vw);
 	}
 
-	/* The track's name gives way (large system text), down to the button's icons. */
-	.compact .track {
-		flex: 0 1 auto;
-		min-width: 0;
-	}
-
-	.compact .track > :global(.popover),
-	.compact .track > :global(.popover > button) {
-		min-width: 0;
+	/* Small to see, 44 pixels to tap. */
+	.compact .pitch-place > :global(.popover > button)::after {
+		position: absolute;
+		inset: -0.75rem;
+		content: '';
 	}
 
 	/* Clearing the selection: 24 pixels to see, 44 to tap. */
@@ -2077,7 +2131,8 @@
 	}
 
 	.compact .group.left {
-		flex: 1 1 auto;
+		flex: 1 1 0;
+		min-width: min(10.5rem, 100%);
 	}
 
 	.compact .group.right {
@@ -2099,7 +2154,8 @@
 
 	/* Room for a finger: 44 pixels. */
 	.compact .dock .group > button,
-	.compact .dock .group > :global(.popover > button) {
+	.compact .dock .group > :global(.popover > button),
+	.compact .track > :global(.popover > button) {
 		min-width: 2.75rem;
 		min-height: 2.75rem;
 	}
@@ -2111,6 +2167,15 @@
 
 	.compact .dock :global(.dock-label) {
 		display: none;
+	}
+
+	/* The narrowest phones: the track's name has the room of what can be told without. */
+	@media (max-width: 420px) {
+		.position .more,
+		.dock .track :global(.instrument),
+		.dock .group :global(.popover > button > .icon) {
+			display: none;
+		}
 	}
 
 	/* The video above the notation, or beside it on a phone on its side; never over the transport. */
@@ -2142,6 +2207,13 @@
 			width: min(45%, 356px);
 			max-height: none;
 			border-width: 0 0 1px 1px;
+		}
+	}
+
+	/* Ctrl+P: the notation as it is, without the button over it. */
+	@media print {
+		.pitch-place {
+			display: none;
 		}
 	}
 

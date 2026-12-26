@@ -138,7 +138,7 @@ const KIT_NAMES: readonly (readonly [Kit, RegExp])[] = [
 ];
 
 /**
- * The sound a track plays until its owner says otherwise: its program's own,
+ * The sound a track plays: its program's own,
  * unless its name or its strings' tuning say it is a twelve-string guitar, a
  * mandolin or a ukulele and the SoundFont has that sound for its program. A
  * drum track plays the kit its file says, unless its name says brushes or jazz.
@@ -156,7 +156,7 @@ export function usualSound(track: Track, sounds: SoundTable): TrackSound | null 
 	return soundsOf(track.playbackInfo.program, sounds).includes(found) ? found : null;
 }
 
-/** Every track's usual sound (`usualSound`), for a song played without its owner's choices. */
+/** Every track's usual sound (`usualSound`). */
 export function usualSounds(score: alphaTab.model.Score, sounds: SoundTable): TrackSounds {
 	return Object.fromEntries(score.tracks.map((track) => [track.index, usualSound(track, sounds)]));
 }
