@@ -745,30 +745,27 @@ export async function main([candidate]: string[] = []): Promise<void> {
 		// The finger's scrape on the wound strings: the top end just after the slide,
 		// and an eighth of a second later, beside just before it.
 		if (![24, 25, 27].includes(program)) continue;
-		/** The mean of what the bands between some `edges` rise by. */
-		const scrape = (from: number, to: number, edges = [2000, 6500]) => {
+		const scrape = (from: number, to: number) => {
 			const wound = slid(from, to).filter(({ string }) => string >= 4);
 			const starts = 1 - slideSeconds(Math.abs(to - from));
-			return [0.03, 0.13].map((after) =>
+			return [
+				[starts, 1],
+				[1.01, 1.05],
+				[1.11, 1.15]
+			].map(([first, last]) =>
 				middleOf(
 					wound.map(({ at, moved }) => {
-						const rises = edges.slice(1).map((high, i) => {
-							const bar = moved.slice((at - 1) * SAMPLE_RATE, (at + 1) * SAMPLE_RATE);
-							for (let pass = 0; pass < 2; pass++) {
-								new Biquad().highPass(SAMPLE_RATE, edges[i]).run(bar, bar.length);
-								new Biquad().lowPass(SAMPLE_RATE, high).run(bar, bar.length);
-							}
-							return decibels(
-								power(bar, 1 + after - 0.02, 1 + after + 0.02) /
-									power(bar, starts - 0.055, starts - 0.015)
-							);
-						});
-						return rises.reduce((sum, rise) => sum + rise, 0) / rises.length;
+						const bar = moved.slice((at - 1) * SAMPLE_RATE, (at + 1) * SAMPLE_RATE);
+						for (let i = 0; i < 2; i++) {
+							new Biquad().highPass(SAMPLE_RATE, 2000).run(bar, bar.length);
+							new Biquad().lowPass(SAMPLE_RATE, 6500).run(bar, bar.length);
+						}
+						return decibels(power(bar, first, last) / power(bar, starts - 0.055, starts - 0.015));
 					})
 				)
 			);
 		};
-		const [up, back] = [scrape(5, 6), scrape(6, 5)];
+		const [up, back] = [scrape(5, 6).slice(1), scrape(6, 5).slice(1)];
 		const electric = program === 27;
 		fact(
 			`${name}: scrape of one fret up`,
@@ -787,17 +784,20 @@ export async function main([candidate]: string[] = []): Promise<void> {
 			);
 		}
 		if (program === 24) continue;
-		// Across eight frets a guitarist's rises 0 to 13 dB on the way up (23
-		// slides) and 4 to 14 on the way down (28), on average over these bands:
-		// no more than across one, though the note itself comes out far higher or lower.
-		const bands = [2000, 3000, 4500, 6500];
-		const long = [scrape(3, 11, bands)[0], scrape(11, 3, bands)[0]];
-		fact(
-			`${name}: scrape of 8 frets up, down`,
-			`${long.map((by) => by.toFixed(1)).join(' / ')} dB`,
-			long[0] <= 10 && long[1] >= 0 && long[1] <= 14,
-			"at most 10, 0 to 14 dB (a guitarist's 5, 11)"
-		);
+		// Across eight frets, all the way and just after. A guitarist's on the way
+		// up (27 slides of six to nine frets on EG-IPT's electric guitar) rises 4 to
+		// 8 dB and is 2 dB up after it, on the way down (28) -2 to 2 and 6 dB down.
+		for (const [way, [on, after], [least, most], [low, high]] of [
+			['up', scrape(3, 11), [0, 8], [-4, 6]],
+			['down', scrape(11, 3), [-4, 5], [-12, -2]]
+		] as const) {
+			fact(
+				`${name}: scrape of eight frets ${way}`,
+				`${on.toFixed(1)} / ${after.toFixed(1)} dB`,
+				on >= least && on <= most && after >= low && after <= high,
+				`${least} to ${most}, then ${low} to ${high} dB`
+			);
+		}
 	}
 	console.log();
 

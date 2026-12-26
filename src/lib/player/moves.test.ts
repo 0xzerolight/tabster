@@ -59,10 +59,9 @@ describe('moves', () => {
 		expect(times).toEqual(times.toSorted((a, b) => a - b));
 		// Down the neck a slide loses more of the string.
 		expect(slideLoss(2, true)).toBeGreaterThan(slideLoss(2, false));
-		// In a long one the finger scrapes less on each fret on the way up, and more on the way down.
-		expect(scrapeRise(8, false)).toBeLessThan(scrapeRise(2, false));
-		expect(scrapeRise(8, true)).toBeGreaterThan(scrapeRise(2, true));
-		expect(scrapeRise(20, false)).toBe(scrapeRise(8, false));
+		// In a long one up the finger scrapes less on each fret.
+		expect([1, 2, 5, 8, 20].map((frets) => scrapeRise(frets, false))).toEqual([12, 12, 9, 6, 6]);
+		expect([1, 2, 8].map((frets) => scrapeRise(frets, true))).toEqual([4, 12, 12]);
 		expect([bendTime(0), bendTime(0.5), bendTime(1)]).toEqual([0, 0.5, 1]);
 	});
 });

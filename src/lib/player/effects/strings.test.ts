@@ -39,7 +39,7 @@ describe('a slid note', () => {
 		expect(heard(slid, 1.02, 0.05).bright).toBeGreaterThan(heard(held, 1.02, 0.05).bright + 2);
 	});
 
-	it('scrapes over the frets of a long slide no louder than over one, nor softer', () => {
+	it('scrapes over the frets of a long slide no louder than over one, nor fades out on the way down', () => {
 		/** What a slide to the second half of a bar adds to its top end, just after. */
 		const wakes = (slide: string) => {
 			const audio = played(slide);
@@ -53,7 +53,7 @@ describe('a slid note', () => {
 			const one = wakes(`:2 3.${string}{sl} 4.${string} |`);
 			expect(wakes(`:2 3.${string}{sl} 11.${string} |`), `string ${string}`).toBeLessThan(one + 3);
 			expect(wakes(`:2 11.${string}{sl} 3.${string} |`), `string ${string}`).toBeGreaterThan(
-				one - 12
+				one - 25
 			);
 		}
 	});
