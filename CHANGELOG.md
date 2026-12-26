@@ -119,6 +119,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The library shows the instrument a track starts with.** A track that names one guitar but changes to another on its first note was listed and filtered under the wrong one; tabs already stored are read again after the update.
 - **Offline pages keep your latest theme, highlight colour and tuner settings.** Pages stored for offline use could still show the earlier choice.
 - **A new title or favourite mark shows in every list offline.** The stored library, My tabs, playlists and revisions pages kept the old one until they were opened again online.
+- **The notation no longer jumps while the sounds load.** The dock keeps its height, with the loading notice on one line.
+- **The cursor stays on the screen in bars wider than the window.** In the horizontal layout the notation now scrolls on within such a bar, on a phone above all.
 
 ## [1.1.0] - 2026-12-24
 
