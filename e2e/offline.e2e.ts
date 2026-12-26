@@ -357,6 +357,49 @@ test('a setting for every tab is in the stored copy of each, not only where it w
 	await setMetronome(false);
 });
 
+test('the theme, the highlight colour and the tuner’s settings are in the stored pages offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const reset = async () => {
+		await request.patch('/api/preferences/appearance', {
+			data: { theme: 'system', accent: 'blue' }
+		});
+		await request.patch('/api/preferences/tuner', { data: { reference: 440 } });
+	};
+	await reset();
+	await page.goto('/my');
+	await expect.poll(() => stored(page, ['/my']), { timeout: 20_000 }).toBe(true);
+	await page.goto('/tuner');
+	await expect.poll(() => stored(page, ['/tuner'])).toBe(true);
+	const copy = (path: string) =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), path);
+
+	const pitch = page.getByLabel('Reference pitch (A4) in hertz');
+	await pitch.fill('442');
+	await pitch.press('Enter');
+	await expect.poll(() => copy('/tuner')).toContain('reference:442');
+	await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+	const menu = page.getByRole('dialog', { name: 'Appearance' });
+	await menu.getByRole('button', { name: 'Dark', exact: true }).click();
+	await menu.getByRole('button', { name: 'Rust', exact: true }).click();
+	for (const path of ['/my', '/tuner']) {
+		await expect.poll(() => copy(path)).toContain('data-theme="dark" data-accent="rust"');
+	}
+
+	await context.setOffline(true);
+	const html = page.locator('html[data-theme="dark"][data-accent="rust"]');
+	await page.goto('/my');
+	await expect(page.getByRole('heading', { name: 'My tabs' })).toBeVisible();
+	await expect(html).toHaveCount(1);
+	await page.goto('/tuner');
+	await expect(pitch).toHaveValue('442');
+	await expect(html).toHaveCount(1);
+	await context.setOffline(false);
+	await reset();
+});
+
 test('what is changed as the window closes is saved, and is there offline', async ({
 	page,
 	context,

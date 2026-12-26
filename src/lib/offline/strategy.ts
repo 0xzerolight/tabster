@@ -25,8 +25,9 @@
 //   untouched; a delete of a tab, an attached audio or a share drops the stored
 //   copies it made stale, and so does Tabster's word that one of them is no
 //   longer there. The stored copies a change shows in are asked for again once
-//   the server has taken it (the player's settings are in every tab's), also when
-//   the page that made the change has closed since.
+//   the server has taken it (the player's settings are in every tab's, the
+//   theme in every page), also when the page that made the change has closed
+//   since.
 
 import { unreachable } from './unreachable';
 
@@ -410,8 +411,16 @@ export function changedBy(
 	origin: string
 ): ((path: string) => boolean) | null {
 	if (!['PATCH', 'PUT', 'DELETE'].includes(method) || url.origin !== origin) return null;
-	// The player's settings are every tab's, and each tab's page is sent with them.
-	if (url.pathname === '/api/preferences/player') return (path) => TAB_PAGE.test(path);
+	switch (url.pathname) {
+		// Every page is sent with the theme and the highlight colour.
+		case '/api/preferences/appearance':
+			return () => true;
+		// The player's settings are every tab's, and each tab's page is sent with them.
+		case '/api/preferences/player':
+			return (path) => TAB_PAGE.test(path);
+		case '/api/preferences/tuner':
+			return (path) => TUNER_PAGE.test(path);
+	}
 	const tab = TAB_CHANGE.exec(url.pathname)?.[1];
 	return tab ? (path) => TAB_PAGE.exec(path)?.[1] === tab : null;
 }

@@ -638,6 +638,18 @@ describe('changedBy', () => {
 		expect(stored.filter(changed)).toEqual(['/tab/1', '/tab/12/__data.json']);
 	});
 
+	it('is every page and its data for the theme and the highlight colour', () => {
+		const changed = changes('/api/preferences/appearance', 'PATCH')!;
+		const stored = ['/', '/__data.json', '/my', '/tab/1', '/tab/1/revisions', '/tuner', '/s/token'];
+		expect(stored.filter(changed)).toEqual(stored);
+	});
+
+	it('is the tuner’s page and data for its settings', () => {
+		const changed = changes('/api/preferences/tuner', 'PATCH')!;
+		const stored = ['/tuner', '/tuner/__data.json', '/tab/1', '/', '/my'];
+		expect(stored.filter(changed)).toEqual(['/tuner', '/tuner/__data.json']);
+	});
+
 	it('is the tab’s page and data for what is saved of a tab', () => {
 		const stored = ['/tab/1', '/tab/12', '/tab/12/__data.json', '/tab/12/revisions', '/'];
 		for (const [method, path] of [
