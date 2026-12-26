@@ -58,7 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The chords view guessed chords the file names on another guitar.** It read only the first track with names. It now takes the names of every track before it detects the rest.
 - **Words ran off the right edge under long notes.** Bars with a held note and many syllables were too narrow for them. Such bars are now as wide as their words.
 - **Drum staves showed a key signature.** A lone sharp or flat stood after the clef in some songs. Drums are now drawn without one.
-- **Words showed signs from the file.** Lyrics read 'might+hurt' or 'Aaah_'. They now read as words, under the tab and in the chords view.
+- **Words showed signs from the file.** Lyrics read 'might+hurt' or 'Aaah_'. They now read as words, under the tab, in the chords view and on a printed tab.
 - **Bars with a repeat-the-previous-bar sign had no chords.** The chords view left them empty, so the wrong chord seemed to go on. They now show the chords of the bars they repeat.
 - **One chord could have two names in the same line.** Detected chords came in sharps beside a file's own flats, such as D#5 next to Eb5. They are now spelt as the file spells its names.
 - **Passing diminished chords had a misleading name in flat keys.** F#dim in F major was called Gbdim. It is now named for the chord it leads to.
@@ -74,7 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Edit failed with a 404 after the draft was discarded in another window.** The editor now opens on the current revision, also when the other window saved the draft as one.
 - **Discarded edits could come back when the saved revision failed to load.** The editor now closes with the reason, and Edit loads the revision first.
 - **The last edit could be lost when the page was closed during a slow draft save.** It is now sent at once, without waiting for the save before it.
-- **A piano track changed to a guitar could not be edited until it was saved and reopened.** It now gets its strings and frets at once.
+- **A piano track changed to a guitar could not be edited until it was saved and reopened.** It now gets its strings and frets at once, through Track settings or an instrument change at bar 1.
 - **The Bend menu hid its largest bends on a narrow phone.** Every size is in view now.
 - **A backup unpacked as root kept the Docker container from starting.** It now puts right the owner of every file in the data folder, not only of the folder.
 - **Singers were listed as Reed, Brass or Pipe.** They are now Vocals in the lists, the instrument filter and the track selector.
@@ -106,6 +106,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **On a phone the playlist bar broke "2 of 4" over several lines and cut the next song to a letter.** It is now one line: the playlist's name, the place in it and two arrows.
 - **The tuner went on saying "Play a string" after the microphone was unplugged.** It now says the microphone was disconnected and can be started again.
 - **On a phone the tuner cut off the chosen tuning's string names.** The tuning now has a row of its own.
+- **In a tab with five or more melodic tracks, the bent notes of the fifth were played on the drums' channel.** Every track now has channels of its own.
+- **The controls at the bottom of the player folded into two rows in a narrow window with a recording or selected bars.** They stay on one row at every width; what works only with the synth is hidden there while a recording plays.
+- **"Switch tracks automatically" did not move between singers whose file gave them different instruments.** Vocal tracks now stand in for each other, as the lists group them.
+- **After saving a draft from the Share dialog on a failing connection, Edit could open the old notes as the new revision.** The editor stays closed until the page is reloaded.
+- **Deleting a bar could change how the notes after it are joined.** They keep the grouping the file gave them.
+- **Pressing Next or Previous in the library while a filter was still loading dropped the filter.** The page now opens with the filter on.
+- **Offline, a player setting such as the metronome or the zoom was up to date only in the tab where it was changed.** Every tab stored for offline use now has it.
+- **Offline, a change made just before closing Tabster was missing.** It is now in the offline copy too.
+- **With two windows open, one could keep showing an old offline copy after the server was back.** Both now show what is new.
+- **Tabs added with an older version could still list a guitar tuning for a singer or a violin, and be found by it.** Their files are read again once after the update.
 
 ## [1.1.0] - 2026-12-24
 
