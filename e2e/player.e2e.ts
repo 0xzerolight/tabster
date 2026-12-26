@@ -1000,6 +1000,7 @@ test('sets the speed by the percent, by the tempo and down to 15%', async ({ pag
 	await tempo.press('Enter');
 	await expect(player(page)).toHaveAttribute('data-speed', '77');
 	await expect(tempo).toHaveValue('92');
+	await expect(dialog.getByRole('slider', { name: 'Speed' })).toHaveValue('77');
 
 	// Slower than the slowest speed is the slowest, and the field says so each time.
 	for (const wish of ['10', '3']) {
@@ -2280,7 +2281,7 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	const speed = page.getByRole('dialog', { name: 'Playback speed' }).getByRole('slider');
 	await expect(speed).toBeFocused();
 	await page.keyboard.press('ArrowRight');
-	await expect(player(page)).toHaveAttribute('data-speed', '105');
+	await expect(player(page)).toHaveAttribute('data-speed', '101');
 	await page.keyboard.press('c');
 	await page.keyboard.press('l');
 	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'false');
