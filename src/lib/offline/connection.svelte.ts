@@ -6,7 +6,7 @@
 import { invalidateAll } from '$app/navigation';
 import { page } from '$app/state';
 import type { ServiceWorkerNotice, ServiceWorkerRequest } from './messages';
-import { cacheKey, pageDataUrl } from './strategy';
+import { cacheKey } from './strategy';
 import { unreachable } from './unreachable';
 import type { Tab } from '#lib/types.js';
 
@@ -194,15 +194,6 @@ function ownFiles(entries: PerformanceEntryList): string[] {
 /** Asks the service worker to store pages and data for offline use. */
 export function keep(urls: string[]): void {
 	tell({ type: 'keep', urls });
-}
-
-/**
- * Asks the service worker for the page at this address and its data anew: what
- * was just saved on it did not load the data again, so the stored copies lack it.
- */
-export function keepChanged(page: string): void {
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- an address, not state
-	keep([pageDataUrl(new URL(page))!.href]);
 }
 
 function tell(message: ServiceWorkerRequest): void {

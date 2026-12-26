@@ -9,11 +9,9 @@
 	interface Props {
 		tabId: number;
 		value: Difficulty | null;
-		/** Runs after the server has saved it. */
-		onchange?: () => void;
 	}
 
-	let { tabId, value, onchange: onsaved }: Props = $props();
+	let { tabId, value }: Props = $props();
 
 	/** The value chosen here, once chosen; the page's data until then. */
 	let chosen = $state<{ value: Difficulty | null } | null>(null);
@@ -33,7 +31,6 @@
 				body: JSON.stringify({ difficulty })
 			});
 			if (!response.ok) throw new Error(String(response.status));
-			onsaved?.();
 		} catch {
 			chosen = { value: previous };
 			failed = true;

@@ -357,6 +357,29 @@ test('a setting for every tab is in the stored copy of each, not only where it w
 	await setMetronome(false);
 });
 
+test('what is changed as the window closes is saved, and is there offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const path = `/tab/${tab.id}`;
+	await page.goto(path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
+	const other = await context.newPage();
+	await other.goto('/tuner');
+
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await page.close({ runBeforeUnload: true });
+	const saved = async () =>
+		((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { speed: number }).speed;
+	await expect.poll(saved).toBe(50);
+	const copy = () => other.evaluate(async (url) => (await caches.match(url))!.text(), path);
+	await expect.poll(copy).toContain('speed:50');
+});
+
 test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s error', async ({
 	page,
 	request,

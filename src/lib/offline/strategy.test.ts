@@ -638,8 +638,25 @@ describe('changedBy', () => {
 		expect(stored.filter(changed)).toEqual(['/tab/1', '/tab/12/__data.json']);
 	});
 
+	it('is the tab’s page and data for what is saved of a tab', () => {
+		const stored = ['/tab/1', '/tab/12', '/tab/12/__data.json', '/tab/12/revisions', '/'];
+		for (const [method, path] of [
+			['PATCH', '/api/tabs/12'],
+			['PATCH', '/api/tabs/12/state'],
+			['PATCH', '/api/tabs/12/audio/3'],
+			['PUT', '/api/tabs/12/favourite'],
+			['DELETE', '/api/tabs/12/learned']
+		]) {
+			expect(stored.filter(changes(path, method)!), path).toEqual([
+				'/tab/12',
+				'/tab/12/__data.json'
+			]);
+		}
+	});
+
 	it('is nothing for another request', () => {
 		expect(changes('/api/preferences/player', 'GET')).toBeNull();
+		expect(changes('/api/tabs/12/state', 'GET')).toBeNull();
 		expect(changes('/api/tabs/12/draft', 'PUT')).toBeNull();
 		expect(changes('/api/history', 'POST')).toBeNull();
 		expect(
