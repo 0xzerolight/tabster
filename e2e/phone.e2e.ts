@@ -17,10 +17,9 @@ type Fixture = 'ode-to-joy' | 'saints';
 let counter = 0;
 const unique = () => `ph2e${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-async function upload(request: APIRequestContext, name: Fixture) {
-	const text = readFileSync(
-		new URL(`./fixtures/${name}.alphatex`, import.meta.url),
-		'utf8'
+async function upload(request: APIRequestContext, name: Fixture, change = (text: string) => text) {
+	const text = change(
+		readFileSync(new URL(`./fixtures/${name}.alphatex`, import.meta.url), 'utf8')
 	).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
@@ -444,6 +443,32 @@ for (const { name, viewport } of sizes) {
 			await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
 			await expect(sheet).toHaveCount(0);
 			await expect(more).toBeFocused();
+		});
+
+		test('the mixer in the sheet fits: volume, mute and solo of a track with a long name', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy', (text) =>
+				text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+			);
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			await sheet.getByRole('button', { name: 'Mixer' }).tap();
+			const panel = sheet.getByRole('dialog', { name: 'Mixer' });
+			for (const width of [viewport.width, Math.min(viewport.width, 320)]) {
+				await page.setViewportSize({ width, height: viewport.height });
+				const box = (await panel.boundingBox())!;
+				for (const name of ['Volume: Lead', 'Mute Lead', 'Solo Lead', 'Solo Drums']) {
+					const control = (await panel.getByLabel(name).boundingBox())!;
+					expect(control.width, name).toBeGreaterThan(20);
+					expect(control.x + control.width, name).toBeLessThan(box.x + box.width);
+				}
+				const track = (await panel.getByRole('rowheader').first().boundingBox())!;
+				expect(track.width).toBeGreaterThan(70);
+			}
 		});
 
 		test('large system text: the track button shortens its name and nothing is cut off', async ({
