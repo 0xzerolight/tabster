@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-26
+
+Palm mutes, slurs, slides, bends and vibrato sound like a hand on the strings: the palm mutes are recordings, and the rest is timed and levelled after measured playing. The track selector moves to the bottom of the player and names each track's instrument; the Sound choice and the library search leave the player. A second full audit of the app is behind most of the fixes.
+
 ### Added
 
 - **A finger is heard on the strings.** Sliding along the thick, wound strings of a steel or electric guitar makes the faint scrape a real finger makes.
@@ -366,6 +370,7 @@ First public release. Tabster keeps a library of the owner's own tab files on th
 - **Deleted tab files and audio kept in `data/archive/`.** Named after the tab; empty the folder by hand.
 - **Docker image for amd64 and arm64 (`ghcr.io/0xzerolight/tabster`).** Runs as `PUID`/`PGID` and fixes the data folder's owner at start. No sign-in, so the compose file listens on `127.0.0.1` only; host names a DNS-rebinding page could use are refused.
 
-[Unreleased]: https://github.com/0xzerolight/tabster/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/0xzerolight/tabster/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/0xzerolight/tabster/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/0xzerolight/tabster/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/0xzerolight/tabster/releases/tag/v1.0.0
