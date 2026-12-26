@@ -449,6 +449,16 @@ export class EditorSession {
 		this.#update();
 	}
 
+	/**
+	 * Goes to the start of a bar (a section of the song), the caret with the
+	 * cursor; while the song plays only the cursor goes.
+	 */
+	goToBar(bar: number): void {
+		this.#player.goToBar(bar);
+		const beat = this.#editor?.staff?.bars[bar]?.voices[0].beats[0];
+		if (beat && this.#player.status.playback !== 'playing') this.#click(beat);
+	}
+
 	/** Whether the caret is on a drum track, where it moves over the kit. */
 	get drums(): boolean {
 		return this.caret !== null && this.caret.piece !== null;

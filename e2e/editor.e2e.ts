@@ -338,6 +338,33 @@ test('the page follows the caret where it moves, edits and undoes', async ({ pag
 	expect(back.status()).toBe(200);
 });
 
+test('a section chosen from the menu takes the caret along', async ({ page, request }) => {
+	const id = await uploadLong(request);
+	await open(page, id);
+	await enterEditor(page);
+	await page.keyboard.press('ArrowDown');
+	const jump = async (section: string) => {
+		await page.getByRole('button', { name: 'Sections' }).click();
+		const menu = page.getByRole('dialog', { name: 'Sections' });
+		await menu.getByRole('button', { name: new RegExp(`^${section}`) }).click();
+	};
+	await jump('Part 3');
+	await expect(player(page)).toHaveAttribute('data-caret', '21:1:2');
+	await expect(player(page)).toHaveAttribute('data-bar', '20');
+	await redraw(page, () => page.keyboard.press('9'));
+	await expect(player(page)).toHaveAttribute('data-caret', '21:1:2');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '9');
+
+	// While the song plays the caret stays where it is.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await jump('Part 5');
+	await expect(player(page)).toHaveAttribute('data-bar', '40');
+	await expect(player(page)).toHaveAttribute('data-caret', '21:1:2');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('undo shows the track it changes', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

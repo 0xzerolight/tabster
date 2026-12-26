@@ -1120,6 +1120,7 @@
 			open={panel === 'sections'}
 			ontoggle={() => toggle('sections')}
 			onclose={close}
+			onjump={(bar: number) => (session?.open ? session : current).goToBar(bar)}
 			onchosen={closeMore}
 		/>
 	{/if}
