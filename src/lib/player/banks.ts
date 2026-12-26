@@ -9,7 +9,7 @@
  * number, from 0. No General MIDI, GS or XG file uses these banks for a
  * melodic program.
  */
-export const BANKS = { plain: 70, palmMute: 80, dead: 90, harmonic: 100, legato: 110 } as const;
+export const BANKS = { plain: 70, palmMute: 80, dead: 90, harmonic: 100 } as const;
 
 /** The takes a program may have: the banks from one kind of sound to the next. */
 export const MAX_TAKES = 10;

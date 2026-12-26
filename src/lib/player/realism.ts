@@ -66,6 +66,8 @@ type MidiEvent = alphaTab.midi.MidiEvent;
 type BarLookup = alphaTab.midi.MasterBarTickLookup;
 
 export type Technique = 'palmMute' | 'dead' | 'harmonic' | 'legato';
+/** The techniques the SoundFont has sounds for: what the fretting hand sounds plays the plain one. */
+type Sampled = Exclude<Technique, 'legato'>;
 
 /** A program's sounds in Tabster's SoundFont beyond its own, in bank 0. */
 export interface ProgramSounds {
@@ -75,9 +77,9 @@ export interface ProgramSounds {
 	 * The bank of each take of the plain sound and of each technique sound it
 	 * has. A sound with fewer takes than the program plays its first for the rest.
 	 */
-	readonly banks: Readonly<Partial<Record<'plain' | Technique, readonly number[]>>>;
+	readonly banks: Readonly<Partial<Record<'plain' | Sampled, readonly number[]>>>;
 	/** Seconds each take of a technique sound recorded as such lasts: it has takes of its own, not the program's. */
-	readonly recorded?: Readonly<Partial<Record<Technique, readonly number[]>>>;
+	readonly recorded?: Readonly<Partial<Record<Sampled, readonly number[]>>>;
 	/**
 	 * The lowest velocity of each layer of samples above its softest, when it
 	 * has several: a note struck harder or softer than written stays in the
