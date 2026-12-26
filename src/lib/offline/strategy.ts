@@ -75,12 +75,16 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 /** A tab's page and its data. */
 const TAB_PAGE = /^\/tab\/\d+(\/__data\.json)?$/;
 
+/** The tuner's page and its data. */
+const TUNER_PAGE = /^\/tuner(\/__data\.json)?$/;
+
 /**
  * The key a response is stored under: the URL without SvelteKit's
  * `x-sveltekit-*` parameters (which say which data a client already has),
  * without its fragment and what only the browser reads from a tab's address
- * (`?bar=`, `?edit`), its query written one way (`a%20b` and `a+b` alike), so
- * every visit to a page or its data shares one copy.
+ * (`?bar=`, `?edit`) or the tuner's (its tuning), its query written one way
+ * (`a%20b` and `a+b` alike), so every visit to a page or its data shares one
+ * copy.
  */
 export function cacheKey(url: URL): string {
 	const key = new URL(url);
@@ -93,7 +97,7 @@ export function cacheKey(url: URL): string {
 		params.delete('bar');
 		params.delete('edit');
 	}
-	key.search = params.toString();
+	key.search = TUNER_PAGE.test(key.pathname) ? '' : params.toString();
 	return key.href;
 }
 

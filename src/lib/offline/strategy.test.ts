@@ -105,6 +105,13 @@ describe('cacheKey', () => {
 		expect(cacheKey(at('/?bar=8'))).toBe(`${ORIGIN}/?bar=8`);
 	});
 
+	it('is one for the tuner, whatever tuning a tab opens it with', () => {
+		expect(cacheKey(at('/tuner?tuning=40%2C45&name=Lead+Guitar'))).toBe(`${ORIGIN}/tuner`);
+		expect(cacheKey(at('/tuner/__data.json?tuning=40&x-sveltekit-invalidated=01'))).toBe(
+			`${ORIGIN}/tuner/__data.json`
+		);
+	});
+
 	it('writes a query one way, as the page has it and as its data request does', () => {
 		expect(cacheKey(at('/__data.json?q=Ode%20to&x-sveltekit-invalidated=01'))).toBe(
 			cacheKey(at('/__data.json?q=Ode+to'))
