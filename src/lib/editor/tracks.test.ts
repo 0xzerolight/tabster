@@ -246,6 +246,31 @@ describe('a track without strings that becomes a guitar', () => {
 		editor.redo();
 		expect(serialised(editor.score)).toBe(typed);
 	});
+
+	it('has them at once when its first bar changes to a guitar, not when a later one does', () => {
+		const editor = editorFor(PIANO);
+		const [before, played] = [serialised(editor.score), pitches(editor.score)];
+		at(editor, 0, 1).setInstrumentChange(25);
+		expect(editor.editable).toBe(false);
+		editor.undo();
+		at(editor, 0, 0).setInstrumentChange(4);
+		expect(editor.editable).toBe(false);
+		editor.undo();
+
+		const change = editor.setInstrumentChange(25);
+		expect(editor.editable).toBe(true);
+		expect(change?.caret).toEqual({ track: 0, bar: 0, beat: 0, string: 6 });
+		expect(pitches(editor.score)).toEqual(played);
+		const [track] = editor.score.tracks;
+		expect(trackSpecOf(track)).toMatchObject({ name: 'Piano', instrument: 25 });
+		const [back] = reopened(editor.score).tracks;
+		expect(describeStaff(track.staves[0])).toBe(describeStaff(back.staves[0]));
+		expect(trackSpecOf(track)).toEqual(trackSpecOf(back));
+
+		editor.undo();
+		expect(editor.editable).toBe(false);
+		expect(serialised(editor.score)).toBe(before);
+	});
 });
 
 describe('edit a track', () => {
