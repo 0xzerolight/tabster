@@ -744,12 +744,15 @@ function coverKeys(regions: readonly Region[]): void {
 	for (const region of highest) region.hiKey = 127;
 }
 
+/** General MIDI's muted guitar: its own sound is a palm mute. */
+const MUTED_GUITAR = 28;
 /** Whether a sound is a string's that the palm mutes or a finger stops dead. */
 const isMuted = (preset: Preset | undefined) =>
 	!!preset &&
-	[BANKS.palmMute, BANKS.dead].some(
-		(bank) => preset.bank >= bank && preset.bank < bank + MAX_TAKES
-	);
+	(preset.presetNumber === MUTED_GUITAR ||
+		[BANKS.palmMute, BANKS.dead].some(
+			(bank) => preset.bank >= bank && preset.bank < bank + MAX_TAKES
+		));
 
 /**
  * Joins the voices a note-on just started to the string's sound they take over

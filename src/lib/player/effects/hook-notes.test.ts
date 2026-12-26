@@ -89,7 +89,7 @@ describe('a hammered or pulled note', () => {
 				sound(`:${length} 5.4${slur} 7.4 | r |`, muted)
 			);
 			expect(level(hammered, at, at + 0.2)).toBeLessThan(level(picked, at, at + 0.2));
-			expect(level(hammered, at, at + 0.2)).toBeGreaterThan(level(picked, at, at + 0.2) - 26);
+			expect(level(hammered, at, at + 0.2)).toBeGreaterThan(level(picked, at, at + 0.2) - 16);
 		}
 	});
 
