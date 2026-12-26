@@ -27,6 +27,7 @@ import {
 import { DRUM_CHANNEL } from '#lib/player/banks.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import { fileTablature, hasTablature, setFileTablature } from '#lib/player/notation.js';
+import { isInstrumentChange, openingProgram } from '#lib/player/program.js';
 import type { Caret } from './caret';
 import { kitArticulations } from './drums';
 import { beside, ensureBeats, type Beat, type Score, type Track } from './model';
@@ -154,18 +155,6 @@ export function buildTrack(score: Score, spec: TrackSpec): Track {
 		staff.addBar(bar);
 	}
 	return track;
-}
-
-const isInstrumentChange = (automation: alphaTab.model.Automation) =>
-	automation.type === alphaTab.model.AutomationType.Instrument;
-
-/**
- * The instrument a track starts with: that of a change on its first beat, which
- * may differ from the one the track names and is never heard then.
- */
-export function openingProgram(track: Track): number {
-	const beat = track.staves[0]?.bars[0]?.voices[0]?.beats[0];
-	return beat?.automations.find(isInstrumentChange)?.value ?? track.playbackInfo.program;
 }
 
 /** The spec of an existing fretted track, lowest string first. */

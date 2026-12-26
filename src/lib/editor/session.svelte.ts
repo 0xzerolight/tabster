@@ -24,6 +24,7 @@ import { detectChords } from '#lib/player/chords.js';
 import { hasTablature } from '#lib/player/notation.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
+import { openingProgram } from '#lib/player/program.js';
 import {
 	DRAFT_HEADER,
 	DRAFT_WRITER_HEADER,
@@ -48,7 +49,7 @@ import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
 import { techniquesOf } from './techniques';
-import { instrumentChangeAt, openingProgram, trackSpecOf, type TrackSpec } from './tracks';
+import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
 
 /**
  * What the page shows about the caret. Bar, beat and string count from 1; string

@@ -13,6 +13,7 @@ import {
 	withFileNotation,
 	type FileNotation
 } from './notation';
+import { openingProgram } from './program';
 
 type Score = alphaTab.model.Score;
 
@@ -67,10 +68,7 @@ export function writeGp7(request: Gp7Request): Uint8Array<ArrayBuffer> {
  */
 function withFrettedStaves<T>(score: Score, work: () => T): T {
 	const marked = score.tracks.flatMap((track) => {
-		const opening = track.staves[0]?.bars[0]?.voices[0]?.beats[0]?.getAutomation(
-			alphaTab.model.AutomationType.Instrument
-		);
-		const program = opening?.value ?? track.playbackInfo.program;
+		const program = openingProgram(track);
 		if (isGuitarOrBass(program)) return [];
 		return track.staves.filter(hasTablature).map((staff) => {
 			const { stringTuning, showTablature } = staff;
