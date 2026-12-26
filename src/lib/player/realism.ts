@@ -57,6 +57,7 @@ import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
 import { feelDrums } from './drum-feel';
 import { familyOf, touchOf, touchSensitive, type Family } from './families';
 import { Performer, type Chord } from './performance';
+import { openingProgram } from './program';
 import { playedBar } from './simile';
 
 type Beat = alphaTab.model.Beat;
@@ -140,10 +141,10 @@ const KIT_NAMES: readonly (readonly [Kit, RegExp])[] = [
 ];
 
 /**
- * The sound a track plays: its program's own,
- * unless its name or its strings' tuning say it is a twelve-string guitar, a
- * mandolin or a ukulele and the SoundFont has that sound for its program. A
- * drum track plays the kit its file says, unless its name says brushes or jazz.
+ * The sound a track plays: its program's own, unless its name or its strings'
+ * tuning say it is a twelve-string guitar, a mandolin or a ukulele and the
+ * SoundFont has that sound for the program it starts with. A drum track plays
+ * the kit its file says, unless its name says brushes or jazz.
  */
 export function usualSound(track: Track, sounds: SoundTable): TrackSound | null {
 	if (track.isPercussion) return KIT_NAMES.find(([, name]) => name.test(track.name))?.[0] ?? null;
@@ -155,7 +156,7 @@ export function usualSound(track: Track, sounds: SoundTable): TrackSound | null 
 				strings.length === tuning.length && strings.every((key, i) => key === tuning[i])
 		)?.[0];
 	if (!found) return null;
-	return soundsOf(track.playbackInfo.program, sounds).includes(found) ? found : null;
+	return soundsOf(openingProgram(track), sounds).includes(found) ? found : null;
 }
 
 /** Every track's usual sound (`usualSound`). */
