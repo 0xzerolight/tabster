@@ -583,7 +583,7 @@
 	}
 
 	/* On a phone the tuning has a row of its own, under the mode and A4, and reads whole. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.settings select {
 			order: 1;
 			flex-basis: 100%;

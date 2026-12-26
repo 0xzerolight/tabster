@@ -1361,7 +1361,7 @@
 	}
 
 	/* On a phone a row's name goes above its buttons, or the last ones would be cut off. */
-	@media (max-width: 420px) {
+	@media (max-width: 26.25em) {
 		.variants tr {
 			display: block;
 			white-space: nowrap;
