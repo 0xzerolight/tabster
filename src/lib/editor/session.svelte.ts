@@ -566,9 +566,12 @@ export class EditorSession {
 			}
 			await this.#saved(saved);
 			// The draft in the player is what the new revision holds; with the editor
-			// closed the player still has the revision before it.
+			// closed the player has the revision before it until the new one is loaded.
 			if (this.source === 'draft') this.source = 'revision';
-			else await this.#loadRevision();
+			else {
+				this.#otherFile = true;
+				await this.#loadRevision();
+			}
 			return true;
 		} catch (error) {
 			this.error = `The revision could not be saved: ${(error as Error).message}.`;

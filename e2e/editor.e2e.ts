@@ -695,6 +695,38 @@ test('saves the draft as the next revision', async ({ page, request }) => {
 	await expect(fret(page, 5)).toHaveCount(1);
 });
 
+test('a revision saved from Share is not edited as the one before it', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await editFirstBar(page);
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await expect(fret(page, 12)).toHaveCount(0);
+
+	// The draft becomes revision 2, whose file does not arrive: revision 1 stays in the player.
+	await page.route('**/file', (route) => route.abort());
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page.getByRole('button', { name: 'Share', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Share this tab' });
+	await dialog.getByRole('button', { name: 'Save revision' }).click();
+	await expect(dialog.getByRole('status')).toHaveText(/the link shows revision 2/);
+	await dialog.getByRole('button', { name: 'Close' }).click();
+	await expect(page.getByText(/The saved revision could not be loaded/)).toBeVisible();
+
+	await page.keyboard.press('e');
+	await expect(page.getByText(/another version of this tab.*Reload the page/)).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await page.unroute('**/file');
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(fret(page, 12)).toHaveCount(1);
+});
+
 test('names the number the next revision gets after the newest was deleted', async ({
 	page,
 	request
