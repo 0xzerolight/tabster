@@ -150,9 +150,12 @@ export const LEAVES = 1.6;
 /**
  * Decibels a wound string's top end rises by where a finger scrapes over a
  * fret: it wakes it nearly as a pick does, but for a single fret towards the
- * nut, where the string sinks on to the fret behind.
+ * nut, where the string sinks on to the fret behind. Up more than two frets it
+ * is a little less for each, down to half: the string's own top end climbs with
+ * the pitch.
  */
-export const scrapeRise = (frets: number, down: boolean): number => (down && frets === 1 ? 4 : 12);
+export const scrapeRise = (frets: number, down: boolean): number =>
+	down ? (frets === 1 ? 4 : 12) : Math.max(6, Math.min(12, 14 - frets));
 /**
  * Whether an open string is one that scrapes: a wound one, up to the D of an
  * electric guitar and the G of a steel-string one. A nylon-string guitar's

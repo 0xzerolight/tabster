@@ -24,7 +24,7 @@ import {
 	TITLE_MAX_LENGTH,
 	TUNING_RANGE
 } from '#lib/tunings.js';
-import { DRUM_CHANNEL } from '#lib/player/banks.js';
+import { DRUM_CHANNEL, freeChannels } from '#lib/player/banks.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import { fileTablature, hasTablature, setFileTablature } from '#lib/player/notation.js';
 import type { Caret } from './caret';
@@ -88,21 +88,6 @@ export function checkTrackSpec(value: unknown): { spec: TrackSpec } | { error: s
 /** alphaTab writes guitars and basses an octave above how they sound, as Guitar Pro does. */
 function isGuitarProgram(program: number): boolean {
 	return (program >= 24 && program <= 39) || program === 43 || program === 105;
-}
-
-/**
- * The two MIDI channels (main, effects) a new track gets: the lowest two no
- * track uses. Past 16 they go on counting, as alphaTab's importers do.
- */
-export function freeChannels(score: Score): [number, number] {
-	const used = new Set<number>([DRUM_CHANNEL]);
-	for (const track of score.tracks) {
-		used.add(track.playbackInfo.primaryChannel);
-		used.add(track.playbackInfo.secondaryChannel);
-	}
-	const free: number[] = [];
-	for (let channel = 0; free.length < 2; channel++) if (!used.has(channel)) free.push(channel);
-	return [free[0], free[1]];
 }
 
 /**

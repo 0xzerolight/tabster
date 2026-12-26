@@ -44,16 +44,16 @@ describe('a hammered or pulled note', () => {
 		const run = ':8 5.3{h} 7.3{h} 9.3{h} 7.3{h} 5.3{h} 7.3{h} 9.3{h} 7.3 |';
 		const audio = sound(run);
 		const notes = Array.from({ length: 8 }, (_, i) => level(audio, i / 4 + 0.03, i / 4 + 0.23));
-		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 22);
+		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 16);
 		// It has sunk by the fifth note as far as it does.
 		expect(Math.min(...notes.slice(6))).toBeGreaterThan(Math.min(...notes.slice(4, 6)) - 2);
 	});
 
-	it('lets a trill sink as its string does, and no further than a slur can', () => {
+	it('lets a trill sink as its string does, and no further than a guitarist’s', () => {
 		const audio = sound(':1 5.3{tr 7 16} |');
 		const eighths = Array.from({ length: 8 }, (_, i) => level(audio, i / 4, (i + 1) / 4));
 		expect(eighths[7]).toBeLessThan(eighths[0] - 3);
-		expect(eighths[7]).toBeGreaterThan(eighths[0] - 22);
+		expect(eighths[7]).toBeGreaterThan(eighths[0] - 12);
 		expect(Math.abs(eighths[7] - eighths[5])).toBeLessThan(2);
 	});
 
@@ -77,6 +77,24 @@ describe('a hammered or pulled note', () => {
 		for (const string of [2, 4, 6]) {
 			const audio = sound(`:8 13.${string}{sl} 5.${string}{h} :2 7.${string} :4 r |`);
 			expect(level(audio, 0.51, 0.55) - level(audio, 0.46, 0.495)).toBeLessThan(2);
+		}
+	});
+
+	it('does not jump out of its line after a note that has nearly died away', () => {
+		// Four seconds after the pick, on a clean guitar's second and third strings.
+		const clean = GUITAR.replace('30', '27');
+		for (const string of [2, 3]) {
+			for (const [from, to] of [
+				[5, 7],
+				[7, 5]
+			]) {
+				const audio = sound(
+					`:1 ${from}.${string} | -.${string}{h} | :2 ${to}.${string} r |`,
+					clean
+				);
+				const rises = level(audio, 4.02, 4.06) - level(audio, 3.96, 3.995);
+				expect(rises).toBeLessThan(8);
+			}
 		}
 	});
 

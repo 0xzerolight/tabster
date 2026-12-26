@@ -57,7 +57,7 @@ import {
 	type PaperColours
 } from './paper';
 import { pitchPlace, pitchRoom, type PitchPlace } from './pitch-place';
-import type { TrackSound } from './banks';
+import { leaveDrumChannel, type TrackSound } from './banks';
 import { ChannelMix } from './channel-mix';
 import { kitsOf, programsOf, rewriteMidi, usualSound, type TrackSounds } from './realism';
 import { Postponed } from './postponed';
@@ -266,9 +266,12 @@ function trackLookup(index: number): Set<number> {
 
 /** Reads a tab file the way the server did: alphaTex by its parser, the rest by signature. */
 export function parseScore(bytes: Uint8Array, format: ScoreFormat, settings: alphaTab.Settings) {
-	return format === 'alphatex'
-		? alphaTab.importer.ScoreLoader.loadAlphaTex(decodeText(bytes), settings)
-		: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+	const score =
+		format === 'alphatex'
+			? alphaTab.importer.ScoreLoader.loadAlphaTex(decodeText(bytes), settings)
+			: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+	leaveDrumChannel(score);
+	return score;
 }
 
 /**

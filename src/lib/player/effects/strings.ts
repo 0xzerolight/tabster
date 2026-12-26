@@ -6,12 +6,28 @@
 //
 // A scrape wakes the string's top end for a moment: the attack of the note's
 // own sample, its lows left out, is added to it, as loud as the note's own top
-// end is by then and some more.
+// end would be by then had no hand moved it, and some more.
 
 import { ALL_KEYS, readDecibels, readShake, Shaking, type Shake } from '../moves';
-import { gainOf, JOIN, stepOf, TopEnd, type Playing, type Top } from './slur';
+import {
+	gainOf,
+	JOIN,
+	stepOf,
+	TopEnd,
+	type Playing,
+	type SlurRegion,
+	type SlurVoice,
+	type Top
+} from './slur';
+
+/** A sample with what tunes it: semitones and cents beside the key it answers. */
+interface StringRegion extends SlurRegion {
+	transpose: number;
+	tune: number;
+}
 
 export interface StringVoice extends Playing {
+	region: StringRegion | null;
 	playingPreset: number;
 	playingKey: number;
 	playingChannel: number;
@@ -39,6 +55,16 @@ const SCRAPES_FROM = 0.014;
 const SCRAPE_FADES = 100;
 const SCRAPE = 0.4;
 
+/**
+ * A voice at the pitch it was struck at. A sample played eight frets higher
+ * has some ten decibels more above `SCRAPES`' edge, and as much lower twenty
+ * less: a real finger's noise does not follow the pitch.
+ */
+const unmoved = (voice: StringVoice): SlurVoice => ({
+	...voice,
+	pitchInputTimecents: 100 * (voice.playingKey + voice.region!.transpose) + voice.region!.tune
+});
+
 /** The scrape of a finger over one fret. */
 class Scrape {
 	/** Another has begun: it gives way to that one. */
@@ -54,7 +80,7 @@ class Scrape {
 	constructor(voice: StringVoice, rise: number, sampleRate: number) {
 		const { offset, sampleRate: rate } = voice.region!;
 		const from = offset + SCRAPES_FROM * rate;
-		const now = TopEnd.level(voice, voice.sourceSamplePosition, sampleRate, SCRAPES);
+		const now = TopEnd.level(unmoved(voice), voice.sourceSamplePosition, sampleRate, SCRAPES);
 		this.#top = new TopEnd(voice, from, sampleRate, SCRAPES);
 		this.#gain = 10 ** ((now + rise - TopEnd.level(voice, from, sampleRate, SCRAPES)) / 20);
 		this.#fades = 10 ** (-SCRAPE_FADES / 20 / sampleRate);

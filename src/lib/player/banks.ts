@@ -39,10 +39,16 @@ export const DRUM_CHANNEL = 9;
  */
 export const DRUM_TRACKS = 256;
 
+/** The MIDI channels a track plays on, as a score says them: its bent notes go to the second. */
+interface PlaybackInfo {
+	primaryChannel: number;
+	secondaryChannel: number;
+}
+
 /** The channels a track sounds on in the synthesizer: what its volume, mute and solo are set on. */
 export function channelsOf(track: {
 	readonly index: number;
-	readonly playbackInfo: { readonly primaryChannel: number; readonly secondaryChannel: number };
+	readonly playbackInfo: Readonly<PlaybackInfo>;
 }): Set<number> {
 	const { primaryChannel, secondaryChannel } = track.playbackInfo;
 	return new Set(
@@ -50,6 +56,44 @@ export function channelsOf(track: {
 			channel === DRUM_CHANNEL ? DRUM_TRACKS + track.index : channel
 		)
 	);
+}
+
+/**
+ * The two MIDI channels (main, effects) a new track gets: the lowest two no
+ * track uses. Past 16 they go on counting, as alphaTab's importers do.
+ */
+export function freeChannels(score: {
+	readonly tracks: readonly { readonly playbackInfo: Readonly<PlaybackInfo> }[];
+}): [number, number] {
+	const used = new Set<number>([DRUM_CHANNEL]);
+	for (const { playbackInfo } of score.tracks) {
+		used.add(playbackInfo.primaryChannel);
+		used.add(playbackInfo.secondaryChannel);
+	}
+	const free: number[] = [];
+	for (let channel = 0; free.length < 2; channel++) if (!used.has(channel)) free.push(channel);
+	return [free[0], free[1]];
+}
+
+/**
+ * Takes the melodic tracks off the drums' channel. alphaTab counts the
+ * channels of an alphaTex tab's tracks through, so that the fifth one's second
+ * is the drums', and leaves it to a track of any file that says so: its bent
+ * notes would be drum hits.
+ */
+export function leaveDrumChannel(score: {
+	readonly tracks: readonly {
+		readonly isPercussion: boolean;
+		readonly playbackInfo: PlaybackInfo;
+	}[];
+}): void {
+	for (const { isPercussion, playbackInfo } of score.tracks) {
+		if (isPercussion) continue;
+		if (playbackInfo.primaryChannel === DRUM_CHANNEL)
+			playbackInfo.primaryChannel = freeChannels(score)[0];
+		if (playbackInfo.secondaryChannel === DRUM_CHANNEL)
+			playbackInfo.secondaryChannel = freeChannels(score)[0];
+	}
 }
 
 /**

@@ -24,6 +24,7 @@ import type { SoundTable } from '../../src/lib/player/realism.ts';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../../src/lib/player/sound-set.ts';
 import { livePlayer, pitchesAt, Q, rewrittenMidi, side } from '../../src/lib/player/testing.ts';
 import { voicingOf } from '../../src/lib/player/effects/voicings.ts';
+import { slideSeconds } from '../../src/lib/player/moves.ts';
 import { familyOf, touchOf } from '../../src/lib/player/families.ts';
 import {
 	attackStart,
@@ -364,8 +365,9 @@ export async function main([candidate]: string[] = []): Promise<void> {
 
 	// A hammer-on and a pull-off on each of the six strings, a sixteenth, an
 	// eighth, a quarter and a half note after the pick (at a quarter of the
-	// speed the first two: after four seconds a string is all but still, and is
-	// struck anew), beside the level their string had sunk to just before, as
+	// speed after two and four seconds too, when a string is all but still: in a
+	// guitarist's trills, one on so quiet a string comes in 4 dB above it or more
+	// in a quarter of them), beside the level their string had sunk to just before, as
 	// reference.ts measures a guitarist's. And their top end: once the finger's
 	// own noise is past, beside the string's; and beside the same note picked.
 	// Not through an amp that clips.
@@ -398,8 +400,13 @@ export async function main([candidate]: string[] = []): Promise<void> {
 				)
 			);
 		for (const [program, name] of UNCLIPPED) {
-			for (const tempo of program === 27 ? [120, 30] : [120]) {
-				const levels = (tempo < 120 ? [16, 8] : [16, 8, 4, 2]).map((length) => {
+			for (const [tempo, lengths, when, most] of [
+				[120, [16, 8, 4, 2], '', 0],
+				[30, [16, 8], ', at 1/4 speed', 0],
+				[30, [4, 2], ', after 2 and 4 s', 6]
+			] as const) {
+				if (tempo < 120 && program !== 27) continue;
+				const levels = lengths.map((length) => {
 					const audio = pairs(program, length, '{h}', tempo);
 					return middleOf(
 						OPEN.map((_, i) => {
@@ -409,10 +416,10 @@ export async function main([candidate]: string[] = []): Promise<void> {
 					);
 				});
 				fact(
-					`${name}: a ${technique} beside its string${tempo < 120 ? ', at 1/4 speed' : ''}`,
+					`${name}: a ${technique} beside its string${when}`,
 					`${levels.map((level) => level.toFixed(1)).join(' / ')} dB`,
-					levels.every((level) => level >= least && level <= 0),
-					`${least} to 0 (a guitarist's ${theirs})`
+					levels.every((level) => level >= least && level <= most),
+					`${least} to ${most} (a guitarist's ${theirs})`
 				);
 			}
 			const tops = [16, 4].map((length) => {
@@ -470,23 +477,64 @@ export async function main([candidate]: string[] = []): Promise<void> {
 			under >= -6 && under <= -3,
 			'-6 to -3 dB beside a pick'
 		);
-		// What a slide has taken of the string is gone for the hammer-on after it.
-		const slid = play(
-			guitar(
-				program,
-				OPEN.map((_, i) => `:8 13.${i + 1}{sl} 5.${i + 1}{h} :2 7.${i + 1} :4 r |`).join(' ')
-			)
-		);
-		const rises = OPEN.map((_, i) =>
-			decibels(loudest(slid, 2 * i + 0.5, 2 * i + 0.56) / power(slid, 2 * i + 0.46, 2 * i + 0.495))
-		);
-		const most = Math.max(...rises);
-		fact(
-			`${name}: a hammer-on after a long slide`,
-			`${most.toFixed(1)} dB`,
-			most <= 2,
-			'at most 2 dB up'
-		);
+		// What a slide has taken of the string is gone for the hammer-on after it,
+		// at once and when the string has had time to die away.
+		for (const [length, rest, when, limit] of [
+			[8, ':4 r', '', 2],
+			[4, '', ', held', 4]
+		] as const) {
+			const slid = play(
+				guitar(
+					program,
+					OPEN.map(
+						(_, i) => `:${length} 13.${i + 1}{sl} 5.${i + 1}{h} :2 7.${i + 1} ${rest} |`
+					).join(' ')
+				)
+			);
+			const rises = OPEN.map((_, i) => {
+				const at = 2 * i + 4 / length;
+				return decibels(loudest(slid, at, at + 0.06) / power(slid, at - 0.04, at - 0.005));
+			});
+			const most = Math.max(...rises);
+			fact(
+				`${name}: a hammer-on after a long slide${when}`,
+				`${most.toFixed(1)} dB`,
+				most <= limit,
+				`at most ${limit} dB up`
+			);
+		}
+		// A trill in sixteenths, and a run up and down in eighths: once it has sunk
+		// as far as it does, each beat of it beside the picked note's loudest 20 ms.
+		// Of 151 trills on EG-IPT's electric guitar, the middle one is 13 dB under
+		// its pick after half a second and 15 to 17 from then on; those on the
+		// wound strings 9 to 15, on the plain ones 16 to 28.
+		const run = (string: number) => {
+			const notes = [5, 7, 9, 7, 5, 7, 9, 7].map((fret) => `${fret}.${string}{h}`).join(' ');
+			return `:8 ${notes} | ${notes} |`;
+		};
+		for (const [what, tab, seconds, beat] of [
+			['a trill', (string: number) => `:1 5.${string}{tr 7 16} |`, 2, 0.25],
+			['a run of slurs', run, 4, 0.25]
+		] as const) {
+			const audio = play(guitar(program, OPEN.map((_, i) => tab(i + 1)).join(' ')));
+			const beats = Array.from({ length: (seconds - 1) / beat }, (_, k) =>
+				middleOf(
+					OPEN.map((_, i) => {
+						const at = seconds * i + 1 + k * beat;
+						return decibels(
+							loudest(audio, at, at + 0.06) / loudest(audio, seconds * i, seconds * i + 0.06)
+						);
+					})
+				)
+			);
+			const [low, high] = [Math.min(...beats), Math.max(...beats)];
+			fact(
+				`${name}: ${what} beside its pick`,
+				`${low.toFixed(1)} to ${high.toFixed(1)} dB`,
+				low >= -20 && high <= -10,
+				'-20 to -10 dB after the first second'
+			);
+		}
 	}
 	console.log();
 
@@ -699,7 +747,12 @@ export async function main([candidate]: string[] = []): Promise<void> {
 		if (![24, 25, 27].includes(program)) continue;
 		const scrape = (from: number, to: number) => {
 			const wound = slid(from, to).filter(({ string }) => string >= 4);
-			return [0.03, 0.13].map((after) =>
+			const starts = 1 - slideSeconds(Math.abs(to - from));
+			return [
+				[starts, 1],
+				[1.01, 1.05],
+				[1.11, 1.15]
+			].map(([first, last]) =>
 				middleOf(
 					wound.map(({ at, moved }) => {
 						const bar = moved.slice((at - 1) * SAMPLE_RATE, (at + 1) * SAMPLE_RATE);
@@ -707,14 +760,12 @@ export async function main([candidate]: string[] = []): Promise<void> {
 							new Biquad().highPass(SAMPLE_RATE, 2000).run(bar, bar.length);
 							new Biquad().lowPass(SAMPLE_RATE, 6500).run(bar, bar.length);
 						}
-						return decibels(
-							power(bar, 1 + after - 0.02, 1 + after + 0.02) / power(bar, 0.94, 0.98)
-						);
+						return decibels(power(bar, first, last) / power(bar, starts - 0.055, starts - 0.015));
 					})
 				)
 			);
 		};
-		const [up, back] = [scrape(5, 6), scrape(6, 5)];
+		const [up, back] = [scrape(5, 6).slice(1), scrape(6, 5).slice(1)];
 		const electric = program === 27;
 		fact(
 			`${name}: scrape of one fret up`,
@@ -724,13 +775,29 @@ export async function main([candidate]: string[] = []): Promise<void> {
 				up[1] <= (electric ? 6 : 4),
 			electric ? '7 to 16, then at most 6 dB' : 'at most 12, then 4 dB'
 		);
-		if (electric) continue;
-		fact(
-			`${name}: scrape of one fret down`,
-			`${back.map((by) => by.toFixed(1)).join(' / ')} dB`,
-			back[0] <= 5 && back[1] <= 4,
-			'at most 5, then 4 dB'
-		);
+		if (!electric) {
+			fact(
+				`${name}: scrape of one fret down`,
+				`${back.map((by) => by.toFixed(1)).join(' / ')} dB`,
+				back[0] <= 5 && back[1] <= 4,
+				'at most 5, then 4 dB'
+			);
+		}
+		if (program === 24) continue;
+		// Across eight frets, all the way and just after. A guitarist's on the way
+		// up (27 slides of six to nine frets on EG-IPT's electric guitar) rises 4 to
+		// 8 dB and is 2 dB up after it, on the way down (28) -2 to 2 and 6 dB down.
+		for (const [way, [on, after], [least, most], [low, high]] of [
+			['up', scrape(3, 11), [0, 8], [-4, 6]],
+			['down', scrape(11, 3), [-4, 5], [-12, -2]]
+		] as const) {
+			fact(
+				`${name}: scrape of eight frets ${way}`,
+				`${on.toFixed(1)} / ${after.toFixed(1)} dB`,
+				on >= least && on <= most && after >= low && after <= high,
+				`${least} to ${most}, then ${low} to ${high} dB`
+			);
+		}
 	}
 	console.log();
 

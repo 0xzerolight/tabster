@@ -42,8 +42,10 @@ export interface SlurKind {
 	 * 45), how much it changes for each key above, and the least of it.
 	 */
 	highs: { low: number; perKey: number; least: number };
-	/** The least it stands beside a picked note, in decibels: from a string that rings, */
+	/** The least it stands beside a picked note, in decibels: from a string that was picked, */
 	least: number;
+	/** from one it sounded itself, as in a trill, */
+	leastInRun: number;
 	/** and from one muted by the palm or stopped dead, which it strikes nearly anew. */
 	leastMuted: number;
 	/** The most it stands beside a picked note. */
@@ -59,6 +61,7 @@ export const SLURS: Record<Slur, SlurKind> = {
 		level: -1.3,
 		highs: { low: -6, perKey: -0.3, least: -12 },
 		least: -18,
+		leastInRun: -12,
 		leastMuted: -9,
 		most: -1.5,
 		still: -5,
@@ -68,6 +71,7 @@ export const SLURS: Record<Slur, SlurKind> = {
 		level: -3.3,
 		highs: { low: -5, perKey: 0, least: -5 },
 		least: -20,
+		leastInRun: -14,
 		leastMuted: -10,
 		most: -3,
 		still: -6,
@@ -81,6 +85,27 @@ export const highsOf = ({ highs }: SlurKind, key: number): number =>
 
 /** Decibels a slurred note's fresh top end is above its string's just before, at most. */
 export const RISES = 6;
+
+/**
+ * The most a note rises above the string it is slurred on, in decibels: one
+ * that was picked, and one in a run. A string that has nearly died away is not
+ * struck out of its line. In a guitarist's trills one hammer-on in four on a
+ * string 25 to 35 dB under its pick comes in 3 to 4 dB above it or more, and
+ * one pull-off in four 6 to 10;
+ */
+const LOUDER = { picked: 4, inRun: 6 } as const;
+/** on a string fainter than that they come in at about this beside the pick. */
+const FAINT = -27;
+
+/**
+ * The least a slurred note stands beside a picked one, in decibels, on a
+ * string that stands at `now` beside it.
+ */
+export const leastOn = ({ least, leastInRun }: SlurKind, now: number, inRun: boolean): number =>
+	Math.max(
+		FAINT,
+		inRun ? Math.min(leastInRun, now + LOUDER.inRun) : Math.min(least, now + LOUDER.picked)
+	);
 
 /** Seconds of the pick at a sample's start no slurred note plays. */
 export const PICK = 0.025;
