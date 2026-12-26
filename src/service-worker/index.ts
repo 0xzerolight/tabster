@@ -39,6 +39,7 @@ import {
 	staleAfter,
 	strategyFor,
 	type Answer,
+	type NetworkFirst,
 	type Removal
 } from '#lib/offline/strategy.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
@@ -227,8 +228,29 @@ async function olderCopy(url: URL): Promise<Response | undefined> {
 	return undefined;
 }
 
-/** The time the network has to answer where a stored copy could. */
-const limit = () => new Promise<void>((resolve) => setTimeout(resolve, PATIENCE));
+/**
+ * When a request last had no answer within `PATIENCE`. For `SILENCE` after it
+ * the next ones do not wait that long again, one after another, where a copy is
+ * stored; they are sent all the same.
+ */
+let ranOut = -Infinity;
+const SILENCE = 15_000;
+
+/** A request over the network, and the time it has to answer where a stored copy could. */
+function timed(request: Request): Pick<NetworkFirst, 'fetch' | 'limit'> {
+	let over = false;
+	return {
+		fetch: () => fetch(request).finally(() => (over = true)),
+		limit: () =>
+			new Promise((resolve) => {
+				if (Date.now() - ranOut < SILENCE) return resolve();
+				setTimeout(() => {
+					if (!over) ranOut = Date.now();
+					resolve();
+				}, PATIENCE);
+			})
+	};
+}
 
 /**
  * Acts on an answer, and on the late one behind a stored copy: tells the pages
@@ -255,10 +277,9 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 	const cache = await caches.open(storeFor(url));
 	try {
 		const answer = await networkFirst({
-			fetch: () => fetch(request),
+			...timed(request),
 			read: async () => (await copyIn(cache, url)) ?? (await olderCopy(url)),
-			write: (response) => cache.put(key, response),
-			limit
+			write: (response) => cache.put(key, response)
 		});
 		const { late } = answer;
 		const page = pageOf(url);
@@ -311,7 +332,7 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 		);
 	};
 	try {
-		const answer = await networkFirst({ fetch: () => fetch(event.request), read, limit });
+		const answer = await networkFirst({ ...timed(event.request), read });
 		await heard(event, url, answer);
 		const { response, reachable } = answer;
 		const stored = reachable ? await cache.match(key) : undefined;
@@ -438,6 +459,7 @@ let reachable = true;
  * again; that it does not every time, for a page opened since the last time.
  */
 function notify(answered: boolean): void {
+	if (answered) ranOut = -Infinity;
 	if (answered && reachable) return;
 	reachable = answered;
 	const notice = serverNotice();

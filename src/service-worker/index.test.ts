@@ -408,6 +408,49 @@ describe('where the server’s network drops what is sent to it', () => {
 		expect(await worker.text('/tab/1')).toBe('newer');
 	});
 
+	it('what a page asks for after it comes from its copy at once, for a while', async () => {
+		const worker = await running('1');
+		for (const path of ['/tab/1', '/api/tabs/1/file', '/']) await worker.text(path);
+		const answerLate = hold();
+		void worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(4000);
+		const opened = vi.fn();
+		const file = worker.request('/api/tabs/1/file');
+		void file.answer.then(opened);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(opened).toHaveBeenCalled();
+		expect(await (await file.answer).text()).toBe('server: /api/tabs/1/file');
+
+		// It was asked for all the same: its late answer says the server is there again.
+		answerLate('newer');
+		await file.done();
+		expect(notices.at(-1)).toEqual({ type: 'reachable', value: true });
+		hold();
+		const library = worker.request('/');
+		void library.answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(opened).toHaveBeenCalledTimes(2);
+		// The server is given its time again after a while.
+		await vi.advanceTimersByTimeAsync(LONG);
+		void worker.request('/tab/1').answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).toHaveBeenCalledTimes(2);
+	});
+
+	it('an answer in time says nothing against the server', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		await worker.text('/');
+		await vi.advanceTimersByTimeAsync(5000);
+		hold();
+		const opened = vi.fn();
+		void worker.request('/tab/1').answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).not.toHaveBeenCalled();
+	});
+
 	it('an attached recording plays from its stored copy', async () => {
 		const worker = await running('1');
 		const audio = '/api/tabs/1/audio/5/file';

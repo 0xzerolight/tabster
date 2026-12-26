@@ -164,7 +164,8 @@ export function precacheList(
 /**
  * How long the network has to answer where a stored copy could (milliseconds):
  * away from home, a private address may drop what is sent to it, and the
- * browser would wait for minutes.
+ * browser would wait for minutes. The worker does not wait again for a while
+ * after that (`SILENCE` there).
  */
 export const PATIENCE = 4000;
 
