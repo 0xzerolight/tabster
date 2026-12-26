@@ -265,6 +265,8 @@ test('restores, downloads and deletes revisions, never the last one', async ({ p
 	await row(page, 3).getByRole('button', { name: 'Delete' }).click();
 	const confirm = page.getByRole('dialog', { name: 'Delete revision 3?' });
 	await expect(confirm).toContainText('revision 2 becomes current');
+	// Red, as every button that deletes is.
+	await expect(confirm.getByRole('button', { name: 'Delete revision 3' })).toHaveClass(/danger/);
 	await confirm.getByRole('button', { name: 'Delete revision 3' }).click();
 	await expect(page.getByRole('status')).toHaveText(
 		'Revision 3 is deleted; revision 2 is current now.'

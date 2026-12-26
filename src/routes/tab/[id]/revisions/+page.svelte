@@ -280,7 +280,7 @@
 		</p>
 		<div class="buttons">
 			<button type="button" onclick={() => (deleting = null)}>Cancel</button>
-			<button type="button" class="primary" disabled={busy} onclick={() => remove(target)}>
+			<button type="button" class="danger" disabled={busy} onclick={() => remove(target)}>
 				Delete revision {target.number}
 			</button>
 		</div>
