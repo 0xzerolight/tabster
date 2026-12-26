@@ -939,7 +939,14 @@ test('the track button and its list name each track’s instrument', async ({ pa
 KickHit |
 \\track "Vocals" { instrument altosax }
 \\staff { score }
-C4 |`;
+C4 |
+\\track "Clean" { instrument overdrivenguitar }
+\\staff { tabs }
+0.1 {instrument electricguitarclean} |
+\\track "Loud uke" { instrument acousticguitarnylon }
+\\staff { tabs }
+\\tuning (A4 E4 C4 G4)
+0.1 {instrument distortionguitar} |`;
 	const response = await request.post('/api/tabs', {
 		multipart: {
 			file: { name: 'band.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
@@ -947,7 +954,10 @@ C4 |`;
 	});
 	expect(response.status()).toBe(201);
 	await open(page, ((await response.json()) as { id: number }).id);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own ukulele brush own');
+	await expect(player(page)).toHaveAttribute(
+		'data-track-sounds',
+		'own own ukulele brush own own ukulele'
+	);
 
 	const button = page.getByRole('button', { name: /^Track:/ });
 	await expect(button).toHaveText(/Lead\s*Overdriven Guitar\s*$/);
@@ -958,12 +968,18 @@ C4 |`;
 		/^\s*Steel\s*Acoustic Guitar \(steel\), capo 2\s*$/,
 		/^\s*Uke\s*Ukulele\s*$/,
 		/^\s*Drums \(brushes\)\s*Brush kit\s*$/,
-		/^\s*Vocals\s*Vocals\s*$/
+		/^\s*Vocals\s*Vocals\s*$/,
+		// The sound they switch to on their first beat, not the one they name.
+		/^\s*Clean\s*Electric Guitar \(clean\)\s*$/,
+		/^\s*Loud uke\s*Distortion Guitar\s*$/
 	]);
 	// Every sound is as the file and its names say: nothing to choose here but the track.
 	await expect(tracks.getByRole('combobox')).toHaveCount(0);
 	await redraw(page, () => tracks.getByRole('button', { name: /^Uke/ }).click());
 	await expect(button).toHaveText(/Uke\s*Ukulele\s*$/);
+	await button.click();
+	await redraw(page, () => tracks.getByRole('button', { name: /^Clean/ }).click());
+	await expect(button).toHaveText(/Clean\s*Electric Guitar \(clean\)\s*$/);
 });
 
 test('a nylon guitar tuned as a ukulele plays as one', async ({ page, request }) => {
@@ -1650,7 +1666,7 @@ test('the dock keeps to one line: a long track name, bars selected, sections, a 
 		expect(saved.status()).toBe(200);
 		await open(page, tab.id);
 		await expect(page.getByText('Bars 5–6')).toBeVisible();
-		for (const width of [1280, 1024, 800]) {
+		for (const width of [1280, 1101, 1024, 960, 915, 901, 841, 800, 741, 700, 660, 641]) {
 			await page.setViewportSize({ width, height: 768 });
 			const dock = await page.locator('.dock').evaluate((element) => ({
 				rows: new Set(

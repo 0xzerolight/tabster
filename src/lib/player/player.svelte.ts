@@ -57,9 +57,10 @@ import {
 	type PaperColours
 } from './paper';
 import { pitchPlace, pitchRoom, type PitchPlace } from './pitch-place';
-import { leaveDrumChannel, type TrackSound } from './banks';
+import { openingProgram } from './program';
+import { isKit, leaveDrumChannel, type TrackSound } from './banks';
 import { ChannelMix } from './channel-mix';
-import { kitsOf, programsOf, rewriteMidi, usualSound, type TrackSounds } from './realism';
+import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
 import { Postponed } from './postponed';
 import { NotationScroll } from './scroll';
 import { sectionsOf, type Section } from './sections';
@@ -250,11 +251,13 @@ const SOUND_NAMES: Record<TrackSound, string> = {
 	brush: 'Brush kit'
 };
 
-/** What the track picker says beside a track's name: the instrument it sounds as, and its capo. */
+/** What the track picker says beside a track's name: the instrument it starts as, and its capo. */
 function trackDetail(track: alphaTab.model.Track, sound: TrackSound | null): string {
-	const instrument = sound
-		? SOUND_NAMES[sound]
-		: instrumentName(track.playbackInfo.program, isPercussion(track), track.name);
+	const program = openingProgram(track);
+	const instrument =
+		sound && (isKit(sound) || soundsOf(program, SOUNDS).includes(sound))
+			? SOUND_NAMES[sound]
+			: instrumentName(program, isPercussion(track), track.name);
 	const capo = track.staves[0]?.capo;
 	return capo ? `${instrument}, capo ${capo}` : instrument;
 }

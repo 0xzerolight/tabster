@@ -1,5 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { applyNotation } from '#lib/player/notation.js';
 import { midiOfScore, played } from '#lib/player/testing.js';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
@@ -287,6 +288,41 @@ describe('time signature', () => {
 		expect(groups(editor.score)).toEqual(Array(6).fill(twos));
 		editor.redo();
 		expect(groups(editor.score)).toEqual(threes);
+	});
+
+	it('joins the notes after a deleted bar as that one said, on screen and in the file', () => {
+		const beamed = (score: Score) => {
+			applyNotation(score, 'both');
+			// As alphaTab's worker draws it: from a copy that finds the groups in force itself.
+			const { JsonConverter } = alphaTab.model;
+			const drawn = JsonConverter.jsObjectToScore(
+				JsonConverter.scoreToJsObject(score),
+				new alphaTab.Settings()
+			);
+			return [drawn, saved(score)].map((each) =>
+				each.masterBars.map((bar) => beamingAt(bar)?.groups.get(8)?.join('+'))
+			);
+		};
+		const both = (groups: unknown[]) => [groups, groups];
+		const eighths = (count: number) => Array(count).fill('0.1.8').join(' ');
+		const [six, seven, eight] = [6, 7, 8].map(eighths);
+		const twosThenThrees = `\\ts 6 8 \\beaming (8 2 2 2) ${six} | \\beaming (8 3 3) ${six} | ${six}`;
+		const oddAround34 = `\\ts 7 8 \\beaming (8 2 2 3) ${seven} | \\ts 3 4 ${six} | \\ts 7 8 ${seven}`;
+		const ownNext = `\\ts 4 4 \\beaming (8 4 4) ${eight} | \\beaming (8 2 2 2 2) ${eight}`;
+		for (const [bars, deleted, before, after] of [
+			[twosThenThrees, 1, ['2+2+2', '3+3', '3+3'], ['2+2+2', '3+3']],
+			[oddAround34, 0, ['2+2+3', '2+2+2', '2+2+3'], [undefined, '2+2+3']],
+			[ownNext, 0, ['4+4', '2+2+2+2'], ['2+2+2+2']]
+		] as const) {
+			const editor = at(editorFor(guitarTex(bars)), 0);
+			expect(beamed(editor.score)).toEqual(both([...before]));
+			at(editor, deleted).deleteBar();
+			expect(beamed(editor.score)).toEqual(both([...after]));
+			editor.undo();
+			expect(beamed(editor.score)).toEqual(both([...before]));
+			editor.redo();
+			expect(beamed(editor.score)).toEqual(both([...after]));
+		}
 	});
 
 	it('leaves the joining to alphaTab in a file that says nothing of it', () => {
