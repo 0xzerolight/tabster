@@ -123,6 +123,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **The cursor stays on the screen in bars wider than the window.** In the horizontal layout the notation now scrolls on within such a bar, on a phone above all.
 - **A ukulele, mandolin or 12-string sounds like one whatever instrument its file names.** Tabster now goes by the instrument the track starts with, as the track list already did.
 - **A bar inserted in the editor joins its notes like the bars beside it.** One put before the bar that sets the file's own grouping used to get the usual groups of its metre.
+- **Offline, the lists did not show the latest changes.** New and deleted tabs, new revisions, playlist changes and the play history are now in the library, My tabs and the playlists without opening them again first.
+- **Offline, a renamed tab kept its old title in the playlist's Previous and Next links.** They show the new one.
 
 ## [1.1.0] - 2026-12-24
 
