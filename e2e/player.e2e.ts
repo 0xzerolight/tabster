@@ -1666,7 +1666,7 @@ test('the dock keeps to one line: a long track name, bars selected, sections, a 
 		expect(saved.status()).toBe(200);
 		await open(page, tab.id);
 		await expect(page.getByText('Bars 5–6')).toBeVisible();
-		for (const width of [1280, 1024, 800]) {
+		for (const width of [1280, 1101, 1024, 960, 915, 901, 841, 800, 741, 700, 660, 641]) {
 			await page.setViewportSize({ width, height: 768 });
 			const dock = await page.locator('.dock').evaluate((element) => ({
 				rows: new Set(

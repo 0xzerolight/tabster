@@ -1168,7 +1168,8 @@
 {#snippet selected(current: TabPlayer)}
 	{#if current.selection}
 		<span class="selected">
-			Bars {current.selection.start + 1}–{current.selection.end + 1}
+			<span class="more">Bars</span>
+			{current.selection.start + 1}–{current.selection.end + 1}
 			<button
 				type="button"
 				class="ghost icon"
@@ -1902,7 +1903,6 @@
 	/* ---- The dock: playback ---- */
 	.dock {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.25rem 1rem;
@@ -1921,7 +1921,7 @@
 	/* The track's button gets the room to spare; without any, its name gives way. */
 	.group.left {
 		flex: 3 1 0;
-		min-width: 13rem;
+		min-width: 12rem;
 	}
 
 	.group.right {
@@ -2145,6 +2145,11 @@
 		}
 	}
 
+	/* Then its name gives way to the track's, from the whole of it at 1000 pixels. */
+	.dock.recording :global(.current) {
+		max-width: clamp(5rem, 80vw - 40rem, 10rem);
+	}
+
 	@media (max-width: 68.75em) {
 		.dock {
 			gap: 0.25rem 0.5rem;
@@ -2164,6 +2169,26 @@
 		.top :global(.bar-label),
 		.dock.recording :global(.current) {
 			display: none;
+		}
+	}
+
+	/* What only works on the synth goes while a recording plays. */
+	@media (max-width: 52.5em) {
+		.dock.recording .group.centre > button:disabled,
+		.dock.recording .group.right :global(button:disabled) {
+			display: none;
+		}
+	}
+
+	/* The last widths before `compact`: one row still, of what cannot be told without. */
+	@media (max-width: 46.25em) {
+		.player:not(.compact) .more,
+		.dock :global(.current) {
+			display: none;
+		}
+
+		.dock .volume input {
+			width: 3rem;
 		}
 	}
 
