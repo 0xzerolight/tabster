@@ -709,6 +709,9 @@ test('a recording speeds up while looping, also where it ends before the bars do
 		await expect(player(page)).toHaveAttribute('data-media-rate', '2');
 		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 		await page.getByRole('button', { name: 'Pause', exact: true }).click();
+		// The page saves the speed the trainer reached a moment after it: the
+		// next round's state must be written after that, not under it.
+		await expect(player(page)).toHaveAttribute('data-save', 'idle');
 	}
 });
 
