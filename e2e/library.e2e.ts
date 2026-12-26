@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,6 +63,25 @@ async function seed(request: APIRequestContext, token: string, names: string[]) 
 	return ids;
 }
 
+/** Opens the library at an address and waits until its scripts run (they give each date its local form). */
+async function openLibrary(page: Page, address: string, count: number) {
+	await page.goto(address);
+	await expect(rows(page)).toHaveCount(count);
+	await expect(rows(page).locator('time.pending')).toHaveCount(0);
+}
+
+/** Holds back what the pages load until the returned function lets it go: a slow connection. */
+async function holdAnswers(page: Page) {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	await page.route(/__data\.json/, async (route) => {
+		await released;
+		// A page that no longer wants it has cancelled it.
+		await route.continue().catch(() => {});
+	});
+	return release;
+}
+
 test('uploads files through the page, lists them and searches them', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');
@@ -108,6 +127,18 @@ test('Escape closes the Add tabs and Appearance menus, back on their buttons', a
 			await expect(button).toBeFocused();
 		}
 	}
+});
+
+test('the Appearance menu takes the height a low window leaves it', async ({ page }) => {
+	// A phone on its side, where 70% of the height was too little for its rows.
+	await page.setViewportSize({ width: 844, height: 310 });
+	await page.goto('/my');
+	const menu = page.getByRole('dialog', { name: 'Appearance' });
+	await expect(async () => {
+		await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+		await expect(menu).toBeVisible({ timeout: 1000 });
+	}).toPass();
+	await expect(menu.getByRole('button', { name: 'About Tabster…' })).toBeInViewport({ ratio: 1 });
 });
 
 test('About Tabster, in the Appearance menu, names the version, the source and the credits', async ({
@@ -201,6 +232,88 @@ test('sorts the table by title', async ({ page }) => {
 	await page.getByRole('link', { name: 'Title' }).click();
 	await expect(page).toHaveURL(/dir=desc/);
 	await expect(rows(page).first()).toContainText('Scarborough Fair');
+});
+
+test('a filter, a search and an order chosen before the last one has loaded all apply', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Air', 'Bourree']);
+	const filters = page.getByRole('group', { name: 'Filters' });
+	const chosen = {
+		instrument: filters.getByLabel('Instrument'),
+		learned: filters.getByLabel('Learned')
+	};
+
+	// Two filters.
+	await openLibrary(page, `/?q=${token}&sort=title`, 2);
+	let release = await holdAnswers(page);
+	await chosen.instrument.selectOption('drums');
+	await chosen.learned.selectOption('yes');
+	release();
+	await expect(page).toHaveURL(`/?q=${token}&instrument=drums&learned=yes&sort=title`);
+	await expect(chosen.instrument).toHaveValue('drums');
+	await expect(page.getByText('these filters.')).toBeVisible();
+
+	// A search, its answer on the way, then a filter and an order.
+	await openLibrary(page, `/?q=${token}`, 2);
+	release = await holdAnswers(page);
+	const asked = page.waitForRequest(/__data\.json.*q=air/);
+	await search(page).fill(`air ${token}`);
+	await asked;
+	await chosen.learned.selectOption('no');
+	await page.getByRole('link', { name: 'Title', exact: true }).click();
+	release();
+	await expect(page).toHaveURL(`/?q=air+${token}&learned=no&sort=title`);
+	await expect(rows(page)).toHaveCount(1);
+	await expect(search(page)).toHaveValue(`air ${token}`);
+
+	// A filter, its answer on the way, then a search.
+	await openLibrary(page, `/?q=${token}`, 2);
+	release = await holdAnswers(page);
+	await chosen.instrument.selectOption('drums');
+	const searched = page.waitForRequest(/__data\.json.*q=air/);
+	await search(page).fill(`air ${token}`);
+	await searched;
+	release();
+	await expect(page).toHaveURL(`/?q=air+${token}&instrument=drums`);
+	await expect(chosen.instrument).toHaveValue('drums');
+	await expect(rows(page)).toHaveCount(1);
+});
+
+test('a tab or a page opened right after typing in the search stays open', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Air', 'Bourree']);
+	await page.clock.install();
+	/** Past the wait between the last letter and its search. */
+	const later = () => page.clock.runFor(300);
+
+	await openLibrary(page, `/?q=${token}`, 2);
+	const release = await holdAnswers(page);
+	await search(page).fill(`air ${token}`);
+	await page.getByRole('link', { name: `Bourree ${token}` }).click();
+	await later();
+	release();
+	await expect(page.getByRole('heading', { name: `Bourree ${token}` })).toBeVisible();
+	await expect(page).toHaveURL(/\/tab\/\d+$/);
+
+	await openLibrary(page, `/?q=${token}`, 2);
+	await search(page).fill(`air ${token}`);
+	await page.getByRole('link', { name: 'My tabs' }).click();
+	await expect(page.getByRole('heading', { name: 'My tabs' })).toBeVisible();
+	await later();
+	await expect(page).toHaveURL(/\/my$/);
+
+	// A filter keeps the page, and with it the words just typed.
+	await openLibrary(page, `/?q=${token}`, 2);
+	await search(page).fill(`air ${token}`);
+	await page.getByRole('combobox', { name: 'Learned' }).selectOption('no');
+	await expect(page).toHaveURL(`/?q=air+${token}&learned=no`);
+	await expect(rows(page)).toHaveCount(1);
 });
 
 test('an artist’s name shows that artist’s tabs; Difficulty and Opened sort the table', async ({
@@ -458,6 +571,93 @@ test('adds several tabs to a playlist and deletes several after asking', async (
 	await expect(bar).toHaveCount(0);
 });
 
+test('the keyboard’s focus stays in the list after a change to several tabs and after deleting', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Air', 'B', 'C', 'D', 'E']);
+	await openLibrary(page, `/?q=${token}&sort=title`, 5);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	const box = (name: string) => page.getByRole('checkbox', { name: `Select ${name} ${token}` });
+	const all = page.getByRole('checkbox', { name: 'Select all shown' });
+	const remove = (name: string) => page.getByRole('button', { name: `Delete ${name} ${token}` });
+
+	// A change to the selected tabs: the button that asked for it is still there.
+	await box('Air').press('Space');
+	await box('B').press('Space');
+	const difficulty = bar.getByRole('button', { name: 'Set difficulty' });
+	await difficulty.press('Enter');
+	const ask = page.getByRole('dialog', { name: 'Set difficulty' });
+	await ask.getByLabel('Difficulty').selectOption('advanced');
+	await ask.getByRole('button', { name: 'Save' }).press('Enter');
+	await expect(bar).toContainText('2 tabs changed.');
+	await expect(difficulty).toBeFocused();
+
+	// The bar goes with the selection.
+	await bar.getByRole('button', { name: 'Clear the selection' }).press('Enter');
+	await expect(bar).toHaveCount(0);
+	await expect(all).toBeFocused();
+
+	// The selected tabs are gone, and the bar's buttons with them.
+	await box('Air').press('Space');
+	await bar.getByRole('button', { name: 'Delete' }).press('Enter');
+	await page.getByRole('button', { name: 'Delete 1 tab' }).press('Enter');
+	await expect(bar).toContainText('1 tab deleted.');
+	await expect(all).toBeFocused();
+
+	// One tab: the row that takes its place, the last one's neighbour, the search.
+	for (const [name, next] of [
+		['C', 'D'],
+		['D', 'E'],
+		['E', 'B']
+	]) {
+		await remove(name).press('Enter');
+		await page
+			.getByRole('dialog', { name: 'Delete tab?' })
+			.getByRole('button', { name: 'Delete' })
+			.press('Enter');
+		await expect(remove(name)).toHaveCount(0);
+		await expect(remove(next)).toBeFocused();
+	}
+	await all.press('Space');
+	await bar.getByRole('button', { name: 'Delete' }).press('Enter');
+	await page.getByRole('button', { name: 'Delete 1 tab' }).press('Enter');
+	await expect(rows(page)).toHaveCount(0);
+	await expect(search(page)).toBeFocused();
+});
+
+test('every tick box of the library is of one size', async ({ page, request }) => {
+	const token = unique();
+	await seed(request, token, ['Riff']);
+	await page.goto(`/?q=${token}`);
+	for (const name of ['Favourites only', 'Select all shown', `Select Riff ${token}`]) {
+		const box = page.getByRole('checkbox', { name });
+		expect(await box.boundingBox(), name).toMatchObject({ width: 16, height: 16 });
+	}
+});
+
+test('the filters, the sort menu and the tick boxes share one left edge', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Riff']);
+	await page.goto(`/?q=${token}`);
+	const left = async (what: Locator) => (await what.boundingBox())!.x;
+	const filters = page.getByRole('group', { name: 'Filters' });
+	const box = page.getByRole('checkbox', { name: `Select Riff ${token}` });
+
+	expect(await left(box)).toBe(await left(filters));
+	await page.setViewportSize({ width: 800, height: 600 });
+	expect(await left(page.locator('.sort label').last())).toBe(await left(filters));
+	expect(await left(box)).toBe(await left(filters));
+	await page.setViewportSize({ width: 390, height: 844 });
+	const fold = await left(page.getByRole('button', { name: 'Filters' }));
+	expect(await left(page.getByRole('checkbox', { name: 'Select all shown' }))).toBe(fold);
+	expect(await left(box)).toBe(fold);
+});
+
 test('a tuning stays on one line beside a long title', async ({ page, request }) => {
 	const token = unique();
 	await seed(request, token, ['A very long title '.repeat(12)]);
@@ -469,6 +669,62 @@ test('a tuning stays on one line beside a long title', async ({ page, request })
 		return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
 	});
 	expect(lines).toBe(1);
+});
+
+test('a browser with text twice as large gets the layouts for narrow windows', async ({
+	playwright,
+	baseURL,
+	request
+}) => {
+	const token = unique();
+	const [id] = await seed(request, token, ['A rather long title for a tab']);
+	const browser = await playwright.chromium.launch({
+		args: ['--blink-settings=defaultFontSize=32']
+	});
+	try {
+		const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } });
+		/** Every button stands inside the window, and the page does not scroll sideways. */
+		const expectInside = async () => {
+			await expect(async () => {
+				const found = await page.evaluate(() => ({
+					page: document.documentElement.scrollWidth,
+					cut: [...document.querySelectorAll('main button, main .button')]
+						.filter((button) => button.getBoundingClientRect().right > innerWidth)
+						.map((button) => button.ariaLabel || button.textContent.trim())
+				}));
+				expect(found).toEqual({ page: 1280, cut: [] });
+			}).toPass({ timeout: 5000 });
+		};
+		await page.goto(`/?q=${token}`);
+		await expect(rows(page)).toHaveCount(1);
+		await expectInside();
+		await page.goto(`/tab/${id}/revisions`);
+		await expect(page.getByRole('link', { name: 'Download' }).first()).toBeVisible();
+		await expectInside();
+		await page.goto(`/tab/${id}`);
+		await expect(page.locator('.player')).toHaveAttribute('data-status', 'ready');
+		await expectInside();
+		await expect(page.locator('.player')).toHaveClass(/compact/);
+
+		// On a phone the search ends inside the window, and the header's links go
+		// under its name: no swipe to find the last one.
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto(`/?q=${token}`);
+		const box = async (what: Locator) => (await what.boundingBox())!;
+		const searched = await box(search(page));
+		expect(searched.x + searched.width).toBeLessThanOrEqual(390 - 24);
+		for (const name of ['Library', 'My tabs', 'Tuner']) {
+			const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
+			await expect(link).toBeInViewport({ ratio: 1 });
+		}
+		const [name, menu] = [
+			await box(page.getByRole('link', { name: 'Tabster' })),
+			await box(page.getByRole('button', { name: 'Appearance' }))
+		];
+		expect(menu.y).toBeLessThan(name.y + name.height);
+	} finally {
+		await browser.close();
+	}
 });
 
 test.describe('a library row on a phone', () => {

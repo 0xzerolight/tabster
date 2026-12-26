@@ -1056,6 +1056,23 @@ test('changes the playback speed', async ({ page, request }) => {
 	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
 	await expect(tempo).toHaveValue('60');
 
+	// The preset speeds, four in a row, stand between the slider's edges.
+	const slider = (await dialog.getByRole('slider', { name: 'Speed' }).boundingBox())!;
+	const boxes = await dialog
+		.getByRole('group', { name: 'Preset speeds' })
+		.getByRole('button')
+		.evaluateAll((buttons) =>
+			buttons.map((button) => {
+				const { left, right, top } = button.getBoundingClientRect();
+				return { left, right, top };
+			})
+		);
+	expect(boxes[0].left).toBeCloseTo(slider.x, 0);
+	expect(boxes[3].right).toBeCloseTo(slider.x + slider.width, 0);
+	expect(boxes.map(({ top }) => boxes.filter((box) => box.top === top).length)).toEqual([
+		4, 4, 4, 4, 3, 3, 3
+	]);
+
 	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
 	await expect(player(page)).toHaveAttribute('data-speed', '200');
 	await expect(player(page)).toHaveAttribute('data-end-time', '8000');
@@ -1348,6 +1365,16 @@ test('a click moves the cursor, a double-click plays from there, a drag loops ba
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect(player(page)).toHaveAttribute('data-bar', '1');
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+	// The button that drops the selection goes with it: the focus moves to Loop.
+	await page.getByRole('button', { name: 'Clear the selection' }).press('Enter');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	await expect(page.getByRole('button', { name: 'Loop' })).toBeFocused();
+	await page.mouse.move(first.x + first.width * 0.3, middle);
+	await page.mouse.down();
+	await page.mouse.move(first.x + first.width * 1.5, middle, { steps: 4 });
+	await page.mouse.up();
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
 
 	// A click outside the selection drops it.
 	await page.mouse.click(first.x + first.width * 3.5, middle);
@@ -2297,6 +2324,7 @@ test('Tab, Sheet, Both and "Back to the tab" leave the chords view', async ({ pa
 	await show();
 	await view.getByRole('button', { name: 'Back to the tab' }).click();
 	await expect(view).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'View', exact: true })).toBeFocused();
 
 	// The notation already chosen, another one, and the key that swaps them.
 	for (const [name, notation] of [

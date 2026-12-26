@@ -239,14 +239,15 @@
 	}
 
 	.presets {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.25rem 0.5rem;
+		padding: 0 0.25rem;
 	}
 
 	.presets button {
 		min-height: 1.625rem;
-		padding: 0 0.5rem;
+		padding: 0;
 		font-size: var(--size-s);
 	}
 

@@ -46,6 +46,11 @@
 	let trigger: HTMLButtonElement;
 	const placement = panelPlacement();
 
+	/** Puts the focus on the button. */
+	export function focus() {
+		trigger.focus();
+	}
+
 	// An inline panel covers nothing, so it stays: closing it as a finger goes
 	// down would move what is below it, and the tap would land on another control.
 	function onpointerdown(event: PointerEvent) {
@@ -94,8 +99,9 @@
 			panel.style.left = `${panel.offsetLeft + shift}px`;
 			panel.style.right = 'auto';
 		}
-		const room = rect.top < MARGIN ? rect.bottom - MARGIN : window.innerHeight - MARGIN - rect.top;
-		if (room < rect.height) panel.style.maxHeight = `${Math.max(room, 120)}px`;
+		// Set even where the panel fits: what it holds may grow (the offline copies' size).
+		const taken = panel.matches('.opens-up .below') ? window.innerHeight - rect.bottom : rect.top;
+		panel.style.setProperty('--room', `max(120px, 100dvh - ${taken + MARGIN}px)`);
 	}
 </script>
 
@@ -143,7 +149,7 @@
 		gap: 0.5rem;
 		min-width: 13rem;
 		max-width: calc(100vw - 1rem);
-		max-height: min(70vh, 32rem);
+		max-height: min(32rem, var(--room, 100dvh));
 		overflow: auto;
 		padding: 0.5rem;
 		border: 1px solid var(--border);

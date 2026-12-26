@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick as rendered } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { tick } from '#lib/bulk.js';
@@ -12,7 +13,10 @@
 
 	interface Props {
 		items: LibraryItem[];
+		/** The listing shown. */
 		query: ListQuery;
+		/** The listing asked for last, which another order is added to. */
+		wanted: ListQuery;
 		onedit: (item: LibraryItem) => void;
 		ondelete: (item: LibraryItem) => void;
 		/** "Add to playlist" on a row. */
@@ -21,7 +25,7 @@
 		onmarked: () => unknown;
 	}
 
-	let { items, query, onedit, ondelete, onplaylist, onmarked }: Props = $props();
+	let { items, query, wanted, onedit, ondelete, onplaylist, onmarked }: Props = $props();
 
 	/** The listing shown: another search, filter, order or page starts with nothing selected. */
 	let address = $derived(searchString(query));
@@ -45,6 +49,23 @@
 		selection = { ids: on ? items.map((item) => item.id) : [], last: null };
 	}
 
+	/**
+	 * Puts the focus on "Select all shown", when the bar's button that had it is
+	 * gone. Of the two boxes (the table's head, the sort row) one shows, and only
+	 * that one takes the focus.
+	 */
+	function focusAll() {
+		for (const box of document.querySelectorAll<HTMLElement>('.select-all')) {
+			box.focus({ preventScroll: true });
+		}
+	}
+
+	async function onchanged() {
+		await onmarked();
+		await rendered();
+		if (document.activeElement === document.body) focusAll();
+	}
+
 	const columns: { sort: LibrarySort; label: string; wide: boolean }[] = [
 		{ sort: 'title', label: 'Title', wide: false },
 		{ sort: 'artist', label: 'Artist', wide: true }
@@ -53,13 +74,13 @@
 	/** The link a column header points at: its default direction, or the other one if active. */
 	function sortHref(sort: LibrarySort) {
 		const dir =
-			query.sort === sort ? (query.dir === 'asc' ? 'desc' : 'asc') : defaultDirection(sort);
-		return resolve(`/${searchString({ ...query, sort, dir, page: 1 })}`);
+			wanted.sort === sort ? (wanted.dir === 'asc' ? 'desc' : 'asc') : defaultDirection(sort);
+		return resolve(`/${searchString({ ...wanted, sort, dir, page: 1 })}`);
 	}
 
 	/** An artist's tabs: the library narrowed to that name, in the order it is in now. */
 	const artistHref = (artist: string) =>
-		resolve(`/${searchString({ ...query, ...NO_FILTERS, q: '', artist, page: 1 })}`);
+		resolve(`/${searchString({ ...wanted, ...NO_FILTERS, q: '', artist, page: 1 })}`);
 
 	function ariaSort(sort: LibrarySort) {
 		if (query.sort !== sort) return 'none';
@@ -82,7 +103,7 @@
 
 	function sortBy(value: string) {
 		const [sort, dir] = value.split(':') as [LibrarySort, 'asc' | 'desc'];
-		void goto(resolve(`/${searchString({ ...query, sort, dir, page: 1 })}`), { reset: false });
+		void goto(resolve(`/${searchString({ ...wanted, sort, dir, page: 1 })}`), { reset: false });
 	}
 </script>
 
@@ -112,6 +133,7 @@
 	<label class="pick">
 		<input
 			type="checkbox"
+			class="select-all"
 			aria-label="Select all shown"
 			title="Select all shown"
 			autocomplete="off"
@@ -127,7 +149,7 @@
 	<label>
 		Sort
 		<select
-			value={`${query.sort}:${query.dir}`}
+			value={`${wanted.sort}:${wanted.dir}`}
 			onchange={(event) => sortBy(event.currentTarget.value)}
 		>
 			{#each SORTS as option (option.value)}
@@ -245,7 +267,15 @@
 	</table>
 </div>
 
-<BulkBar items={chosen} {address} onclear={() => selectAll(false)} onchanged={onmarked} />
+<BulkBar
+	items={chosen}
+	{address}
+	onclear={() => {
+		selectAll(false);
+		focusAll();
+	}}
+	{onchanged}
+/>
 
 <style>
 	.scroller {
@@ -267,11 +297,12 @@
 	}
 
 	.select {
-		width: 2.25rem;
-		padding: 0 0 0 0.5rem;
+		width: 2.375rem;
+		padding: 0 0 0 0.625rem;
 	}
 
-	/* The checkbox and the room around it. */
+	/* The checkbox and the room around it: 0.375rem at its left, which every row
+	   takes off its padding, so that the box is in line with the filters. */
 	.pick {
 		position: relative;
 		display: grid;
@@ -284,8 +315,6 @@
 	.pick input {
 		position: relative;
 		z-index: 1;
-		width: 1rem;
-		height: 1rem;
 		margin: 0;
 		cursor: inherit;
 	}
@@ -367,7 +396,7 @@
 		display: none;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
+		padding: 0.5rem 1rem;
 		border-top: 1px solid var(--border);
 		color: var(--text-2);
 		font-size: var(--size-s);
@@ -402,7 +431,7 @@
 		}
 	}
 
-	@media (max-width: 900px) {
+	@media (max-width: 56.25em) {
 		.sort {
 			display: flex;
 		}
@@ -418,13 +447,13 @@
 	}
 
 	/* A phone: a list, each tab's title and artist between its star and its buttons. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.scroller {
 			container-type: inline-size;
 		}
 
 		.sort {
-			padding-left: 0.25rem;
+			padding-inline: 0.375rem 0.75rem;
 		}
 
 		.sort > .pick {
@@ -443,7 +472,7 @@
 		tr {
 			display: flex;
 			align-items: center;
-			padding: 0.375rem 0.25rem;
+			padding: 0.375rem 0.25rem 0.375rem 0.375rem;
 			border-bottom: 1px solid var(--border);
 		}
 

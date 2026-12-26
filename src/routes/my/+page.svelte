@@ -268,7 +268,7 @@
 		max-width: 22rem;
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		nav {
 			margin-left: -0.625rem;
 		}

@@ -192,6 +192,20 @@
 	let managing = $state(false);
 	/** The chords view over the notation (closed while the tab editor is open). */
 	let chordsView = $state(false);
+	let viewMenu = $state<{ focus: () => void }>();
+	/** The compact player's button of the sheet, which holds the View menu there. */
+	let sheetButton = $state<HTMLButtonElement>();
+	/** Closes the chords view: a focus inside goes to where it was opened. */
+	function closeChords() {
+		if (document.activeElement?.closest('.chord-view')) (viewMenu ?? sheetButton)?.focus();
+		chordsView = false;
+	}
+	let loopButton = $state<HTMLButtonElement>();
+	/** Clears the selection: the focus on the button that does goes to Loop beside it. */
+	function clearSelection(current: TabPlayer) {
+		if (document.activeElement?.closest('.selected')) loopButton?.focus();
+		current.select(null);
+	}
 	/** The list of the player's keys (?). */
 	let keysShown = $state(false);
 	/** Whether the browser can put the player over the whole screen (an iPhone cannot). */
@@ -214,9 +228,11 @@
 
 	// A phone, upright or on its side: a short header, the transport along the
 	// bottom (play, loop, speed) and the other controls in a sheet, so the
-	// notation keeps most of the screen. The same query is in the styles below
-	// and in the root layout, which hides the app's header here.
-	const compact = new MediaQuery('(max-width: 640px), (max-height: 500px)');
+	// notation keeps most of the screen. In em, as every layout's limits are: that
+	// is the browser's text size, so large text gets the narrow layout too. The same
+	// query is in the styles below and in the root layout, which hides the app's
+	// header here.
+	const compact = new MediaQuery('(max-width: 40em), (max-height: 31.25em)');
 	/** The sheet with the controls the compact transport has no room for. */
 	let more = $state(false);
 	const closeMore = () => {
@@ -581,7 +597,7 @@
 				if (!current.onSynth) return;
 				return current.setMetronome(!current.preferences.metronome);
 			case 'notation':
-				chordsView = false;
+				closeChords();
 				return current.toggleNotation();
 			case 'zoomIn':
 				return zoom(current, 1);
@@ -601,8 +617,8 @@
 				return void session?.toggle();
 			case 'close':
 				if (panel) return close();
-				if (chordsView) return void (chordsView = false);
-				return current.select(null);
+				if (chordsView) return closeChords();
+				return clearSelection(current);
 		}
 	}
 
@@ -764,6 +780,7 @@
 			{#if !compact.current}
 				<div class="tools">
 					<Popover
+						bind:this={viewMenu}
 						title="View"
 						open={panel === 'view'}
 						ontoggle={() => toggle('view')}
@@ -945,12 +962,7 @@
 			{/if}
 		</div>
 		{#if chordsView && player}
-			<ChordSheet
-				{player}
-				title={tab.title}
-				artist={tab.artist}
-				onclose={() => (chordsView = false)}
-			/>
+			<ChordSheet {player} title={tab.title} artist={tab.artist} onclose={closeChords} />
 		{/if}
 		<div
 			class="video"
@@ -986,6 +998,7 @@
 				/>
 				<button
 					type="button"
+					bind:this={sheetButton}
 					class="ghost icon"
 					aria-haspopup="dialog"
 					aria-label="More"
@@ -1124,6 +1137,7 @@
 {#snippet loop(current: TabPlayer)}
 	<button
 		type="button"
+		bind:this={loopButton}
 		class="ghost"
 		aria-label="Loop"
 		aria-pressed={current.looping}
@@ -1146,7 +1160,7 @@
 				class="ghost icon"
 				aria-label="Clear the selection"
 				title={`Clear the selection (${keyLabel('close')})`}
-				onclick={() => current.select(null)}
+				onclick={() => clearSelection(current)}
 			>
 				<Icon name="x" size={14} />
 			</button>
@@ -2104,20 +2118,20 @@
 	}
 
 	/* A narrower window: the buttons keep their icons and lose their words. */
-	@media (max-width: 1260px) {
+	@media (max-width: 78.75em) {
 		.dock :global(.dock-label) {
 			display: none;
 		}
 	}
 
 	/* A recording's name, volume and sync need the words' room sooner. */
-	@media (max-width: 1440px) {
+	@media (max-width: 90em) {
 		.dock.recording :global(.dock-label) {
 			display: none;
 		}
 	}
 
-	@media (max-width: 1100px) {
+	@media (max-width: 68.75em) {
 		.dock {
 			gap: 0.25rem 0.5rem;
 			padding-inline: 0.75rem;
@@ -2132,7 +2146,7 @@
 		}
 	}
 
-	@media (max-width: 900px) {
+	@media (max-width: 56.25em) {
 		.top :global(.bar-label),
 		.dock.recording :global(.current) {
 			display: none;
@@ -2215,7 +2229,7 @@
 	}
 
 	/* The narrowest phones: the track's name has the room of what can be told without. */
-	@media (max-width: 420px) {
+	@media (max-width: 26.25em) {
 		.position .more,
 		.dock .track :global(.instrument),
 		.dock .group :global(.popover > button > .icon) {
@@ -2242,7 +2256,7 @@
 		box-shadow: none;
 	}
 
-	@media (min-width: 641px) {
+	@media (min-width: 40.0625em) {
 		.compact .stage {
 			flex-direction: row;
 		}

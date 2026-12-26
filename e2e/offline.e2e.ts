@@ -530,6 +530,21 @@ test('the header shows what the offline copies take, and clears them', async ({
 	await appearance.click();
 	// The SoundFont alone is about 30 MB.
 	await expect.poll(megabytes).toBeGreaterThan(25);
+
+	// In a window a little too low for it the menu ends inside, though the row's
+	// text comes after the menu has opened.
+	const bottom = async () => {
+		const box = (await page.getByRole('dialog', { name: 'Appearance' }).boundingBox())!;
+		return box.y + box.height;
+	};
+	const low = Math.floor(await bottom());
+	await appearance.click();
+	await page.setViewportSize({ width: 1280, height: low });
+	await appearance.click();
+	await expect.poll(megabytes).toBeGreaterThan(25);
+	expect(await bottom()).toBeLessThanOrEqual(low - 8);
+	await page.setViewportSize({ width: 1280, height: 720 });
+
 	// Away from the server they are all there is: nothing would bring them back.
 	const clear = row.getByRole('button', { name: 'Clear' });
 	const hint = row.getByText('Can be cleared once Tabster can be reached again');

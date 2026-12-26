@@ -175,7 +175,7 @@
 	}
 
 	/* A phone, upright or on its side. */
-	@media (max-width: 640px), (max-height: 500px) {
+	@media (max-width: 40em), (max-height: 31.25em) {
 		.fold {
 			display: inline-flex;
 		}
@@ -189,7 +189,7 @@
 		}
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		select {
 			flex: 1 1 10rem;
 			max-width: none;

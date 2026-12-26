@@ -311,7 +311,7 @@
 	}
 
 	/* A phone on its side: the notation and the video keep most of the height. */
-	@media (max-height: 500px) {
+	@media (max-height: 31.25em) {
 		.sync {
 			max-height: 40dvh;
 			overflow: auto;

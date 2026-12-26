@@ -280,7 +280,7 @@
 		</p>
 		<div class="buttons">
 			<button type="button" onclick={() => (deleting = null)}>Cancel</button>
-			<button type="button" class="primary" disabled={busy} onclick={() => remove(target)}>
+			<button type="button" class="danger" disabled={busy} onclick={() => remove(target)}>
 				Delete revision {target.number}
 			</button>
 		</div>
@@ -350,7 +350,7 @@
 	}
 
 	/* A narrow window: a revision's number, date and buttons, its note on a line of its own. */
-	@media (max-width: 900px) {
+	@media (max-width: 56.25em) {
 		.wide,
 		thead {
 			display: none;
@@ -388,7 +388,7 @@
 	}
 
 	/* A phone: the buttons under the rest. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.actions {
 			flex: 1 1 100%;
 			order: 1;
