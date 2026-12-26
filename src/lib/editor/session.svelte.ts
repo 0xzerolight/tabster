@@ -49,7 +49,7 @@ import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
 import { isFretted } from '#lib/tunings.js';
 import { techniquesOf } from './techniques';
-import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
+import { instrumentChangeAt, openingProgram, trackSpecOf, type TrackSpec } from './tracks';
 
 /**
  * What the page shows about the caret. Bar, beat and string count from 1; string
@@ -887,7 +887,7 @@ export class EditorSession {
 				percussion,
 				spec: fretted
 					? trackSpecOf(track)
-					: { name: track.name, instrument: track.playbackInfo.program, tuning: [], capo: 0 },
+					: { name: track.name, instrument: openingProgram(track), tuning: [], capo: 0 },
 				bar: editor.caret.bar + 1,
 				// alphaTex names one on a drum track's first beat; drums play their kit.
 				instrumentChange: percussion ? null : instrumentChangeAt(track, editor.caret.bar)

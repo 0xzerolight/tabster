@@ -4,7 +4,15 @@ import { fixtureText } from '#lib/server/testing.js';
 import { standardTuning } from '#lib/tunings.js';
 import type { Editor } from './editor';
 import { editableStaff, type Score } from './model';
-import { describeScore, describeStaff, editorFor, guitarTex, loadTex, reopened } from './testing';
+import {
+	describeScore,
+	describeStaff,
+	editorFor,
+	guitarTex,
+	loadTex,
+	reopened,
+	serialised
+} from './testing';
 import {
 	blankScore,
 	checkTrackSpec,
@@ -277,6 +285,38 @@ describe('instrument change', () => {
 		editor.undo();
 		expect(programChanges(editor.score)).toContainEqual([0, 29]);
 		expect(programChanges(editor.score)).not.toContainEqual([0, 25]);
+	});
+
+	it('takes the change on the first beat for the track’s instrument', () => {
+		// Files made in Guitar Pro often name one instrument and start with another.
+		const editor = at(ode(), 0);
+		const lead = editor.score.tracks[0];
+		editor.setInstrumentChange(27);
+		at(editor, 0, 4).setInstrumentChange(30);
+		expect(lead.playbackInfo.program).toBe(29);
+		const spec = trackSpecOf(lead);
+		expect(spec.instrument).toBe(27);
+		expect(editor.editTrack(spec)).toBeNull();
+		editor.editTrack({ ...spec, name: 'Melody' });
+		expect(programChanges(editor.score)).toContainEqual([0, 27]);
+		editor.undo();
+
+		// The one the file names is a choice like any other.
+		for (const instrument of [25, 29]) {
+			const before = serialised(editor.score);
+			editor.editTrack({ ...spec, instrument });
+			for (const score of [editor.score, roundTrip(editor.score)]) {
+				expect(trackSpecOf(score.tracks[0]).instrument).toBe(instrument);
+				expect(score.tracks[0].playbackInfo.program).toBe(instrument);
+				const changes = programChanges(score);
+				expect(changes).toContainEqual([0, instrument]);
+				expect(changes).not.toContainEqual([0, 27]);
+				expect(changes).toContainEqual([4 * 3840, 30]);
+			}
+			editor.undo();
+			expect(serialised(editor.score)).toBe(before);
+			expect(programChanges(editor.score)).toContainEqual([0, 27]);
+		}
 	});
 
 	it('plays another instrument from the caret bar on, and undoes it', () => {
