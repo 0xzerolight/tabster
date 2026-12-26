@@ -10,6 +10,7 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import { isFretted, type StaffShape } from '#lib/tunings.js';
+import { correctBeaming } from './beaming';
 import type { Notation } from './state';
 
 type Staff = alphaTab.model.Staff;
@@ -23,7 +24,7 @@ interface StaffFlags {
 	showNumbered: boolean;
 }
 
-const original = new WeakMap<Staff, StaffFlags>();
+const original = new WeakMap<StaffShape, StaffFlags>();
 
 type Stylesheet = alphaTab.model.RenderStylesheet;
 type Layout = Pick<
@@ -69,9 +70,24 @@ function flagsOf(staff: Staff): StaffFlags {
 	return { showTablature, showStandardNotation, showSlash, showNumbered };
 }
 
-/** Whether a staff can be drawn as tablature: it is fretted (see `isFretted`). */
+/** Whether the file shows a staff as tablature, whatever the view does. */
+export function fileTablature(staff: StaffShape): boolean {
+	return (original.get(staff) ?? staff).showTablature;
+}
+
+/** Sets what `fileTablature` says, and exports write. */
+export function setFileTablature(staff: Staff, on: boolean): void {
+	(original.get(staff) ?? staff).showTablature = on;
+}
+
+/**
+ * Whether a staff can be drawn as tablature: it is fretted (see `isFretted`),
+ * by the file's own flag and not the one of the view.
+ */
 export function hasTablature(staff: StaffShape): boolean {
-	return isFretted(staff);
+	const { index, isPercussion, tuning, tuningName, track } = staff;
+	const showTablature = fileTablature(staff);
+	return isFretted({ index, isPercussion, tuning, tuningName, track, showTablature });
 }
 
 /**
@@ -88,14 +104,25 @@ export function viewFlags(staff: StaffShape, notation: Notation): StaffFlags {
 	};
 }
 
-/** Sets every staff's flags and the stylesheet for the view; call `api.render()` afterwards. */
+/**
+ * Sets every staff's flags and the stylesheet for the view, and note groups
+ * that fit the bars (beaming.ts) and the bars' numbers; call `api.render()` afterwards.
+ */
 export function applyNotation(score: Score, notation: Notation): void {
 	if (!fileLayout.has(score)) fileLayout.set(score, layoutOf(score.stylesheet));
 	Object.assign(score.stylesheet, viewLayout(fileLayout.get(score)!));
+	correctBeaming(score);
+	// alphaTab gives a pickup bar no number; everywhere else in the player it is bar 1.
+	for (const bar of score.masterBars) bar.customBarNumberText = String(bar.index + 1);
 	for (const track of score.tracks) {
 		for (const staff of track.staves) {
 			if (!original.has(staff)) original.set(staff, flagsOf(staff));
 			Object.assign(staff, viewFlags(staff, notation));
+			// Drums have no key, but the song's may stand in their bars. It stays there:
+			// a Guitar Pro file takes the whole song's key from its first track.
+			if (staff.isPercussion) {
+				staff.scoreConfig = { ...staff.scoreConfig, keySignature: { isVisible: false } };
+			}
 		}
 	}
 }

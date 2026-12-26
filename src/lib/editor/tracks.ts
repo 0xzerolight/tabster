@@ -14,7 +14,7 @@ import {
 import {
 	CHOSEN_TUNING,
 	isBassProgram,
-	isFretted,
+	isGuitarOrBass,
 	isStandIn,
 	MAX_CAPO,
 	MAX_STRINGS,
@@ -24,6 +24,7 @@ import {
 	TUNING_RANGE
 } from '#lib/tunings.js';
 import { DRUM_CHANNEL } from '#lib/player/banks.js';
+import { fileTablature, hasTablature, setFileTablature } from '#lib/player/notation.js';
 import type { Caret } from './caret';
 import { kitArticulations } from './drums';
 import { type Beat, type Score, type Track } from './model';
@@ -280,6 +281,8 @@ interface TrackSettings {
 	tuning: alphaTab.model.Tuning;
 	capo: number;
 	displayTranspositionPitch: number;
+	/** Whether the file shows the track as tablature. */
+	tablature: boolean;
 }
 
 function settingsOf(track: Track): TrackSettings {
@@ -289,7 +292,8 @@ function settingsOf(track: Track): TrackSettings {
 		program: track.playbackInfo.program,
 		tuning: staff.stringTuning,
 		capo: staff.capo,
-		displayTranspositionPitch: staff.displayTranspositionPitch
+		displayTranspositionPitch: staff.displayTranspositionPitch,
+		tablature: fileTablature(staff)
 	};
 }
 
@@ -300,6 +304,7 @@ function restoreSettings(track: Track, settings: TrackSettings): void {
 	staff.stringTuning = settings.tuning;
 	staff.capo = settings.capo;
 	staff.displayTranspositionPitch = settings.displayTranspositionPitch;
+	setFileTablature(staff, settings.tablature);
 }
 
 const sameSettings = (a: TrackSettings, b: TrackSettings) =>
@@ -357,7 +362,7 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 	const track = score.tracks[caret.track];
 	if (!track) return false;
 	const before = settingsOf(track);
-	const fretted = isFretted(track.staves[0]);
+	const fretted = hasTablature(track.staves[0]);
 	const percussion = track.staves.some((staff) => staff.isPercussion);
 	const after: TrackSettings = fretted
 		? {
@@ -365,7 +370,9 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 				program: spec.instrument,
 				tuning: namedTuning(spec),
 				capo: spec.capo,
-				displayTranspositionPitch: isGuitarProgram(spec.instrument) ? -12 : 0
+				displayTranspositionPitch: isGuitarProgram(spec.instrument) ? -12 : 0,
+				// Only that says so on another instrument than a guitar or a bass.
+				tablature: before.tablature || !isGuitarOrBass(spec.instrument)
 			}
 		: {
 				...before,

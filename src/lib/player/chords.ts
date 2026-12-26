@@ -17,6 +17,7 @@
 
 import type * as alphaTab from '@coderline/alphatab';
 import { relabel } from './labels';
+import { playedBar } from './simile';
 
 type Score = alphaTab.model.Score;
 
@@ -109,12 +110,15 @@ export interface ChordName {
 
 /** A name that says a minor or diminished chord. */
 const MINOR = /^(m(?!a(j|\d|$))|-|dim|°|o|ø)/;
+/** One that says a diminished chord. */
+const DIMINISHED = /^(dim|°|o|ø|m7\(?b5)/;
 
 /**
  * A chord's name in a key: a root of the key as the key spells it; another one
  * in the key's direction (sharps or flats), but in a sharp key a chord that is
  * not minor by its usual name, for the Bb, Eb and Ab that songs in G or D
- * borrow. A bass outside the key is spelt as the interval it makes with the
+ * borrow, and a diminished chord always with a sharp: it leads up to the next
+ * root, as F#dim does to Gm in F. A bass outside the key is spelt as the interval it makes with the
  * root: A7/C#, C7/Bb.
  */
 function spell({ root, suffix, bass }: ChordName, key: number): string {
@@ -123,7 +127,9 @@ function spell({ root, suffix, bass }: ChordName, key: number): string {
 		return within <= key + 5 ? within : outside();
 	};
 	const direction = key < 0 ? FLATS : key > 0 && MINOR.test(suffix) ? SHARPS : USUAL;
-	const rootPlace = place(root, () => placeFrom(root, direction));
+	const rootPlace = place(root, () =>
+		placeFrom(root, DIMINISHED.test(suffix) ? SHARPS : direction)
+	);
 	const name = placeName(rootPlace) + suffix;
 	if (bass === null) return name;
 	const bassPlace = place(bass, () => {
@@ -231,7 +237,7 @@ interface Placed {
 	end: number;
 }
 
-/** Every pitched note of every track in each master bar. */
+/** Every pitched note of every track in each master bar, those of the bars before where it repeats them. */
 function placedNotes(score: Score): Placed[][] {
 	const bars: Placed[][] = score.masterBars.map(() => []);
 	for (const track of score.tracks) {
@@ -240,7 +246,7 @@ function placedNotes(score: Score): Placed[][] {
 			for (const bar of staff.bars) {
 				const placed = bars[bar.index];
 				if (!placed) continue;
-				for (const voice of bar.voices) {
+				for (const voice of playedBar(bar).voices) {
 					for (const beat of voice.beats) {
 						const start = beat.playbackStart;
 						const end = start + beat.playbackDuration;
@@ -324,6 +330,13 @@ function nameStretch(
  * Chords repeat from bar to bar; `chordChanges` keeps only the changes.
  */
 export function detectChords(score: Score): ChordMark[] {
+	const marks = heardChords(score);
+	const keys = chordKeys(score, marks, storedChords(score, marks));
+	return marks.map((mark) => ({ ...mark, name: movedChord(mark.name, 0, keys[mark.bar]) }));
+}
+
+/** The marks of `detectChords`, not spelt by the song's key yet. */
+function heardChords(score: Score): ChordMark[] {
 	const marks: ChordMark[] = [];
 	placedNotes(score).forEach((notes, bar) => {
 		const masterBar = score.masterBars[bar];
@@ -347,16 +360,20 @@ export function detectChords(score: Score): ChordMark[] {
 		}
 		if (whole) marks.push({ bar, start: 0, name: whole });
 	});
-	const keys = chordKeys(score, marks);
-	return marks.map((mark) => ({ ...mark, name: movedChord(mark.name, 0, keys[mark.bar]) }));
+	return marks;
 }
 
 /**
  * The key of each bar, for spelling: its key signature, on whichever track has
  * one. Many files have none, which reads as C major: such a bar gets the key
- * that suits the chords of all such bars best.
+ * that suits the chords of all such bars best, of those that spell the names
+ * the file writes in them (`stored`) as it does.
  */
-export function chordKeys(score: Score, marks: readonly ChordMark[]): number[] {
+export function chordKeys(
+	score: Score,
+	marks: readonly ChordMark[],
+	stored: readonly StoredMark[] = []
+): number[] {
 	const staves = score.tracks.flatMap((track) => track.staves.filter((s) => !s.isPercussion));
 	const signatures = score.masterBars.map((_, index) => {
 		for (const staff of staves) {
@@ -366,8 +383,12 @@ export function chordKeys(score: Score, marks: readonly ChordMark[]): number[] {
 		}
 		return 0;
 	});
+	const unsigned = <Mark extends ChordMark>(all: readonly Mark[]) =>
+		all.filter((mark) => !signatures[mark.bar]);
 	const fitting = fittingKey(
-		marks.filter((mark) => !signatures[mark.bar]).map((mark) => mark.name)
+		unsigned(marks).map((mark) => mark.name),
+		// A name moved up from a capo's shape is not spelt by the file.
+		unsigned(stored).flatMap((mark) => (mark.capo ? [] : mark.name))
 	);
 	return signatures.map((key) => key || fitting);
 }
@@ -435,33 +456,73 @@ export function suggestedChords(
 }
 
 /**
- * The chord names written on a track, in order (from its first staff that has
- * any), with "#" and "b" for the music signs Guitar Pro writes.
+ * The chord names written on a staff, in order, with "#" and "b" for the music
+ * signs Guitar Pro writes. `read` is the bar whose names count for one.
  */
+function staffChords(
+	staff: alphaTab.model.Staff,
+	read = (bar: alphaTab.model.Bar) => bar
+): ChordMark[] {
+	return staff.bars.flatMap((bar) =>
+		(read(bar).voices[0]?.beats ?? []).flatMap((beat) => {
+			const name = relabel(beat.chord?.name.trim() ?? '');
+			return name ? [{ bar: bar.index, start: beat.playbackStart, name }] : [];
+		})
+	);
+}
+
+/** The chord names as they stand on a track (on its first staff that has any). */
 export function trackChords(track: alphaTab.model.Track): ChordMark[] {
-	for (const staff of track.staves) {
-		const marks: ChordMark[] = [];
-		for (const bar of staff.bars) {
-			for (const beat of bar.voices[0]?.beats ?? []) {
-				const name = relabel(beat.chord?.name.trim() ?? '');
-				if (name) marks.push({ bar: bar.index, start: beat.playbackStart, name });
-			}
-		}
-		if (marks.length) return marks;
-	}
-	return [];
+	return track.staves.map((staff) => staffChords(staff)).find((marks) => marks.length) ?? [];
+}
+
+/** A name written in the file, as it sounds. */
+export interface StoredMark extends ChordMark {
+	/** The capo it was moved up by: the file has the shape played above it. 0 for one as written. */
+	capo: number;
 }
 
 /**
- * The chord names written in the file, on the first track that has any (a
- * file's chords usually sit on one guitar track), in order.
+ * The chord names written in the file, in order, as they sound: those of the
+ * first track that has any (a file's chords usually sit on one guitar track),
+ * and in bars where it has none those of the next track that does. A bar that
+ * repeats others has theirs. `heard` are the chords detected, where they are
+ * known already.
  */
-export function storedChords(score: Score): ChordMark[] {
-	for (const track of score.tracks) {
-		const marks = trackChords(track);
-		if (marks.length) return marks;
+export function storedChords(score: Score, heard?: readonly ChordMark[]): StoredMark[] {
+	const stored: StoredMark[] = [];
+	for (const staff of score.tracks.flatMap((track) => track.staves)) {
+		const marks = staffChords(staff, playedBar);
+		if (!marks.length) continue;
+		const named = new Set(stored.map((mark) => mark.bar));
+		const capo = staff.capo && writtenAbove(staff.capo, marks, (heard ??= heardChords(score)));
+		const keys = capo ? chordKeys(score, heard ?? []) : [];
+		const sounding = marks.map((mark) => {
+			const name = capo ? movedChord(mark.name, capo, movedKey(keys[mark.bar], -capo)) : mark.name;
+			return { ...mark, name, capo };
+		});
+		stored.push(...sounding.filter((mark) => !named.has(mark.bar)));
 	}
-	return [];
+	return stored.sort((a, b) => a.bar - b.bar || a.start - b.start);
+}
+
+/**
+ * The capo when the names written on its staff are the shapes above it, 0 when
+ * they are what sounds: files have both. The reading whose roots are more often
+ * those of the chords heard counts; as written, when neither is.
+ */
+function writtenAbove(
+	capo: number,
+	marks: readonly ChordMark[],
+	heard: readonly ChordMark[]
+): number {
+	const agreeing = (moved: number) =>
+		marks.filter((mark) => {
+			const chord = parseChord(mark.name);
+			const sounds = heard.findLast((each) => each.bar === mark.bar && each.start <= mark.start);
+			return chord && sounds && parseChord(sounds.name)?.root === pitchClass(chord.root + moved);
+		}).length;
+	return agreeing(capo) > agreeing(0) ? capo : 0;
 }
 
 const CHORD_NAME = /^([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?$/;
@@ -485,9 +546,11 @@ export function parseChord(name: string): ChordName | null {
 
 /**
  * The key that has the most of the chords' notes; of several the one with the
- * fewest signs, sharps before flats. C major (0) without chords.
+ * fewest signs, sharps before flats. C major (0) without chords. Only a key
+ * that spells the most of the names `written` counts; one name alone says too
+ * little of how to spell a whole song.
  */
-function fittingKey(names: readonly string[]): number {
+function fittingKey(names: readonly string[], written: readonly string[] = []): number {
 	const counts = Array.from({ length: 12 }, () => 0);
 	for (const chord of names.map(parseChord)) {
 		if (!chord) continue;
@@ -498,7 +561,13 @@ function fittingKey(names: readonly string[]): number {
 	}
 	const fit = (key: number) =>
 		counts.reduce((sum, count, pc) => sum + (placeFrom(pc, key - 1) <= key + 5 ? count : 0), 0);
-	const keys = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6];
+	const telling = new Set(written).size > 1 ? written : [];
+	const spelt = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((key) => ({
+		key,
+		names: telling.filter((name) => movedChord(name, 0, key) === name).length
+	}));
+	const most = Math.max(...spelt.map(({ names }) => names));
+	const keys = spelt.filter(({ names }) => names === most).map(({ key }) => key);
 	return keys.reduce((best, key) => (fit(key) > fit(best) ? key : best));
 }
 

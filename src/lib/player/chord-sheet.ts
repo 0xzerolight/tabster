@@ -68,6 +68,8 @@ export interface ChordSheet {
 	named: boolean;
 	/** Whether any of the chords shown was detected. */
 	detected: boolean;
+	/** The capo above which the file writes its chords, to start at; 0 for none. */
+	capo: number;
 	/** Whether the song has any chord at all. */
 	empty: boolean;
 }
@@ -113,7 +115,7 @@ function barMarks(bar: alphaTab.model.MasterBar): BarMarks {
 		repeatStart: bar.isRepeatStart,
 		plays: bar.repeatCount,
 		ending:
-			endings === bar.previousMasterBar?.alternateEndings
+			endings === bar.previousMasterBar?.alternateEndings && !bar.isRepeatStart
 				? ''
 				: passes.map((pass) => `${pass + 1}.`).join(' '),
 		signs: words(SIGNS),
@@ -172,7 +174,7 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	const stored = storedChords(score);
 	const sounding = mergeChords(detectChords(score), stored);
 	const changes = chordChanges(sounding);
-	const keys = chordKeys(score, sounding);
+	const keys = chordKeys(score, sounding, stored);
 	const lyrics = barLyrics(score);
 
 	/** The chords to name in a bar, and when they start. */
@@ -219,6 +221,8 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	return {
 		lines,
 		named: stored.length > 0,
+		// A capo on the twelfth fret changes no name.
+		capo: (stored[0]?.capo ?? 0) % 12,
 		detected: changes.some((mark) => mark.detected),
 		empty: sounding.length === 0
 	};

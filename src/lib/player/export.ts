@@ -5,6 +5,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { DRUM_CHANNEL } from './banks';
 import type { Mp3Request, Mp3Response } from './mp3';
+import { withFileWidths } from './empty-bars';
 import { exportGp7 } from './gp7';
 import type { TabPlayer } from './player.svelte';
 import type { SynthChunk, SynthMix, SynthRequest, SynthResponse } from './synth-export';
@@ -219,7 +220,7 @@ async function* synthAudio(player: TabPlayer, signal: AbortSignal): AsyncGenerat
 	try {
 		await job.ask({
 			type: 'start',
-			score: alphaTab.model.JsonConverter.scoreToJsObject(score),
+			score: withFileWidths(score, () => alphaTab.model.JsonConverter.scoreToJsObject(score)),
 			settings: alphaTab.model.JsonConverter.settingsToJsObject(player.api.settings),
 			mix: synthMix(player),
 			soundFiles: player.soundFiles,

@@ -1,7 +1,9 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
-import { EMPTY_BAR_TICKS, narrowEmptyBars, widenBars } from './empty-bars';
+import { EMPTY_BAR_TICKS, narrowEmptyBars, widenBars, withFileWidths } from './empty-bars';
+import { applyNotation } from './notation';
+import { drawn, wordWidth } from './testing';
 
 const load = () => alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('saints'));
 const beatsOf = (score: alphaTab.model.Score, track: number, bar: number) =>
@@ -86,6 +88,95 @@ describe('narrowEmptyBars', () => {
 		expect(rest.overrideDisplayDuration).toBe(480);
 		widenBars(score);
 		expect(rest.overrideDisplayDuration).toBe(480);
+	});
+});
+
+describe('a bar of long notes under many words', () => {
+	const words = (count: number) =>
+		Array.from({ length: count }, () => '3.3 { lyrics "everything" }').join(' ');
+	/** Two tracks: a voice, and strings (or the notes given) holding notes under it. */
+	const song = (bars: number, held = ':1 3.3', count = 8) =>
+		alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			${`:8 ${words(count)} | `.repeat(bars)}
+			\\track "Strings" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			${`${held} | `.repeat(bars)}
+		`);
+
+	it('is as wide as they need, so none runs off the page', () => {
+		const score = song(8);
+		applyNotation(score, 'tab');
+		narrowEmptyBars(score, wordWidth);
+		for (const width of [1100, 600]) {
+			const { overlay } = drawn(score, { track: 1, width });
+			expect(overlay.lyrics).toHaveLength(64);
+			for (const { x, text } of overlay.lyrics) {
+				expect(x + wordWidth(text)).toBeLessThanOrEqual(width - 20 + 1);
+			}
+		}
+	});
+
+	it('keeps its notes in step: every length of the bar grows alike', () => {
+		const score = song(1, ':2 3.3 :4 3.3 3.3');
+		narrowEmptyBars(score, wordWidth);
+		const lengths = beatsOf(score, 1, 0).map((beat) => beat.overrideDisplayDuration!);
+		expect(lengths[0]).toBeGreaterThan(1920);
+		expect(lengths).toEqual([lengths[0], lengths[0] / 2, lengths[0] / 2]);
+	});
+
+	it('grows at its end alone where notes before it are beamed', () => {
+		// alphaTab beams by the lengths it is given.
+		const score = song(8, ':8 3.3 3.3 3.3 3.3 :2 r');
+		applyNotation(score, 'both');
+		narrowEmptyBars(score, wordWidth);
+		const lengths = beatsOf(score, 1, 0).map((beat) => beat.overrideDisplayDuration);
+		expect(lengths.slice(0, 4)).toEqual([undefined, undefined, undefined, undefined]);
+		expect(lengths[4]).toBeGreaterThan(1920);
+		for (const { x, text } of drawn(score, { track: 1, width: 600 }).overlay.lyrics) {
+			expect(x + wordWidth(text)).toBeLessThanOrEqual(581);
+		}
+	});
+
+	it('is left alone where the words fit, where only beamed notes are, and without words', () => {
+		const natural = (score: alphaTab.model.Score, track: number) =>
+			expect(overrides(score, track).every((override) => override === undefined)).toBe(true);
+		const short = song(2, ':1 3.3', 1);
+		narrowEmptyBars(short, wordWidth);
+		natural(short, 1);
+		const beamed = song(2, ':8 3.3 3.3 3.3 3.3 3.3 3.3 3.3 3.3');
+		narrowEmptyBars(beamed, wordWidth);
+		natural(beamed, 1);
+		const score = song(2);
+		narrowEmptyBars(score, wordWidth);
+		expect(overrides(score, 1)[0]).toBeGreaterThan(3840);
+		narrowEmptyBars(score);
+		natural(score, 1);
+	});
+
+	it('is played as written, also from a copy of the score', () => {
+		const score = song(1);
+		narrowEmptyBars(score, wordWidth);
+		const { JsonConverter } = alphaTab.model;
+		const copy = () =>
+			beatsOf(
+				JsonConverter.jsObjectToScore(
+					withFileWidths(score, () => JsonConverter.scoreToJsObject(score)),
+					new alphaTab.Settings()
+				),
+				1,
+				0
+			)[0];
+		const [held] = beatsOf(score, 1, 0);
+		const wide = held.overrideDisplayDuration;
+		expect(copy().playbackDuration).toBe(3840);
+		expect(held.overrideDisplayDuration).toBe(wide);
+		// A length of the file's own (MusicXML) comes back.
+		widenBars(score);
+		held.overrideDisplayDuration = 3840;
+		narrowEmptyBars(score, wordWidth);
+		expect(held.overrideDisplayDuration).toBe(wide);
+		widenBars(score);
+		expect(held.overrideDisplayDuration).toBe(3840);
 	});
 });
 

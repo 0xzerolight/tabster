@@ -6,8 +6,9 @@ import {
 	lyricLines,
 	lyricStaff,
 	placeLyrics,
-	roomForWords,
 	sungIn,
+	widthForRooms,
+	wordRooms,
 	type LyricBar
 } from './lyrics';
 
@@ -55,13 +56,39 @@ describe('lyricLines and sungIn', () => {
 	});
 });
 
-describe('roomForWords', () => {
+describe('the joining signs of a file’s words', () => {
+	const [voice, silent] = alphaTab.importer.ScoreLoader.loadAlphaTex(
+		`
+		\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+		:4 3.3 { lyrics "might+hurt" } 3.3 { lyrics "man+" } 3.3 { lyrics "Aaah_" } 3.3 { lyrics "____" } |
+		\\track "Other" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+		:2 3.3 { lyrics "__" } 3.3 { lyrics "+" } |
+	`
+	).tracks.map((track) => track.staves[0]);
+
+	it('are not shown: a plus joins two words, underscores hold the last one', () => {
+		expect(sungIn(voice.bars[0], 0).map((word) => word.text)).toEqual([
+			'might hurt',
+			'man',
+			'Aaah'
+		]);
+		// The file keeps them.
+		expect(voice.bars[0].voices[0].beats[0].lyrics).toEqual(['might+hurt']);
+	});
+
+	it('are no words of their own', () => {
+		expect(lyricLines(silent)).toEqual([]);
+	});
+});
+
+describe('wordRooms and widthForRooms', () => {
 	/** The room for a bar of a voice, ten pixels a letter. */
 	const room = (notes: string, bar = 0) => {
 		const staff = alphaTab.importer.ScoreLoader.loadAlphaTex(
 			`\\track "Voice" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)\n${notes}`
 		).tracks[0].staves[0];
-		return roomForWords(staff.bars[bar], lyricLines(staff), (text) => text.length * 10);
+		const rooms = wordRooms(staff.bars[bar], lyricLines(staff), (text) => text.length * 10);
+		return widthForRooms(rooms, staff.bars[bar].masterBar.calculateDuration());
 	};
 
 	it('is none for a bar without words', () => {

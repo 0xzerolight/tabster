@@ -4,6 +4,7 @@ import { fixtureText } from '#lib/server/testing.js';
 import {
 	applyDynamics,
 	applyNotation,
+	hasTablature,
 	nextNotation,
 	printCopy,
 	viewFlags,
@@ -15,6 +16,7 @@ const staffOf = (program: number, isPercussion: boolean, tuning: number[]) => ({
 	isPercussion,
 	tuning,
 	tuningName: '',
+	showTablature: true,
 	track: { playbackInfo: { program } }
 });
 const guitar = staffOf(25, false, [64, 59, 55, 50, 45, 40]);
@@ -117,6 +119,26 @@ describe('applyNotation and withFileNotation', () => {
 		]);
 	});
 
+	it('goes by the file’s own flags for which staves are tablature, whatever is shown', () => {
+		const song = (track: string) =>
+			alphaTab.importer.ScoreLoader.loadAlphaTex(
+				`\\track "One" { instrument ${track} } \\staff { tabs } \\tuning (D4 A3 F3 C3 G2 D2) :1 3.3 |`
+			);
+		const voice = song('voiceoohs');
+		const [sung] = voice.tracks[0].staves;
+		sung.showTablature = false;
+		sung.showStandardNotation = true;
+		const sitar = song('sitar');
+		for (const notation of ['score', 'tab', 'both', 'tab'] as const) {
+			applyNotation(voice, notation);
+			expect(shown(sung)).toEqual({ tab: false, score: true });
+			expect(hasTablature(sung)).toBe(false);
+			applyNotation(sitar, notation);
+			expect(hasTablature(sitar.tracks[0].staves[0])).toBe(true);
+		}
+		expect(shown(sitar.tracks[0].staves[0])).toEqual({ tab: true, score: false });
+	});
+
 	it('puts the view back even when the export fails', () => {
 		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(fixtureText('ode-to-joy'));
 		applyNotation(score, 'score');
@@ -177,6 +199,42 @@ describe('the view’s stylesheet', () => {
 		expect(during.multiTrackMultiBarRest).toBe(true);
 		expect(score.stylesheet.perTrackMultiBarRest).toBeNull();
 		expect(score.stylesheet.multiTrackMultiBarRest).toBe(false);
+	});
+});
+
+describe('bar numbers', () => {
+	it('count a pickup as bar 1, as the player does', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Guitar" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			\\ac :4 x.3 | :1 x.3 | :1 x.3 |
+		`);
+		const numbers = () =>
+			[...render(score).svg.matchAll(/<text[^>]*>(\d+)<\/text>/g)].map(([, text]) => text);
+		applyNotation(score, 'tab');
+		expect(numbers()).toEqual(['1', '2', '3']);
+		// Each time, so the bars after one put in are numbered again.
+		score.masterBars[2].customBarNumberText = '2';
+		applyNotation(score, 'tab');
+		expect(numbers()).toEqual(['1', '2', '3']);
+	});
+});
+
+describe('key signatures', () => {
+	it('are not drawn on drums, whose bars keep the key of the file', () => {
+		/** The flats (U+E260) drawn for F major. */
+		const flats = (track: string) => {
+			const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+				`\\track "One" { instrument ${track} } \\staff { score } \\ks F :1 r | :1 r |`
+			);
+			applyNotation(score, 'tab');
+			expect(score.tracks[0].staves[0].bars[0].keySignature).toBe(-1);
+			const settings = new alphaTab.Settings();
+			return [score, printCopy(score, settings)].map(
+				(each) => render(each).svg.match(/&#57952;/g)?.length ?? 0
+			);
+		};
+		expect(flats('percussion')).toEqual([0, 0]);
+		expect(flats('acousticgrandpiano')).toEqual([1, 1]);
 	});
 });
 

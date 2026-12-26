@@ -21,8 +21,6 @@
 
 	let { player, title, artist, onclose }: Props = $props();
 
-	/** The capo's fret: chords are named as the shapes played with it on. */
-	let capo = $derived(player.state.chordsCapo ?? 0);
 	const CAPOS = Array.from({ length: CHORDS_CAPO_LIMITS.max + 1 }, (_, fret) => fret);
 	let view: HTMLElement;
 
@@ -33,6 +31,8 @@
 		return score ? { sheet: chordSheet(score), shapeOf: chordShapes(score) } : null;
 	});
 	let sheet = $derived(song?.sheet);
+	/** The capo's fret: chords are named as the shapes played with it on. Until one is chosen, the file's. */
+	let capo = $derived(player.state.chordsCapo ?? sheet?.capo ?? 0);
 	let diagrams = $derived(song ? sheetDiagrams(song.sheet, capo, song.shapeOf) : []);
 
 	// The playing bar's line comes to the middle when playback leaves what is

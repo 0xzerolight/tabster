@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import { standardTuning } from '#lib/tunings.js';
 import type { Editor } from './editor';
+import { applyNotation } from '#lib/player/notation.js';
 import { editableStaff, type Score } from './model';
 import { describeScore, describeStaff, editorFor, guitarTex, loadTex, reopened } from './testing';
 import {
@@ -156,6 +157,29 @@ describe('a tuning chosen for an instrument that is not a guitar or a bass', () 
 		expect(editableStaff(back.tracks[0])).not.toBeNull();
 		expect(editor.score.tracks[0].staves[0].tuningName).toBe('Guitar Standard Tuning');
 	});
+
+	it.each(['the track', 'its first bar'])(
+		'keeps a guitar the file shows as a sheet editable when %s changes to another instrument',
+		(what) => {
+			const editor = editorFor(guitarTex(':1 3.1').replace('E2)', 'D2)'));
+			const [guitar] = editor.score.tracks;
+			const [staff] = guitar.staves;
+			staff.showTablature = false;
+			staff.showStandardNotation = true;
+			applyNotation(editor.score, 'tab');
+			if (what === 'the track') editor.editTrack({ ...trackSpecOf(guitar), instrument: 40 });
+			else editor.setInstrumentChange(40);
+			for (const score of [editor.score, reopened(editor.score)]) {
+				expect(editableStaff(score.tracks[0])).not.toBeNull();
+			}
+			expect(reopened(editor.score).tracks[0].playbackInfo.program).toBe(40);
+			editor.undo();
+			// As the file had it again.
+			const back = reopened(editor.score);
+			expect(back.tracks[0].staves[0].showTablature).toBe(false);
+			expect(editableStaff(back.tracks[0])).not.toBeNull();
+		}
+	);
 
 	it('leaves a piano without strings alone, before and after a save', () => {
 		const piano = loadTex(

@@ -105,20 +105,13 @@ function rowBeats(bar: alphaTab.rendering.BarBounds): RowBeat[] {
 }
 
 /**
- * The groups the file says to beam a bar in, in ticks; null where it says
- * nothing. They hold from the bar they are set at, in that bar's metre.
+ * The groups the file sets to beam a bar in, in ticks; null where it sets
+ * none. They fit the bar's metre (`correctBeaming`).
  */
 function fileBeamGroups(bar: alphaTab.rendering.BarBounds): number[] | null {
-	const { masterBar } = bar.bar;
-	let source = masterBar;
+	let source = bar.bar.masterBar;
 	while (!source.beamingRules && source.previousMasterBar) source = source.previousMasterBar;
-	if (
-		!source.beamingRules ||
-		source.timeSignatureNumerator !== masterBar.timeSignatureNumerator ||
-		source.timeSignatureDenominator !== masterBar.timeSignatureDenominator
-	) {
-		return null;
-	}
+	if (!source.beamingRules) return null;
 	// One set of groups, or one for each of several note values: then the bar's shortest note picks.
 	const shortest = Math.max(...rowBeats(bar).map(({ beat }) => beat.duration));
 	const rules = [...source.beamingRules.groups]
@@ -126,9 +119,7 @@ function fileBeamGroups(bar: alphaTab.rendering.BarBounds): number[] | null {
 		.sort((a, b) => a.value - b.value);
 	const rule = rules.find(({ value }) => value >= shortest) ?? rules[rules.length - 1];
 	// A whole note is 3840 ticks.
-	const groups = rule.sizes.map((notes) => (notes * 3840) / rule.value);
-	const length = groups.reduce((sum, ticks) => sum + ticks, 0);
-	return length === masterBar.calculateDuration(false) ? groups : null;
+	return rule.sizes.map((notes) => (notes * 3840) / rule.value);
 }
 
 export interface OverlayOptions {
