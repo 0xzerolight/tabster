@@ -109,6 +109,8 @@
 		autoplay?: () => boolean;
 		/** The song played to its end. */
 		onended?: () => void;
+		/** What F puts over the whole screen, if it stays when this player goes; else the player. */
+		screen?: HTMLElement;
 	}
 
 	let {
@@ -125,7 +127,8 @@
 		notice,
 		startBar,
 		autoplay,
-		onended
+		onended,
+		screen
 	}: Props = $props();
 
 	// Taken now: the player before this one, which clears them, goes after this is made.
@@ -138,7 +141,7 @@
 	let player = $state.raw<TabPlayer | null>(null);
 	/** The tab editor (E), on the same player; it exists once the player does. */
 	let session = $state.raw<EditorSession | null>(null);
-	/** The whole player, which F puts over the whole screen. */
+	/** The whole player. */
 	let root: HTMLDivElement;
 	let element: HTMLDivElement;
 	let viewport: HTMLDivElement;
@@ -223,6 +226,8 @@
 		let dispose = () => {};
 		let gone = false;
 		canFullscreen = document.fullscreenEnabled;
+		// The player before this one may have been put over the whole screen.
+		readFullscreen();
 		const family = readFontFamily(viewport);
 		// alphaTab measures its text as it starts: the font must be there by then.
 		void fontReady(family).then(() => {
@@ -500,7 +505,11 @@
 	/** F: the player over the whole screen, and back. */
 	function toggleFullscreen() {
 		if (document.fullscreenElement) void document.exitFullscreen();
-		else if (canFullscreen) void root.requestFullscreen();
+		else if (canFullscreen) void (screen ?? root).requestFullscreen();
+	}
+
+	function readFullscreen() {
+		fullscreen = document.fullscreenElement === (screen ?? root);
 	}
 
 	/** The player's keys for the list: one row per action; the editor is the owner's. */
@@ -640,7 +649,7 @@
 </script>
 
 <svelte:window {onkeydown} onpointerdown={() => (tabbed = false)} />
-<svelte:document onfullscreenchange={() => (fullscreen = document.fullscreenElement === root)} />
+<svelte:document onfullscreenchange={readFullscreen} />
 
 <svelte:head>
 	<title>{tab.title} · Tabster</title>

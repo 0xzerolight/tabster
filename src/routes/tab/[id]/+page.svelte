@@ -47,6 +47,9 @@
 		return on;
 	}
 
+	/** Around the player: over the whole screen, it stays there from one song of a playlist to the next. */
+	let screen = $state.raw<HTMLDivElement>();
+
 	/** `?bar=12` opens the tab at bar 12. */
 	function barParam(): number | undefined {
 		const bar = Number(page.url.searchParams.get('bar'));
@@ -55,112 +58,115 @@
 </script>
 
 <!-- One player per tab: a link from one tab to another mounts a new one. -->
-{#key data.tab.id}
-	<TabPlayerView
-		tab={data.tab}
-		fileHref={resolve('/api/tabs/[id]/file', { id: String(data.tab.id) })}
-		extension={data.extension}
-		state={data.state}
-		preferences={data.preferences}
-		audio={data.audio}
-		audioHref={(audio: AudioSource) =>
-			resolve('/api/tabs/[id]/audio/[audioId]/file', {
-				id: String(audio.tabId),
-				audioId: String(audio.id)
-			})}
-		owner={{ draft: data.draft }}
-		startBar={barParam()}
-		autoplay={takeContinuing}
-		onended={playNext}
-	>
-		{#snippet star()}
-			<MarkToggle
-				tabId={data.tab.id}
-				mark="favourite"
-				on={data.tab.favourite}
-				title={data.tab.title}
-			/>
-		{/snippet}
-		{#snippet extras(close: () => void, editor: EditorSession | null)}
-			<ul class="menu">
-				<li>
-					<MarkToggle
-						tabId={data.tab.id}
-						mark="learned"
-						on={data.tab.learned}
-						title={data.tab.title}
-						labelled
-					/>
-				</li>
-				<li>
-					<button
-						type="button"
-						onclick={() => {
-							close();
-							collecting = true;
-						}}
-					>
+<div class="screen" bind:this={screen}>
+	{#key data.tab.id}
+		<TabPlayerView
+			tab={data.tab}
+			fileHref={resolve('/api/tabs/[id]/file', { id: String(data.tab.id) })}
+			extension={data.extension}
+			state={data.state}
+			preferences={data.preferences}
+			audio={data.audio}
+			audioHref={(audio: AudioSource) =>
+				resolve('/api/tabs/[id]/audio/[audioId]/file', {
+					id: String(audio.tabId),
+					audioId: String(audio.id)
+				})}
+			owner={{ draft: data.draft }}
+			startBar={barParam()}
+			autoplay={takeContinuing}
+			onended={playNext}
+			{screen}
+		>
+			{#snippet star()}
+				<MarkToggle
+					tabId={data.tab.id}
+					mark="favourite"
+					on={data.tab.favourite}
+					title={data.tab.title}
+				/>
+			{/snippet}
+			{#snippet extras(close: () => void, editor: EditorSession | null)}
+				<ul class="menu">
+					<li>
+						<MarkToggle
+							tabId={data.tab.id}
+							mark="learned"
+							on={data.tab.learned}
+							title={data.tab.title}
+							labelled
+						/>
+					</li>
+					<li>
+						<button
+							type="button"
+							onclick={() => {
+								close();
+								collecting = true;
+							}}
+						>
+							<Icon name="playlist" />
+							Add to playlist…
+						</button>
+					</li>
+					<li>
+						<button
+							type="button"
+							title={data.share ? 'Shared: see or revoke the link' : 'Share a read-only link'}
+							onclick={() => {
+								close();
+								sharing = { editor };
+							}}
+						>
+							<Icon name="share" />
+							{data.share ? 'Shared' : 'Share'}
+						</button>
+					</li>
+				</ul>
+				<label class="difficulty">
+					<span><Icon name="gauge" /> Difficulty</span>
+					<DifficultySelect tabId={data.tab.id} value={data.tab.difficulty} />
+				</label>
+			{/snippet}
+			{#snippet notice()}
+				{#if data.playlist}
+					{@const { playlist, position, count, previous, next } = data.playlist}
+					<nav class="playlist" aria-label="Playlist">
 						<Icon name="playlist" />
-						Add to playlist…
-					</button>
-				</li>
-				<li>
-					<button
-						type="button"
-						title={data.share ? 'Shared: see or revoke the link' : 'Share a read-only link'}
-						onclick={() => {
-							close();
-							sharing = { editor };
-						}}
-					>
-						<Icon name="share" />
-						{data.share ? 'Shared' : 'Share'}
-					</button>
-				</li>
-			</ul>
-			<label class="difficulty">
-				<span><Icon name="gauge" /> Difficulty</span>
-				<DifficultySelect tabId={data.tab.id} value={data.tab.difficulty} />
-			</label>
-		{/snippet}
-		{#snippet notice()}
-			{#if data.playlist}
-				{@const { playlist, position, count, previous, next } = data.playlist}
-				<nav class="playlist" aria-label="Playlist">
-					<Icon name="playlist" />
-					<a class="name" href={resolve('/playlists/[id]', { id: String(playlist.id) })}>
-						{playlist.name}
-					</a>
-					<span class="count" data-position="{position}/{count}">{position} of {count}</span>
-					<span class="steps">
-						{#if previous}
-							<a
-								class="button ghost"
-								rel="prev"
-								href={inPlaylist(previous.id, playlist.id)}
-								aria-label="Previous: {previous.title}"
-							>
-								<Icon name="chevron-left" />
-								<span>{previous.title}</span>
-							</a>
-						{/if}
-						{#if next}
-							<a
-								class="button ghost"
-								rel="next"
-								href={inPlaylist(next.id, playlist.id)}
-								aria-label="Next: {next.title}"
-							>
-								<span>{next.title}</span>
-								<Icon name="chevron-right" />
-							</a>
-						{/if}
-					</span>
-				</nav>
-			{/if}
-		{/snippet}
-	</TabPlayerView>
-{/key}
+						<a class="name" href={resolve('/playlists/[id]', { id: String(playlist.id) })}>
+							{playlist.name}
+						</a>
+						<span class="count" data-position="{position}/{count}">{position} of {count}</span>
+						<span class="steps">
+							{#if previous}
+								<a
+									class="button ghost"
+									rel="prev"
+									href={inPlaylist(previous.id, playlist.id)}
+									aria-label="Previous: {previous.title}"
+								>
+									<Icon name="chevron-left" />
+									<span>{previous.title}</span>
+								</a>
+							{/if}
+							{#if next}
+								<a
+									class="button ghost"
+									rel="next"
+									href={inPlaylist(next.id, playlist.id)}
+									aria-label="Next: {next.title}"
+								>
+									<span>{next.title}</span>
+									<Icon name="chevron-right" />
+								</a>
+							{/if}
+						</span>
+					</nav>
+				{/if}
+			{/snippet}
+		</TabPlayerView>
+	{/key}
+</div>
 
 {#if sharing}
 	<ShareDialog
@@ -177,6 +183,15 @@
 {/if}
 
 <style>
+	.screen {
+		height: 100%;
+	}
+
+	/* Over the whole screen there is no page behind it. */
+	.screen:fullscreen {
+		background: var(--bg);
+	}
+
 	.difficulty {
 		display: flex;
 		align-items: center;

@@ -268,15 +268,22 @@ test('a link opens a tab at a bar; in a playlist the next song starts when one e
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await expect(player(page)).toHaveAttribute('data-bar', '7');
 	await expect(page.getByLabel('Position')).toContainText('Bar 8 / 8');
+	await page.keyboard.press('f');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'on');
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 
-	// The next tab of the playlist opens and plays by itself.
+	// The next tab of the playlist opens and plays by itself, over the whole screen still.
 	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}\\?playlist=${playlist}$`), {
 		timeout: 15_000
 	});
 	await expect(page.getByRole('heading', { name: grace.title, level: 1 })).toBeVisible();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
 	await expect(page.getByRole('navigation', { name: 'Playlist' })).toContainText('2 of 2');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'on');
+	const height = await page.evaluate(() => window.innerHeight);
+	expect((await player(page).boundingBox())!.height).toBe(height);
+	await page.keyboard.press('f');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'off');
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 
