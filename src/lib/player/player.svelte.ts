@@ -900,16 +900,18 @@ export class TabPlayer {
 		this.#revealBar(range.start);
 	}
 
-	/** Scrolls to a bar unless it is in view. */
-	#revealBar(bar: number): void {
-		const bounds = this.api.boundsLookup?.findMasterBarByIndex(bar);
-		if (bounds) this.#scroll.reveal(bounds);
+	/** Scrolls to a bar, or to a beat of one too wide to show, unless it is in view. */
+	#revealBar(bar: number, beat?: Beat): void {
+		const lookup = this.api.boundsLookup;
+		const bounds = lookup?.findMasterBarByIndex(bar);
+		if (bounds) this.#scroll.reveal(bounds, (beat && lookup?.findBeat(beat)) ?? undefined);
 	}
 
 	#revealCursor(): void {
 		// Waiting at the song's end, the cursor is still in the last bar.
 		const tick = this.#resumeTick ?? Math.min(this.api.tickPosition, this.api.endTick - 1);
-		this.#revealBar(this.#barAt(tick));
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), tick);
+		this.#revealBar(this.#barAt(tick), found?.beat);
 	}
 
 	/** Scrolls no further than it takes to show a rectangle of the notation (the editor's caret). */
