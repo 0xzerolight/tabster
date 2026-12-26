@@ -1,12 +1,11 @@
 // What the player remembers, saved on the server (single-user, so every
 // browser sees the same): per tab, the shown track, speed, pitch, notation,
-// audio source, each track's sound and mixer channel and the loop; globally,
-// the player preferences. Shared by the server
-// (validation, storage) and the browser (defaults, limits). To remember
-// something new, add a field to the interface, its default and its rule
-// below: storage is a JSON document, so no migration is needed.
+// audio source, each track's mixer channel and the loop; globally, the player
+// preferences. Shared by the server (validation, storage) and the browser
+// (defaults, limits). To remember something new, add a field to the interface,
+// its default and its rule below: storage is a JSON document, so no migration
+// is needed.
 
-import { TRACK_SOUNDS, type TrackSound } from './banks';
 import type { BarRange } from './loop';
 
 export type Notation = 'tab' | 'score' | 'both';
@@ -17,15 +16,6 @@ export type Layout = 'page' | 'horizontal';
  * attached audio source by its id.
  */
 export type SourceKey = 'synth' | 'builtin' | `audio:${number}`;
-
-/**
- * What a track is told to sound like: what its name or its tuning says it is
- * (`auto`: a twelve-string guitar, a mandolin, a ukulele; realism.ts
- * `usualSound`), its program alone (`own`), or one of the sounds a file
- * cannot name (banks.ts).
- */
-export type SoundChoice = 'auto' | 'own' | TrackSound;
-export const SOUND_CHOICES: readonly SoundChoice[] = ['auto', 'own', ...TRACK_SOUNDS];
 
 export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
 export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
@@ -84,14 +74,12 @@ export interface TabState {
 	 */
 	source?: SourceKey;
 	/**
-	 * The tracks `sounds` and `mixer` are for, each as `trackKey` names it. A
+	 * The tracks `mixer` is for, each as `trackKey` names it. A
 	 * tab's draft and its revision need not have the same tracks: a score finds
 	 * its tracks' entries by these (`trackPlaces`). Absent in a state saved
-	 * before they were kept, whose lists go by the track's index.
+	 * before they were kept, whose list goes by the track's index.
 	 */
 	tracks?: string[];
-	/** Each of those tracks' sound: absent until one is chosen, and `auto` for a track past its end. */
-	sounds?: SoundChoice[];
 	/** Each of those tracks' mixer channel: absent until one is changed. */
 	mixer?: TrackMix[];
 	/** The bars playback is limited to; null or absent for the whole song. */
@@ -204,7 +192,7 @@ export const trackKey = (name: string, program: number | 'kit'): string =>
 	`${program}:${name.trim()}`.slice(0, MAX_TRACK_KEY);
 
 /**
- * Where each of a score's tracks is in the lists remembered for the tracks
+ * Where each of a score's tracks is in the list remembered for the tracks
  * `saved`: the first of its name and instrument that no track before it took,
  * -1 when there is none.
  */
@@ -257,7 +245,6 @@ export const TAB_STATE_RULES: Rules<TabState> = {
 	notation: oneOf(NOTATIONS),
 	source: sourceKey,
 	tracks: listOf(key, MAX_TRACK_INDEX + 1),
-	sounds: listOf(oneOf(SOUND_CHOICES), MAX_TRACK_INDEX + 1),
 	mixer: listOf(trackMix, MAX_TRACK_INDEX + 1),
 	loop: bars,
 	looping: flag,

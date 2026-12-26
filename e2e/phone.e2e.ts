@@ -239,10 +239,7 @@ for (const { name, viewport } of sizes) {
 			await expect(page.locator('.selection > div')).toHaveCount(0);
 		});
 
-		test('the speed trainer, the sections and the search are in reach', async ({
-			page,
-			request
-		}) => {
+		test('the speed trainer and the sections are in reach', async ({ page, request }) => {
 			const tab = await upload(request, 'saints');
 			await page.goto(`/tab/${tab.id}`);
 			await ready(page);
@@ -266,11 +263,26 @@ for (const { name, viewport } of sizes) {
 			expect(await speed.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
 			await page.getByRole('button', { name: /^Speed \d+%/ }).tap();
 			await expect(speed).toHaveCount(0);
+		});
 
-			await page.getByRole('button', { name: 'Search', exact: true }).tap();
-			const search = page.getByRole('dialog', { name: 'Search the library' });
-			await search.getByRole('searchbox').fill(tab.title);
-			await expect(search.getByRole('link', { name: tab.title })).toBeInViewport();
+		test('the track and the pitch are in reach without the sheet', async ({ page, request }) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.locator('.dock').getByRole('button', { name: 'Track: Lead Guitar' }).tap();
+			const tracks = page.getByRole('dialog', { name: 'Tracks' });
+			await expect(tracks).toBeInViewport({ ratio: 1 });
+			await tracks.getByRole('button', { name: /Bass/ }).tap();
+			await expect(player(page)).toHaveAttribute('data-track', '1');
+
+			// The small button over the tuning letters takes a tap just beside it.
+			const pitch = page.locator('.viewport').getByRole('button', { name: 'Pitch 0' });
+			const box = (await pitch.boundingBox())!;
+			await page.touchscreen.tap(box.x + box.width / 2, box.y - 8);
+			const panel = page.getByRole('dialog', { name: 'Pitch' });
+			await expect(panel).toBeInViewport({ ratio: 1 });
+			await panel.getByRole('button', { name: 'Pitch up' }).tap();
+			await expect(player(page)).toHaveAttribute('data-pitch', '1');
 			expect(await overflow(page)).toBe(0);
 		});
 
@@ -410,7 +422,6 @@ for (const { name, viewport } of sizes) {
 			// A panel opens under the row of buttons: a second tap in the same place closes it.
 			for (const [name, title] of [
 				[/^Audio source: /, 'Audio source'],
-				[/^Pitch /, 'Pitch'],
 				['Mixer', 'Mixer']
 			] as const) {
 				const button = sheet.getByRole('button', { name }).first();
@@ -448,16 +459,19 @@ for (const { name, viewport } of sizes) {
 				}, size);
 				const track = page.getByRole('button', { name: /^Track:/ });
 				await expect(track).toBeInViewport({ ratio: 1 });
-				expect(
-					await page
-						.locator('.top')
-						.evaluate((element) => element.scrollWidth - element.clientWidth),
-					`${size}%`
-				).toBe(0);
-				// Its arrow is still there: the name gave way.
+				for (const bar of ['.top', '.dock']) {
+					expect(
+						await page
+							.locator(bar)
+							.evaluate((element) => element.scrollWidth - element.clientWidth),
+						`${bar} at ${size}%`
+					).toBe(0);
+				}
+				// A part of its name is still there.
 				const box = (await track.boundingBox())!;
-				const arrow = (await track.locator('svg').last().boundingBox())!;
-				expect(arrow.x + arrow.width).toBeLessThanOrEqual(box.x + box.width);
+				const name = (await track.getByText('Lead Guitar').boundingBox())!;
+				expect(name.width).toBeGreaterThan(20);
+				expect(name.x + name.width).toBeLessThanOrEqual(box.x + box.width);
 			}
 			expect(await overflow(page)).toBe(0);
 		});
