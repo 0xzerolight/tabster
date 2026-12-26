@@ -64,12 +64,46 @@ export function lyricStaff(score: Score, shown: number): Staff | null {
 	return null;
 }
 
+/** The pixels that must follow a moment of a bar for the words from it on to stay in the bar. */
+export interface WordRoom {
+	tick: number;
+	room: number;
+}
+
+/**
+ * The room the words of the given lines need in a bar, in the pixels of
+ * `width`, with the words placed as `placeLyrics` does; none without words.
+ */
+export function wordRooms(
+	bar: Bar,
+	lines: readonly number[],
+	width: (text: string) => number
+): WordRoom[] {
+	return lines.flatMap((line) => {
+		const rooms: WordRoom[] = [];
+		// From the last word back: what stands from each one to the bar's end.
+		let taken = 0;
+		for (const { tick, text } of sungIn(bar, line).reverse()) {
+			const size = width(text);
+			rooms.push({ tick, room: taken + size / 2 + LYRICS.gap });
+			taken += size + LYRICS.gap;
+		}
+		// The first word may be pushed to where the bar starts.
+		return taken ? [...rooms, { tick: 0, room: taken }] : [];
+	});
+}
+
+/**
+ * What a stretch of a bar is taken as after a moment, of its whole: a word
+ * sung later than its last eighth may hang over the bar's end, so a single
+ * upbeat word does not make a bar wide.
+ */
+export const shareAfter = (passed: number) => Math.max(1 - passed, 1 / 8);
+
 /**
  * The room a bar needs from its first beat to its end for the words of the
- * given lines to stay in it, in the pixels of `width`; 0 without words. The
- * words are placed as `placeLyrics` does, over a bar whose time is spread
- * evenly. One sung later than its last eighth may hang over the bar's end:
- * a single upbeat word does not make a resting bar wide.
+ * given lines to stay in it (`wordRooms`), over a bar whose time is spread
+ * evenly; 0 without words.
  */
 export function roomForWords(
 	bar: Bar,
@@ -77,20 +111,10 @@ export function roomForWords(
 	width: (text: string) => number
 ): number {
 	const duration = bar.masterBar.calculateDuration();
-	let room = 0;
-	for (const line of lines) {
-		// From the last word back: what stands from each one to the bar's end.
-		let taken = 0;
-		for (const { tick, text } of sungIn(bar, line).reverse()) {
-			const size = width(text);
-			const left = Math.max(1 - tick / duration, 1 / 8);
-			room = Math.max(room, (taken + size / 2 + LYRICS.gap) / left);
-			taken += size + LYRICS.gap;
-		}
-		// The first word may be pushed to where the bar starts.
-		room = Math.max(room, taken);
-	}
-	return room;
+	return Math.max(
+		0,
+		...wordRooms(bar, lines, width).map(({ tick, room }) => room / shareAfter(tick / duration))
+	);
 }
 
 /** A moment of a bar and where it is drawn. */
