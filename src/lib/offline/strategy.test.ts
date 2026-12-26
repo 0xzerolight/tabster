@@ -168,10 +168,15 @@ describe('precacheList', () => {
 		expect(list).toEqual([
 			'/_app/immutable/entry/start.js',
 			'/_app/immutable/workers/mp3.worker.js',
-			'/font/Bravura.woff2',
 			'/icons/icon-512.png',
-			'/manifest.webmanifest'
+			'/manifest.webmanifest',
+			'/font/Bravura.woff2',
+			'/font/Bravura.woff'
 		]);
+	});
+
+	it('has the font where a clean checkout’s first build lists none among the static files', () => {
+		expect(precacheList([], [])).toEqual(['/font/Bravura.woff2', '/font/Bravura.woff']);
 	});
 });
 

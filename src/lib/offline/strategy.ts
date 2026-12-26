@@ -29,12 +29,15 @@ import { unreachable } from './unreachable';
 
 export type Strategy = 'immutable' | 'static' | 'sounds' | 'network' | 'media' | 'pass';
 
-/** Static files (under `static/`) the app needs offline. */
-const STATIC_FILES = [
-	/^\/font\/Bravura\.(woff2|woff)$/,
-	/^\/icons\/[\w.-]+\.(png|svg)$/,
-	/^\/manifest\.webmanifest$/
-];
+/**
+ * alphaTab's font, without which no tab is drawn. Named here: the build copies
+ * it into `static/` too late for SvelteKit's list of the files there, which has
+ * it only where an earlier build left it.
+ */
+const FONT_FILES = ['/font/Bravura.woff2', '/font/Bravura.woff'];
+
+/** The other static files (under `static/`) the app needs offline. */
+const STATIC_FILES = [/^\/icons\/[\w.-]+\.(png|svg)$/, /^\/manifest\.webmanifest$/];
 
 /** Attached audio files: the owner's and a shared page's. */
 const MEDIA = [/^\/api\/tabs\/\d+\/audio\/\d+\/file$/, /^\/s\/[^/]+\/audio\/\d+$/];
@@ -56,7 +59,9 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	if (method !== 'GET' || url.origin !== origin) return 'pass';
 	const path = url.pathname;
 	if (path.startsWith('/_app/immutable/')) return 'immutable';
-	if (STATIC_FILES.some((pattern) => pattern.test(path))) return 'static';
+	if (FONT_FILES.includes(path) || STATIC_FILES.some((pattern) => pattern.test(path))) {
+		return 'static';
+	}
 	// Another version's too: a page kept from that version still asks for them.
 	if (/^\/sounds\/[\w-]+\.sf3$/.test(path)) return 'sounds';
 	// Not worth storing: the credits.
@@ -129,10 +134,11 @@ export function precacheList(
 	assets: readonly { path: string }[]
 ): string[] {
 	const files = [...immutable, ...assets].map(({ path }) => `/${path.replace(/^\//, '')}`);
-	return files.filter(
+	const needed = files.filter(
 		(path) =>
 			path.startsWith('/_app/immutable/') || STATIC_FILES.some((pattern) => pattern.test(path))
 	);
+	return [...needed, ...FONT_FILES];
 }
 
 /**
