@@ -173,12 +173,13 @@ export function bindingFor(
 
 /** Whether a key press scrolls the page a screen up or down, or to one of its ends. */
 export function isScrollKey(press: KeyPress): boolean {
+	// Shift+Space goes a screen up, unless it presses a button.
+	const scrolls =
+		press.key === ' '
+			? press.shiftKey && (press.target as { tagName?: unknown } | null)?.tagName !== 'BUTTON'
+			: ['PageUp', 'PageDown', 'Home', 'End'].includes(press.key);
 	return (
-		['PageUp', 'PageDown', 'Home', 'End'].includes(press.key) &&
-		!press.altKey &&
-		!press.ctrlKey &&
-		!press.metaKey &&
-		!isTypingTarget(press.target)
+		scrolls && !press.altKey && !press.ctrlKey && !press.metaKey && !isTypingTarget(press.target)
 	);
 }
 

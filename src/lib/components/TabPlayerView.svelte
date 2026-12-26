@@ -109,6 +109,8 @@
 		autoplay?: () => boolean;
 		/** The song played to its end. */
 		onended?: () => void;
+		/** What F puts over the whole screen, if it stays when this player goes; else the player. */
+		screen?: HTMLElement;
 	}
 
 	let {
@@ -125,7 +127,8 @@
 		notice,
 		startBar,
 		autoplay,
-		onended
+		onended,
+		screen
 	}: Props = $props();
 
 	// Taken now: the player before this one, which clears them, goes after this is made.
@@ -138,7 +141,7 @@
 	let player = $state.raw<TabPlayer | null>(null);
 	/** The tab editor (E), on the same player; it exists once the player does. */
 	let session = $state.raw<EditorSession | null>(null);
-	/** The whole player, which F puts over the whole screen. */
+	/** The whole player. */
 	let root: HTMLDivElement;
 	let element: HTMLDivElement;
 	let viewport: HTMLDivElement;
@@ -159,6 +162,13 @@
 	let panel = $state<Panel | null>(null);
 	/** The More menu shows the downloads in place of its rows. */
 	let downloads = $state(false);
+	/** Set by its Back button: the Download row, there again, takes the focus. */
+	let fromDownloads = false;
+	const focus = (node: HTMLElement) => node.focus();
+	const refocus = (node: HTMLElement) => {
+		if (fromDownloads) node.focus();
+		fromDownloads = false;
+	};
 	/** The download being made, which goes on when the menu closes. */
 	const fileExport = new FileExport();
 	const toggle = (name: Panel) => {
@@ -223,6 +233,8 @@
 		let dispose = () => {};
 		let gone = false;
 		canFullscreen = document.fullscreenEnabled;
+		// The player before this one may have been put over the whole screen.
+		readFullscreen();
 		const family = readFontFamily(viewport);
 		// alphaTab measures its text as it starts: the font must be there by then.
 		void fontReady(family).then(() => {
@@ -500,7 +512,11 @@
 	/** F: the player over the whole screen, and back. */
 	function toggleFullscreen() {
 		if (document.fullscreenElement) void document.exitFullscreen();
-		else if (canFullscreen) void root.requestFullscreen();
+		else if (canFullscreen) void (screen ?? root).requestFullscreen();
+	}
+
+	function readFullscreen() {
+		fullscreen = document.fullscreenElement === (screen ?? root);
 	}
 
 	/** The player's keys for the list: one row per action; the editor is the owner's. */
@@ -581,7 +597,11 @@
 	 */
 	let tabbed = false;
 
+	/** The key held down whose press was the player's: its repeats are too, or the browser takes them. */
+	let taken = '';
+
 	function onkeydown(event: KeyboardEvent) {
+		if (!event.repeat) taken = '';
 		const inDialog = event.target instanceof Element && event.target.closest('dialog');
 		if (event.key === 'Tab' && !inDialog) tabbed = true;
 		if (event.defaultPrevented || !player) return;
@@ -603,11 +623,15 @@
 			player.lookAway();
 		}
 		const binding = bindingFor(event);
-		if (!binding) return;
+		if (!binding) {
+			if (event.repeat && event.code === taken) event.preventDefault();
+			return;
+		}
 		if (binding.action === 'playPause' && tabbed && event.target instanceof HTMLButtonElement) {
 			return;
 		}
 		event.preventDefault();
+		taken = event.code;
 		run(binding.action, player);
 	}
 
@@ -640,7 +664,7 @@
 </script>
 
 <svelte:window {onkeydown} onpointerdown={() => (tabbed = false)} />
-<svelte:document onfullscreenchange={() => (fullscreen = document.fullscreenElement === root)} />
+<svelte:document onfullscreenchange={readFullscreen} />
 
 <svelte:head>
 	<title>{tab.title} · Tabster</title>
@@ -1264,7 +1288,11 @@
 				type="button"
 				class="ghost icon"
 				aria-label="Back"
-				onclick={() => (downloads = false)}
+				onclick={() => {
+					fromDownloads = true;
+					downloads = false;
+				}}
+				{@attach focus}
 			>
 				<Icon name="chevron-left" />
 			</button>
@@ -1298,7 +1326,7 @@
 				</button>
 			</li>
 			<li>
-				<button type="button" onclick={() => (downloads = true)}>
+				<button type="button" onclick={() => (downloads = true)} {@attach refocus}>
 					<Icon name="download" />
 					Download
 					<span class="end" aria-hidden="true"><Icon name="chevron-right" size={14} /></span>

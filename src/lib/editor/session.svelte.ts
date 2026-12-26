@@ -6,9 +6,7 @@
 // A change is applied by `player.refresh` with the first changed bar as a
 // render hint (alphaTab redraws from that bar's line). The player makes the
 // MIDI once typing pauses, or as soon as it is needed, so what plays is always
-// the song as edited. The scroll position stays: while the editor is open and
-// nothing plays, alphaTab's scrolling to the cursor after each render is
-// switched off.
+// the song as edited. The scroll position stays (`player.holdTrack`).
 //
 // The tab may change in another window or browser meanwhile. Every save says
 // what this editor takes the tab to be, and the server refuses one made over
@@ -18,7 +16,7 @@
 // loads the draft if there is one, and closing it after any change loads the
 // current revision again.
 
-import * as alphaTab from '@coderline/alphatab';
+import type * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
 import { detectChords } from '#lib/player/chords.js';
 import { exportGp7 } from '#lib/player/gp7.js';
@@ -135,13 +133,6 @@ export interface EditorSessionOptions {
 	/** The tab's current revision or its draft became another one: what the page knows of them is old. */
 	onchange?: () => void;
 }
-
-/** A scroll handler that never scrolls. */
-const STILL: alphaTab.IScrollHandler = {
-	forceScrollTo() {},
-	onBeatCursorUpdating() {},
-	[Symbol.dispose]() {}
-};
 
 const OTHER_FILE =
 	'What is shown is another version of this tab than the current one, so it cannot be edited. Reload the page once Tabster can be reached.';
@@ -281,7 +272,6 @@ export class EditorSession {
 		const api = this.#player.api;
 		this.#unsubscribe.push(
 			api.postRenderFinished.on(() => this.#measure()),
-			api.playerStateChanged.on(() => this.#holdScroll()),
 			api.beatMouseDown.on((beat) => this.#click(beat)),
 			api.noteMouseDown.on((note) => this.#click(note.beat, pieceOf(note) ?? note.string))
 		);
@@ -347,7 +337,6 @@ export class EditorSession {
 		this.#unsubscribe = [];
 		this.#saver.destroy();
 		this.#file.close();
-		this.#player.api.customScrollHandler = undefined;
 	}
 
 	toggle(): Promise<void> {
@@ -404,7 +393,6 @@ export class EditorSession {
 		this.#attach();
 		this.#file.start();
 		this.open = true;
-		this.#holdScroll();
 		this.#update();
 	}
 
@@ -756,7 +744,6 @@ export class EditorSession {
 	#shut(): void {
 		this.open = false;
 		this.#editor = null;
-		this.#holdScroll();
 		this.#update();
 	}
 
@@ -828,15 +815,6 @@ export class EditorSession {
 			}
 		}
 		this.#update();
-	}
-
-	/**
-	 * alphaTab scrolls to the playback cursor after every render; edits must
-	 * keep the scroll position. Playback in the editor scrolls as usual.
-	 */
-	#holdScroll(): void {
-		const still = this.open && this.#player.api.playerState !== alphaTab.synth.PlayerState.Playing;
-		this.#player.api.customScrollHandler = still ? STILL : undefined;
 	}
 
 	#click(beat: Beat, on?: number | string): void {

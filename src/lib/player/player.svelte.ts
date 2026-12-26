@@ -61,6 +61,7 @@ import type { TrackSound } from './banks';
 import { ChannelMix } from './channel-mix';
 import { kitsOf, programsOf, rewriteMidi, usualSound, type TrackSounds } from './realism';
 import { Postponed } from './postponed';
+import { NotationScroll } from './scroll';
 import { sectionsOf, type Section } from './sections';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
@@ -107,9 +108,6 @@ export const FONT_DIRECTORY = '/font/';
 
 /** The room around the notation, sideways and above and below: it runs nearly edge to edge. */
 const NOTATION_PADDING = [20, 16];
-
-/** Left of the first bar, at 100% zoom: the padding, and the bracket or the tuning letters. */
-const BEFORE_FIRST_BAR = 40;
 
 /**
  * How long typing in the editor must pause before the edited song's MIDI is
@@ -323,7 +321,10 @@ export class TabPlayer {
 	 * before the sounds were there: it starts by itself once they are (`#start`).
 	 */
 	starting = $state(false);
-	/** Whether the notation scrolls with the cursor during playback (`#followScroll`). */
+	/**
+	 * Whether the notation scrolls with the cursor during playback. Off from
+	 * the moment the reader scrolls by hand until Play or a jump of the cursor.
+	 */
 	followsScroll = $state(true);
 	/** Remembered for every tab. */
 	preferences = $state<PlayerPreferences>({ ...DEFAULT_PREFERENCES });
@@ -416,12 +417,16 @@ export class TabPlayer {
 	#detected: ChordMark[] | null = null;
 	/** Auto-switch's track for each bar, worked out when first needed for the chosen track. */
 	#plan: number[] | null = null;
+	/** Scrolls the notation to the cursor. */
+	#scroll: NotationScroll;
 	/** The mixer as the synthesizer was told it. */
 	#channels = new ChannelMix();
 	/** While set (the editor is open), the chosen track stays drawn. */
 	#holdTrack = false;
 	/** Set by `load` until the song's MIDI is there: the cursor has yet to go to the remembered bars. */
 	#opened = false;
+	/** The bar the song opens at, until it is drawn and the cursor is there, whichever comes first. */
+	#openAt: number | null = null;
 	/** Set by `destroy`: a file or a choice that comes later (the page was left) does nothing. */
 	#destroyed = false;
 	/** Measures the words under the staff (see `#wordWidth`). */
@@ -468,7 +473,8 @@ export class TabPlayer {
 						: alphaTab.PlayerMode.EnabledExternalMedia,
 				// No SoundFont of alphaTab's own loading: `#sounds` hands over the song's.
 				scrollElement: viewport,
-				scrollMode: alphaTab.ScrollMode.Continuous,
+				// `#scroll` scrolls to the cursor.
+				scrollMode: alphaTab.ScrollMode.Off,
 				// Clicks and drags are handled here: clicks seek, drags select whole bars.
 				enableSeekToClick: false,
 				enablePlaybackRangeSelection: false
@@ -482,7 +488,15 @@ export class TabPlayer {
 		};
 		this.api = new alphaTab.AlphaTabApi(element, settings);
 		dropOldDrawings(this.api);
-		this.api.customCursorHandler = cursorHandler(() => this.api.settings.display.scale);
+		const scale = () => this.api.settings.display.scale;
+		this.api.customCursorHandler = cursorHandler(scale);
+		this.#scroll = new NotationScroll({
+			viewport,
+			scale,
+			horizontal: () => this.preferences.layout === 'horizontal',
+			follows: () => this.followsScroll && this.status.playback === 'playing'
+		});
+		this.api.customScrollHandler = this.#scroll;
 		this.#unsubscribe.push(watchLabels(element));
 		const api = this.api;
 		const on = <T>(emitter: alphaTab.IEventEmitterOfT<T>, handler: (value: T) => void) =>
@@ -551,10 +565,16 @@ export class TabPlayer {
 			if (playing && this.status.audio === 'ready') this.starting = false;
 			// Play follows the cursor again, wherever the reader had scrolled to.
 			if (playing && this.status.playback !== 'playing') {
-				this.#followScroll(true);
+				this.followsScroll = true;
+				this.#revealCursor();
 				this.#playingTick = api.tickPosition;
 			}
 			const paused = !playing && !event.stopped && this.status.playback === 'playing';
+			// Over, the song goes back to its first bar to play; the editor stays at its caret.
+			const over = event.stopped && this.status.playback === 'playing';
+			if (over && this.followsScroll && !this.#holdTrack) {
+				this.#revealBar(this.selection?.start ?? 0);
+			}
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
 			if (paused) this.#stay();
 			this.#follow();
@@ -590,6 +610,11 @@ export class TabPlayer {
 			this.#drawSelection();
 			this.#drawChords();
 			this.#drawOverlay();
+			// Drawn anew (another zoom, track or width), the cursor may be anywhere. An
+			// edit leaves the notation where it is.
+			if (this.#openAt !== null) this.#revealBar(this.#openAt);
+			else if (this.followsScroll && !this.#holdTrack) this.#revealCursor();
+			if (!this.#opened) this.#openAt = null;
 			this.#start();
 		});
 		on(api.error, (error) => {
@@ -687,6 +712,9 @@ export class TabPlayer {
 			this.training = null;
 		}
 		this.#opened = true;
+		const asked = this.#options.startBar;
+		this.#openAt =
+			asked !== undefined && asked < this.status.barCount ? asked : (this.selection?.start ?? null);
 		applyNotation(score, this.state.notation);
 		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
 		this.shown = this.state.track;
@@ -787,10 +815,11 @@ export class TabPlayer {
 		if (this.status.audio === 'ready') this.api.play();
 	}
 
-	/** Backspace: to the start of the selection, or of the song. */
+	/** Backspace: to the start of the selection, or of the song, in view. */
 	toLoopStart(): void {
 		this.renewMidi();
 		this.#seekTick(this.selection ? this.#rangeTicks(this.selection).startTick : 0);
+		this.#revealBar(this.selection?.start ?? 0);
 	}
 
 	/**
@@ -807,7 +836,7 @@ export class TabPlayer {
 		if (tick !== undefined) this.#seekTick(tick);
 	}
 
-	/** Left/Right: the cursor to the previous or next beat of the shown track, through repeats as they play. */
+	/** Left/Right: the cursor to the previous or next beat of the shown track, through repeats as they play, in view. */
 	moveCursor(direction: -1 | 1): void {
 		this.renewMidi();
 		const { tickCache, tickPosition } = this.api;
@@ -817,7 +846,9 @@ export class TabPlayer {
 			direction > 0
 				? found?.nextBeat
 				: found && found.start > 0 && tickCache?.findBeat(track, found.start - 1);
-		if (target) this.#seekTick(target.start);
+		if (!target) return;
+		this.#seekTick(target.start);
+		this.#revealCursor();
 	}
 
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
@@ -844,7 +875,7 @@ export class TabPlayer {
 			this.score?.tracks[this.shown]?.staves[0]?.bars[target.bar]?.voices[0]?.beats[0];
 		if (!beat) return;
 		this.seekToBeat(beat);
-		this.#reveal(lookup.findMasterBarByIndex(target.bar)?.staffSystemBounds?.realBounds);
+		this.#revealBar(target.bar);
 	}
 
 	/** The cursor to a bar's start, in view; bars selected elsewhere are dropped, as by a click there. */
@@ -863,31 +894,16 @@ export class TabPlayer {
 		this.#revealBar(range.start);
 	}
 
-	/** Scrolls to a bar: to its line, and in the horizontal layout along it. */
+	/** Scrolls to a bar unless it is in view. */
 	#revealBar(bar: number): void {
 		const bounds = this.api.boundsLookup?.findMasterBarByIndex(bar);
-		if (!bounds) return;
-		this.#reveal(bounds.staffSystemBounds?.realBounds);
-		const { viewport } = this.#options;
-		const { x, w } = bounds.visualBounds;
-		if (x < viewport.scrollLeft || x + w > viewport.scrollLeft + viewport.clientWidth) {
-			viewport.scrollLeft = x;
-		}
+		if (bounds) this.#scroll.reveal(bounds);
 	}
 
-	/** Scrolls a line of the notation into view (alphaTab scrolls to its cursor only while playing). */
-	#reveal(line: alphaTab.rendering.Bounds | undefined): void {
-		const { element, viewport } = this.#options;
-		if (!line) return;
-		const top =
-			element.getBoundingClientRect().top -
-			viewport.getBoundingClientRect().top +
-			viewport.scrollTop;
-		const start = top + line.y;
-		const end = start + line.h;
-		if (start < viewport.scrollTop || end > viewport.scrollTop + viewport.clientHeight) {
-			viewport.scrollTop = start;
-		}
+	#revealCursor(): void {
+		// Waiting at the song's end, the cursor is still in the last bar.
+		const tick = this.#resumeTick ?? Math.min(this.api.tickPosition, this.api.endTick - 1);
+		this.#revealBar(this.#barAt(tick));
 	}
 
 	// Tracks and mixer
@@ -1039,7 +1055,7 @@ export class TabPlayer {
 	 * to the cursor until Play or a jump.
 	 */
 	lookAway(): void {
-		if (this.status.playback === 'playing') this.#followScroll(false);
+		if (this.status.playback === 'playing') this.followsScroll = false;
 	}
 
 	setPitch(semitones: number): void {
@@ -1406,20 +1422,13 @@ export class TabPlayer {
 		this.#room = row;
 		const between = this.#linePadding.between + words;
 		const above = pitchRoom(score.tracks[this.shown], display.scale, NOTATION_PADDING[1]);
-		// alphaTab scrolls to the cursor's bar itself. These bring the first one to
-		// the page's very edge, or it would open with the pitch button cut off.
-		const player = this.api.settings.player;
-		const down = -Math.ceil((NOTATION_PADDING[1] + above) * display.scale);
 		if (
 			display.notationStaffPaddingBottom === row &&
 			display.systemPaddingBottom === between &&
-			display.firstSystemPaddingTop === above &&
-			player.scrollOffsetY === down
+			display.firstSystemPaddingTop === above
 		) {
 			return;
 		}
-		player.scrollOffsetY = down;
-		player.scrollOffsetX = -Math.ceil(BEFORE_FIRST_BAR * display.scale);
 		display.firstSystemPaddingTop = above;
 		display.notationStaffPaddingBottom = row;
 		display.lastNotationStaffPaddingBottom = row;
@@ -1481,7 +1490,7 @@ export class TabPlayer {
 
 	/** Moves the cursor; with bars selected it stays among them (see `withinRange`). */
 	#seekTick(tick: number): void {
-		this.#followScroll(true);
+		this.followsScroll = true;
 		// The cursor waiting to be restored is this one now.
 		if (this.#resumeTick !== null) this.#resumeTick = tick;
 		this.#putBackTick = null;
@@ -1524,19 +1533,6 @@ export class TabPlayer {
 		if (this.status.audio !== 'ready') this.#resumeTick = tick;
 		this.#seekTick(tick);
 		this.#putBackTick = tick;
-	}
-
-	/**
-	 * Whether the notation scrolls with the cursor during playback. Off from
-	 * the moment the reader scrolls by hand until Play or a jump of the cursor.
-	 */
-	#followScroll(on: boolean): void {
-		if (on === this.followsScroll) return;
-		this.followsScroll = on;
-		this.api.settings.player.scrollMode = on
-			? alphaTab.ScrollMode.Continuous
-			: alphaTab.ScrollMode.Off;
-		this.api.updateSettings();
 	}
 
 	#rangeTicks(range: BarRange) {

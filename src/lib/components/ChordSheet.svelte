@@ -54,6 +54,10 @@
 	bind:this={view}
 	onwheel={() => player.lookAway()}
 	ontouchmove={() => player.lookAway()}
+	onpointerdown={(event) => {
+		// On its scrollbar, which is past what the view holds.
+		if (event.target === view && event.offsetX >= view.clientWidth) player.lookAway();
+	}}
 >
 	<header>
 		<div class="title">

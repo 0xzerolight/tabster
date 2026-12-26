@@ -144,7 +144,7 @@
 		aria-valuetext={`${player.state.speed}%`}
 		min={snapped ? presets[0] : SPEED_LIMITS.min}
 		max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
-		step={snapped ? 25 : 5}
+		step={snapped ? 25 : 1}
 		value={player.state.speed}
 		oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
 		use:focus

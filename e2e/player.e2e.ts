@@ -57,7 +57,7 @@ const player = (page: Page) => page.locator('.player');
  * reports the render finished; until then its bar cursor is a 1×1 box at the
  * notation's top left, which a test must not measure.
  */
-async function open(page: Page, id: number, origin = '') {
+async function open(page: Page, id: number | string, origin = '') {
 	await page.goto(`${origin}/tab/${id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
@@ -385,6 +385,44 @@ test('scrolls the notation to keep the playing line in view', async ({ page, req
 	expect(bar.y + bar.height).toBeLessThanOrEqual(view!.y + view!.height + 1);
 });
 
+/** Ode to Joy played three times over, twice as fast: 24 bars, two to a line on a narrow window. */
+const threeTimes = (text: string) =>
+	text
+		.replace('\\tempo 120', '\\tempo 240')
+		.replace(/(?<=\(E4 B3 G3 D3 A2 E2\)\n)(:4.*\n:4.*\n)/, '$1$1$1');
+
+/** Whether the cursor's bar is inside the visible part of the notation. */
+async function cursorInView(page: Page) {
+	const [bar, view] = await Promise.all([barBox(page), page.locator('.viewport').boundingBox()]);
+	return bar.y >= view!.y - 1 && bar.y + bar.height <= view!.y + view!.height + 1;
+}
+
+test('a new line scrolls the notation only when it or the next one is out of view', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 680 });
+	const tab = await upload(request, 'ode-to-joy', threeTimes);
+	await open(page, tab.id);
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const top = async () => (await barBox(page)).y - (await viewport.boundingBox())!.y;
+	expect(await scrollTop()).toBe(0);
+	const first = await top();
+	await page.keyboard.press('Space');
+	// The second and the third line, each with the next one below it.
+	for (const bar of [2, 4]) {
+		await expect.poll(() => number(page, 'bar'), { timeout: 10_000 }).toBeGreaterThan(bar);
+		await expect.poll(top).toBeGreaterThan(first);
+		expect(await scrollTop()).toBe(0);
+	}
+	// A line further down comes to the top, with room for the marks over it.
+	await expect.poll(scrollTop, { timeout: 10_000 }).toBeGreaterThan(0);
+	await expect.poll(top).toBeLessThan(first + 20);
+	await page.keyboard.press('Space');
+	expect(await top()).toBeGreaterThan(16);
+});
+
 test('scrolling by hand stops the notation following the cursor, until Play', async ({
 	page,
 	request
@@ -403,13 +441,15 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await expect.poll(scrollTop).toBeGreaterThan(100);
 	await expect(player(page)).toHaveAttribute('data-follow', 'on');
 
-	// While it plays, the notation stays where the reader put it.
+	// Play goes back to the cursor's line; while it plays, the notation stays
+	// where the reader puts it.
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	await page.mouse.wheel(0, 300);
+	await expect.poll(scrollTop).toBe(0);
+	await page.mouse.wheel(0, 900);
 	await expect(player(page)).toHaveAttribute('data-follow', 'off');
-	await expect.poll(scrollTop).toBeGreaterThan(300);
-	const put = await scrollTop();
+	const put = 900;
+	await expect.poll(scrollTop).toBe(put);
 	await expect(player(page)).toHaveAttribute('data-bar', '2', { timeout: 10_000 });
 	expect(await scrollTop()).toBe(put);
 
@@ -420,6 +460,54 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await expect(player(page)).toHaveAttribute('data-follow', 'on');
 	await expect.poll(scrollTop, { timeout: 10_000 }).toBeLessThan(put - 100);
 	await page.keyboard.press('Space');
+});
+
+test('the notation goes to the cursor on Play, when a key moves it, at the end and on opening', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 500 });
+	const tab = await upload(request, 'ode-to-joy', threeTimes);
+	await open(page, tab.id);
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const inView = () => expect.poll(() => cursorInView(page)).toBe(true);
+	const scrollAway = async () => {
+		await viewport.hover();
+		await page.mouse.wheel(0, 3000);
+		await expect.poll(scrollTop).toBeGreaterThan(400);
+		await expect.poll(() => cursorInView(page)).toBe(false);
+	};
+
+	await scrollAway();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	expect(await number(page, 'bar')).toBe(0);
+	await inView();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	for (const key of ['Backspace', 'ArrowRight']) {
+		await scrollAway();
+		await page.keyboard.press(key);
+		await inView();
+	}
+
+	// A link to a bar, whose song then plays to its end; bars remembered to loop.
+	await open(page, `${tab.id}?bar=24`);
+	await inView();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped', { timeout: 10_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await inView();
+	const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { loop: { start: 20, end: 21 } }
+	});
+	expect(saved.status()).toBe(200);
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-bar', '20');
+	await inView();
 });
 
 test('Page Down, End and the scrollbar stop the notation following the cursor too', async ({
@@ -989,6 +1077,7 @@ test('sets the speed by the percent, by the tempo and down to 15%', async ({ pag
 	await tempo.press('Enter');
 	await expect(player(page)).toHaveAttribute('data-speed', '77');
 	await expect(tempo).toHaveValue('92');
+	await expect(dialog.getByRole('slider', { name: 'Speed' })).toHaveValue('77');
 
 	// Slower than the slowest speed is the slowest, and the field says so each time.
 	for (const wish of ['10', '3']) {
@@ -2189,6 +2278,21 @@ test('the chords view keeps the playing bar in view, until it is scrolled by han
 	const bar = await number(page, 'bar');
 	await expect.poll(() => number(page, 'bar'), { timeout: 10_000 }).toBeGreaterThan(bar);
 	expect(await scrollTop()).toBe(0);
+
+	// By its scrollbar too, which headless Chromium does not draw: a press at the
+	// view's right edge, on nothing in it. One on the margins is no scrolling.
+	const press = (x: 'left' | 'right') =>
+		view.evaluate((element, edge) => {
+			const clientX = element.getBoundingClientRect()[edge];
+			element.dispatchEvent(new PointerEvent('pointerdown', { clientX, bubbles: true }));
+		}, x);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await press('left');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await press('right');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });
 
@@ -2254,7 +2358,7 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	const speed = page.getByRole('dialog', { name: 'Playback speed' }).getByRole('slider');
 	await expect(speed).toBeFocused();
 	await page.keyboard.press('ArrowRight');
-	await expect(player(page)).toHaveAttribute('data-speed', '105');
+	await expect(player(page)).toHaveAttribute('data-speed', '101');
 	await page.keyboard.press('c');
 	await page.keyboard.press('l');
 	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'false');
@@ -2318,6 +2422,31 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('p')]);
 	await expect(popup.locator('.at-surface svg').first()).toBeAttached();
 	await popup.close();
+});
+
+test('Space held a moment too long plays, without pressing the button that was clicked', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	// Pressed again while down, a key repeats.
+	for (let press = 0; press < 3; press++) await page.keyboard.down('Space');
+	await page.keyboard.up('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Reached with Tab, the button is what Space presses.
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.press('Tab');
+	for (let press = 0; press < 3; press++) await page.keyboard.down('Space');
+	await page.keyboard.up('Space');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('Up and Down move the cursor a line of the notation, outside the editor', async ({
