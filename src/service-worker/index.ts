@@ -275,6 +275,7 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 		await heard(event, url, answer);
 		if (answer.reachable && answer.response.ok) {
 			event.waitUntil((renewing ??= renewPages().then(dropOlder)));
+			event.waitUntil(renewCopies(url));
 		}
 		return answer.response;
 	} catch {
@@ -391,22 +392,41 @@ async function keep(urls: string[]): Promise<void> {
 			await stored;
 		}
 		if (strategy !== 'network') continue;
+		// The data of a page that is gone comes as a good answer that holds the error.
+		if (!(await store(url))) continue;
 		const data = pageDataUrl(url);
-		const held = data && (await (await caches.open(PAGES)).match(cacheKey(data)));
-		for (const each of data && !held ? [url, data] : [url]) {
-			try {
-				const response = await fetch(each, { credentials: 'same-origin' });
-				if (response.status === 200) {
-					await (await caches.open(storeFor(each))).put(cacheKey(each), response);
-				} else if (gone(response)) {
-					// Its data comes as a good answer that holds the error.
-					await forgetAt(url);
-					break;
-				}
-			} catch {
-				// Offline already: nothing to keep.
-			}
+		if (data && !(await (await caches.open(PAGES)).match(cacheKey(data)))) await store(data);
+		await renewCopies(url);
+	}
+}
+
+/** Fetches what is at an address and stores it; false when Tabster no longer has it. */
+async function store(url: URL): Promise<boolean> {
+	try {
+		const response = await fetch(url, { credentials: 'same-origin' });
+		if (response.status === 200) {
+			await (await caches.open(storeFor(url))).put(cacheKey(url), response);
+		} else if (gone(response)) {
+			await forgetAt(url);
+			return false;
 		}
+	} catch {
+		// Offline already: nothing to keep.
+	}
+	return true;
+}
+
+/**
+ * Once the server has sent a page's `data` anew, stores the page itself again
+ * where a copy of it is stored, which would show it as it was before; a tab's
+ * from every place it was opened from.
+ */
+async function renewCopies(data: URL): Promise<void> {
+	const page = pageOf(data);
+	if (!page || page.pathname === data.pathname) return;
+	const pages = await caches.open(PAGES);
+	for (const { url } of await pages.keys(cacheKey(page), { ignoreSearch: anyQuery(page) })) {
+		await store(new URL(url));
 	}
 }
 

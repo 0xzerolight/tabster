@@ -43,8 +43,9 @@ class StandInCache {
 	async addAll(keys: Key[]) {
 		for (const key of keys) await this.add(key);
 	}
-	keys() {
-		return Promise.resolve([...this.#stored.keys()].map((url) => ({ url })));
+	keys(key?: Key, options?: CacheQueryOptions) {
+		const urls = key === undefined ? [...this.#stored.keys()] : this.#at(key, options);
+		return Promise.resolve(urls.map((url) => ({ url })));
 	}
 	delete(key: Key) {
 		return Promise.resolve(this.#stored.delete(href(key)));
@@ -261,6 +262,53 @@ describe('a page handed over by the app', () => {
 		expect(asked.slice(1)).toEqual(['/tab/1?playlist=3', '/tab/2', '/tab/2/__data.json']);
 		network = offline;
 		expect(await worker.text('/tab/1/__data.json?playlist=3')).toBe('server: /tab/1/__data.json');
+	});
+});
+
+describe('a page whose data the server sends anew', () => {
+	/** A server whose every answer says how often the tab was changed by then. */
+	let changes = 0;
+	const asked: string[] = [];
+	beforeEach(() => {
+		changes = 0;
+		asked.length = 0;
+		network = (url) => {
+			asked.push(url.pathname + url.search);
+			return new Response(`${url.pathname}${url.search} ${changes}`);
+		};
+	});
+
+	it('is stored again as it is now, from each place it was opened from', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		await worker.text('/tab/1?playlist=3');
+		await worker.text('/tab/2');
+		changes++;
+		await worker.text('/tab/1/__data.json?x-sveltekit-invalidated=01');
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 1');
+		expect(await worker.text('/tab/1?playlist=3')).toBe('/tab/1?playlist=3 1');
+		expect(await worker.text('/tab/2')).toBe('/tab/2 0');
+	});
+
+	it('is not stored where only its data was: a search of the library', async () => {
+		const worker = await running('1');
+		await worker.text('/');
+		asked.length = 0;
+		await worker.text('/__data.json?q=ode&x-sveltekit-invalidated=01');
+		expect(asked).toEqual(['/__data.json?q=ode&x-sveltekit-invalidated=01']);
+	});
+
+	it('is stored again when the page hands over its data', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1?playlist=3');
+		changes++;
+		await worker.keep([ORIGIN + '/tab/1/__data.json?playlist=3']);
+		network = offline;
+		expect(await worker.text('/tab/1?playlist=3')).toBe('/tab/1?playlist=3 1');
+		expect(await worker.text('/tab/1/__data.json?playlist=3')).toBe(
+			'/tab/1/__data.json?playlist=3 1'
+		);
 	});
 });
 
