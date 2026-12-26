@@ -237,6 +237,33 @@ test('lets the microphone go when the page is left while the browser asks for it
 		.toBe('ended');
 });
 
+test('says so when the microphone is unplugged, and starts again', async ({ page }) => {
+	await page.addInitScript(() => {
+		const devices = navigator.mediaDevices;
+		const ask = devices.getUserMedia.bind(devices);
+		devices.getUserMedia = async (constraints) => {
+			const stream = await ask(constraints);
+			Object.assign(window, { track: stream.getAudioTracks()[0] });
+			return stream;
+		};
+	});
+	await page.goto('/tuner');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
+	// What the browser does when the device goes away.
+	await page.evaluate(() => {
+		const { track } = window as unknown as { track: MediaStreamTrack };
+		track.stop();
+		track.dispatchEvent(new Event('ended'));
+	});
+	await expect(tuner(page).getByRole('alert')).toHaveText('The microphone was disconnected.');
+	await expect(tuner(page)).toHaveAttribute('data-state', 'error');
+	await expect(tuner(page)).toHaveAttribute('data-note', '');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
+	await expect(tuner(page).getByRole('alert')).toHaveCount(0);
+});
+
 test('opens from the player on the shown track’s tuning', async ({ page, request }) => {
 	const text = readFileSync(
 		new URL('./fixtures/scarborough-fair.alphatex', import.meta.url),

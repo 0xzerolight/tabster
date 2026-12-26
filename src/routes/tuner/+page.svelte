@@ -176,11 +176,18 @@
 		failure = '';
 		const smoother = createSmoother();
 		try {
-			const opened = await listen((frame, sampleRate) => {
-				const heard = sounding ? null : detectPitch(frame, sampleRate);
-				const steady = smoother.push(heard?.frequency ?? null);
-				frequency = sounding ? null : steady;
-			});
+			const opened = await listen(
+				(frame, sampleRate) => {
+					const heard = sounding ? null : detectPitch(frame, sampleRate);
+					const steady = smoother.push(heard?.frequency ?? null);
+					frequency = sounding ? null : steady;
+				},
+				() => {
+					stop();
+					phase = 'error';
+					failure = 'The microphone was disconnected.';
+				}
+			);
 			if (left) {
 				opened.stop();
 				return;
