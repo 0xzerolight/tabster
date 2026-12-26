@@ -1459,6 +1459,36 @@ test('a deleted track that comes back is mixed as it was', async ({ page, reques
 	await asLeft();
 });
 
+test('undoing added bars faster than they are drawn breaks nothing', async ({ page, request }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	const response = await request.post('/api/tabs', {
+		data: {
+			title: `Quick ${unique()}`,
+			track: { name: '', instrument: 25, tuning: [40, 45, 50, 55, 59, 64], capo: 0 },
+			timeSignature: { numerator: 1, denominator: 4 }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await expect(player(page)).toHaveAttribute('data-bar-count', '4');
+	// A note a bar, on past the last one.
+	for (let note = 0; note < 30; note++) {
+		await page.keyboard.press('5');
+		await page.keyboard.press('ArrowRight');
+	}
+	await expect(player(page)).toHaveAttribute('data-bar-count', '31');
+	await expect(fret(page, 5)).toHaveCount(30);
+	const undo = page.getByRole('button', { name: 'Undo' });
+	while (await undo.isEnabled()) await page.keyboard.press('Control+z');
+	await expect(player(page)).toHaveAttribute('data-bar-count', '4');
+	await expect(fret(page, 5)).toHaveCount(0);
+	expect(errors).toEqual([]);
+});
+
 test('copies, cuts and pastes bars with the keys', async ({ page, request }) => {
 	const id = await upload(request);
 	await open(page, id);

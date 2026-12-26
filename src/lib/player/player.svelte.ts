@@ -273,6 +273,26 @@ export function parseScore(bytes: Uint8Array, format: ScoreFormat, settings: alp
 		: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
 }
 
+/**
+ * Has alphaTab leave out what it hears of a drawing once a newer one is on its
+ * way. It reads where the bars and beats were put into the score as that is by
+ * then: edited faster than it is drawn, it may have lost some of them. The
+ * newest drawing is always heard of last. This reaches into alphaTab's worker
+ * renderer; one without a worker draws at once.
+ */
+function dropOldDrawings(api: alphaTab.AlphaTabApi): void {
+	interface WorkerRenderer {
+		_lastScoreId: number;
+		_handleWorkerMessage?: (event: MessageEvent<{ scoreId?: number }>) => void;
+	}
+	const { instance } = (api as unknown as { _renderer: { instance: WorkerRenderer } })._renderer;
+	const handle = instance._handleWorkerMessage;
+	if (!handle) return;
+	instance._handleWorkerMessage = (event) => {
+		if ((event.data.scoreId ?? Infinity) >= instance._lastScoreId) handle.call(instance, event);
+	};
+}
+
 export class TabPlayer {
 	/** The alphaTab API. Plain, not reactive. */
 	readonly api: alphaTab.AlphaTabApi;
@@ -461,6 +481,7 @@ export class TabPlayer {
 			last: settings.display.lastSystemPaddingBottom
 		};
 		this.api = new alphaTab.AlphaTabApi(element, settings);
+		dropOldDrawings(this.api);
 		this.api.customCursorHandler = cursorHandler(() => this.api.settings.display.scale);
 		this.#unsubscribe.push(watchLabels(element));
 		const api = this.api;
