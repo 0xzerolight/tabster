@@ -488,6 +488,18 @@ describe('a new version of the app', () => {
 		expect((await worker.request(older).answer.catch(() => Response.error())).type).toBe('error');
 	});
 
+	it('brings the packs of sounds an older version stored, and no others', async () => {
+		const [stored, never] = PACKS.map((pack) => pack.file);
+		const worker1 = await first();
+		await worker1.text(SOUNDFONT.replace(/[0-9a-f]{8}/, '00000000'));
+		await worker1.text(stored.replace(/[0-9a-f]{8}/, '00000000'));
+		network = server('2');
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text(stored)).toBe(`${stored} of 2`);
+		await expect(worker.request(never).answer).rejects.toThrow('Failed to fetch');
+	});
+
 	it('does not give an old page’s data to its own pages', async () => {
 		await (await first()).text('/tab/1/__data.json');
 		network = server('2', (url) =>
