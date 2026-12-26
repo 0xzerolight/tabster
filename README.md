@@ -5,7 +5,7 @@
 <p align="center">
 <a href="https://github.com/0xzerolight/tabster/releases/latest"><img src="https://img.shields.io/github/v/release/0xzerolight/tabster.svg" alt="Latest release"></a>
 <a href="https://github.com/0xzerolight/tabster/actions/workflows/ci.yml"><img src="https://github.com/0xzerolight/tabster/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-<a href="https://github.com/0xzerolight/tabster/pkgs/container/tabster"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ED?logo=docker&logoColor=white" alt="Docker image"></a>
+<a href="https://github.com/0xzerolight/tabster/pkgs/container/tabster"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2F0xzerolight%2Ftabster%2Fbadges%2Fdownloads.json" alt="Docker pulls"></a>
 <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
 <a href="https://github.com/0xzerolight/tabster/stargazers"><img src="https://img.shields.io/github/stars/0xzerolight/tabster?style=social" alt="GitHub stars"></a>
 </p>
