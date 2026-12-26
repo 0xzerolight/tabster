@@ -72,11 +72,15 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	return 'network';
 }
 
+/** A tab's page and its data. */
+const TAB_PAGE = /^\/tab\/\d+(\/__data\.json)?$/;
+
 /**
  * The key a response is stored under: the URL without SvelteKit's
- * `x-sveltekit-*` parameters (which say which data a client already has) and
- * without its fragment, its query written one way (`a%20b` and `a+b` alike),
- * so every visit to a page or its data shares one copy.
+ * `x-sveltekit-*` parameters (which say which data a client already has),
+ * without its fragment and what only the browser reads from a tab's address
+ * (`?bar=`, `?edit`), its query written one way (`a%20b` and `a+b` alike), so
+ * every visit to a page or its data shares one copy.
  */
 export function cacheKey(url: URL): string {
 	const key = new URL(url);
@@ -85,9 +89,20 @@ export function cacheKey(url: URL): string {
 	for (const name of [...params.keys()]) {
 		if (name.startsWith('x-sveltekit-')) params.delete(name);
 	}
+	if (TAB_PAGE.test(key.pathname)) {
+		params.delete('bar');
+		params.delete('edit');
+	}
 	key.search = params.toString();
 	return key.href;
 }
+
+/**
+ * Whether a stored copy of the page under another query stands in for it: a
+ * tab opened from a playlist (`?playlist=`) is the one the library opens.
+ */
+export const anyQuery = (page: URL): boolean =>
+	TAB_PAGE.test(page.pathname) && pageDataUrl(page) !== null;
 
 /**
  * The URL of SvelteKit's data for a page (what moving to it within the app

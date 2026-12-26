@@ -17,6 +17,7 @@ import { self } from '$app/service-worker';
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import {
+	anyQuery,
 	cacheKey,
 	gone,
 	goneWith,
@@ -120,11 +121,13 @@ async function renewPages(): Promise<void> {
 	const pages = await caches.open(PAGES);
 	for (const name of olderCaches(await caches.keys(), PAGES)) {
 		const older = await caches.open(name);
-		const missing: string[] = [];
+		// An older version may have written its keys in another way.
+		const missing = new Set<string>();
 		for (const { url } of await older.keys()) {
-			if (!(await pages.match(url))) missing.push(url);
+			const key = cacheKey(new URL(url));
+			if (!(await pages.match(key))) missing.add(key);
 		}
-		await renew(missing, {
+		await renew([...missing], {
 			fetch: (url) => fetch(url),
 			write: (url, response) => pages.put(url, response),
 			drop: (url) => forgetAt(new URL(url))
@@ -157,7 +160,8 @@ async function dropOlder(): Promise<boolean> {
 		const older = await caches.open(name);
 		let left = 0;
 		for (const { url } of await older.keys()) {
-			const [old, copy] = [await older.match(url), await pages.match(url)];
+			const key = cacheKey(new URL(url));
+			const [old, copy] = [await older.match(url), await pages.match(key)];
 			if (!old) continue;
 			if (!copy) {
 				left++;
@@ -165,7 +169,7 @@ async function dropOlder(): Promise<boolean> {
 			}
 			// Opened again while this version waited to take over: the server was of
 			// this version by then, and so is the page.
-			if (sentAfter(old, copy)) await pages.put(url, old).catch(() => {});
+			if (sentAfter(old, copy)) await pages.put(key, old).catch(() => {});
 			await older.delete(url);
 		}
 		if (left === 0) await caches.delete(name);
@@ -202,6 +206,14 @@ async function cacheFirst(
 const storeFor = (url: URL) =>
 	url.pathname.startsWith('/api/') || /^\/s\/[^/]+\/file$/.test(url.pathname) ? DATA : PAGES;
 
+/** The copy of what is at an address; for a tab's page the newest one opened from elsewhere will do. */
+async function copyIn(cache: Cache, url: URL): Promise<Response | undefined> {
+	const key = cacheKey(url);
+	const own = await cache.match(key);
+	if (own || !anyQuery(url)) return own;
+	return (await cache.matchAll(key, { ignoreSearch: true })).at(-1);
+}
+
 /**
  * The copy of a page an older version stored. Its data is not used: this
  * version's code may not read it, and moving within the app then loads the page.
@@ -209,7 +221,7 @@ const storeFor = (url: URL) =>
 async function olderCopy(url: URL): Promise<Response | undefined> {
 	if (!pageDataUrl(url)) return undefined;
 	for (const name of olderCaches(await caches.keys(), PAGES)) {
-		const stored = await (await caches.open(name)).match(cacheKey(url));
+		const stored = await copyIn(await caches.open(name), url);
 		if (stored) return stored;
 	}
 	return undefined;
@@ -244,7 +256,7 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 	try {
 		const answer = await networkFirst({
 			fetch: () => fetch(request),
-			read: async () => (await cache.match(key)) ?? (await olderCopy(url)),
+			read: async () => (await copyIn(cache, url)) ?? (await olderCopy(url)),
 			write: (response) => cache.put(key, response),
 			limit
 		});

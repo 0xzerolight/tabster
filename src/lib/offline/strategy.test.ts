@@ -96,6 +96,15 @@ describe('cacheKey', () => {
 		expect(cacheKey(at('/tab/12?playlist=3#bar'))).toBe(`${ORIGIN}/tab/12?playlist=3`);
 	});
 
+	it('drops what only the browser reads from a tab’s address, not its playlist', () => {
+		expect(cacheKey(at('/tab/12?bar=8'))).toBe(`${ORIGIN}/tab/12`);
+		expect(cacheKey(at('/tab/12?edit'))).toBe(`${ORIGIN}/tab/12`);
+		expect(cacheKey(at('/tab/12/__data.json?playlist=3&bar=8&x-sveltekit-invalidated=01'))).toBe(
+			`${ORIGIN}/tab/12/__data.json?playlist=3`
+		);
+		expect(cacheKey(at('/?bar=8'))).toBe(`${ORIGIN}/?bar=8`);
+	});
+
 	it('writes a query one way, as the page has it and as its data request does', () => {
 		expect(cacheKey(at('/__data.json?q=Ode%20to&x-sveltekit-invalidated=01'))).toBe(
 			cacheKey(at('/__data.json?q=Ode+to'))

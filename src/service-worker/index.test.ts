@@ -17,12 +17,21 @@ let full = false;
 class StandInCache {
 	readonly #stored = new Map<string, Response>();
 
+	#at(key: Key, { ignoreSearch = false }: CacheQueryOptions = {}): string[] {
+		const address = (url: string) => (ignoreSearch ? url.split('?')[0] : url);
+		return [...this.#stored.keys()].filter((url) => address(url) === address(href(key)));
+	}
 	match(key: Key) {
 		return Promise.resolve(this.#stored.get(href(key))?.clone());
+	}
+	matchAll(key: Key, options?: CacheQueryOptions) {
+		return Promise.resolve(this.#at(key, options).map((url) => this.#stored.get(url)!.clone()));
 	}
 	async put(key: Key, response: Response) {
 		const body = await response.arrayBuffer();
 		if (full) throw new DOMException('The storage is full', 'QuotaExceededError');
+		// A copy written again is the newest, as in the browser.
+		this.#stored.delete(href(key));
 		this.#stored.set(
 			href(key),
 			new Response(body, { status: response.status, headers: response.headers })
@@ -252,6 +261,26 @@ describe('a page handed over by the app', () => {
 		expect(asked.slice(1)).toEqual(['/tab/1?playlist=3', '/tab/2', '/tab/2/__data.json']);
 		network = offline;
 		expect(await worker.text('/tab/1/__data.json?playlist=3')).toBe('server: /tab/1/__data.json');
+	});
+});
+
+describe('offline, a tab opened before', () => {
+	it('opens from a playlist and from the library, whichever it was opened from', async () => {
+		network = (url) => new Response(`server: ${url.pathname}${url.search}`);
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		await worker.text('/tab/2?playlist=3');
+		await worker.text('/tab/2?playlist=4');
+		await worker.text('/?q=ode');
+		network = offline;
+		expect(await worker.text('/tab/1?playlist=3')).toBe('server: /tab/1');
+		expect(await worker.text('/tab/1?playlist=3&bar=8')).toBe('server: /tab/1');
+		expect(await worker.text('/tab/2')).toBe('server: /tab/2?playlist=4');
+		// Its own copy where there is one.
+		expect(await worker.text('/tab/2?playlist=3')).toBe('server: /tab/2?playlist=3');
+		// Another search is not the one asked for.
+		expect((await worker.request('/?q=saints').answer).type).toBe('error');
+		expect((await worker.request('/').answer).type).toBe('error');
 	});
 });
 
@@ -498,6 +527,22 @@ describe('a new version of the app', () => {
 		network = offline;
 		expect(await worker.text(stored)).toBe(`${stored} of 2`);
 		await expect(worker.request(never).answer).rejects.toThrow('Failed to fetch');
+	});
+
+	it('opens an old copy of a tab from elsewhere too, and renews one under an older address', async () => {
+		const worker1 = await first();
+		await worker1.text('/tab/2?playlist=3');
+		await (await caches.open('pages-1')).put('/tab/3?bar=8', new Response('/tab/3 of 1'));
+		network = server('2', (url) =>
+			url.pathname === '/tab/2' ? new Response('', { status: 500 }) : undefined
+		);
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text('/tab/2')).toBe('/tab/2 of 1');
+		expect(await worker.text('/tab/3')).toBe('/tab/3 of 2');
+		network = server('2');
+		await worker.text('/');
+		expect(kept(/-1$/)).toEqual([]);
 	});
 
 	it('does not give an old page’s data to its own pages', async () => {
