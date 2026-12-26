@@ -239,8 +239,10 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	// Online again, the change goes out by itself, and the page shows what the
 	// server has by now, under the same player.
 	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
+	// The browser brings the page back a moment before its service worker, so
+	// the page's first question may still fail; it asks again within 15 s.
 	await context.setOffline(false);
-	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle', { timeout: 20_000 });
 	await expect(unsaved).toHaveCount(0);
 	expect(await speed()).toBe(50);
 	await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
