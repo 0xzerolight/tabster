@@ -389,6 +389,88 @@ export async function main([candidate]: string[] = []): Promise<void> {
 	}
 	console.log();
 
+	// Palm mutes on three wound strings, held for two seconds, beside the same
+	// notes open. The targets are what these measures give for real ones: a tenth
+	// to nine tenths of EG-IPT's electric guitar (sinks 0.18 to 0.26 s, top end
+	// -5.7 to -3.1 dB, attack -5.4 to -1.2 dB) and of AG-PT-set's seven acoustic
+	// ones (0.1 to 1.2 s, -21 to -2.5 dB, -12 to 5 dB); four distorted guitars
+	// (0.7 to 1.3 s, -9.4 to -2.3 dB); two notes of a bass (1.2 and 1.4 s, -3 dB).
+	for (const [program, name] of PROGRAMS) {
+		const bass = program >= 32;
+		// What clips evens out how loud a note is.
+		const driven = !!voicingOf(program, false).amp?.stages;
+		const three = (effect: string) => {
+			const [a, b, c] = (bass ? ['3.4', '3.3', '5.2'] : ['3.6', '3.5', '5.4']).map(
+				(note) => note + effect
+			);
+			return play(guitar(program, `:2 ${a} ${b} | ${c} r |`, 60));
+		};
+		const [muted, open] = [three('{pm}'), three('')];
+		const middle = (of: (at: number) => number) => [0, 2, 4].map(of).sort((a, b) => a - b)[1];
+		const sinks = middle((at) => {
+			const floor = loudest(muted, at, at + 0.06) / 100;
+			let after = 0.06;
+			while (after < 1.9 && power(muted, at + after, at + after + 0.02) > floor) after += 0.005;
+			return after;
+		});
+		const longest = bass ? 1.5 : 0.75;
+		fact(
+			`${name}: a palm mute sinks by 20 dB`,
+			`after ${sinks.toFixed(2)} s`,
+			sinks >= 0.18 && sinks <= longest,
+			`0.18 to ${longest} s`
+		);
+		const shine = (audio: Float32Array, at: number) =>
+			brightPower(audio, at + 0.05, at + 0.08) / power(audio, at + 0.05, at + 0.08);
+		const dull = middle((at) => decibels(shine(muted, at) / shine(open, at)));
+		// A nylon string has little top end to lose.
+		const most = program === 24 ? -1 : bass ? -2 : driven ? -2 : -5;
+		fact(
+			`${name}: a palm mute's top end`,
+			`${dull.toFixed(1)} dB`,
+			dull <= most,
+			`under ${most} dB beside an open note`
+		);
+		if (!driven) {
+			const softer = middle((at) =>
+				decibels(loudest(muted, at, at + 0.06) / loudest(open, at, at + 0.06))
+			);
+			fact(
+				`${name}: a palm mute's attack`,
+				`${softer.toFixed(1)} dB`,
+				softer <= -0.5 && softer >= -7,
+				'-0.5 to -7 dB beside an open note'
+			);
+		} else {
+			// Eighths at 150: the top end 40 ms before the next, beside the attack's.
+			const run = play(guitar(program, ':8 ' + '3.6{pm} '.repeat(8) + '|', 150));
+			const falls = [1, 2, 3, 4, 5, 6]
+				.map((i) => i * 0.2)
+				.map((at) =>
+					decibels(
+						brightPower(run, at + 0.155, at + 0.19) / brightPower(run, at + 0.004, at + 0.05)
+					)
+				)
+				.sort((a, b) => a - b)[3];
+			fact(
+				`${name}: a run of palm mutes breathes`,
+				`${falls.toFixed(1)} dB`,
+				falls <= -4 && falls >= -20,
+				'-4 to -20 dB in the top end of each'
+			);
+		}
+		const differs = apart(
+			play(guitar(program, `:4 ${`${bass ? '3.4' : '3.6'}{pm} r `.repeat(2)}|`, 60))
+		);
+		fact(
+			`${name}: a repeated palm mute differs`,
+			`${differs.toFixed(1)} dB`,
+			differs > -20,
+			'over -20 dB'
+		);
+	}
+	console.log();
+
 	// How pitch moves: in steps too small to hear, and when a hand would move it.
 	for (const [what, notes] of [
 		['a bend', ':4 7.3{be (0 0 15 4)} r r r |'],
