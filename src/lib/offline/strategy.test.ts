@@ -726,6 +726,12 @@ describe('changedBy', () => {
 		]);
 	});
 
+	it('is every place in a playlist too for a new title, which its neighbours there show, not for a mark', () => {
+		const neighbours = withData(['/tab/1?playlist=3', '/tab/1?playlist=4']);
+		expect(neighbours.filter(changes('/api/tabs/12', 'PATCH')!)).toEqual(neighbours);
+		expect(neighbours.filter(changes('/api/tabs/12/favourite', 'PUT')!)).toEqual([]);
+	});
+
 	it('is every page that shows the tab, and its file, for its revisions', () => {
 		const shown = [
 			...withData([

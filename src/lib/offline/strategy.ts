@@ -435,7 +435,7 @@ const SHARED_FILE = /^\/s\/[^/]+\/file$/;
 /** The playlists as the dialogs that add a tab to one list them. */
 const PLAYLISTS = '/api/playlists';
 
-/** The playlist a tab's page or data was opened from, which it shows the tab's place in; null for any other. */
+/** The playlist a tab's page or data was opened from, which shows the tab's place and neighbours in it; null for any other. */
 const openedFrom = (stored: URL): string | null =>
 	TAB_PAGE.test(stored.pathname) ? stored.searchParams.get('playlist') : null;
 
@@ -489,10 +489,13 @@ export function changedBy(
 			TAB_FILE.exec(stored.pathname)?.[1] === tab ||
 			SHARED_FILE.test(stored.pathname);
 	}
-	// A deleted tab: a playlist it was in has one less, and other neighbours in it.
-	if (method === 'DELETE' && url.pathname === `/api/tabs/${tab}`) {
+	if (url.pathname === `/api/tabs/${tab}`) {
+		// A tab opened from a playlist names its neighbours there, which this tab may
+		// be; a deleted one leaves others, and a shorter playlist.
 		return (stored) =>
-			shows(stored) || stored.pathname === PLAYLISTS || openedFrom(stored) !== null;
+			shows(stored) ||
+			openedFrom(stored) !== null ||
+			(method === 'DELETE' && stored.pathname === PLAYLISTS);
 	}
 	return shows;
 }

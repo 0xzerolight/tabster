@@ -511,6 +511,10 @@ test('a deleted tab, a new one, a new revision and changes of a playlist are in 
 	for (const path of [my, list, opened]) {
 		await expect.poll(() => copy(path), path).toContain(`New ${token}`);
 	}
+	// The next tab of the playlist is named on the page of the one before it.
+	names[1] = `Renamed ${token}`;
+	await change('PATCH', `/api/tabs/${second.id}`, { json: { title: names[1] } });
+	await expect.poll(() => copy(opened)).toContain(names[1]);
 	await change('POST', `/api/tabs/${first.id}/revisions`, { file: text(`Again ${token}`) });
 	await expect.poll(() => copy(file)).toContain(`Again ${token}`);
 	await expect.poll(() => copy(revisions)).toContain('lastRevisionNumber:2');
