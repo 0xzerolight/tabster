@@ -6,10 +6,11 @@
 
 import type * as alphaTab from '@coderline/alphatab';
 import { instrumentFamily } from '#lib/music.js';
+import { openingProgram } from './program';
 
 /** What the planner needs to know of a track. */
 export interface TrackActivity {
-	/** The instrument family ("Guitar", "Drums"): only tracks of one family stand in for each other. */
+	/** The instrument family ("Guitar", "Drums", "Vocals"): only tracks of one family stand in for each other. */
 	family: string;
 	/** Per master bar, whether the track plays (a note sounds in the bar). */
 	plays: readonly boolean[];
@@ -31,7 +32,7 @@ export function trackActivity(score: alphaTab.model.Score): TrackActivity[] {
 				);
 			}
 		}
-		return { family: instrumentFamily(track.playbackInfo.program, percussion), plays };
+		return { family: instrumentFamily(openingProgram(track), percussion, track.name), plays };
 	});
 }
 
