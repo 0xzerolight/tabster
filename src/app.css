@@ -292,6 +292,10 @@ button.ghost:hover:not(:disabled),
 	color: var(--text);
 }
 
+button[aria-disabled='true']:hover:not(:disabled) {
+	background: var(--surface);
+}
+
 button.ghost[aria-disabled='true']:hover:not(:disabled) {
 	background: none;
 	color: var(--text-2);

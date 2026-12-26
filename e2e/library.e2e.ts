@@ -559,6 +559,62 @@ test('adds several tabs to a playlist and deletes several after asking', async (
 	await expect(bar).toHaveCount(0);
 });
 
+test('the keyboard’s focus stays in the list after a change to several tabs and after deleting', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Air', 'B', 'C', 'D', 'E']);
+	await openLibrary(page, `/?q=${token}&sort=title`, 5);
+	const bar = page.getByRole('region', { name: 'Selected tabs' });
+	const box = (name: string) => page.getByRole('checkbox', { name: `Select ${name} ${token}` });
+	const all = page.getByRole('checkbox', { name: 'Select all shown' });
+	const remove = (name: string) => page.getByRole('button', { name: `Delete ${name} ${token}` });
+
+	// A change to the selected tabs: the button that asked for it is still there.
+	await box('Air').press('Space');
+	await box('B').press('Space');
+	const difficulty = bar.getByRole('button', { name: 'Set difficulty' });
+	await difficulty.press('Enter');
+	const ask = page.getByRole('dialog', { name: 'Set difficulty' });
+	await ask.getByLabel('Difficulty').selectOption('advanced');
+	await ask.getByRole('button', { name: 'Save' }).press('Enter');
+	await expect(bar).toContainText('2 tabs changed.');
+	await expect(difficulty).toBeFocused();
+
+	// The bar goes with the selection.
+	await bar.getByRole('button', { name: 'Clear the selection' }).press('Enter');
+	await expect(bar).toHaveCount(0);
+	await expect(all).toBeFocused();
+
+	// The selected tabs are gone, and the bar's buttons with them.
+	await box('Air').press('Space');
+	await bar.getByRole('button', { name: 'Delete' }).press('Enter');
+	await page.getByRole('button', { name: 'Delete 1 tab' }).press('Enter');
+	await expect(bar).toContainText('1 tab deleted.');
+	await expect(all).toBeFocused();
+
+	// One tab: the row that takes its place, the last one's neighbour, the search.
+	for (const [name, next] of [
+		['C', 'D'],
+		['D', 'E'],
+		['E', 'B']
+	]) {
+		await remove(name).press('Enter');
+		await page
+			.getByRole('dialog', { name: 'Delete tab?' })
+			.getByRole('button', { name: 'Delete' })
+			.press('Enter');
+		await expect(remove(name)).toHaveCount(0);
+		await expect(remove(next)).toBeFocused();
+	}
+	await all.press('Space');
+	await bar.getByRole('button', { name: 'Delete' }).press('Enter');
+	await page.getByRole('button', { name: 'Delete 1 tab' }).press('Enter');
+	await expect(rows(page)).toHaveCount(0);
+	await expect(search(page)).toBeFocused();
+});
+
 test('a tuning stays on one line beside a long title', async ({ page, request }) => {
 	const token = unique();
 	await seed(request, token, ['A very long title '.repeat(12)]);

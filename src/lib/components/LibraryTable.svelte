@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick as rendered } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { tick } from '#lib/bulk.js';
@@ -46,6 +47,23 @@
 
 	function selectAll(on: boolean) {
 		selection = { ids: on ? items.map((item) => item.id) : [], last: null };
+	}
+
+	/**
+	 * Puts the focus on "Select all shown", when the bar's button that had it is
+	 * gone. Of the two boxes (the table's head, the sort row) one shows, and only
+	 * that one takes the focus.
+	 */
+	function focusAll() {
+		for (const box of document.querySelectorAll<HTMLElement>('.select-all')) {
+			box.focus({ preventScroll: true });
+		}
+	}
+
+	async function onchanged() {
+		await onmarked();
+		await rendered();
+		if (document.activeElement === document.body) focusAll();
 	}
 
 	const columns: { sort: LibrarySort; label: string; wide: boolean }[] = [
@@ -115,6 +133,7 @@
 	<label class="pick">
 		<input
 			type="checkbox"
+			class="select-all"
 			aria-label="Select all shown"
 			title="Select all shown"
 			autocomplete="off"
@@ -248,7 +267,15 @@
 	</table>
 </div>
 
-<BulkBar items={chosen} {address} onclear={() => selectAll(false)} onchanged={onmarked} />
+<BulkBar
+	items={chosen}
+	{address}
+	onclear={() => {
+		selectAll(false);
+		focusAll();
+	}}
+	{onchanged}
+/>
 
 <style>
 	.scroller {

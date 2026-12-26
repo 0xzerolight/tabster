@@ -67,6 +67,36 @@
 
 	const refresh = () => invalidate('app:library');
 
+	/** Null once another page was opened. */
+	let card: HTMLElement | null = null;
+
+	/** Gives the focus to a control when what had it is gone from the page. */
+	function refocus(control: HTMLElement | null | undefined) {
+		if (document.activeElement === document.body) control?.focus({ preventScroll: true });
+	}
+
+	/**
+	 * Lists the tabs again. When none is left the focus goes to the search, or to
+	 * "Add tabs" in an empty library.
+	 */
+	async function relist() {
+		await refresh();
+		await tick();
+		if (card && !data.page.total) {
+			refocus(card.querySelector<HTMLElement>('.search input, .add button'));
+		}
+	}
+
+	/** After a tab was deleted from its row: the focus goes to the row now in that place, or the last. */
+	async function ondeleted() {
+		const place = data.page.items.findIndex((item) => item.id === deleting?.id);
+		deleting = null;
+		await relist();
+		if (!card) return;
+		const buttons = card.querySelectorAll<HTMLElement>('tbody .delete');
+		refocus(buttons[Math.min(place, buttons.length - 1)]);
+	}
+
 	function upload(files: PickedFile[], fromFolder = false) {
 		notice = fromFolder && !files.length ? 'No tab files in that folder.' : '';
 		void showFeedback();
@@ -149,7 +179,7 @@
 </svelte:head>
 
 <div class="page">
-	<section class="card">
+	<section class="card" bind:this={card}>
 		<div class="head">
 			<h1>Library</h1>
 			{#if !data.libraryEmpty}
@@ -285,7 +315,7 @@
 				onplaylist={(item: LibraryItem) => {
 					collecting = item;
 				}}
-				onmarked={refresh}
+				onmarked={relist}
 			/>
 			<Pager query={data.query} page={data.page} />
 		{/if}
@@ -326,14 +356,7 @@
 {/if}
 
 {#if deleting}
-	<DeleteTabDialog
-		item={deleting}
-		onclose={() => (deleting = null)}
-		ondeleted={async () => {
-			deleting = null;
-			await refresh();
-		}}
-	/>
+	<DeleteTabDialog item={deleting} onclose={() => (deleting = null)} {ondeleted} />
 {/if}
 
 <style>
