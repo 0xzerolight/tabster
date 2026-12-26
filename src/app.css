@@ -463,6 +463,12 @@ input[type='radio'] {
 	accent-color: var(--accent);
 }
 
+input[type='checkbox'] {
+	flex: none;
+	width: 1rem;
+	height: 1rem;
+}
+
 /* ---- Forms: labelled fields one under another, as in a dialog ---- */
 .form {
 	display: grid;

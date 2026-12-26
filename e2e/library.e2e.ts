@@ -627,6 +627,16 @@ test('the keyboard’s focus stays in the list after a change to several tabs an
 	await expect(search(page)).toBeFocused();
 });
 
+test('every tick box of the library is of one size', async ({ page, request }) => {
+	const token = unique();
+	await seed(request, token, ['Riff']);
+	await page.goto(`/?q=${token}`);
+	for (const name of ['Favourites only', 'Select all shown', `Select Riff ${token}`]) {
+		const box = page.getByRole('checkbox', { name });
+		expect(await box.boundingBox(), name).toMatchObject({ width: 16, height: 16 });
+	}
+});
+
 test('a tuning stays on one line beside a long title', async ({ page, request }) => {
 	const token = unique();
 	await seed(request, token, ['A very long title '.repeat(12)]);
