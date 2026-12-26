@@ -771,7 +771,10 @@ test('the track button and its list name each track’s instrument', async ({ pa
 \\track "Drums (brushes)" { instrument percussion }
 \\staff { score }
 \\articulation defaults
-KickHit |`;
+KickHit |
+\\track "Vocals" { instrument altosax }
+\\staff { score }
+C4 |`;
 	const response = await request.post('/api/tabs', {
 		multipart: {
 			file: { name: 'band.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
@@ -779,7 +782,7 @@ KickHit |`;
 	});
 	expect(response.status()).toBe(201);
 	await open(page, ((await response.json()) as { id: number }).id);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own ukulele brush');
+	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own ukulele brush own');
 
 	const button = page.getByRole('button', { name: /^Track:/ });
 	await expect(button).toHaveText(/Lead\s*Overdriven Guitar\s*$/);
@@ -789,7 +792,8 @@ KickHit |`;
 		/^\s*Lead\s*Overdriven Guitar\s*$/,
 		/^\s*Steel\s*Acoustic Guitar \(steel\), capo 2\s*$/,
 		/^\s*Uke\s*Ukulele\s*$/,
-		/^\s*Drums \(brushes\)\s*Brush kit\s*$/
+		/^\s*Drums \(brushes\)\s*Brush kit\s*$/,
+		/^\s*Vocals\s*Vocals\s*$/
 	]);
 	// Every sound is as the file and its names say: nothing to choose here but the track.
 	await expect(tracks.getByRole('combobox')).toHaveCount(0);

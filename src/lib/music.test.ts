@@ -109,4 +109,16 @@ describe('instruments', () => {
 		expect(instrumentFamily(0, true)).toBe('Drums');
 		expect(instrumentName(300, false)).toBe('Gunshot');
 	});
+
+	it('calls a track named as a voice Vocals, whatever sound stands in for the singer', () => {
+		for (const name of ['Vocals', 'Lead vocal', 'Chester Voice Sample', 'BACKING VOCALS']) {
+			expect(instrumentName(65, false, name), name).toBe('Vocals');
+			expect(instrumentFamily(65, false, name), name).toBe('Vocals');
+		}
+		expect(instrumentFamily(65, false, 'Saxophone')).toBe('Reed');
+		// A guitar or bass that doubles the singer, and drums, stay what they are.
+		expect(instrumentFamily(25, false, 'Guitar (vocal line)')).toBe('Guitar');
+		expect(instrumentFamily(33, false, 'Voice bass')).toBe('Bass');
+		expect(instrumentFamily(0, true, 'Vocal percussion')).toBe('Drums');
+	});
 });

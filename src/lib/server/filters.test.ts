@@ -56,6 +56,36 @@ describe('library filters', () => {
 		expect(titles({ instrument: 'piano' })).toEqual([]);
 	});
 
+	it('list a singer as Vocals, not as the instrument that plays the part', async () => {
+		const track = (name: string, program: number) =>
+			`\\track "${name}" \\staff { score } \\instrument ${program}\nC4 D4 E4 F4`;
+		const tab = async (title: string, tracks: string) =>
+			imported(new TextEncoder().encode(`\\title "${title}"\n${tracks}`), `${title}.tex`);
+		await tab('Sung', track('Lead Vocals', 65));
+		await tab('Blown', track('Tenor', 66));
+		await tab('Both', `${track('voice', 56)}\n${track('Tenor', 66)}`);
+
+		const instruments = Object.fromEntries(
+			listTabs(library).items.map((item) => [item.title, item.instruments])
+		);
+		expect(instruments).toMatchObject({
+			Sung: ['Vocals'],
+			Blown: ['Reed'],
+			Both: ['Vocals', 'Reed']
+		});
+		expect(titles({ instrument: 'vocals' })).toEqual(['Both', 'Sung']);
+		expect(titles({ instrument: 'reed' })).toEqual(['Blown', 'Both']);
+		expect(titles({ instrument: 'brass' })).toEqual([]);
+		expect(filterOptions(library).instruments.map((family) => family.name)).toEqual([
+			'Guitar',
+			'Bass',
+			'Drums',
+			'Pipe',
+			'Reed',
+			'Vocals'
+		]);
+	});
+
 	it('filter by tuning name, ignoring case', () => {
 		expect(titles({ tuning: 'DADGAD' })).toEqual(['Scarborough Fair']);
 		expect(titles({ tuning: 'drop d' })).toEqual(['Greensleeves']);

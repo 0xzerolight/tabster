@@ -242,7 +242,7 @@ const SOUND_NAMES: Record<TrackSound, string> = {
 function trackDetail(track: alphaTab.model.Track, sound: TrackSound | null): string {
 	const instrument = sound
 		? SOUND_NAMES[sound]
-		: instrumentName(track.playbackInfo.program, isPercussion(track));
+		: instrumentName(track.playbackInfo.program, isPercussion(track), track.name);
 	const capo = track.staves[0]?.capo;
 	return capo ? `${instrument}, capo ${capo}` : instrument;
 }
