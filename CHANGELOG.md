@@ -21,6 +21,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Fixed
 
 - **The Horizontal layout opens at the very start.** It used to open slightly scrolled to the right, which cut off the tuning letters.
+- **Pausing in a repeat jumped back to its first time through.** A pause while bars played for the second time put the cursor, and a recording, back to the first time, and Play went through the repeat again; now the song stops and goes on where it is.
+- **The count-in was often silent.** Played as soon as a tab was ready, as the next song of a playlist, or with Click volume moved meanwhile, it waited a bar without a click; now it always clicks, at the volume set.
+- **The right arrow key never got past a repeat.** It went round the repeated bars for ever; Left and Right now follow the song as it plays, the second time through and on.
+- **The count-in clicked at the wrong tempo before a tempo change.** Starting on the bar where the tempo changes, it counted at the tempo before it; now at the tempo the bar is played at.
+- **Some tracks of a MIDI download played as another track's instrument.** In songs with many tracks the vocals could sound as a guitar or a bass; each track now has its own channel in the file.
+- **A loop of selected bars came round too early.** The first beat came sooner on every pass, more so at slow speeds; the loop now keeps time.
+- **A deleted track that came back had lost its mixer settings.** After Undo or Discard draft its volume was at 100 and its mute off, for good; now it is mixed as it was.
+- **Turning Count-in off while it clicked did not stop it.** The song still waited for the rest of the bar, in silence; now it starts at once.
+- **A double-click while the sounds loaded did not play.** It only moved the cursor; now the tab plays from there once the sounds are ready.
+- **The notation jumped at every new line, even when that line and the next were already on screen.** It scrolls only when one of the two is out of view, so you can read ahead.
+- **Play, Backspace, the arrow keys and the end of a song could leave the cursor off the screen.** The notation goes to it, and a tab opened at a bar or with bars to loop shows them.
+- **A playlist dropped out of full screen each time the next song started.** It stays full screen until you leave it.
+- **Holding Space a moment too long also pressed the button clicked last,** switching off Loop or the metronome as the song started. It only plays now.
+- **After Shift+Space scrolled up, the notation went back to the cursor.** It stays there until Play, as after Page Up.
+- **In the chords view, dragging the scrollbar while a song played was undone.** The view stays where you put it until Play or a jump.
+- **The speed slider's knob did not stand at the speed when it was not a multiple of 5.** It does, and the slider moves by 1%.
+- **On a narrow phone the Mixer's Solo buttons were off the edge of the panel.** Long track names give way, and every button fits.
+- **On a phone, Escape did not close the player's controls after Download was opened.** It does.
+- **Every chord in the chords view had the same finger diagram.** Songs that name their chords stored a hidden placeholder for each one. Each chord now shows its usual shape.
+- **Notes were grouped wrongly in long and odd metres.** Drums, piano and every sheet view joined the first notes of a 12/8, 5/4 or 13/8 bar in pairs and left the rest single, and a saved 6/8 bar passed its groups on to later 3/4 bars. Every bar is now grouped by its own metre.
+- **The chords view was in the wrong key for a guitar with a capo.** It took the shapes above the capo for what sounds. It now opens at the file's capo with the chords as written, and No capo shows what is heard.
+- **Detected chord names were printed over each other.** Above bars a track rests through they ran into an unreadable smear. Each name now has its own place, and resting bars are as wide as their names need.
+- **Bar numbers were one off in songs with a pickup bar.** The page left the pickup out of its count while the player counted it. The page now numbers it as bar 1 too.
+- **Some singers, violins and bagpipes were drawn as guitar tab.** Their file held a guitar or banjo tuning nobody asked to see. They are now drawn as notes on a staff, as the file has them.
+- **The chords view guessed chords the file names on another guitar.** It read only the first track with names. It now takes the names of every track before it detects the rest.
+- **Words ran off the right edge under long notes.** Bars with a held note and many syllables were too narrow for them. Such bars are now as wide as their words.
+- **Drum staves showed a key signature.** A lone sharp or flat stood after the clef in some songs. Drums are now drawn without one.
+- **Words showed signs from the file.** Lyrics read 'might+hurt' or 'Aaah_'. They now read as words, under the tab and in the chords view.
+- **Bars with a repeat-the-previous-bar sign had no chords.** The chords view left them empty, so the wrong chord seemed to go on. They now show the chords of the bars they repeat.
+- **One chord could have two names in the same line.** Detected chords came in sharps beside a file's own flats, such as D#5 next to Eb5. They are now spelt as the file spells its names.
+- **Passing diminished chords had a misleading name in flat keys.** F#dim in F major was called Gbdim. It is now named for the chord it leads to.
+- **The second of two one-bar repeats lost its ending mark in the chords view.** Both now show it.
+- **Compare marked most of the song as changed after one edited note.** Only the bars that differ are marked now, and the sync points of a recording stay on their bars when an edited note and an inserted bar are saved together.
+- **The editor's caret walked off the screen.** The page now scrolls to it when it moves out of view, and when something is typed or undone out of sight.
+- **Choosing another instrument in Track settings did nothing in some songs.** Where a track switches its sound on its first beat, Tabster now shows and changes the instrument that plays, and keeps the choice in the saved revision.
+- **Jumping to a section left the editor's caret behind.** The next key changed the old bar; the caret now goes to the section too.
+- **A bar inserted before a pickup bar left a gap only after saving.** The old pickup now becomes a full bar at once, in the editor as in the saved revision.
+- **Editing a note in a pickup bar left a gap or an overlap in playback until the tab was reloaded.** The bar is now as long as its notes after every edit and undo.
+- **Deleting the first bar of a repeat made it go back to the start of the song.** The repeat now begins at the next bar.
+- **A changed time signature kept the old note groups in Sheet view.** 6/8 is now joined in threes, and every other metre in its own groups.
+- **Edit failed with a 404 after the draft was discarded in another window.** The editor now opens on the current revision, also when the other window saved the draft as one.
+- **Discarded edits could come back when the saved revision failed to load.** The editor now closes with the reason, and Edit loads the revision first.
+- **The last edit could be lost when the page was closed during a slow draft save.** It is now sent at once, without waiting for the save before it.
+- **A piano track changed to a guitar could not be edited until it was saved and reopened.** It now gets its strings and frets at once.
+- **The Bend menu hid its largest bends on a narrow phone.** Every size is in view now.
+- **A backup unpacked as root kept the Docker container from starting.** It now puts right the owner of every file in the data folder, not only of the folder.
+- **Singers were listed as Reed, Brass or Pipe.** They are now Vocals in the lists, the instrument filter and the track selector.
+- **A mistake in an alphaTex file could be reported as a hint about another line.** The upload list now names the error itself.
+- **A track number in a file name became the artist.** “05 - Track.gp5” is now just “Track”, and “05 - Artist - Title.gp5” gives both names.
+- **An alphaTex file saved as “Unicode” in Windows Notepad was kept as MusicXML.** It stays alphaTex, also when you download it.
+- **The folder import could not read files with names from old archives, and said they did not exist.** It now imports them; letters it cannot read show as �.
+- **Two windows syncing the same recording overwrote each other's sync points.** The second one now shows the other's points and says that its own change was not saved.
+- **Started without `BODY_SIZE_LIMIT`, Tabster refused a small file as “larger than 50 MB”.** It now names the real limit, 0.5 MB.
+- **A filter chosen while the library was still loading another one replaced it.** Filters, the search and the order chosen in quick succession on a slow connection now all apply, and the menus show what is listed.
+- **Opening a tab right after typing in the library's search led back to the library.** The tab, or the page, now stays open.
+- **With the browser's text at twice its size, buttons of the library, the revisions and the player lay outside the window.** Large text now gets the layouts for narrow windows.
+- **The keyboard focus was lost after a bulk change, deleting a tab, removing one from a playlist, clearing the selected bars or leaving the chords view.** It now stays on the nearest button, so Tab goes on from there.
+- **With very large text on a phone the library's search ran past the edge and the Tuner link was out of sight.** The search now fits, and the links have a line of their own.
+- **On a phone held sideways the Appearance menu was cut off above "About Tabster…".** Menus now use the height the window leaves them.
+- **Bar numbers were too pale in the light theme.** They are darker now, and so is the red of the delete buttons by a shade.
+- **The preset speeds stuck out of line in the speed panel.** They now stand in even columns under the slider.
+- **Deleting a revision was confirmed with a blue button.** It is red now, as every other delete is.
+- **Some tick boxes were smaller than others and did not grow with the text.** They all have one size now.
+- **In a released image, a tab opened once stayed on "Loading the tab…" offline, and again after each update.** The music font is now stored with the app, so it is drawn.
+- **After an update with new sounds, tabs with a piano, an orchestra or a synthesizer could not play offline.** The update now brings every sound file the device had.
+- **Offline, a tab opened from the library could not be opened from a playlist, nor the other way round.** A tab opened once on a device now opens there from either.
+- **Offline, Tuner in a tab's menu said the tuner had never been opened.** Opened once, it now opens from every tab, on that tab's tuning.
+- **Offline, a tab saved in the editor opened as it was before the edit, and the speed and marks were the old ones.** What is saved is now also in the copy that opens offline.
+- **Switching wifi off and on removed the "Offline" notice although Tabster was still away.** The notice now stays until Tabster itself answers.
+- **On a network that never answers, a stored tab took over eight seconds to draw.** Tabster now waits about four seconds once, and takes the rest from the stored copies at once.
+- **A page opened offline went on showing its old copy once Tabster was back.** It now shows the current state by itself, without stopping a tab that plays.
+- **A newer version of a tab found while its editor was open did not load when the editor closed.** It now does.
+- **On a phone the playlist bar broke "2 of 4" over several lines and cut the next song to a letter.** It is now one line: the playlist's name, the place in it and two arrows.
+- **The tuner went on saying "Play a string" after the microphone was unplugged.** It now says the microphone was disconnected and can be started again.
+- **On a phone the tuner cut off the chosen tuning's string names.** The tuning now has a row of its own.
 
 ## [1.1.0] - 2026-12-24
 
