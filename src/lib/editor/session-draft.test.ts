@@ -208,6 +208,30 @@ describe('discarding the draft', () => {
 		expect(session.draftState).toBe('saved');
 	});
 });
+
+describe('a revision that cannot be loaded after its draft was discarded', () => {
+	it('closes the editor, and opening it again loads the revision first', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		server.lose('GET');
+		expect(await session.discardDraft()).toBe(true);
+		const closed = { open: false, hasDraft: false, caret: null };
+		expect(session).toMatchObject(closed);
+		expect(session.error).toMatch(/revision could not be loaded/);
+		// The player still shows what was discarded: that is not to be edited.
+		await session.enter();
+		expect(session).toMatchObject(closed);
+		expect(session.error).toMatch(/revision could not be loaded/);
+		expect(server.draft).toBe(false);
+
+		server.lose(null);
+		await session.enter();
+		expect(session.loaded).toHaveBeenCalledOnce();
+		expect(session).toMatchObject({ open: true, source: 'revision', error: null });
+	});
+});
+
 describe('the error message', () => {
 	it('goes once closing works', async () => {
 		const session = await openSession();

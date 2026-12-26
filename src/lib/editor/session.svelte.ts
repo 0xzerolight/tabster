@@ -373,6 +373,11 @@ export class EditorSession {
 			return;
 		}
 		this.asking = false;
+		// Edits that were discarded are still in the player when their revision could not be loaded.
+		if (!this.hasDraft && this.source === 'draft') {
+			this.error = null;
+			if (!(await this.#loadRevision())) return;
+		}
 		if (!this.hasDraft && this.#otherFile) {
 			this.error = OTHER_FILE;
 			return;
@@ -616,7 +621,14 @@ export class EditorSession {
 			await this.#saver.settle('none');
 			this.hasDraft = false;
 			this.#onchange();
-			await this.#loadRevision();
+			if (!(await this.#loadRevision())) {
+				// What the player still has is not to be edited, or it would be saved again.
+				if (this.open) {
+					this.#shut();
+					this.#release();
+				}
+				return true;
+			}
 			if (this.open && this.#otherFile) {
 				this.#shut();
 				this.#release();
@@ -799,7 +811,8 @@ export class EditorSession {
 		return this.#isNewEdit(revision) ? revision : null;
 	}
 
-	async #loadRevision(): Promise<void> {
+	/** Loads the current revision into the player; false, with the error said, when that fails. */
+	async #loadRevision(): Promise<boolean> {
 		this.loading = true;
 		try {
 			// The save that got no answer may have made the revision that is loaded here.
@@ -809,8 +822,10 @@ export class EditorSession {
 			this.received(file);
 			this.#player.load(await bytesOf(file), this.revision.format);
 			this.source = 'revision';
+			return true;
 		} catch (error) {
 			this.error = `The saved revision could not be loaded: ${(error as Error).message}.`;
+			return false;
 		} finally {
 			this.loading = false;
 		}
