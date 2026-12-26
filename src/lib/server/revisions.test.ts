@@ -1,10 +1,11 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tab } from '#lib/types.js';
 import { ArchiveError } from './archive';
-import { hashBytes } from './blobs';
-import type { Library } from './library';
+import { hashBytes, writeBlob } from './blobs';
+import { connect, migrate, MIGRATIONS } from './db';
+import { closeLibrary, openLibrary, type Library } from './library';
 import {
 	addRevision,
 	deleteRevision,
@@ -12,12 +13,13 @@ import {
 	getRevisionByNumber,
 	listRevisions,
 	readRevision,
+	rereadTracks,
 	restoreRevision,
 	setCurrentRevision
 } from './revisions';
 import { getDraft, saveDraft } from './drafts';
 import { ScoreRejectedError } from './score';
-import { deleteTab, getTab, importFile } from './tabs';
+import { deleteTab, getTab, importFile, listTabs } from './tabs';
 import { createTestLibrary, fixtureBytes, fixtureGp7, variant, type TestLibrary } from './testing';
 
 let test: TestLibrary;
@@ -285,5 +287,79 @@ describe('deleteRevision', () => {
 		await saveDraft(library, tab.id, fixtureGp7('ode-to-joy'));
 		await deleteRevision(library, tab.id, 2);
 		expect(getDraft(library, tab.id)).toMatchObject({ baseRevisionId: null });
+	});
+});
+
+describe('rereadTracks', () => {
+	const dir = () => path.join(test.dir, 'older');
+
+	/** A library from before migration 17 with a tab of each file, all with a tuning stored. */
+	function olderLibrary(files: { program: number; bytes: Uint8Array; lost?: boolean }[]) {
+		mkdirSync(path.join(dir(), 'blobs'), { recursive: true });
+		const db = connect(path.join(dir(), 'tabster.db'));
+		migrate(db, MIGRATIONS.slice(0, 16));
+		for (const [index, { program, bytes, lost }] of files.entries()) {
+			const [id, hash] = [index + 1, hashBytes(bytes)];
+			if (!lost) writeBlob(path.join(dir(), 'blobs'), hash, bytes);
+			db.prepare(
+				"INSERT INTO tabs (id, title, created_at, updated_at) VALUES (?, 'Tab', 'x', 'x')"
+			).run(id);
+			db.prepare(
+				`INSERT INTO revisions (id, tab_id, number, hash, size, format, source, tempo, bar_count, created_at)
+				 VALUES (?, ?, 1, ?, 1, 'alphatex', 'upload', 120, 1, 'x')`
+			).run(id, id, hash);
+			db.prepare('UPDATE tabs SET current_revision_id = ? WHERE id = ?').run(id, id);
+			db.prepare(
+				"INSERT INTO tracks VALUES (?, 0, 'One', ?, 0, 6, 'D2 G2 C3 F3 A3 D4', 'D Standard', 0)"
+			).run(id, program);
+		}
+		db.close();
+	}
+
+	const song = (instrument: string, staff: string, tuning = '(D4 A3 F3 C3 G2 D2)') =>
+		new TextEncoder().encode(
+			`\\track "One" { instrument ${instrument} } \\staff { ${staff} } \\tuning ${tuning} :1 3.3 |`
+		);
+
+	it('takes the tuning from a singer an older version stored it for, not from a sitar', async () => {
+		olderLibrary([
+			{ program: 53, bytes: song('voiceoohs', 'score') },
+			{ program: 104, bytes: song('sitar', 'tabs') },
+			{ program: 25, bytes: song('acousticguitarsteel', 'score') }
+		]);
+		const older = openLibrary(dir());
+		try {
+			const tunings = () =>
+				older.db
+					.prepare('SELECT string_count, tuning, tuning_name FROM tracks ORDER BY tab_id')
+					.raw()
+					.all();
+			const kept = [6, 'D2 G2 C3 F3 A3 D4', 'D Standard'];
+			expect(tunings()).toEqual([kept, kept, kept]);
+			await rereadTracks(older);
+			expect(tunings()).toEqual([[0, '', null], kept, kept]);
+			expect(listTabs(older, { tuning: 'D Standard' }).total).toBe(2);
+			expect(older.db.prepare('SELECT * FROM tracks_to_read').all()).toEqual([]);
+		} finally {
+			closeLibrary(older);
+		}
+	});
+
+	it('goes on after a file it cannot read, which it tries again at the next start', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		olderLibrary([
+			{ program: 40, bytes: song('violin', 'score', '(E5 A4 D4 G3)'), lost: true },
+			{ program: 53, bytes: song('voiceoohs', 'score') }
+		]);
+		const older = openLibrary(dir());
+		try {
+			await rereadTracks(older);
+			expect(older.db.prepare('SELECT tab_id FROM tracks_to_read').pluck().all()).toEqual([1]);
+			expect(older.db.prepare('SELECT string_count FROM tracks').pluck().all()).toEqual([6, 0]);
+			expect(logged).toHaveBeenCalledOnce();
+		} finally {
+			logged.mockRestore();
+			closeLibrary(older);
+		}
 	});
 });
