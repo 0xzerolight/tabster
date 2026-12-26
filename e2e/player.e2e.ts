@@ -2668,13 +2668,26 @@ test('keeps the cursor among the selected bars, so the loop always comes round',
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
 	await page.getByRole('button', { name: '200%' }).click();
 	await page.keyboard.press('Escape');
+	await player(page).evaluate((element) => {
+		const bars: number[] = [];
+		(window as unknown as { bars: number[] }).bars = bars;
+		new MutationObserver(() => bars.push(Number(element.getAttribute('data-bar')))).observe(
+			element,
+			{ attributes: true, attributeFilter: ['data-bar'] }
+		);
+	});
 	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await expect(player(page)).toHaveAttribute('data-bar', '3');
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await expect(player(page)).toHaveAttribute('data-bar', '3');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Not even for a moment, as the loop comes round, is it said to be in another bar.
+	const bars = await page.evaluate(() => (window as unknown as { bars: number[] }).bars);
+	expect(bars.slice(0, 5)).toEqual([3, 2, 3, 2, 3]);
 
 	// Right past the last selected beat stays in the last bar, and Play wraps from there.
 	await page.keyboard.press('Backspace');

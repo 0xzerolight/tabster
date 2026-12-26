@@ -532,8 +532,10 @@ export class TabPlayer {
 				this.#playingTick = event.currentTick;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
-			// At the song's end, where it waits for its echo, the last bar is still the one playing.
-			const tick = Math.min(event.currentTick, event.endTick - 1);
+			// At the song's end, where it waits for its echo, the last bar is still the one
+			// playing; at the end of the selected bars, which a loop overshoots a little, too.
+			const end = Math.min(event.endTick, this.#toldRange?.endTick ?? Infinity);
+			const tick = Math.min(event.currentTick, end - 1);
 			this.status.bar = this.#barAt(tick);
 			this.status.tempo = this.#tempoAt(tick);
 			this.#follow();
