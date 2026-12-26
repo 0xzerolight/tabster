@@ -167,6 +167,37 @@ ${bars}`)
 		]);
 	});
 
+	describe('of a guitar with a capo', () => {
+		const song = (capo: number, bars: string) =>
+			chordSheet(
+				alphaTab.importer.ScoreLoader
+					.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) \\capo ${capo} :1 ${bars}`)
+			);
+		const Am = '(0.5 2.4 2.3 1.2 0.1)';
+		const G = '(3.6 2.5 0.4 0.3 0.2 3.1)';
+		const D = '(0.4 2.3 3.2 2.1)';
+
+		it('takes names written as the shapes above the capo up to what sounds, and starts at it', () => {
+			const sheet = song(7, `${Am}{ch "Am"} | ${G}{ch "G"} | ${D}{ch "D"} | ${G} |`);
+			expect(sheet.capo).toBe(7);
+			expect(lines(sheet)).toEqual(['Em | D | A | D']);
+			expect(lines(sheet, 7)).toEqual(['Am | G | D | G']);
+		});
+
+		it('leaves names written as they sound', () => {
+			const sheet = song(1, `${Am}{ch "A#m"} | ${G}{ch "G#"} | ${D} |`);
+			expect(sheet.capo).toBe(0);
+			expect(lines(sheet)).toEqual(['A#m | G# | Eb']);
+		});
+
+		it('leaves names no chord of which is heard', () => {
+			const sheet = song(2, `3.1{ch "Am"} | 3.1{ch "G"} |`);
+			expect(sheet.capo).toBe(0);
+			expect(lines(sheet)).toEqual(['Am | G']);
+		});
+	});
+
 	it('marks a repeat’s first ending where the bar before has the same one', () => {
 		const sheet = chordSheet(
 			alphaTab.importer.ScoreLoader

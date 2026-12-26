@@ -68,6 +68,8 @@ export interface ChordSheet {
 	named: boolean;
 	/** Whether any of the chords shown was detected. */
 	detected: boolean;
+	/** The capo above which the file writes its chords, to start at; 0 for none. */
+	capo: number;
 	/** Whether the song has any chord at all. */
 	empty: boolean;
 }
@@ -219,6 +221,8 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	return {
 		lines,
 		named: stored.length > 0,
+		// A capo on the twelfth fret changes no name.
+		capo: (stored[0]?.capo ?? 0) % 12,
 		detected: changes.some((mark) => mark.detected),
 		empty: sounding.length === 0
 	};

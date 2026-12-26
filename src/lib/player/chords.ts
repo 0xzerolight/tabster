@@ -330,6 +330,13 @@ function nameStretch(
  * Chords repeat from bar to bar; `chordChanges` keeps only the changes.
  */
 export function detectChords(score: Score): ChordMark[] {
+	const marks = heardChords(score);
+	const keys = chordKeys(score, marks);
+	return marks.map((mark) => ({ ...mark, name: movedChord(mark.name, 0, keys[mark.bar]) }));
+}
+
+/** The marks of `detectChords`, not spelt by the song's key yet. */
+function heardChords(score: Score): ChordMark[] {
 	const marks: ChordMark[] = [];
 	placedNotes(score).forEach((notes, bar) => {
 		const masterBar = score.masterBars[bar];
@@ -353,8 +360,7 @@ export function detectChords(score: Score): ChordMark[] {
 		}
 		if (whole) marks.push({ bar, start: 0, name: whole });
 	});
-	const keys = chordKeys(score, marks);
-	return marks.map((mark) => ({ ...mark, name: movedChord(mark.name, 0, keys[mark.bar]) }));
+	return marks;
 }
 
 /**
@@ -461,19 +467,53 @@ export function trackChords(track: alphaTab.model.Track): ChordMark[] {
 	return track.staves.map((staff) => staffChords(staff)).find((marks) => marks.length) ?? [];
 }
 
+/** A name written in the file, as it sounds. */
+export interface StoredMark extends ChordMark {
+	/** The capo it was moved up by: the file has the shape played above it. 0 for one as written. */
+	capo: number;
+}
+
 /**
- * The chord names written in the file, in order: those of the first track that
- * has any (a file's chords usually sit on one guitar track), and in bars where
- * it has none those of the next track that does. A bar that repeats others has
- * theirs.
+ * The chord names written in the file, in order, as they sound: those of the
+ * first track that has any (a file's chords usually sit on one guitar track),
+ * and in bars where it has none those of the next track that does. A bar that
+ * repeats others has theirs.
  */
-export function storedChords(score: Score): ChordMark[] {
-	const stored: ChordMark[] = [];
+export function storedChords(score: Score): StoredMark[] {
+	const stored: StoredMark[] = [];
+	let heard: ChordMark[] | null = null;
 	for (const staff of score.tracks.flatMap((track) => track.staves)) {
+		const marks = staffChords(staff, playedBar);
+		if (!marks.length) continue;
 		const named = new Set(stored.map((mark) => mark.bar));
-		stored.push(...staffChords(staff, playedBar).filter((mark) => !named.has(mark.bar)));
+		const capo = staff.capo && writtenAbove(staff.capo, marks, (heard ??= heardChords(score)));
+		const keys = capo ? chordKeys(score, heard!) : [];
+		const sounding = marks.map((mark) => {
+			const name = capo ? movedChord(mark.name, capo, movedKey(keys[mark.bar], -capo)) : mark.name;
+			return { ...mark, name, capo };
+		});
+		stored.push(...sounding.filter((mark) => !named.has(mark.bar)));
 	}
 	return stored.sort((a, b) => a.bar - b.bar || a.start - b.start);
+}
+
+/**
+ * The capo when the names written on its staff are the shapes above it, 0 when
+ * they are what sounds: files have both. The reading whose roots are more often
+ * those of the chords heard counts; as written, when neither is.
+ */
+function writtenAbove(
+	capo: number,
+	marks: readonly ChordMark[],
+	heard: readonly ChordMark[]
+): number {
+	const agreeing = (moved: number) =>
+		marks.filter((mark) => {
+			const chord = parseChord(mark.name);
+			const sounds = heard.findLast((each) => each.bar === mark.bar && each.start <= mark.start);
+			return chord && sounds && parseChord(sounds.name)?.root === pitchClass(chord.root + moved);
+		}).length;
+	return agreeing(capo) > agreeing(0) ? capo : 0;
 }
 
 const CHORD_NAME = /^([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?$/;
