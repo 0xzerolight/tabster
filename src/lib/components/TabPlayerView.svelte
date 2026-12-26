@@ -180,6 +180,20 @@
 	let managing = $state(false);
 	/** The chords view over the notation (closed while the tab editor is open). */
 	let chordsView = $state(false);
+	let viewMenu = $state<{ focus: () => void }>();
+	/** The compact player's button of the sheet, which holds the View menu there. */
+	let sheetButton = $state<HTMLButtonElement>();
+	/** Closes the chords view: a focus inside goes to where it was opened. */
+	function closeChords() {
+		if (document.activeElement?.closest('.chord-view')) (viewMenu ?? sheetButton)?.focus();
+		chordsView = false;
+	}
+	let loopButton = $state<HTMLButtonElement>();
+	/** Clears the selection: the focus on the button that does goes to Loop beside it. */
+	function clearSelection(current: TabPlayer) {
+		if (document.activeElement?.closest('.selected')) loopButton?.focus();
+		current.select(null);
+	}
 	/** The list of the player's keys (?). */
 	let keysShown = $state(false);
 	/** Whether the browser can put the player over the whole screen (an iPhone cannot). */
@@ -551,7 +565,7 @@
 				if (!current.onSynth) return;
 				return current.setMetronome(!current.preferences.metronome);
 			case 'notation':
-				chordsView = false;
+				closeChords();
 				return current.toggleNotation();
 			case 'zoomIn':
 				return zoom(current, 1);
@@ -571,8 +585,8 @@
 				return void session?.toggle();
 			case 'close':
 				if (panel) return close();
-				if (chordsView) return void (chordsView = false);
-				return current.select(null);
+				if (chordsView) return closeChords();
+				return clearSelection(current);
 		}
 	}
 
@@ -726,6 +740,7 @@
 			{#if !compact.current}
 				<div class="tools">
 					<Popover
+						bind:this={viewMenu}
 						title="View"
 						open={panel === 'view'}
 						ontoggle={() => toggle('view')}
@@ -906,12 +921,7 @@
 			{/if}
 		</div>
 		{#if chordsView && player}
-			<ChordSheet
-				{player}
-				title={tab.title}
-				artist={tab.artist}
-				onclose={() => (chordsView = false)}
-			/>
+			<ChordSheet {player} title={tab.title} artist={tab.artist} onclose={closeChords} />
 		{/if}
 		<div
 			class="video"
@@ -947,6 +957,7 @@
 				/>
 				<button
 					type="button"
+					bind:this={sheetButton}
 					class="ghost icon"
 					aria-haspopup="dialog"
 					aria-label="More"
@@ -1085,6 +1096,7 @@
 {#snippet loop(current: TabPlayer)}
 	<button
 		type="button"
+		bind:this={loopButton}
 		class="ghost"
 		aria-label="Loop"
 		aria-pressed={current.looping}
@@ -1107,7 +1119,7 @@
 				class="ghost icon"
 				aria-label="Clear the selection"
 				title={`Clear the selection (${keyLabel('close')})`}
-				onclick={() => current.select(null)}
+				onclick={() => clearSelection(current)}
 			>
 				<Icon name="x" size={14} />
 			</button>

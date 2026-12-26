@@ -46,6 +46,11 @@
 	let trigger: HTMLButtonElement;
 	const placement = panelPlacement();
 
+	/** Puts the focus on the button. */
+	export function focus() {
+		trigger.focus();
+	}
+
 	// An inline panel covers nothing, so it stays: closing it as a finger goes
 	// down would move what is below it, and the tap would land on another control.
 	function onpointerdown(event: PointerEvent) {
