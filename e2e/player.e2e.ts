@@ -954,9 +954,10 @@ C4 |
 	});
 	expect(response.status()).toBe(201);
 	await open(page, ((await response.json()) as { id: number }).id);
+	// "Loud uke" starts on a distortion guitar: it plays as one, as its label says.
 	await expect(player(page)).toHaveAttribute(
 		'data-track-sounds',
-		'own own ukulele brush own own ukulele'
+		'own own ukulele brush own own own'
 	);
 
 	const button = page.getByRole('button', { name: /^Track:/ });
