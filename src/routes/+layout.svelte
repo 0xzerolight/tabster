@@ -300,4 +300,18 @@
 			flex-basis: 100%;
 		}
 	}
+
+	/* Large text on a phone: the links do not fit beside the name, and take a line of their own. */
+	@media (max-width: 19.5em) {
+		header {
+			flex-wrap: wrap;
+			gap: 0 1rem;
+		}
+
+		nav {
+			order: 1;
+			flex-basis: 100%;
+			min-height: 2.5rem;
+		}
+	}
 </style>

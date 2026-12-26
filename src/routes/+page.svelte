@@ -451,6 +451,7 @@
 		.search {
 			order: 1;
 			flex-basis: 100%;
+			min-width: 0;
 			max-width: none;
 			margin-left: 0;
 		}

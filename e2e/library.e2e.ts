@@ -705,6 +705,23 @@ test('a browser with text twice as large gets the layouts for narrow windows', a
 		await expect(page.locator('.player')).toHaveAttribute('data-status', 'ready');
 		await expectInside();
 		await expect(page.locator('.player')).toHaveClass(/compact/);
+
+		// On a phone the search ends inside the window, and the header's links go
+		// under its name: no swipe to find the last one.
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto(`/?q=${token}`);
+		const box = async (what: Locator) => (await what.boundingBox())!;
+		const searched = await box(search(page));
+		expect(searched.x + searched.width).toBeLessThanOrEqual(390 - 24);
+		for (const name of ['Library', 'My tabs', 'Tuner']) {
+			const link = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
+			await expect(link).toBeInViewport({ ratio: 1 });
+		}
+		const [name, menu] = [
+			await box(page.getByRole('link', { name: 'Tabster' })),
+			await box(page.getByRole('button', { name: 'Appearance' }))
+		];
+		expect(menu.y).toBeLessThan(name.y + name.height);
 	} finally {
 		await browser.close();
 	}
