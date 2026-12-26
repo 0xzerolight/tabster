@@ -211,13 +211,15 @@ export function readMetadata(score: Score): ScoreMetadata {
 
 /**
  * Title and artist from an uploaded filename: "Artist - Title.gp5" gives both,
- * anything else gives the bare name as the title. Underscores count as spaces.
+ * anything else gives the bare name as the title. Underscores count as spaces. One or
+ * two digits before the dash are the place on an album, not an artist, and left out.
  */
 export function namesFromFilename(filename: string): { title: string; artist: string } {
 	const base = filename.split(/[\\/]/).pop() ?? '';
 	const stem = clean(base.replace(/(.)\.[^.]*$/, '$1').replaceAll('_', ' '));
-	const match = /^(.+?)\s+[-–—]\s+(.+)$/.exec(stem);
-	return match ? { artist: match[1], title: match[2] } : { artist: '', title: stem };
+	const name = stem.replace(/^\d{1,2}\s+[-–—]\s+(?=.)/, '');
+	const match = /^(.+?)\s+[-–—]\s+(.+)$/.exec(name);
+	return match ? { artist: match[1], title: match[2] } : { artist: '', title: name };
 }
 
 /**

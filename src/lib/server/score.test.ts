@@ -253,6 +253,16 @@ describe('names from the filename', () => {
 		expect(namesFromFilename('.alphatex')).toEqual({ artist: '', title: '.alphatex' });
 	});
 
+	it('takes a number before the dash as a place on the album, not the artist', () => {
+		expect(namesFromFilename('05 - Track.gp5')).toEqual({ artist: '', title: 'Track' });
+		expect(namesFromFilename('5_-_Artist_-_Title.gp5')).toEqual({
+			artist: 'Artist',
+			title: 'Title'
+		});
+		expect(namesFromFilename('311 - Down.gp5')).toEqual({ artist: '311', title: 'Down' });
+		expect(namesFromFilename('1999.gp5')).toEqual({ artist: '', title: '1999' });
+	});
+
 	it('prefers the file’s own title and artist, then the filename, then "Untitled"', () => {
 		const file = 'Traditional - Greensleeves.gp';
 		expect(resolveNames({ title: 'Ode', artist: 'Beethoven' }, file)).toEqual({
