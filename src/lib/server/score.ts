@@ -4,6 +4,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { tooLargeReason } from '#lib/limits.js';
 import { instrumentName, tuningName, tuningNoteName } from '#lib/music.js';
+import { openingProgram } from '#lib/player/program.js';
 import { decodeText } from '#lib/text-encoding.js';
 import { isFretted } from '#lib/tunings.js';
 import type { ScoreFormat, Track } from '#lib/types.js';
@@ -183,7 +184,8 @@ export function readTracks(score: Score): Track[] {
 		const isPercussion = track.staves.some((candidate) => candidate.isPercussion);
 		// alphaTab lists strings from the highest; the library stores them lowest first.
 		const strings = isPercussion || !staff || !isFretted(staff) ? [] : [...staff.tuning].reverse();
-		const instrument = track.playbackInfo.program;
+		// A drum track has no instrument to change, though alphaTex marks one on its first beat.
+		const instrument = isPercussion ? track.playbackInfo.program : openingProgram(track);
 		return {
 			position,
 			name: clean(track.name) || instrumentName(instrument, isPercussion),

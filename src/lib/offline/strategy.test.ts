@@ -638,19 +638,38 @@ describe('changedBy', () => {
 		expect(stored.filter(changed)).toEqual(['/tab/1', '/tab/12/__data.json']);
 	});
 
-	it('is the tab’s page and data for what is saved of a tab', () => {
-		const stored = ['/tab/1', '/tab/12', '/tab/12/__data.json', '/tab/12/revisions', '/'];
-		for (const [method, path] of [
-			['PATCH', '/api/tabs/12'],
-			['PATCH', '/api/tabs/12/state'],
-			['PATCH', '/api/tabs/12/audio/3'],
-			['PUT', '/api/tabs/12/favourite'],
-			['DELETE', '/api/tabs/12/learned']
-		]) {
-			expect(stored.filter(changes(path, method)!), path).toEqual([
+	it('is every page and its data for the theme and the highlight colour', () => {
+		const changed = changes('/api/preferences/appearance', 'PATCH')!;
+		const stored = ['/', '/__data.json', '/my', '/tab/1', '/tab/1/revisions', '/tuner', '/s/token'];
+		expect(stored.filter(changed)).toEqual(stored);
+	});
+
+	it('is the tuner’s page and data for its settings', () => {
+		const changed = changes('/api/preferences/tuner', 'PATCH')!;
+		const stored = ['/tuner', '/tuner/__data.json', '/tab/1', '/', '/my'];
+		expect(stored.filter(changed)).toEqual(['/tuner', '/tuner/__data.json']);
+	});
+
+	it('is the tab’s page and data for its player state and its audio’s sync', () => {
+		const stored = ['/tab/1', '/tab/12', '/tab/12/__data.json', '/tab/12/revisions', '/', '/my'];
+		for (const path of ['/api/tabs/12/state', '/api/tabs/12/audio/3']) {
+			expect(stored.filter(changes(path, 'PATCH')!), path).toEqual([
 				'/tab/12',
 				'/tab/12/__data.json'
 			]);
+		}
+	});
+
+	it('is every page that shows the tab for its details and marks', () => {
+		const pages = ['/', '/my', '/playlists/3', '/s/token', '/tab/12', '/tab/12/revisions'];
+		const shown = pages.flatMap((path) => [path, pageDataUrl(at(path))!.pathname]);
+		const others = ['/tab/1', '/tab/1/revisions', '/tab/1/revisions/__data.json', '/tuner'];
+		for (const [method, path] of [
+			['PATCH', '/api/tabs/12'],
+			['PUT', '/api/tabs/12/favourite'],
+			['DELETE', '/api/tabs/12/learned']
+		]) {
+			expect([...shown, ...others].filter(changes(path, method)!), path).toEqual(shown);
 		}
 	});
 

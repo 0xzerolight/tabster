@@ -131,6 +131,8 @@ describe('migrations', () => {
 			13: ['tabs'],
 			16: ['tracks']
 		};
+		// Migrations that add rows to a table that may hold some.
+		const added: Record<number, string[]> = { 18: ['tracks_to_read'] };
 		for (const { version, name } of MIGRATIONS) {
 			const before = contents(db);
 			migrate(db, MIGRATIONS.slice(0, version));
@@ -138,6 +140,7 @@ describe('migrations', () => {
 			expect(db.pragma('integrity_check', { simple: true }), name).toBe('ok');
 			const after = contents(db);
 			for (const [table, rows] of Object.entries(before)) {
+				if (added[version]?.includes(table)) continue;
 				expect(after[table], `${table} after ${name}`).toHaveLength(rows.length);
 				if (!rewritten[version]?.includes(table)) {
 					expect(after[table], `${table} after ${name}`).toMatchObject(rows);
@@ -183,8 +186,8 @@ describe('migrations', () => {
 			['Odd', 'E2 A2 D3 G3 C#4 Eb4', null],
 			['Voice', 'D2 G2 C3 F3 A3 D4', 'D Standard']
 		]);
-		// 17: the tab whose tuning may be a singer's.
-		expect(all('SELECT tab_id FROM tracks_to_read')).toEqual([[7]]);
+		// 17: the tab whose tuning may be a singer's; 18: every tab.
+		expect(all('SELECT tab_id FROM tracks_to_read')).toEqual([[3], [7]]);
 	});
 
 	it('all run at once on a library of any earlier version, as they do one by one', () => {
