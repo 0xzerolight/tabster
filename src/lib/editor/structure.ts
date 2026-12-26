@@ -11,10 +11,13 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { TEMPO_LIMITS, validTimeSignature, type TimeSignature } from '#lib/music.js';
+import { beamGroups } from '#lib/player/rhythm.js';
 import type { Caret } from './caret';
 import { sectionName } from './names';
 import {
 	clearDerived,
+	Duration,
+	durationTicks,
 	emptyBeat,
 	finishPickups,
 	lastChanges,
@@ -329,10 +332,34 @@ function barsLike(
 	return [first, ...(change < 0 ? after : after.slice(0, change))];
 }
 
+type BeamingRules = alphaTab.model.BeamingRules;
+
+/** What the file says of joining a bar's notes, there or at a bar before it; undefined for nothing. */
+export function beamingAt(masterBar: MasterBar | undefined): BeamingRules | undefined {
+	let source = masterBar;
+	while (source && !source.beamingRules) source = source.previousMasterBar ?? undefined;
+	return source?.beamingRules;
+}
+
+/** How many eighths (or the metre's own notes, when those are shorter) each beam of a bar joins. */
+function beamingOf({ numerator, denominator }: TimeSignature): BeamingRules {
+	const value = Math.max(Duration.Eighth, denominator);
+	const groups = beamGroups(numerator, denominator).map((ticks) => ticks / durationTicks(value));
+	const rules = new alphaTab.model.BeamingRules();
+	const sizes: number[] = [];
+	for (let left = (numerator * value) / denominator; left > 0; left -= sizes.at(-1)!) {
+		sizes.push(Math.min(left, groups[sizes.length % groups.length]));
+	}
+	rules.groups.set(value, sizes);
+	return rules;
+}
+
 /**
  * Sets the time signature from bar `at` up to the next change of time
  * signature, as Guitar Pro does. The beats stay as they are; bars that no
- * longer add up are marked.
+ * longer add up are marked. Most files say how to join a bar's notes, and
+ * alphaTab goes on with that in every bar after it, whatever its metre: then the
+ * changed bars get the grouping of theirs, and the bar after them keeps its own.
  */
 export function timeSignatureStep(
 	score: Score,
@@ -353,10 +380,22 @@ export function timeSignatureStep(
 	const before = bars.map((bar) => ({
 		numerator: bar.timeSignatureNumerator,
 		denominator: bar.timeSignatureDenominator,
-		common: bar.timeSignatureCommon
+		common: bar.timeSignatureCommon,
+		rules: bar.beamingRules
 	}));
+	const next = score.masterBars.at(at + bars.length);
+	const rulesAfter = next?.beamingRules;
+	const beamed = beamingAt(bars.at(-1)) !== undefined;
 	return {
 		apply() {
+			if (beamed) {
+				if (next && !rulesAfter) {
+					next.beamingRules = new alphaTab.model.BeamingRules();
+					next.beamingRules.groups = new Map(beamingAt(bars.at(-1))!.groups);
+				}
+				for (const bar of bars) bar.beamingRules = undefined;
+				first.beamingRules = beamingOf(signature);
+			}
 			for (const bar of bars) {
 				bar.timeSignatureNumerator = signature.numerator;
 				bar.timeSignatureDenominator = signature.denominator;
@@ -368,7 +407,9 @@ export function timeSignatureStep(
 				bar.timeSignatureNumerator = before[index].numerator;
 				bar.timeSignatureDenominator = before[index].denominator;
 				bar.timeSignatureCommon = before[index].common;
+				bar.beamingRules = before[index].rules;
 			});
+			if (next) next.beamingRules = rulesAfter;
 		},
 		firstBar: Math.max(0, at - 1)
 	};

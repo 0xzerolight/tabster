@@ -4,7 +4,7 @@ import { midiOfScore, played } from '#lib/player/testing.js';
 import { fixtureText } from '#lib/server/testing.js';
 import type { Editor } from './editor';
 import { barFill, type Score } from './model';
-import { barInfo, tempoAt, TRIPLET_FEELS } from './structure';
+import { barInfo, beamingAt, tempoAt, TRIPLET_FEELS } from './structure';
 import { describeScore, describeStaff, editorFor, guitarTex, saved, serialised } from './testing';
 
 const { TripletFeel } = alphaTab.model;
@@ -251,6 +251,46 @@ describe('time signature', () => {
 		at(editor, 2).setTimeSignature({ numerator: 2, denominator: 2 });
 		expect(signatures()).toEqual(['4/4', '4/4', '2/2', '2/2']);
 		expect(barInfo(editor.score, 3)).toMatchObject({ numerator: 2, denominator: 2 });
+	});
+
+	it('joins the notes as the new metre does where the file says how to join them', () => {
+		// As most Guitar Pro files do: eighths in twos from bar 1 on. Bar 4 only follows that.
+		const bars = Array(6).fill('0.1.8 0.1.8 0.1.8 0.1.8 0.1.8 0.1.8 0.1.8 0.1.8');
+		bars[0] = `\\beaming (8 2 2 2 2) ${bars[0]}`;
+		bars[3] = `\\ts 3 4 ${bars[3]}`;
+		const editor = at(editorFor(guitarTex(bars.join(' | '))), 0);
+		const groups = (score: Score) =>
+			score.masterBars.map((bar) =>
+				[...(beamingAt(bar)?.groups ?? [])]
+					.map(([value, sizes]) => `${value}: ${sizes.join('+')}`)
+					.join()
+			);
+		const [twos, before] = ['8: 2+2+2+2', serialised(editor.score)];
+		expect(groups(editor.score)).toEqual(Array(6).fill(twos));
+
+		editor.setTimeSignature({ numerator: 6, denominator: 8 });
+		const threes = Array(3).fill('8: 3+3').concat(Array(3).fill(twos));
+		expect(groups(editor.score)).toEqual(threes);
+		expect(groups(saved(editor.score))).toEqual(threes);
+		// A second change further on, and odd metres.
+		at(editor, 1).setTimeSignature({ numerator: 7, denominator: 8 });
+		const odd = ['8: 3+3', '8: 4+3', '8: 4+3', twos, twos, twos];
+		expect(groups(editor.score)).toEqual(odd);
+		expect(groups(saved(editor.score))).toEqual(odd);
+		at(editor, 3).setTimeSignature({ numerator: 5, denominator: 16 });
+		expect(groups(editor.score).slice(3)).toEqual(Array(3).fill('16: 3+2'));
+
+		for (let step = 0; step < 3; step++) editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		expect(groups(editor.score)).toEqual(Array(6).fill(twos));
+		editor.redo();
+		expect(groups(editor.score)).toEqual(threes);
+	});
+
+	it('leaves the joining to alphaTab in a file that says nothing of it', () => {
+		const editor = at(editorFor(guitarTex(':1 0.1 | 0.1')), 0);
+		editor.setTimeSignature({ numerator: 6, denominator: 8 });
+		expect(editor.score.masterBars.map(beamingAt)).toEqual([undefined, undefined]);
 	});
 });
 
