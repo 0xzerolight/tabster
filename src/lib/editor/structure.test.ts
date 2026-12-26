@@ -168,6 +168,27 @@ describe('insert and delete bars', () => {
 		expect(noteTicks(editor.score)).toEqual(inserted);
 	});
 
+	it('plays a pickup bar as long as its notes, whatever they were before', () => {
+		const editor = at(editorFor(PICKUP), 0);
+		const starts = [noteTicks(editor.score)];
+		for (const duration of [8, 2, 4]) {
+			editor.run('setDuration', duration);
+			starts.push(noteTicks(editor.score));
+			expect(noteTicks(saved(editor.score))).toEqual(starts.at(-1));
+			expect(editor.score.masterBars.map((bar) => bar.start)).toEqual(starts.at(-1));
+			// The other track rests for as long.
+			const [rest] = editor.score.tracks[1].staves[0].bars[0].voices[0].beats;
+			expect(rest.playbackDuration).toBe(starts.at(-1)![1]);
+		}
+		expect(starts.map(([, second]) => second)).toEqual([960, 480, 1920, 960]);
+		at(editor, 1).setSection('Verse');
+		at(editor, 0).run('setDuration', 2);
+		at(editor, 1).setSection('Chorus');
+		expect(noteTicks(editor.score)).toEqual([0, 1920, 5760]);
+		while (editor.history.canUndo) editor.undo();
+		expect(noteTicks(editor.score)).toEqual([0, 960, 4800]);
+	});
+
 	it('mixes with note edits in one undo history', () => {
 		const editor = at(ode(), 0, 0);
 		const original = everything(editor.score);

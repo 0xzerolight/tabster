@@ -16,6 +16,7 @@ import { sectionName } from './names';
 import {
 	clearDerived,
 	emptyBeat,
+	finishPickups,
 	lastChanges,
 	type Bar,
 	type Score,
@@ -94,7 +95,7 @@ export function refinishScore(score: Score, settings: Settings | null): void {
 			clearDerived(staff);
 		});
 	});
-	score.finish(settings as Settings);
+	finishPickups(score, () => score.finish(settings as Settings));
 }
 
 // Bars
