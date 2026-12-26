@@ -1124,9 +1124,9 @@
 	{:else if current.status.audio === 'loading'}
 		<span class="audio" role="status">
 			{#if current.onSynth && current.status.soundFont === 1}
-				Preparing sounds…
+				Preparing<span class="what">&#32;sounds</span>…
 			{:else if current.onSynth}
-				Loading sounds… {Math.floor(current.status.soundFont * 100)}%
+				Loading<span class="what">&#32;sounds</span>… {Math.floor(current.status.soundFont * 100)}%
 			{:else}
 				Loading the audio…
 			{/if}
@@ -1968,12 +1968,19 @@
 		font-size: var(--size-s);
 	}
 
+	/* One line, whose room the track's button gives; what went wrong may take more. */
 	.audio {
-		flex: 1 1 4.5rem;
-		min-width: 4.5rem;
+		flex: none;
 		margin-left: 0.5rem;
 		color: var(--text-2);
 		font-size: var(--size-s);
+		white-space: nowrap;
+	}
+
+	.audio.failure {
+		flex: 1 1 4.5rem;
+		min-width: 4.5rem;
+		white-space: normal;
 	}
 
 	.selected {
@@ -2169,6 +2176,11 @@
 	@media (max-width: 52.5em) {
 		.dock.recording .group.centre > button:disabled,
 		.dock.recording .group.right :global(button:disabled) {
+			display: none;
+		}
+
+		/* The track's button has less to give. */
+		.player:not(.compact) .audio .what {
 			display: none;
 		}
 	}

@@ -1,13 +1,15 @@
 // How the notation scrolls with the playback cursor, as on Songsterr: when
 // playback moves to a new line, only if that line and the next are not both in
 // view, so the eye can read ahead; then the new line comes to the top. In the
-// horizontal layout each bar comes to the left edge as it starts. alphaTab
+// horizontal layout each bar comes to the left edge as it starts, and in a bar
+// wider than the window each beat that would pass its right edge. alphaTab
 // scrolls at every line, wherever it is on the screen, so Tabster takes its
 // scrolling over (its scroll handler hook); alphaTab still says where the
 // cursor is.
 
 import type * as alphaTab from '@coderline/alphatab';
 
+type BeatBounds = alphaTab.rendering.BeatBounds;
 type MasterBarBounds = alphaTab.rendering.MasterBarBounds;
 type StaffSystemBounds = alphaTab.rendering.StaffSystemBounds;
 
@@ -41,13 +43,18 @@ export class NotationScroll implements alphaTab.IScrollHandler {
 	#options: ScrollOptions;
 	/** Where the line (in the horizontal layout: the bar) playing last starts. */
 	#playing = -1;
+	/** In the horizontal layout: what is at the left edge, or on its way there. */
+	#edge = 0;
 
 	constructor(options: ScrollOptions) {
 		this.#options = options;
 	}
 
-	/** Brings a bar into view: its line to the top, or itself to the left edge, unless it is in view. */
-	reveal(bar: MasterBarBounds): void {
+	/**
+	 * Brings a bar into view: its line to the top, or itself to the left edge,
+	 * unless it is in view. Of a bar wider than the window, the beat given.
+	 */
+	reveal(bar: MasterBarBounds, beat?: BeatBounds): void {
 		const { viewport } = this.#options;
 		const line = bar.staffSystemBounds!;
 		const top = this.#top(line);
@@ -55,25 +62,32 @@ export class NotationScroll implements alphaTab.IScrollHandler {
 			viewport.scrollTop = top;
 		}
 		const { x, w } = bar.visualBounds;
-		const left = this.#left(bar);
-		if (!shown(left, x + w, viewport.scrollLeft, viewport.clientWidth)) viewport.scrollLeft = left;
+		const start = this.#left(bar);
+		const part =
+			beat && x + w - start > viewport.clientWidth
+				? beat.realBounds
+				: { x: start, w: x + w - start };
+		if (!this.#across(part, viewport.scrollLeft)) viewport.scrollLeft = this.#left(bar, beat);
+		this.#edge = viewport.scrollLeft;
 	}
 
 	/** alphaTab asks for the cursor when playback pauses. */
-	forceScrollTo(beat: alphaTab.rendering.BeatBounds): void {
-		if (this.#options.follows()) this.reveal(beat.barBounds.masterBarBounds);
+	forceScrollTo(beat: BeatBounds): void {
+		if (this.#options.follows()) this.reveal(beat.barBounds.masterBarBounds, beat);
 	}
 
-	onBeatCursorUpdating(beat: alphaTab.rendering.BeatBounds): void {
+	onBeatCursorUpdating(beat: BeatBounds): void {
 		const { viewport, horizontal, follows } = this.#options;
 		if (!follows()) return;
 		const bar = beat.barBounds.masterBarBounds;
 		const line = bar.staffSystemBounds!;
 		const place = horizontal() ? bar.visualBounds.x : line.realBounds.y;
-		if (place === this.#playing) return;
+		const inView = !horizontal() || this.#across(beat.realBounds, this.#edge);
+		if (place === this.#playing && inView) return;
 		this.#playing = place;
 		if (horizontal()) {
-			viewport.scrollTo({ left: this.#left(bar), behavior: 'smooth' });
+			this.#edge = this.#left(bar, beat);
+			viewport.scrollTo({ left: this.#edge, behavior: 'smooth' });
 			return;
 		}
 		const top = this.#top(line);
@@ -92,9 +106,18 @@ export class NotationScroll implements alphaTab.IScrollHandler {
 		return line.index === 0 ? 0 : this.#before(line.realBounds.y);
 	}
 
-	/** And for a bar to be at the left edge: the first with the tuning letters before it. */
-	#left(bar: MasterBarBounds): number {
-		return bar.index === 0 ? 0 : this.#before(bar.visualBounds.x);
+	/**
+	 * And for a bar to be at the left edge: the first with the tuning letters
+	 * before it. For the beat instead where the window ends before it does.
+	 */
+	#left(bar: MasterBarBounds, beat?: BeatBounds): number {
+		const start = bar.index === 0 ? 0 : this.#before(bar.visualBounds.x);
+		return !beat || this.#across(beat.realBounds, start) ? start : this.#before(beat.realBounds.x);
+	}
+
+	/** Whether the window, scrolled so far, shows something from side to side. */
+	#across({ x, w }: { x: number; w: number }, scroll: number): boolean {
+		return shown(x, x + w, scroll, this.#options.viewport.clientWidth);
 	}
 
 	#before(edge: number): number {

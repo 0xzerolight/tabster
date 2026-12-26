@@ -9,10 +9,12 @@ import { readFileSync } from 'node:fs';
 let counter = 0;
 const unique = () => `ed${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-async function upload(request: APIRequestContext): Promise<number> {
-	const text = readFileSync(
-		new URL('./fixtures/ode-to-joy.alphatex', import.meta.url),
-		'utf8'
+async function upload(
+	request: APIRequestContext,
+	change = (text: string) => text
+): Promise<number> {
+	const text = change(
+		readFileSync(new URL('./fixtures/ode-to-joy.alphatex', import.meta.url), 'utf8')
 	).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
@@ -336,6 +338,30 @@ test('the page follows the caret where it moves, edits and undoes', async ({ pag
 	await expect.poll(outside).toBeLessThanOrEqual(1);
 	const back = await request.patch('/api/preferences/player', { data: { layout: 'page' } });
 	expect(back.status()).toBe(200);
+});
+
+test('in the horizontal layout a click finds the string it is on, without a tempo mark too', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request, (text) => text.replace(/\\tempo \S+/, ''));
+	const layout = (name: string) =>
+		request.patch('/api/preferences/player', { data: { layout: name } });
+	expect((await layout('horizontal')).status()).toBe(200);
+	await open(page, id);
+	await enterEditor(page);
+	const note = fret(page, 3).first();
+	await note.click();
+	await expect(player(page)).toHaveAttribute('data-caret', '1:4:1');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+	// The caret is over the number.
+	const middle = async (what: Locator) => {
+		const { y, height } = (await what.boundingBox())!;
+		return y + height / 2;
+	};
+	const caret = await middle(page.locator('.caret-string'));
+	expect(Math.abs(caret - (await middle(note)))).toBeLessThan(3);
+	expect((await layout('page')).status()).toBe(200);
 });
 
 test('a section chosen from the menu takes the caret along', async ({ page, request }) => {

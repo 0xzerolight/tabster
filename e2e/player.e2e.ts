@@ -1644,6 +1644,39 @@ test('the pitch button stands over the tuning letters at the start of the first 
 	await expect(button).toHaveCount(0);
 });
 
+test('without a tempo mark the pitch button is clear of the letters and the bar number, in both layouts', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints', (text) => text.replace(/\\tempo \S+/, ''));
+	await open(page, tab.id);
+	const button = page.locator('.viewport').getByRole('button', { name: 'Pitch 0' });
+	const drawn = notation(page).locator('text');
+	const middle = async (what: Locator) => {
+		const { y, height } = (await what.boundingBox())!;
+		return y + height / 2;
+	};
+	const menu = await viewMenu(page);
+	/** From the button to the first letter and to the bar number, which are lower. */
+	const under = async () => {
+		await expect(button).toBeInViewport({ ratio: 1 });
+		const { y, height } = (await button.boundingBox())!;
+		const letter = await middle(drawn.filter({ hasText: /^[A-G]$/ }).first());
+		const number = await middle(drawn.filter({ hasText: /^1$/ }).first());
+		return { letter: letter - y - height, number: number - y - height };
+	};
+	const page100 = await under();
+	expect(page100.letter).toBeGreaterThan(5);
+	expect(page100.number).toBeGreaterThan(3);
+	// Changed to while the tab is shown, the horizontal layout has it at the same place.
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('horizontal'));
+	const horizontal = await under();
+	expect(horizontal.letter).toBeCloseTo(page100.letter, 0);
+	expect(horizontal.number).toBeCloseTo(page100.number, 0);
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
+	expect(await under()).toEqual(page100);
+});
+
 test('the dock keeps to one line: a long track name, bars selected, sections, a recording', async ({
 	page,
 	request
@@ -1687,6 +1720,52 @@ test('the dock keeps to one line: a long track name, bars selected, sections, a 
 			expect(dock.right, where).toBeLessThanOrEqual(width);
 			expect(dock.name, where).toBeGreaterThan(40);
 		}
+	}
+});
+
+test('the dock stays as high and in one line while the sounds load', async ({ page, request }) => {
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+	);
+	const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { loop: { start: 4, end: 5 } }
+	});
+	expect(saved.status()).toBe(200);
+	const widths = [1366, 1280, 1024, 960, 841, 840, 741, 740, 641];
+	const heights = async () => {
+		const all: number[] = [];
+		for (const width of widths) {
+			await page.setViewportSize({ width, height: 768 });
+			all.push((await page.locator('.dock').boundingBox())!.height);
+		}
+		return all;
+	};
+	await open(page, tab.id);
+	const loaded = await heights();
+
+	// The sounds never come.
+	await page.route('**/sounds/**', () => {});
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	const notice = page.locator('.audio');
+	await expect(notice).toHaveText('Loading sounds… 0%');
+	expect(await heights()).toEqual(loaded);
+	for (const width of widths) {
+		await page.setViewportSize({ width, height: 768 });
+		const { height } = (await notice.boundingBox())!;
+		expect(height, `${width}`).toBeLessThan(20);
+		// The track's button still holds what it shows: it runs into nothing.
+		const spilt = await page
+			.locator('.track button')
+			.first()
+			.evaluate((button) => {
+				const { left, right } = button.getBoundingClientRect();
+				const icons = [...button.querySelectorAll('svg')].map((icon) =>
+					icon.getBoundingClientRect()
+				);
+				return icons.some((icon) => icon.width && (icon.left < left || icon.right > right));
+			});
+		expect(spilt, `${width}`).toBe(false);
 	}
 });
 

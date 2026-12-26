@@ -46,8 +46,9 @@ function strip() {
 	);
 }
 
-function scroller(bars: MasterBarBounds[], { height = 350, horizontal = false } = {}) {
-	const viewport = { scrollTop: 0, scrollLeft: 0, clientWidth: 500, clientHeight: height };
+/** A bar's beats are 50 wide. */
+function scroller(bars: MasterBarBounds[], { height = 350, width = 500, horizontal = false } = {}) {
+	const viewport = { scrollTop: 0, scrollLeft: 0, clientWidth: width, clientHeight: height };
 	const scrollTo = (to: ScrollToOptions) => {
 		viewport.scrollTop = to.top ?? viewport.scrollTop;
 		viewport.scrollLeft = to.left ?? viewport.scrollLeft;
@@ -59,18 +60,27 @@ function scroller(bars: MasterBarBounds[], { height = 350, horizontal = false } 
 		horizontal: () => horizontal,
 		follows: () => at.follows
 	});
-	/** The cursor on a bar during playback. */
-	const play = (bar: number) => {
-		scroll.onBeatCursorUpdating({
-			barBounds: { masterBarBounds: bars[bar] }
-		} as unknown as BeatBounds);
-		return horizontal ? viewport.scrollLeft : viewport.scrollTop;
+	const beatOf = (bar: number, beat: number) =>
+		({
+			barBounds: { masterBarBounds: bars[bar] },
+			realBounds: { x: bars[bar].visualBounds.x + beat * 50, w: 50 }
+		}) as unknown as BeatBounds;
+	const scrolled = () => (horizontal ? viewport.scrollLeft : viewport.scrollTop);
+	/** The cursor on a beat of a bar during playback. */
+	const playBeat = (bar: number, beat: number) => {
+		scroll.onBeatCursorUpdating(beatOf(bar, beat));
+		return scrolled();
 	};
-	const reveal = (bar: number) => {
-		scroll.reveal(bars[bar]);
-		return horizontal ? viewport.scrollLeft : viewport.scrollTop;
+	const play = (bar: number) => playBeat(bar, 0);
+	const reveal = (bar: number, beat?: number) => {
+		scroll.reveal(bars[bar], beat === undefined ? undefined : beatOf(bar, beat));
+		return scrolled();
 	};
-	return { viewport, at, play, reveal };
+	const pause = (bar: number, beat: number) => {
+		scroll.forceScrollTo(beatOf(bar, beat));
+		return scrolled();
+	};
+	return { viewport, at, play, playBeat, reveal, pause };
 }
 
 describe('NotationScroll during playback', () => {
@@ -116,6 +126,30 @@ describe('NotationScroll during playback', () => {
 	it('brings each bar to the left edge in the horizontal layout, the first with its tuning letters', () => {
 		const { play } = scroller(strip(), { horizontal: true });
 		expect([0, 1, 2, 0].map(play)).toEqual([0, 260 - MARGIN, 460 - MARGIN, 0]);
+	});
+
+	it('goes on within a bar wider than the window, by the beat that would pass its edge', () => {
+		// Bars of four beats; 160 are shown, so two of them behind the margin.
+		const { playBeat } = scroller(strip(), { horizontal: true, width: 160 });
+		const bar = (index: number) => [0, 1, 2, 3].map((beat) => playBeat(index, beat));
+		expect(bar(1)).toEqual([260 - MARGIN, 260 - MARGIN, 360 - MARGIN, 360 - MARGIN]);
+		// Repeated alone, it starts at its left edge again.
+		expect(bar(1)).toEqual([260 - MARGIN, 260 - MARGIN, 360 - MARGIN, 360 - MARGIN]);
+		expect(bar(2)).toEqual([460 - MARGIN, 460 - MARGIN, 560 - MARGIN, 560 - MARGIN]);
+	});
+
+	it('stays there when playback pauses and goes on', () => {
+		const { playBeat, pause, reveal, viewport } = scroller(strip(), {
+			horizontal: true,
+			width: 160
+		});
+		for (const beat of [0, 1, 2, 3]) playBeat(1, beat);
+		expect(pause(1, 3)).toBe(360 - MARGIN);
+		expect(reveal(1, 3)).toBe(360 - MARGIN);
+		// Scrolled away meanwhile, it comes back to the beat.
+		viewport.scrollLeft = 0;
+		expect(reveal(1, 3)).toBe(410 - MARGIN);
+		expect(playBeat(1, 3)).toBe(410 - MARGIN);
 	});
 });
 

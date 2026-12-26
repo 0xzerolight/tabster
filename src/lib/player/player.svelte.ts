@@ -900,16 +900,18 @@ export class TabPlayer {
 		this.#revealBar(range.start);
 	}
 
-	/** Scrolls to a bar unless it is in view. */
-	#revealBar(bar: number): void {
-		const bounds = this.api.boundsLookup?.findMasterBarByIndex(bar);
-		if (bounds) this.#scroll.reveal(bounds);
+	/** Scrolls to a bar, or to a beat of one too wide to show, unless it is in view. */
+	#revealBar(bar: number, beat?: Beat): void {
+		const lookup = this.api.boundsLookup;
+		const bounds = lookup?.findMasterBarByIndex(bar);
+		if (bounds) this.#scroll.reveal(bounds, (beat && lookup?.findBeat(beat)) ?? undefined);
 	}
 
 	#revealCursor(): void {
 		// Waiting at the song's end, the cursor is still in the last bar.
 		const tick = this.#resumeTick ?? Math.min(this.api.tickPosition, this.api.endTick - 1);
-		this.#revealBar(this.#barAt(tick));
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), tick);
+		this.#revealBar(this.#barAt(tick), found?.beat);
 	}
 
 	/** Scrolls no further than it takes to show a rectangle of the notation (the editor's caret). */
@@ -1234,6 +1236,7 @@ export class TabPlayer {
 		this.preferences.layout = layout;
 		this.#options.savePreferences({ layout });
 		this.api.settings.display.layoutMode = this.#layoutMode(layout);
+		if (this.score) this.#leaveRoom(this.score);
 		this.#rerender();
 	}
 
@@ -1290,6 +1293,7 @@ export class TabPlayer {
 			},
 			display: {
 				layoutMode: alphaTab.LayoutMode.Page,
+				padding: NOTATION_PADDING,
 				resources: lightPaperColours(),
 				firstSystemPaddingTop: 0,
 				firstNotationStaffPaddingTop: 0,
@@ -1449,8 +1453,10 @@ export class TabPlayer {
 	 * (the rhythm row under a tab staff, the words under the line).
 	 * The words' room is the line's and not its last staff's: with one track
 	 * shown, alphaTab 1.9 gives the last staff's padding to the line's first
-	 * staff, which put the words over the tab staff of the Both view. Call
-	 * before a render.
+	 * staff, which put the words over the tab staff of the Both view. And the
+	 * button's room is the padding's in the horizontal layout: alphaTab 1.9 adds
+	 * `firstSystemPaddingTop` to the places it reports there, but not to what it
+	 * draws. Call before a render.
 	 */
 	#leaveRoom(score: Score): void {
 		applyDynamics(score, score.tracks[this.shown]);
@@ -1461,15 +1467,22 @@ export class TabPlayer {
 		const words = roomUnder(false, sung ? lyricLines(sung).length : 0);
 		this.#room = row;
 		const between = this.#linePadding.between + words;
-		const above = pitchRoom(score.tracks[this.shown], display.scale, NOTATION_PADDING[1]);
+		const room = pitchRoom(score.tracks[this.shown], display.scale, NOTATION_PADDING[1]);
+		const horizontal = display.layoutMode === alphaTab.LayoutMode.Horizontal;
+		const above = horizontal ? 0 : room;
+		const [side, edge] = NOTATION_PADDING;
+		// The padding is in pixels, whatever the zoom.
+		const top = horizontal ? edge + room * display.scale : edge;
 		if (
 			display.notationStaffPaddingBottom === row &&
 			display.systemPaddingBottom === between &&
-			display.firstSystemPaddingTop === above
+			display.firstSystemPaddingTop === above &&
+			display.padding[1] === top
 		) {
 			return;
 		}
 		display.firstSystemPaddingTop = above;
+		display.padding = [side, top, side, edge];
 		display.notationStaffPaddingBottom = row;
 		display.lastNotationStaffPaddingBottom = row;
 		display.systemPaddingBottom = between;
