@@ -7,7 +7,8 @@
 //   pickup settings: three recordings of every note.
 // - steel: AG-PT-set, acoustic guitars recorded from their own pickups, every
 //   fret palm-muted three times at each of three strengths. CC BY 4.0, by
-//   Domenico Stefani and Luca Turchet (https://doi.org/10.5281/zenodo.10159492).
+//   Domenico Stefani, Luca Turchet and the Creative, Intelligent, and
+//   Multisensory Interactions Laboratory (https://doi.org/10.5281/zenodo.10159492).
 //   Nobody has recorded a nylon string's: it plays these too, in its own tone.
 // - bass: Pastabass, a Squier Bass VI muted under a pick, a note every minor
 //   third, three times at each of its strengths. CC0, by spacecoyote and
@@ -164,7 +165,7 @@ function damped(note: Note, seconds: number): Note {
 	return { ...note, audio };
 }
 
-/** Writes a set's notes and its map. Each entry holds a key's takes at one strength; `velocities` is what the strength answers. */
+/** Writes a set's notes, at half their sample rate (nothing of them is over `HIGHEST`), and its map. Each entry holds a key's takes at one strength; `velocities` is what the strength answers. */
 function write(
 	source: string,
 	set: string,
@@ -179,7 +180,7 @@ function write(
 		.sort((a, b) => a.note.key - b.note.key || a.velocities[0] - b.velocities[0] || a.take - b.take)
 		.map(({ note, take, velocities }) => {
 			const name = `${note.key}_v${velocities[1]}_t${take}.wav`;
-			writeFileSync(path.join(folder, name), wav(note.audio, note.sampleRate));
+			writeFileSync(path.join(folder, name), wav(halved(note.audio), note.sampleRate / 2));
 			// A muted string is a little sharp as the pick leaves it: its pitch is read after that.
 			const from = attackStart(note.audio, note.sampleRate) + Math.round(0.05 * note.sampleRate);
 			const { hertz } = pitch(
@@ -223,6 +224,12 @@ const apply = (filters: Biquad[], note: Note): Note => {
 /** The open strings, from the first (the highest). */
 const OPEN = [64, 59, 55, 50, 45, 40];
 const PICKUPS = ['HB-bridge', 'HB-couple', 'HB-neck'] as const;
+/**
+ * From this key up a mute sinks by 20 dB in this many seconds at most: two
+ * other players' take 0.10 to 0.13 there, this guitar's 0.20.
+ */
+const HIGH = 60;
+const HIGH_RINGS = 0.14;
 
 /**
  * One kind of note EG-IPT recorded with a pickup, a note a key: from the
@@ -271,11 +278,14 @@ async function electric(): Promise<void> {
 		const wanted = guitar.map((decibels, band) => decibels + own[band]);
 		console.log(`  ${PICKUPS[i]}: ${wanted.map((decibels) => decibels.toFixed(1)).join(' ')} dB`);
 		const filters = equalizer(wanted, set[0].sampleRate);
-		return set.map((note) => ({
-			note: trimmed(apply(filters(), note)),
-			take: i + 1,
-			velocities: [0, 127] as const
-		}));
+		return set.map((note) => {
+			const toned = apply(filters(), note);
+			return {
+				note: trimmed(note.key >= HIGH ? damped(toned, HIGH_RINGS) : toned),
+				take: i + 1,
+				velocities: [0, 127] as const
+			};
+		});
 	});
 	write('eg-ipt', 'electric', notes);
 }

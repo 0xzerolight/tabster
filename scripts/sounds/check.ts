@@ -496,6 +496,12 @@ export async function main([candidate]: string[] = []): Promise<void> {
 	// -5.7 to -3.1 dB, attack -5.4 to -1.2 dB) and of AG-PT-set's seven acoustic
 	// ones (0.1 to 1.2 s, -21 to -2.5 dB, -12 to 5 dB); four distorted guitars
 	// (0.7 to 1.3 s, -9.4 to -2.3 dB); two notes of a bass (1.2 and 1.4 s, -3 dB).
+	const sinking = (audio: Float32Array, at: number) => {
+		const floor = loudest(audio, at, at + 0.06) / 100;
+		let after = 0.06;
+		while (after < 1.9 && power(audio, at + after, at + after + 0.02) > floor) after += 0.005;
+		return after;
+	};
 	for (const [program, name] of PROGRAMS) {
 		const bass = program >= 32;
 		// What clips evens out how loud a note is.
@@ -508,12 +514,7 @@ export async function main([candidate]: string[] = []): Promise<void> {
 		};
 		const [muted, open] = [three('{pm}'), three('')];
 		const middle = (of: (at: number) => number) => [0, 2, 4].map(of).sort((a, b) => a - b)[1];
-		const sinks = middle((at) => {
-			const floor = loudest(muted, at, at + 0.06) / 100;
-			let after = 0.06;
-			while (after < 1.9 && power(muted, at + after, at + after + 0.02) > floor) after += 0.005;
-			return after;
-		});
+		const sinks = middle((at) => sinking(muted, at));
 		const longest = bass ? 1.5 : 0.75;
 		fact(
 			`${name}: a palm mute sinks by 20 dB`,
@@ -558,6 +559,18 @@ export async function main([candidate]: string[] = []): Promise<void> {
 				`${falls.toFixed(1)} dB`,
 				falls <= -4 && falls >= -20,
 				'-4 to -20 dB in the top end of each'
+			);
+		}
+		if (program === 27) {
+			// Two players' (Guitar-TECHS) sink in 0.10 to 0.13 s there.
+			const high = ['5.2', '8.1', '12.1'].map((note) =>
+				sinking(play(guitar(program, `:2 ${note}{pm} r |`, 60)), 0)
+			);
+			fact(
+				`${name}: high palm mutes sink by 20 dB`,
+				`after ${high.map((after) => after.toFixed(3)).join(' / ')} s`,
+				high.every((after) => after >= 0.09 && after <= 0.17),
+				'0.09 to 0.17 s'
 			);
 		}
 		const differs = apart(
@@ -735,6 +748,33 @@ export async function main([candidate]: string[] = []): Promise<void> {
 				`${under.toFixed(1)} dB`,
 				under <= -50,
 				'under -50 dB'
+			);
+		}
+		// And how long they hold a single note: how far it sinks under its level
+		// 50 to 300 ms in. More gain holds it longer, and palm mutes with it.
+		const frets = [5, 6, 7, 8, 9, 10, 11, 12];
+		for (const [what, notes, until, most] of [
+			[
+				'frets 5 to 12',
+				[1, 2, 3, 4, 5, 6].flatMap((string) => frets.map((fret) => `${fret}.${string}`)),
+				3.5,
+				4
+			],
+			['fret 20', ['20.1'], 2, 6]
+		] as const) {
+			const lost = notes.map((note) => {
+				const audio = play(guitar(30, `:1 ${note} |`, 60));
+				return {
+					note,
+					by: decibels(power(audio, 0.05, 0.3) / power(audio, until - 0.1, until + 0.1))
+				};
+			});
+			const worst = lost.reduce((a, b) => (b.by > a.by ? b : a));
+			fact(
+				`distortion: a held note sinks, ${what}`,
+				`${worst.by.toFixed(1)} dB by ${until} s (${worst.note})`,
+				worst.by <= most,
+				`at most ${most} dB`
 			);
 		}
 		console.log();

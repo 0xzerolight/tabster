@@ -290,20 +290,6 @@ export interface Harmonic {
 	plain: number[];
 }
 
-/**
- * Notes the fretting hand sounds (hammered on, pulled off, tapped): the
- * program's own samples from past the pick's attack (banks.ts `LEGATO_SKIP`),
- * which the synthesizer skips, coming in softly.
- */
-export interface Legato {
-	/** Seconds the note takes to come in. */
-	attack: number;
-	/** The low-pass filter's cutoff in hertz: a string not picked is a little duller. */
-	cutoff: number;
-	/** Decibels louder than the program's own sound (alphaTab already plays these notes a dynamic softer). */
-	gain: number;
-}
-
 /** Technique sounds for some programs, in banks of their own (BANKS) that realism.ts switches to. */
 export interface Variants {
 	programs: number[];
@@ -315,7 +301,6 @@ export interface Variants {
 	palmMute: Muting;
 	dead: Muting;
 	harmonic: Harmonic;
-	legato: Legato;
 }
 
 export type Technique = Exclude<keyof typeof BANKS, 'plain'>;
@@ -2158,33 +2143,6 @@ function mutedInstrument(
 	return muted;
 }
 
-/** Generators a legato sound sets itself. */
-const COMING_IN = [G.attackVolEnv, G.initialFilterFc];
-
-/** A preset zone's instrument copied to come in softly and a little duller; the samples are shared. */
-function legatoInstrument(
-	bank: BasicSoundBank,
-	preset: BasicPreset,
-	presetZone: PresetZone,
-	legato: Legato
-): BasicInstrument {
-	const instrument = presetZone.instrument;
-	const slurred = new BasicInstrument();
-	slurred.name = `${instrument.name.slice(0, 15)} leg`;
-	copyZone(instrument.globalZone, slurred.globalZone, COMING_IN);
-	for (const zone of instrument.zones) {
-		const copy = movedZone(slurred, preset, presetZone, zone, COMING_IN);
-		copy.setGenerator(G.attackVolEnv, timecents(legato.attack));
-		copy.setGenerator(
-			G.initialFilterFc,
-			Math.min(copy.getGenerator(G.initialFilterFc, 13500), cents(legato.cutoff))
-		);
-	}
-	hoist(slurred);
-	bank.addInstruments(slurred);
-	return slurred;
-}
-
 /**
  * A preset zone's instrument copied for harmonics: a zone per key, each
  * filtered at a multiple of its key's frequency (no generator follows the key,
@@ -2343,10 +2301,10 @@ function checkKeys(preset: BasicPreset, keys: number[]): void {
 }
 
 /**
- * Adds the technique sounds, each program's own samples (no free bank has
- * real ones): palm-muted and dead notes muffled and short and legato notes
- * without the pick, for each take; harmonics filtered down to their fundamental, the first take only (they are
- * rare, and a zone a key costs many generators). Variants copy their
+ * Adds the technique sounds no part of the recipe has recordings of, made of
+ * each program's own samples: palm-muted and dead notes muffled and short, for
+ * each take; harmonics filtered down to their fundamental, the first take only
+ * (they are rare, and a zone a key costs many generators). Variants copy their
  * program's levelled attenuation. Adds the banks each program has to `sounds`.
  */
 function addVariants(
@@ -2408,22 +2366,6 @@ function addVariants(
 				return muted.bankMSB;
 			});
 		}
-		banks.legato = takes.map((preset, take) => {
-			const slurred = variantPreset(
-				bank,
-				preset,
-				'legato',
-				bankOf('legato', take),
-				COMING_IN,
-				variants.legato.gain,
-				(zone) =>
-					shared('legato', preset, zone, COMING_IN, () =>
-						legatoInstrument(bank, preset, zone, variants.legato)
-					)
-			);
-			checkKeys(slurred, keys);
-			return slurred.bankMSB;
-		});
 		if (!variants.harmonic.plain.includes(program)) {
 			const preset = takes[0];
 			const harmonic = variantPreset(
@@ -2508,7 +2450,7 @@ function credits(recipe: Recipe, names: string[]): string {
 		packs.length === 0
 			? `${core} is Tabster's SoundFont.`
 			: `Tabster's sounds are the SoundFont files here: ${core}, which every song loads, and ${packs.join(', ')}, each loaded for the songs that play its instruments.`;
-	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording, and the sharpest peaks of the hits of the kits beside the standard one are rounded off. Sounds the banks do not have are made from their samples: muted notes and harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
+	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording, and the sharpest peaks of the hits of the kits beside the standard one are rounded off. The palm mutes of the guitars, of the finger and pick basses and of the muted guitar are recordings (the banks below that play a palm mute or the muted guitar) that were equalised to the tone of Tabster's own guitars and basses, damped, faded out, brought to a lower sample rate and stretched to neighbouring keys; the nylon guitar plays a steel guitar's. Sounds the banks do not have are made from their samples: the other instruments' muted notes, the dead notes that have no recording and the harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
 	return `Tabster's sounds
 ================
 

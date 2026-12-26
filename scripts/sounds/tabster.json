@@ -54,7 +54,8 @@
 			"layers": 1,
 			"release": 0.05,
 			"direct": true,
-			"level": true
+			"level": true,
+			"gain": 10.5
 		},
 		{
 			"source": "fsbs-direct",
@@ -263,7 +264,8 @@
 			"recorded": 3,
 			"layers": 1,
 			"release": 0.05,
-			"level": true
+			"level": true,
+			"gain": 10.5
 		},
 		{
 			"source": "ag-pt",
@@ -1810,11 +1812,6 @@
 			"ratio": 2.5,
 			"gain": 2,
 			"plain": [29, 30, 31]
-		},
-		"legato": {
-			"attack": 0.008,
-			"cutoff": 6000,
-			"gain": -2.4
 		}
 	},
 	"packs": {
