@@ -1,15 +1,17 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { dev } from '$app/env';
 import { BODY_SIZE_LIMIT, ORIGIN, TABSTER_DATA_DIR, TABSTER_IMPORT_DIR } from '$app/env/private';
-import { parseSize } from '#lib/limits.js';
+import { ADAPTER_BODY_SIZE, parseSize } from '#lib/limits.js';
 import { isAllowedHost, isCrossSiteRequest } from '#lib/server/csrf.js';
 import { getLibrary, initLibrary } from '#lib/server/library.js';
 import { getAppearance } from '#lib/server/player-state.js';
 
 // Opens the database (migrating it) and the blob directory before the first request.
 export const init: ServerInit = () => {
+	const limit = BODY_SIZE_LIMIT ?? (dev ? undefined : ADAPTER_BODY_SIZE);
 	initLibrary(TABSTER_DATA_DIR, {
 		importDir: TABSTER_IMPORT_DIR ?? null,
-		maxFileBytes: BODY_SIZE_LIMIT ? parseSize(BODY_SIZE_LIMIT) : undefined
+		maxFileBytes: limit ? parseSize(limit) : undefined
 	});
 };
 

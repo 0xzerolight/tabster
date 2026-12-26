@@ -1,5 +1,8 @@
-/** Largest file an upload or a new revision may be where BODY_SIZE_LIMIT is not set. */
+/** Largest file an upload or a new revision may be where nothing else sets a limit: under `vite dev`. */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+
+/** The Node adapter's own BODY_SIZE_LIMIT, where a built server is started without one. */
+export const ADAPTER_BODY_SIZE = '512K';
 
 const UNITS: Record<string, number> = { K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 
