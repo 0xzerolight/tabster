@@ -24,10 +24,21 @@ export interface Syllable {
 	text: string;
 }
 
+/**
+ * A syllable as it is read, from the file's: Guitar Pro has a plus between two
+ * words on one note and underscores where a syllable is held. alphaTab's own
+ * reader of lyrics does the same.
+ */
+const shownText = (text: string) =>
+	text
+		.replaceAll('+', ' ')
+		.replace(/[_\s]+$/, '')
+		.trim();
+
 /** The syllables of one line of the lyrics in a bar. */
 export function sungIn(bar: Bar, line: number): Syllable[] {
 	return (bar.voices[0]?.beats ?? []).flatMap((beat) => {
-		const text = beat.lyrics?.[line]?.trim();
+		const text = shownText(beat.lyrics?.[line] ?? '');
 		return text ? [{ tick: beat.playbackStart, text }] : [];
 	});
 }
@@ -37,7 +48,7 @@ export function lyricLines(staff: Staff): number[] {
 	const lines = new Set<number>();
 	for (const bar of staff.bars) {
 		for (const beat of bar.voices[0]?.beats ?? []) {
-			beat.lyrics?.forEach((text, line) => text.trim() && lines.add(line));
+			beat.lyrics?.forEach((text, line) => shownText(text) && lines.add(line));
 		}
 	}
 	return [...lines].sort((a, b) => a - b);
