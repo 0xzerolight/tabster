@@ -1,6 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { AGE_CONTROLLER, LEGATO_AGE } from './banks';
+import { SLUR_CONTROLLERS, SLUR_FROM } from './banks';
 import { BUS_CONTROLLER } from './effects/voicings';
 import { soundsOf, usualSound, type TrackSounds } from './realism';
 import {
@@ -119,7 +119,7 @@ describe('rewriteMidi: a bar that repeats the one before', () => {
 			30,
 			`${MUTED} | ${SLURRED} | ${'\\simile firstofdouble | \\simile secondofdouble | '.repeat(2)}`
 		);
-		expect(banksOf(second)).toEqual([0, 104, 0]);
+		expect(banksOf(second)).toEqual([0, 0, 0]);
 		expect(rest).toEqual([first, second, first, second]);
 	});
 
@@ -222,7 +222,7 @@ describe('rewriteMidi: a track told its sound', () => {
 		expect(notes.every((note) => note.program === 24)).toBe(true);
 	});
 
-	it('keeps the program’s own muted, dead, hammered and harmonic notes', () => {
+	it('keeps the program’s own muted, dead and harmonic notes, and hammers on its own', () => {
 		const notes = told(24, ':8 0.1 0.1{pm} x.1 12.3{nh} 0.2 2.2{h} 3.2 r |', 'ukulele');
 		expect(banksOf(notes).map((bank) => (bank >= 126 ? 'ukulele' : bank))).toEqual([
 			'ukulele',
@@ -231,7 +231,7 @@ describe('rewriteMidi: a track told its sound', () => {
 			103,
 			'ukulele',
 			'ukulele',
-			104
+			'ukulele'
 		]);
 	});
 
@@ -459,112 +459,95 @@ describe('rewriteMidi: tracks', () => {
 });
 
 describe('rewriteMidi: legato', () => {
-	it('plays hammered-on, pulled-off and tapped notes without the pick', () => {
-		const notes = rewritten(30, ':8 5.3{h} 7.3{h} 5.3 7.3{lht} 5.3 5.3{tt} r r |');
-		expect(banksOf(notes)).toEqual([0, 104, 104, 104, 0, 104]);
+	it('plays a hammered, pulled, tapped or trilled note with the sound its string has', () => {
+		const slurs = ':8 5.3{h} 7.3{h} 5.3 7.3{lht} 5.3 5.3{tt} r r | :4 5.3{tr 7 16} 5.3 r r |';
+		const notes = rewritten(30, slurs);
+		expect(banksOf(notes).every((bank) => bank === 0)).toBe(true);
 		expect(notes.every((note) => note.program === 30)).toBe(true);
-	});
-
-	it('picks a trill’s first note only', () => {
-		const notes = rewritten(30, ':4 5.3{tr 7 16} 5.3 r r |');
-		const trill = notes.filter((note) => note.tick < Q);
-		expect(trill.map((note) => note.key)).toEqual([60, 62, 60, 62]);
-		expect(banksOf(trill)).toEqual([0, 104, 104, 104]);
-		expect(banksOf(notes.filter((note) => note.tick >= Q))).toEqual([0]);
 	});
 
 	it('keeps a muted note’s own sound when it is hammered on', () => {
 		expect(banksOf(rewritten(30, ':4 5.3{h} 7.3{pm} r r |'))).toEqual([0, 101]);
 	});
 
-	it('plays the take’s legato sound', () => {
-		const notes = rewritten(27, ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |', TAKES);
-		const slurred = banksOf(notes.slice(1));
-		expect(slurred.every((bank) => bank >= 110 && bank <= 113)).toBe(true);
-		expect(new Set(slurred).size).toBeGreaterThan(1);
+	it('keeps to the take its string sounds', () => {
+		const run = ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |';
+		expect(new Set(banksOf(rewritten(27, run, TAKES))).size).toBe(1);
+		const picked = rewritten(27, run.replaceAll('{h}', ''), TAKES);
+		expect(new Set(banksOf(picked)).size).toBeGreaterThan(1);
 	});
 });
 
 /**
- * What a tab's MIDI tells the synthesizer of how long strings have rung: the
- * tick and the seconds of each such message, and whether the very next event
- * is a note-on of its channel at its tick.
+ * What a tab's MIDI tells the synthesizer of its slurred notes: the kind and
+ * how much higher the string sounded before (null: it was still), each right
+ * before the note-on it is about.
  */
-function ages(midi: alphaTab.midi.MidiFile) {
+function slurs(midi: alphaTab.midi.MidiFile) {
 	return midi.events.flatMap((event, i) => {
 		if (!(event instanceof alphaTab.midi.ControlChangeEvent)) return [];
-		if ((event.controller as number) !== AGE_CONTROLLER) return [];
+		const kind = Object.entries(SLUR_CONTROLLERS).find(
+			([, controller]) => controller === (event.controller as number)
+		)?.[0];
+		if (!kind) return [];
 		const next = midi.events[i + 1];
-		return [
-			{
-				tick: event.tick - midi.tickShift,
-				seconds: Math.round((event.value / 127) * LEGATO_AGE * 100) / 100,
-				beforeItsNote:
-					next instanceof alphaTab.midi.NoteOnEvent &&
-					next.tick === event.tick &&
-					next.channel === event.channel
-			}
-		];
+		if (!(next instanceof alphaTab.midi.NoteOnEvent)) throw new Error('A slur without its note');
+		expect([next.tick, next.channel]).toEqual([event.tick, event.channel]);
+		return [[kind, event.value === 0 ? null : event.value - SLUR_FROM, next.noteKey]];
 	});
 }
 
-describe('rewriteMidi: hammer-ons and pull-offs', () => {
-	it('says how long the string has rung, right before each hammered or pulled note', () => {
-		// Eighths at 120 are a quarter of a second, the quarter note half a second.
-		const midi = rewrittenMidi(30, ':8 5.3{h} 7.3{h} 5.3 5.3 :4 7.3{h} 9.3 |');
-		expect(ages(midi)).toEqual([
-			{ tick: Q / 2, seconds: 0.25, beforeItsNote: true },
-			{ tick: Q, seconds: 0.25, beforeItsNote: true },
-			{ tick: 3 * Q, seconds: 0.5, beforeItsNote: true }
+describe('rewriteMidi: slurs', () => {
+	it('says what the string sounded, right before each hammered or pulled note', () => {
+		expect(slurs(rewrittenMidi(30, ':8 5.3{h} 7.3{h} 5.3 5.3 :4 7.3{h} 9.3 |'))).toEqual([
+			['hammer', -2, 62],
+			['pull', 2, 60],
+			['hammer', -2, 64]
 		]);
 	});
 
-	it('counts from where a tied note was struck, and no further back than half a second', () => {
-		const tied = rewrittenMidi(30, ':16 5.3 -.3{h} 7.3 r :4 r r r |');
-		expect(ages(tied).map((age) => age.seconds)).toEqual([0.25]);
-		const long = rewrittenMidi(30, ':2 5.3{h} 7.3 |');
-		expect(ages(long).map((age) => age.seconds)).toEqual([LEGATO_AGE]);
+	it('follows a string through a tie, a trill and a tap', () => {
+		expect(slurs(rewrittenMidi(30, ':16 5.3 -.3{h} 7.3 r :4 r r r |'))).toEqual([
+			['hammer', -2, 62]
+		]);
+		expect(slurs(rewrittenMidi(30, ':4 5.3{tr 7 16} r r r |'))).toEqual([
+			['hammer', -2, 62],
+			['pull', 2, 60],
+			['hammer', -2, 62]
+		]);
+		expect(slurs(rewrittenMidi(30, ':8 5.3 12.3{tt h} 5.3 r :2 r |'))).toEqual([
+			['tap', -7, 67],
+			['pull', 7, 60]
+		]);
 	});
 
-	it('gives each note of a double stop its own', () => {
+	it('knows a string that was still, whatever the others do', () => {
+		expect(slurs(rewrittenMidi(30, ':8 5.3 7.4{lht} r 9.3{tt} :2 r |'))).toEqual([
+			['hammer', null, 57],
+			['tap', null, 64]
+		]);
+	});
+
+	it('hammers a double stop’s notes together, each from its own string', () => {
 		const midi = rewrittenMidi(30, ':8 (5.3{h} 5.2{h}) (7.3 7.2) r r :2 r |');
-		// The second is struck a moment after the first, as the strings of any chord are.
-		expect(ages(midi).map(({ seconds, beforeItsNote }) => [seconds, beforeItsNote])).toEqual([
-			[0.25, true],
-			[0.25, true]
+		expect(slurs(midi).map(([kind, up]) => [kind, up])).toEqual([
+			['hammer', -2],
+			['hammer', -2]
 		]);
+		const notes = played(midi).filter((note) => note.tick > Q / 4);
+		expect(new Set(notes.map((note) => note.tick)).size).toBe(1);
 	});
 
-	it('says nothing of picked, tapped, trilled or muted notes, nor to a sound without legato notes', () => {
-		const tab = ':8 5.3 7.3{lht} 5.3{h} 7.3{tt} 5.3{h} 7.3{pm} r r | :4 5.3{tr 7 16} r r r |';
-		expect(ages(rewrittenMidi(30, tab))).toEqual([]);
-		const bare = { 30: { banks: { plain: [0] } } };
-		expect(ages(rewrittenMidi(30, ':8 5.3{h} 7.3 r r :2 r |', { sounds: bare }))).toEqual([]);
+	it('says nothing of picked or muted notes', () => {
+		expect(slurs(rewrittenMidi(30, ':8 5.3 7.3 5.3{h} 7.3{pm} r r r r |'))).toEqual([]);
 	});
 
-	it('plays a hammer-on as loud as it is written, a pull-off softer', () => {
-		// alphaTab plays both a dynamic under forte (79); a picked note is within a decibel or two of 95.
-		const plain = played(
-			rewrittenMidi(30, ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |', {
-				sounds: null
-			})
-		);
+	it('plays a slurred note as loud as it is written: the string says how loud it is', () => {
+		// alphaTab plays it a dynamic under forte (79); a picked note is within a decibel or two of 95.
+		const run = ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |';
+		const plain = played(rewrittenMidi(30, run, { sounds: null }));
 		expect(plain.slice(1).every((note) => note.velocity === 79)).toBe(true);
-		const notes = rewritten(30, ':8 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3{h} 5.3{h} 7.3 |');
-		const hammered = notes.filter((note) => note.key === 62).map((note) => note.velocity);
-		const pulled = notes
-			.slice(1)
-			.filter((note) => note.key === 60)
-			.map((note) => note.velocity);
-		expect(Math.min(...hammered)).toBeGreaterThan(110);
-		expect(Math.max(...pulled)).toBeLessThan(100);
-		expect(Math.min(...pulled)).toBeGreaterThan(80);
-	});
-
-	it('leaves a tapped note and a trill’s later notes a dynamic softer, as alphaTab plays them', () => {
-		const notes = rewritten(30, ':8 5.3{h} 7.3{tt} r r :2 r |');
-		expect(notes[1].bank).toBe(104);
-		expect(notes[1].velocity).toBeLessThan(90);
+		for (const note of rewritten(30, run)) expect(note.velocity).toBeGreaterThan(84);
 	});
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AGE_CONTROLLER, BANKS, LEGATO_AGE, LEGATO_SKIP, MAX_TAKES } from '../banks';
+import { BANKS, LEGATO_SKIP, MAX_TAKES, SLUR_CONTROLLERS, SLUR_FROM } from '../banks';
 import { SOUNDS } from '../sound-set';
 import { ACOUSTIC_DUO, GUITAR, SAMPLE_RATE, exporterOf, rendered, side } from '../testing';
 import { recordedAt } from './hook';
@@ -91,48 +91,65 @@ describe('a hammered or pulled note', () => {
 		const audio = sound(run);
 		const notes = Array.from({ length: 8 }, (_, i) => level(audio, i / 4 + 0.03, i / 4 + 0.23));
 		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 16);
-		expect(Math.min(...notes.slice(4))).toBeGreaterThan(Math.max(...notes.slice(1, 4)) - 6);
+		// It has sunk by the fifth note as far as it does.
+		expect(Math.min(...notes.slice(6))).toBeGreaterThan(Math.min(...notes.slice(4, 6)) - 2);
 	});
 
-	it('leaves a trill as loud as it was from first to last', () => {
+	it('lets a trill sink as its string does, and no further than a slur can', () => {
 		const audio = sound(':1 5.3{tr 7 16} |');
-		const quarters = Array.from({ length: 8 }, (_, i) => level(audio, i / 4, (i + 1) / 4));
-		expect(Math.max(...quarters) - Math.min(...quarters)).toBeLessThan(4);
+		const eighths = Array.from({ length: 8 }, (_, i) => level(audio, i / 4, (i + 1) / 4));
+		expect(eighths[7]).toBeLessThan(eighths[0] - 3);
+		expect(eighths[7]).toBeGreaterThan(eighths[0] - 12);
+		expect(Math.abs(eighths[7] - eighths[5])).toBeLessThan(2);
 	});
 
-	it('starts its voices further into their samples, and the next note’s where they start', () => {
+	it('leaves no gap and no click where it takes over', () => {
+		// A pull-off and a hammer-on: around the join, no 2 ms far under or over the string's own.
+		for (const pair of [':8 7.3{h} :2 5.3 r r |', ':8 5.3{h} :2 7.3 r r |']) {
+			const audio = sound(pair);
+			const parts = Array.from({ length: 12 }, (_, i) =>
+				level(audio, 0.23 + i * 0.005, 0.24 + i * 0.005)
+			);
+			expect(Math.max(...parts) - Math.min(...parts)).toBeLessThan(9);
+		}
+	});
+
+	it('takes over from its string’s voice, as far into its sample', () => {
 		const { synthesizer } = exporterOf(ACOUSTIC_DUO, true);
+		interface Voice {
+			playingPreset: number;
+			playingKey: number;
+			sourceSamplePosition: number;
+			region: { offset: number; sampleRate: number };
+		}
 		const synth = synthesizer as {
 			presets: { presetNumber: number; bank: number }[];
-			_voices: {
-				playingPreset: number;
-				sourceSamplePosition: number;
-				region: { offset: number; sampleRate: number };
-			}[];
+			_voices: Voice[];
 			_channels: { channelList: { presetIndex: number }[] };
 			channelMidiControl: (channel: number, controller: number, value: number) => void;
 			channelNoteOn: (channel: number, key: number, velocity: number) => void;
 		};
 		const preset = synth.presets.findIndex(
-			(candidate) => candidate.presetNumber === 25 && candidate.bank === BANKS.legato
+			(candidate) => candidate.presetNumber === 25 && candidate.bank === 0
 		);
 		synth._channels.channelList[0].presetIndex = preset;
-		const started = (key: number) => {
-			const before = new Set(synth._voices.filter((voice) => voice.playingPreset === preset));
-			synth.channelNoteOn(0, key, 0.75);
-			return synth._voices.filter((voice) => voice.playingPreset === preset && !before.has(voice));
-		};
-		synth.channelMidiControl(0, AGE_CONTROLLER, 127);
-		const aged = started(62);
-		expect(aged.length).toBeGreaterThan(0);
-		for (const voice of aged) {
-			expect(voice.sourceSamplePosition - voice.region.offset).toBe(
-				Math.round(LEGATO_AGE * voice.region.sampleRate)
-			);
-		}
-		const fresh = started(64);
-		expect(fresh.length).toBeGreaterThan(0);
-		for (const voice of fresh) expect(voice.sourceSamplePosition).toBe(voice.region.offset);
+		const playing = (key: number) =>
+			synth._voices.filter((voice) => voice.playingPreset === preset && voice.playingKey === key);
+		const seconds = (voice: Voice) => voice.sourceSamplePosition / voice.region.sampleRate;
+
+		synth.channelNoteOn(0, 60, 0.75);
+		const [old] = playing(60);
+		old.sourceSamplePosition = 0.2 * old.region.sampleRate;
+		synth.channelMidiControl(0, SLUR_CONTROLLERS.hammer, SLUR_FROM - 2);
+		synth.channelNoteOn(0, 62, 0.75);
+		const [joined] = playing(62);
+		// At the moment of the wave that joins best: within a period of it.
+		expect(seconds(joined)).toBeGreaterThanOrEqual(0.2);
+		expect(seconds(joined)).toBeLessThan(0.2 + 1 / 290);
+
+		// Said once: the next note is picked.
+		synth.channelNoteOn(0, 64, 0.75);
+		expect(seconds(playing(64)[0])).toBe(0);
 	});
 });
 
