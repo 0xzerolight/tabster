@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import { barList, changedBars, compareScores, scoreJson } from './compare';
 import type { Editor } from './editor';
-import { editorFor } from './testing';
+import { editorFor, LINKED, reopened } from './testing';
 
 const ode = () => editorFor(fixtureText('ode-to-joy'));
 
@@ -58,6 +58,27 @@ describe('compareScores', () => {
 		const changes = compareScores(base, saved(editor));
 		expect(changes[0]).toMatchObject({ name: 'Lead Guitar', older: [2], newer: [2] });
 		expect(changes[1]).toMatchObject({ older: [], newer: [] });
+	});
+
+	it('marks one bar only among notes linked to each other and bends', () => {
+		const base = saved(editorFor(LINKED));
+		const again = compareScores(base, saved(editorFor(LINKED)));
+		expect(again[0]).toMatchObject({ older: [], newer: [], settings: false });
+		const editor = at(editorFor(LINKED), 0, 1);
+		editor.typeDigit(3, 0);
+		const [once] = compareScores(base, saved(editor));
+		expect(once).toMatchObject({ older: [0], newer: [0], settings: false });
+	});
+
+	it('takes a bend for the same after another save', () => {
+		const first = editorFor(LINKED);
+		// Fractions of a bend come out of a file a hair off what went in.
+		first.score.tracks[0].staves[0].bars[1].voices[0].beats[0].notes[0].bendPoints![1].offset = 22.4;
+		const second = reopened(reopened(first.score));
+		expect(compareScores(scoreJson(first.score), scoreJson(second))[0]).toMatchObject({
+			older: [],
+			newer: []
+		});
 	});
 
 	it('marks an inserted bar in the newer revision and a deleted one in the older', () => {

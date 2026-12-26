@@ -20,16 +20,22 @@ type Json = Map<string, unknown>;
 /** Keys that differ between equal bars: object ids and positions in the whole song. */
 const IGNORED = new Set(['id', 'start']);
 
-/** A stable string of a serialised alphaTab object, keys sorted, the ignored keys left out. */
+/**
+ * A stable string of a serialised alphaTab object, keys sorted, the ignored
+ * keys left out, and the ids of linked notes too: one more note renumbers all
+ * those after it. That a note is hammered on, tied or slid stays in it.
+ */
 function print(value: unknown, ignored: ReadonlySet<string>): string {
 	if (value instanceof Map) {
 		const entries = [...(value as Json).entries()]
-			.filter(([key]) => !ignored.has(key))
+			.filter(([key]) => !ignored.has(key) && !key.endsWith('noteid'))
 			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 		return `{${entries.map(([key, item]) => `${key}:${print(item, ignored)}`).join(',')}}`;
 	}
 	if (Array.isArray(value)) return `[${value.map((item) => print(item, ignored)).join(',')}]`;
 	if (value === undefined) return 'u';
+	// The points of a bend come out of a file a hair off what went in.
+	if (typeof value === 'number') return String(Math.round(value * 1e6) / 1e6);
 	return JSON.stringify(value) ?? 'u';
 }
 
