@@ -116,6 +116,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Offline, a change made just before closing Tabster was missing.** It is now in the offline copy too.
 - **With two windows open, one could keep showing an old offline copy after the server was back.** Both now show what is new.
 - **Tabs added with an older version could still list a guitar tuning for a singer or a violin, and be found by it.** Their files are read again once after the update.
+- **The library shows the instrument a track starts with.** A track that names one guitar but changes to another on its first note was listed and filtered under the wrong one; tabs already stored are read again after the update.
+- **Offline pages keep your latest theme, highlight colour and tuner settings.** Pages stored for offline use could still show the earlier choice.
+- **A new title or favourite mark shows in every list offline.** The stored library, My tabs, playlists and revisions pages kept the old one until they were opened again online.
 
 ## [1.1.0] - 2026-12-24
 
