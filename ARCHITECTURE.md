@@ -82,7 +82,7 @@ The player screen is `components/TabPlayerView.svelte`, mounted once per tab. `p
 
 ## Sound
 
-Tabster's SoundFont (`static/sounds/`) is built from free sound banks by `scripts/sounds/build.ts`, following `scripts/sounds/tabster.json`. The same inputs always give the same bytes. It is written as one file every song loads (guitars, basses, the standard drum kit and what no pack holds) and packs, each holding some programs or another drum kit (`player/banks.ts` `KITS`). The build also writes `player/sound-set.ts`, which names the files, lists each program's takes and technique sounds, and must match them.
+Tabster's SoundFont (`static/sounds/`) is built from free sound banks by `scripts/sounds/build.ts`, following `scripts/sounds/tabster.json`. The palm mutes of the guitars and of the finger and pick basses are recordings of real ones, which `scripts/sounds/mutes.ts` prepares for the build. The same inputs always give the same bytes. It is written as one file every song loads (guitars, basses, the standard drum kit and what no pack holds) and packs, each holding some programs or another drum kit (`player/banks.ts` `KITS`). The build also writes `player/sound-set.ts`, which names the files, lists each program's takes and technique sounds, and must match them.
 
 alphaTab is given no SoundFont of its own to load. `player/sound-files.ts` works out the files a song needs from the programs and kits its MIDI changes to, and `player/sound-loader.ts` hands them to the synthesizer in order (the first file replacing what it had, each pack added), for every synthesizer alphaTab makes; the player is ready once all of them are loaded. Exports fetch the same files.
 

@@ -16,7 +16,8 @@
 //   node scripts/sounds/run.js build .sounds-cache/egipt/recipe.json .sounds-cache/egipt/candidate.sf3
 //   node scripts/sounds/run.js listen <out> egipt=.sounds-cache/egipt/candidate.sf3:realism
 //
-// A trial, not part of the app's sounds: tabster.json does not use it.
+// A trial, not part of the app's sounds: of this set tabster.json plays only
+// the palm mutes, which mutes.ts makes.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
