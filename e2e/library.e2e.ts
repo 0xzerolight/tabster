@@ -63,6 +63,25 @@ async function seed(request: APIRequestContext, token: string, names: string[]) 
 	return ids;
 }
 
+/** Opens the library at an address and waits until its scripts run (they give each date its local form). */
+async function openLibrary(page: Page, address: string, count: number) {
+	await page.goto(address);
+	await expect(rows(page)).toHaveCount(count);
+	await expect(rows(page).locator('time.pending')).toHaveCount(0);
+}
+
+/** Holds back what the pages load until the returned function lets it go: a slow connection. */
+async function holdAnswers(page: Page) {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	await page.route(/__data\.json/, async (route) => {
+		await released;
+		// A page that no longer wants it has cancelled it.
+		await route.continue().catch(() => {});
+	});
+	return release;
+}
+
 test('uploads files through the page, lists them and searches them', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');
@@ -201,6 +220,54 @@ test('sorts the table by title', async ({ page }) => {
 	await page.getByRole('link', { name: 'Title' }).click();
 	await expect(page).toHaveURL(/dir=desc/);
 	await expect(rows(page).first()).toContainText('Scarborough Fair');
+});
+
+test('a filter, a search and an order chosen before the last one has loaded all apply', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Air', 'Bourree']);
+	const filters = page.getByRole('group', { name: 'Filters' });
+	const chosen = {
+		instrument: filters.getByLabel('Instrument'),
+		learned: filters.getByLabel('Learned')
+	};
+
+	// Two filters.
+	await openLibrary(page, `/?q=${token}&sort=title`, 2);
+	let release = await holdAnswers(page);
+	await chosen.instrument.selectOption('drums');
+	await chosen.learned.selectOption('yes');
+	release();
+	await expect(page).toHaveURL(`/?q=${token}&instrument=drums&learned=yes&sort=title`);
+	await expect(chosen.instrument).toHaveValue('drums');
+	await expect(page.getByText('these filters.')).toBeVisible();
+
+	// A search, its answer on the way, then a filter and an order.
+	await openLibrary(page, `/?q=${token}`, 2);
+	release = await holdAnswers(page);
+	const asked = page.waitForRequest(/__data\.json.*q=air/);
+	await search(page).fill(`air ${token}`);
+	await asked;
+	await chosen.learned.selectOption('no');
+	await page.getByRole('link', { name: 'Title', exact: true }).click();
+	release();
+	await expect(page).toHaveURL(`/?q=air+${token}&learned=no&sort=title`);
+	await expect(rows(page)).toHaveCount(1);
+	await expect(search(page)).toHaveValue(`air ${token}`);
+
+	// A filter, its answer on the way, then a search.
+	await openLibrary(page, `/?q=${token}`, 2);
+	release = await holdAnswers(page);
+	await chosen.instrument.selectOption('drums');
+	const searched = page.waitForRequest(/__data\.json.*q=air/);
+	await search(page).fill(`air ${token}`);
+	await searched;
+	release();
+	await expect(page).toHaveURL(`/?q=air+${token}&instrument=drums`);
+	await expect(chosen.instrument).toHaveValue('drums');
+	await expect(rows(page)).toHaveCount(1);
 });
 
 test('an artist’s name shows that artist’s tabs; Difficulty and Opened sort the table', async ({

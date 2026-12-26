@@ -12,7 +12,10 @@
 
 	interface Props {
 		items: LibraryItem[];
+		/** The listing shown. */
 		query: ListQuery;
+		/** The listing asked for last, which another order is added to. */
+		wanted: ListQuery;
 		onedit: (item: LibraryItem) => void;
 		ondelete: (item: LibraryItem) => void;
 		/** "Add to playlist" on a row. */
@@ -21,7 +24,7 @@
 		onmarked: () => unknown;
 	}
 
-	let { items, query, onedit, ondelete, onplaylist, onmarked }: Props = $props();
+	let { items, query, wanted, onedit, ondelete, onplaylist, onmarked }: Props = $props();
 
 	/** The listing shown: another search, filter, order or page starts with nothing selected. */
 	let address = $derived(searchString(query));
@@ -53,13 +56,13 @@
 	/** The link a column header points at: its default direction, or the other one if active. */
 	function sortHref(sort: LibrarySort) {
 		const dir =
-			query.sort === sort ? (query.dir === 'asc' ? 'desc' : 'asc') : defaultDirection(sort);
-		return resolve(`/${searchString({ ...query, sort, dir, page: 1 })}`);
+			wanted.sort === sort ? (wanted.dir === 'asc' ? 'desc' : 'asc') : defaultDirection(sort);
+		return resolve(`/${searchString({ ...wanted, sort, dir, page: 1 })}`);
 	}
 
 	/** An artist's tabs: the library narrowed to that name, in the order it is in now. */
 	const artistHref = (artist: string) =>
-		resolve(`/${searchString({ ...query, ...NO_FILTERS, q: '', artist, page: 1 })}`);
+		resolve(`/${searchString({ ...wanted, ...NO_FILTERS, q: '', artist, page: 1 })}`);
 
 	function ariaSort(sort: LibrarySort) {
 		if (query.sort !== sort) return 'none';
@@ -82,7 +85,7 @@
 
 	function sortBy(value: string) {
 		const [sort, dir] = value.split(':') as [LibrarySort, 'asc' | 'desc'];
-		void goto(resolve(`/${searchString({ ...query, sort, dir, page: 1 })}`), { reset: false });
+		void goto(resolve(`/${searchString({ ...wanted, sort, dir, page: 1 })}`), { reset: false });
 	}
 </script>
 
@@ -127,7 +130,7 @@
 	<label>
 		Sort
 		<select
-			value={`${query.sort}:${query.dir}`}
+			value={`${wanted.sort}:${wanted.dir}`}
 			onchange={(event) => sortBy(event.currentTarget.value)}
 		>
 			{#each SORTS as option (option.value)}

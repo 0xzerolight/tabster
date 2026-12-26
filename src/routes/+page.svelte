@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { navigating } from '$app/state';
 	import DeleteTabDialog from '#lib/components/DeleteTabDialog.svelte';
 	import EditTabDialog from '#lib/components/EditTabDialog.svelte';
 	import FolderImportDialog from '#lib/components/FolderImportDialog.svelte';
@@ -14,7 +15,7 @@
 	import Popover from '#lib/components/Popover.svelte';
 	import SearchBox from '#lib/components/SearchBox.svelte';
 	import UploadList from '#lib/components/UploadList.svelte';
-	import { hasFilters, NO_FILTERS, searchString } from '#lib/query.js';
+	import { hasFilters, listQueryFromParams, NO_FILTERS, searchString } from '#lib/query.js';
 	import type { LibraryItem } from '#lib/types.js';
 	import {
 		ACCEPTED_FILES,
@@ -29,6 +30,17 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	/**
+	 * The listing asked for last: the one that is loading, otherwise the one shown.
+	 * A filter, a search or an order is added to this one, so that a choice made
+	 * before the last one's answer is here keeps that one.
+	 */
+	let wanted = $derived(
+		navigating.to?.route.id === '/'
+			? listQueryFromParams(navigating.to.url.searchParams)
+			: data.query
+	);
 
 	let uploads = $state<UploadEntry[]>([]);
 	let editing = $state<LibraryItem | null>(null);
@@ -143,7 +155,7 @@
 			{#if !data.libraryEmpty}
 				<span class="count">{data.page.total} {data.page.total === 1 ? 'tab' : 'tabs'}</span>
 				<div class="search">
-					<SearchBox query={data.query} />
+					<SearchBox query={wanted} />
 				</div>
 			{/if}
 			<div class="add">
@@ -223,7 +235,7 @@
 
 		{#if !data.libraryEmpty}
 			<div class="band">
-				<LibraryFilters query={data.query} options={data.filters} />
+				<LibraryFilters query={wanted} options={data.filters} />
 			</div>
 		{/if}
 
@@ -249,12 +261,12 @@
 					<p>
 						No tabs match {data.query.q.trim() ? `“${data.query.q}” and ` : ''}these filters.
 					</p>
-					<a href={resolve(`/${searchString({ ...data.query, ...NO_FILTERS, page: 1 })}`)}>
+					<a href={resolve(`/${searchString({ ...wanted, ...NO_FILTERS, page: 1 })}`)}>
 						Clear the filters
 					</a>
 				{:else}
 					<p>No tabs match “{data.query.q}”.</p>
-					<a href={resolve(`/${searchString({ ...data.query, q: '', page: 1 })}`)}>
+					<a href={resolve(`/${searchString({ ...wanted, q: '', page: 1 })}`)}>
 						Clear the search
 					</a>
 				{/if}
@@ -263,6 +275,7 @@
 			<LibraryTable
 				items={data.page.items}
 				query={data.query}
+				{wanted}
 				onedit={(item: LibraryItem) => {
 					editing = item;
 				}}
