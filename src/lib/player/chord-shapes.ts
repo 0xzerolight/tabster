@@ -4,9 +4,9 @@
 // guitar. In other tunings, and for chords in neither, there is none.
 
 import type * as alphaTab from '@coderline/alphatab';
-import { isFretted } from '#lib/tunings.js';
 import { parseChord } from './chords';
 import { relabel } from './labels';
+import { hasTablature } from './notation';
 
 export interface ChordShape {
 	/** The fret held on each string, the lowest string first; 0 is open, -1 is not played. */
@@ -294,7 +294,7 @@ export function chordShapes(score: alphaTab.model.Score): (name: string) => Chor
 	const standard = score.tracks.some((track) =>
 		track.staves.some(
 			(staff) =>
-				isFretted(staff) &&
+				hasTablature(staff) &&
 				staff.tuning.length === STANDARD.length &&
 				staff.tuning.every((note, string) => note === STANDARD[string])
 		)

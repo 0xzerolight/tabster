@@ -21,6 +21,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { resolve } from '$app/paths';
 import { detectChords } from '#lib/player/chords.js';
+import { hasTablature } from '#lib/player/notation.js';
 import { exportGp7 } from '#lib/player/gp7.js';
 import type { Rect, TabPlayer } from '#lib/player/player.svelte.js';
 import {
@@ -46,7 +47,6 @@ import { chordName, lyricsOf, wordsLeft, type LyricsText } from './names';
 import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
-import { isFretted } from '#lib/tunings.js';
 import { techniquesOf } from './techniques';
 import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
 
@@ -859,7 +859,7 @@ export class EditorSession {
 			this.track = null;
 		} else {
 			const percussion = track.staves.some((each) => each.isPercussion);
-			const fretted = isFretted(track.staves[0]);
+			const fretted = hasTablature(track.staves[0]);
 			this.track = {
 				index: track.index,
 				count: editor.score.tracks.length,

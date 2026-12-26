@@ -8,12 +8,14 @@ const staff = (
 	tuning: number[],
 	index = 0,
 	isPercussion = false,
-	tuningName = ''
+	tuningName = '',
+	showTablature = true
 ) => ({
 	index,
 	isPercussion,
 	tuning,
 	tuningName,
+	showTablature,
 	track: { playbackInfo: { program } }
 });
 
@@ -42,6 +44,18 @@ describe('isFretted', () => {
 		expect(isFretted(staff(105, [62, 59, 55, 50, 67]))).toBe(true);
 		expect(isFretted(staff(0, [64, 59, 55, 50, 45, 38]))).toBe(true);
 		expect(isFretted(staff(0, [...STAND_IN_TUNINGS.first], 1))).toBe(true);
+	});
+
+	it('is no other instrument’s staff that the file shows without tablature', () => {
+		const hidden = (program: number, tuning: number[], name = '') =>
+			isFretted(staff(program, tuning, 0, false, name, false));
+		// A singer in D standard, bagpipes with a banjo's strings.
+		expect(hidden(54, [62, 57, 53, 48, 43, 38])).toBe(false);
+		expect(hidden(109, [62, 59, 55, 50, 67])).toBe(false);
+		// A guitar and a bass written as a sheet have their strings, and so has a chosen tuning.
+		expect(hidden(30, [62, 57, 53, 48, 43, 38])).toBe(true);
+		expect(hidden(33, [43, 38, 33, 28])).toBe(true);
+		expect(hidden(0, [...STAND_IN_TUNINGS.first], CHOSEN_TUNING)).toBe(true);
 	});
 
 	it('is a staff in the same tuning when the owner chose it', () => {

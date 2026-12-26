@@ -4,6 +4,7 @@ import { fixtureText } from '#lib/server/testing.js';
 import {
 	applyDynamics,
 	applyNotation,
+	hasTablature,
 	nextNotation,
 	printCopy,
 	viewFlags,
@@ -15,6 +16,7 @@ const staffOf = (program: number, isPercussion: boolean, tuning: number[]) => ({
 	isPercussion,
 	tuning,
 	tuningName: '',
+	showTablature: true,
 	track: { playbackInfo: { program } }
 });
 const guitar = staffOf(25, false, [64, 59, 55, 50, 45, 40]);
@@ -115,6 +117,26 @@ describe('applyNotation and withFileNotation', () => {
 			{ tab: true, score: false },
 			{ tab: false, score: true }
 		]);
+	});
+
+	it('goes by the file’s own flags for which staves are tablature, whatever is shown', () => {
+		const song = (track: string) =>
+			alphaTab.importer.ScoreLoader.loadAlphaTex(
+				`\\track "One" { instrument ${track} } \\staff { tabs } \\tuning (D4 A3 F3 C3 G2 D2) :1 3.3 |`
+			);
+		const voice = song('voiceoohs');
+		const [sung] = voice.tracks[0].staves;
+		sung.showTablature = false;
+		sung.showStandardNotation = true;
+		const sitar = song('sitar');
+		for (const notation of ['score', 'tab', 'both', 'tab'] as const) {
+			applyNotation(voice, notation);
+			expect(shown(sung)).toEqual({ tab: false, score: true });
+			expect(hasTablature(sung)).toBe(false);
+			applyNotation(sitar, notation);
+			expect(hasTablature(sitar.tracks[0].staves[0])).toBe(true);
+		}
+		expect(shown(sitar.tracks[0].staves[0])).toEqual({ tab: true, score: false });
 	});
 
 	it('puts the view back even when the export fails', () => {

@@ -24,7 +24,7 @@ interface StaffFlags {
 	showNumbered: boolean;
 }
 
-const original = new WeakMap<Staff, StaffFlags>();
+const original = new WeakMap<StaffShape, StaffFlags>();
 
 type Stylesheet = alphaTab.model.RenderStylesheet;
 type Layout = Pick<
@@ -70,9 +70,24 @@ function flagsOf(staff: Staff): StaffFlags {
 	return { showTablature, showStandardNotation, showSlash, showNumbered };
 }
 
-/** Whether a staff can be drawn as tablature: it is fretted (see `isFretted`). */
+/** Whether the file shows a staff as tablature, whatever the view does. */
+export function fileTablature(staff: StaffShape): boolean {
+	return (original.get(staff) ?? staff).showTablature;
+}
+
+/** Sets what `fileTablature` says, and exports write. */
+export function setFileTablature(staff: Staff, on: boolean): void {
+	(original.get(staff) ?? staff).showTablature = on;
+}
+
+/**
+ * Whether a staff can be drawn as tablature: it is fretted (see `isFretted`),
+ * by the file's own flag and not the one of the view.
+ */
 export function hasTablature(staff: StaffShape): boolean {
-	return isFretted(staff);
+	const { index, isPercussion, tuning, tuningName, track } = staff;
+	const showTablature = fileTablature(staff);
+	return isFretted({ index, isPercussion, tuning, tuningName, track, showTablature });
 }
 
 /**

@@ -10,7 +10,7 @@
 // is derived from positions, then finishes the staff as an import would.
 
 import * as alphaTab from '@coderline/alphatab';
-import { isFretted } from '#lib/tunings.js';
+import { hasTablature } from '#lib/player/notation.js';
 
 export type Score = alphaTab.model.Score;
 export type Track = alphaTab.model.Track;
@@ -51,10 +51,10 @@ export const MAX_FRET = 24;
 /** Ticks of a quarter note in alphaTab's model. */
 export const QUARTER_TICKS = 960;
 
-/** The editable staff of a track: its first, when it is fretted (see `isFretted`) or a drum staff. */
+/** The editable staff of a track: its first, when it is fretted (see `hasTablature`) or a drum staff. */
 export function editableStaff(track: Track | undefined): Staff | null {
 	const staff = track?.staves[0];
-	if (!staff || !(staff.isPercussion || isFretted(staff))) return null;
+	if (!staff || !(staff.isPercussion || hasTablature(staff))) return null;
 	return staff;
 }
 

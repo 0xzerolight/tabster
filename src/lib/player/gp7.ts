@@ -4,9 +4,15 @@
 // a copy of the score (`Gp7Request`).
 
 import * as alphaTab from '@coderline/alphatab/core';
-import { CHOSEN_TUNING, isFretted, isStandIn } from '#lib/tunings.js';
+import { CHOSEN_TUNING, isGuitarOrBass, isStandIn } from '#lib/tunings.js';
 import { correctBeaming } from './beaming';
-import { fileNotation, rememberNotation, withFileNotation, type FileNotation } from './notation';
+import {
+	fileNotation,
+	hasTablature,
+	rememberNotation,
+	withFileNotation,
+	type FileNotation
+} from './notation';
 
 type Score = alphaTab.model.Score;
 
@@ -15,7 +21,7 @@ export function exportGp7(score: Score, settings: alphaTab.Settings): Uint8Array
 	correctBeaming(score);
 	const bytes = withFileNotation(score, () =>
 		withPlayedSyncPoints(score, () =>
-			withChosenTunings(score, () => new alphaTab.exporter.Gp7Exporter().export(score, settings))
+			withFrettedStaves(score, () => new alphaTab.exporter.Gp7Exporter().export(score, settings))
 		)
 	);
 	return new Uint8Array(bytes);
@@ -52,26 +58,35 @@ export function writeGp7(request: Gp7Request): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * Runs `work` with a name on the tunings that would read as those of staves
- * without strings (see `isFretted`), then puts the old names back. A change of
- * instrument on a track's first beat becomes the track's own in the file, so a
- * guitar can turn into another instrument there.
+ * Runs `work` with every fretted staff marked as one in the file (see
+ * `isFretted`): a name on a tuning that would read as that of a staff without
+ * strings, and tablature shown on an instrument that is no guitar or bass.
+ * Then puts back what was there. A change of instrument on a track's first
+ * beat becomes the track's own in the file, so a guitar can turn into another
+ * instrument there.
  */
-function withChosenTunings<T>(score: Score, work: () => T): T {
-	const renamed = score.tracks.flatMap((track) => {
+function withFrettedStaves<T>(score: Score, work: () => T): T {
+	const marked = score.tracks.flatMap((track) => {
 		const opening = track.staves[0]?.bars[0]?.voices[0]?.beats[0]?.getAutomation(
 			alphaTab.model.AutomationType.Instrument
 		);
 		const program = opening?.value ?? track.playbackInfo.program;
-		return track.staves
-			.filter((staff) => isFretted(staff) && isStandIn(program, staff.tuning, staff.index))
-			.map(({ stringTuning }) => ({ stringTuning, name: stringTuning.name }));
+		if (isGuitarOrBass(program)) return [];
+		return track.staves.filter(hasTablature).map((staff) => {
+			const { stringTuning, showTablature } = staff;
+			const { name } = stringTuning;
+			if (isStandIn(program, staff.tuning, staff.index)) stringTuning.name = CHOSEN_TUNING;
+			staff.showTablature = true;
+			return () => {
+				stringTuning.name = name;
+				staff.showTablature = showTablature;
+			};
+		});
 	});
-	for (const { stringTuning } of renamed) stringTuning.name = CHOSEN_TUNING;
 	try {
 		return work();
 	} finally {
-		for (const { stringTuning, name } of renamed) stringTuning.name = name;
+		for (const restore of marked) restore();
 	}
 }
 
