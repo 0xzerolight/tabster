@@ -150,15 +150,40 @@ describe('renaming, syncing and removing', () => {
 			{ bar: 0, occurrence: 0, time: 120 }
 		];
 		const changed = updateAudio(library, tabId, audio.id, { label: 'Backing track', sync });
-		expect(changed).toMatchObject({ label: 'Backing track', sync: [sync[1], sync[0]] });
-		expect(getAudio(library, tabId, audio.id)).toEqual(changed);
-		expect(updateAudio(library, tabId, audio.id, { sync: [] })?.sync).toEqual([]);
-		expect(updateAudio(library, tabId, 9999, { label: 'x' })).toBeNull();
+		expect(changed).toMatchObject({
+			status: 'updated',
+			audio: { label: 'Backing track', sync: [sync[1], sync[0]] }
+		});
+		expect(changed).toMatchObject({ audio: getAudio(library, tabId, audio.id) });
+		expect(updateAudio(library, tabId, audio.id, { sync: [] })).toMatchObject({
+			audio: { sync: [] }
+		});
+		expect(updateAudio(library, tabId, 9999, { label: 'x' })).toEqual({ status: 'not-found' });
 		// A source belongs to its tab only.
 		const other = await imported('greensleeves');
-		expect(updateAudio(library, other, audio.id, { label: 'x' })).toBeNull();
+		expect(updateAudio(library, other, audio.id, { label: 'x' })).toEqual({
+			status: 'not-found'
+		});
 		expect(getAudio(library, other, audio.id)).toBeNull();
 		expect(removeAudio(library, other, audio.id)).toBe(false);
+	});
+
+	it('refuses sync points made from a list that another window has replaced', () => {
+		const { id } = attached(clickTrack(1));
+		const point = (bar: number) => ({ bar, occurrence: 0, time: bar * 2000 });
+		const three = [point(0), point(1), point(2)];
+		expect(updateAudio(library, tabId, id, { sync: three, from: [] }).status).toBe('updated');
+		const late = { sync: [point(5)], from: [] };
+		expect(updateAudio(library, tabId, id, late)).toMatchObject({
+			status: 'conflict',
+			audio: { id, sync: three }
+		});
+		expect(getAudio(library, tabId, id)?.sync).toEqual(three);
+		// Sent again because its answer was lost: it has been taken.
+		expect(updateAudio(library, tabId, id, { sync: three, from: [] }).status).toBe('updated');
+		expect(updateAudio(library, tabId, id, { sync: [point(5)], from: three }).status).toBe(
+			'updated'
+		);
 	});
 
 	it('checks a patch', () => {
@@ -166,7 +191,18 @@ describe('renaming, syncing and removing', () => {
 		expect(checkAudioPatch({ sync: [{ bar: 1, occurrence: 0, time: 5 }] })).toEqual({
 			patch: { sync: [{ bar: 1, occurrence: 0, time: 5 }] }
 		});
-		for (const body of [null, [], {}, { label: '  ' }, { label: 3 }, { other: 1 }, { sync: 'x' }]) {
+		expect(checkAudioPatch({ sync: [], from: [] })).toEqual({ patch: { sync: [], from: [] } });
+		for (const body of [
+			null,
+			[],
+			{},
+			{ label: '  ' },
+			{ label: 3 },
+			{ other: 1 },
+			{ sync: 'x' },
+			{ from: [] },
+			{ sync: [], from: 'x' }
+		]) {
 			expect(checkAudioPatch(body), JSON.stringify(body)).toHaveProperty('error');
 		}
 	});

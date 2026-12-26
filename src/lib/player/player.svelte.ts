@@ -1066,12 +1066,15 @@ export class TabPlayer {
 	setSync(points: SyncPoint[]): void {
 		const audio = this.syncSource;
 		if (!audio) return;
-		this.#audio = this.#audio.map((entry) =>
-			entry.id === audio.id ? { ...entry, sync: points } : entry
-		);
+		this.takeSync({ ...audio, sync: points });
+		this.#options.saveSync?.(audio.id, points);
+	}
+
+	/** Shows an attached source as given, its sync points too, without saving them. */
+	takeSync(audio: AudioSource): void {
+		this.#audio = this.#audio.map((entry) => (entry.id === audio.id ? audio : entry));
 		this.sources = this.#sourceOptions();
 		this.#refreshSync();
-		this.#options.saveSync?.(audio.id, points);
 	}
 
 	/**

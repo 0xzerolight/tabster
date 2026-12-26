@@ -7,7 +7,7 @@
 
 import { AUDIO_FORMATS } from '#lib/extensions.js';
 import { tooLargeReason } from '#lib/limits.js';
-import { checkSync, readSync } from '#lib/player/sync.js';
+import { checkSync, readSync, sameSync } from '#lib/player/sync.js';
 import type { AudioKind, AudioSource, SyncPoint } from '#lib/types.js';
 import { youtubeVideoId } from '#lib/youtube.js';
 import { archiveName, archiveUnreferenced, tabFolder, type ArchiveFile } from './archive';
@@ -234,9 +234,14 @@ export function attachYouTube(
 export interface AudioPatch {
 	label?: string;
 	sync?: SyncPoint[];
+	/** The list `sync` was made from: refused when another window has changed it since. */
+	from?: SyncPoint[];
 }
 
-/** Checks a PATCH body: an object with `label` (a non-blank string) and/or `sync` (sync points). */
+/**
+ * Checks a PATCH body: an object with `label` (a non-blank string) and/or `sync`
+ * (sync points), and with `sync` maybe `from` (the points it was made from).
+ */
 export function checkAudioPatch(body: unknown): { patch: AudioPatch } | { error: string } {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) {
 		return { error: 'The body must be a JSON object.' };
@@ -252,33 +257,51 @@ export function checkAudioPatch(body: unknown): { patch: AudioPatch } | { error:
 			const checked = checkSync(value);
 			if ('error' in checked) return checked;
 			patch.sync = checked.sync;
+		} else if (key === 'from') {
+			const checked = checkSync(value);
+			if ('error' in checked) return { error: `from: ${checked.error}` };
+			patch.from = checked.sync;
 		} else {
 			return { error: `Unknown field "${key}"; only label and sync can be changed.` };
 		}
 	}
-	if (Object.keys(patch).length === 0) return { error: 'Nothing to change: send label or sync.' };
+	if (patch.label === undefined && patch.sync === undefined)
+		return { error: 'Nothing to change: send label or sync.' };
 	return { patch };
 }
 
-/** Renames a source and/or replaces its sync points; null when the tab has no such source. */
+export type UpdateResult =
+	| { status: 'updated'; audio: AudioSource }
+	| { status: 'not-found' }
+	/** Nothing changed: `audio` has other sync points than the patch was made from. */
+	| { status: 'conflict'; audio: AudioSource };
+
+/** Renames a source and/or replaces its sync points. */
 export function updateAudio(
 	library: Library,
 	tabId: number,
 	audioId: number,
-	patch: AudioPatch
-): AudioSource | null {
-	const values: Record<string, string> = {};
-	if (patch.label !== undefined) values.label = patch.label;
-	if (patch.sync !== undefined) values.sync = JSON.stringify(patch.sync);
-	const assignments = Object.keys(values).map((key) => `${key} = @${key}`);
-	if (assignments.length === 0) return getAudio(library, tabId, audioId);
-	const row = library.db
-		.prepare(
-			`UPDATE audio_sources SET ${assignments.join(', ')} WHERE id = @audioId AND tab_id = @tabId
-			 RETURNING ${COLUMNS}`
-		)
-		.get({ ...values, audioId, tabId }) as AudioRow | undefined;
-	return row ? toAudio(row) : null;
+	{ label, sync, from }: AudioPatch
+): UpdateResult {
+	return library.db.transaction((): UpdateResult => {
+		const stored = getAudio(library, tabId, audioId);
+		if (!stored) return { status: 'not-found' };
+		// The points already stored are no conflict: a save sent again because its answer was lost.
+		if (sync && from && !sameSync(stored.sync, from) && !sameSync(stored.sync, sync)) {
+			return { status: 'conflict', audio: stored };
+		}
+		const row = library.db
+			.prepare(
+				`UPDATE audio_sources SET label = coalesce(@label, label), sync = coalesce(@sync, sync)
+				 WHERE id = @audioId RETURNING ${COLUMNS}`
+			)
+			.get({
+				audioId,
+				label: label ?? null,
+				sync: sync ? JSON.stringify(sync) : null
+			}) as AudioRow;
+		return { status: 'updated', audio: toAudio(row) };
+	})();
 }
 
 /**
