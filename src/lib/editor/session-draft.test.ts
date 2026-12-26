@@ -506,6 +506,22 @@ describe('a hidden page', () => {
 	});
 });
 
+describe('the saves of one editor', () => {
+	it('are counted, for the server to tell one overtaken on the way', async () => {
+		const session = await openSession();
+		const send = vi.spyOn(globalThis, 'fetch');
+		for (let edit = 0; edit < 2; edit++) {
+			session.perform('insertBarAfter');
+			await vi.advanceTimersByTimeAsync(1000);
+		}
+		const saves = send.mock.calls.map(([, init]) => {
+			const header = new Headers(init?.headers).get('x-draft-writer')!;
+			return (JSON.parse(header) as DraftWriter).save;
+		});
+		expect(saves).toEqual([1, 2]);
+	});
+});
+
 describe('a tab that changed in another browser', () => {
 	const typed = async (session: EditorSession) => {
 		session.perform('insertBarAfter');

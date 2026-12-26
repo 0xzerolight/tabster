@@ -1,7 +1,8 @@
 // Autosaving the editor's draft: after each change the score is exported (as
 // Guitar Pro 7) and PUT to the server once changes stop for a moment. Only
 // the latest score matters, so a change made while a save is in flight is
-// sent after it. A save the network lost is retried; one that cannot work as
+// sent after it, or beside it when the page may go before the answer comes; what
+// becomes of the older one does not matter then. A save the network lost is retried; one that cannot work as
 // it is (the score cannot be written, or the server refuses it) waits for the
 // next change and says why. A tab that changed in another window or browser is
 // the editor's to answer (`onconflict`). No DOM here.
@@ -41,10 +42,13 @@ export interface DraftSaver {
 	readonly problem: string | null;
 	/** The score changed; it is saved after the delay (a later change pushes it back). */
 	changed(): void;
-	/** Saves a waiting change now. Resolves true once the server has every change. */
-	flush(): Promise<boolean>;
 	/**
-	 * Drops any waiting change and lets a save in flight finish, then reports
+	 * Saves a waiting change now, without waiting for a save in flight when `going`.
+	 * Resolves true once the server has every change.
+	 */
+	flush(going?: boolean): Promise<boolean>;
+	/**
+	 * Drops any waiting change and lets the saves in flight finish, then reports
 	 * `state` (after the draft was saved as a revision or discarded).
 	 */
 	settle(state: 'none' | 'saved'): Promise<void>;
@@ -63,6 +67,8 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 	let dirty = false;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let chain = Promise.resolve();
+	/** How many saves have begun: only the newest has a say in the state. */
+	let begun = 0;
 
 	const report = (next: DraftState, why: string | null = null) => {
 		state = next;
@@ -89,6 +95,7 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 	async function attempt(): Promise<void> {
 		if (!dirty) return;
 		dirty = false;
+		const own = ++begun;
 		// Taken with the score: what the tab is taken to be may be news by the time
 		// the file is written, and this score was not made over that.
 		const headers = { 'content-type': DRAFT_CONTENT_TYPE, ...options.headers?.() };
@@ -96,6 +103,7 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		try {
 			body = await options.build();
 		} catch (error) {
+			if (own !== begun) return;
 			fail(
 				`The draft could not be written: ${(error as Error).message}. Undo the last change to save it again.`
 			);
@@ -105,12 +113,14 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		try {
 			response = await send(options.url, { method: 'PUT', headers, body });
 		} catch {
+			if (own !== begun) return;
 			// The network: the same request may well go through later.
 			dirty = true;
 			report('error');
 			schedule(retry);
 			return;
 		}
+		if (own !== begun) return;
 		if (response.status === 409 && options.onconflict) {
 			const conflict = (await response.json()) as DraftConflict;
 			fail(conflict.message);
@@ -124,9 +134,9 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 		if (!dirty) report('saved');
 	}
 
-	function enqueue(): Promise<void> {
+	function enqueue(going = false): Promise<void> {
 		stop();
-		chain = chain.then(attempt);
+		chain = going ? Promise.all([chain, attempt()]).then(() => {}) : chain.then(attempt);
 		return chain;
 	}
 
@@ -145,8 +155,8 @@ export function createDraftSaver(options: DraftSaverOptions): DraftSaver {
 			if (state !== 'error') report('pending');
 			schedule(delay);
 		},
-		async flush() {
-			await enqueue();
+		async flush(going) {
+			await enqueue(going);
 			return !dirty && state === 'saved';
 		},
 		settle(final) {

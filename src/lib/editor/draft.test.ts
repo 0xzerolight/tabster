@@ -191,6 +191,66 @@ describe('createDraftSaver', () => {
 		expect(instance.unsaved).toBe(false);
 	});
 
+	describe('leaving while a save waits for its answer', () => {
+		/** A saver whose requests are answered by hand; `sent` has the version each one holds. */
+		function byHand() {
+			const sent: number[] = [];
+			const answers: { resolve: (response: Response) => void; reject: (why: Error) => void }[] = [];
+			let version = 0;
+			const instance = createDraftSaver({
+				url: '/api/tabs/1/draft',
+				build: () => Promise.resolve(new Uint8Array([version])),
+				delay: 500,
+				fetch: (_url, init) => {
+					sent.push((init?.body as Uint8Array)[0]);
+					return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+				}
+			});
+			const answer = async (index: number) => {
+				answers[index].resolve(new Response());
+				await vi.advanceTimersByTimeAsync(0);
+			};
+			return { instance, sent, answers, answer, edit: () => (version++, instance.changed()) };
+		}
+
+		it('sends the last change at once, and has it saved only with its own answer', async () => {
+			const { instance, sent, answer, edit } = byHand();
+			edit();
+			await vi.advanceTimersByTimeAsync(500);
+			edit();
+			const flushed = instance.flush(true);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(sent).toEqual([1, 2]);
+			await answer(0);
+			expect(instance).toMatchObject({ state: 'pending', unsaved: true });
+			await answer(1);
+			expect(await flushed).toBe(true);
+			expect(instance).toMatchObject({ state: 'saved', unsaved: false });
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(sent).toEqual([1, 2]);
+		});
+
+		it('does not mind the first save failing, and settles once both are done', async () => {
+			const { instance, sent, answers, answer, edit } = byHand();
+			edit();
+			await vi.advanceTimersByTimeAsync(500);
+			edit();
+			void instance.flush(true);
+			await vi.advanceTimersByTimeAsync(0);
+			await answer(1);
+			expect(instance.state).toBe('saved');
+			const settled = vi.fn();
+			void instance.settle('none').then(settled);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(settled).not.toHaveBeenCalled();
+			answers[0].reject(new TypeError('Failed to fetch'));
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(settled).toHaveBeenCalled();
+			expect(instance).toMatchObject({ state: 'none', unsaved: false });
+			expect(sent).toEqual([1, 2]);
+		});
+	});
+
 	it('hands a conflict on, and sends again at once only when told to', async () => {
 		const answers = [409, 409, 200];
 		const known: string[] = [];

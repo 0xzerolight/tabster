@@ -243,6 +243,8 @@ export class EditorSession {
 	#base = $state.raw<{ id: number | null; number: number | null } | null>(null);
 	/** Who writes the draft, for the server to tell this editor from another one. */
 	#writerId = newWriterId();
+	/** How many saves of the draft it has begun. */
+	#saves = 0;
 	/** `updatedAt` of the newest draft of another editor (or an earlier visit) known here. */
 	#seen: string | null = null;
 	#onchange: () => void;
@@ -268,7 +270,7 @@ export class EditorSession {
 		this.#onchange = options.onchange ?? (() => {});
 		this.#saver = createDraftSaver({
 			url: this.#draftUrl,
-			headers: () => this.#writerHeader(),
+			headers: () => this.#writerHeader(++this.#saves),
 			build: () => this.#exportScore(),
 			initial: options.draft ? 'saved' : 'none',
 			onstate: (state, problem) => {
@@ -342,7 +344,7 @@ export class EditorSession {
 		this.#going = going;
 		if (going) this.#file.hurry();
 		try {
-			return await this.#saver.flush();
+			return await this.#saver.flush(going);
 		} finally {
 			this.#going = false;
 		}
@@ -725,8 +727,8 @@ export class EditorSession {
 		};
 	}
 
-	#writerHeader(): Record<string, string> {
-		return { [DRAFT_WRITER_HEADER]: JSON.stringify(this.#writer()) };
+	#writerHeader(save?: number): Record<string, string> {
+		return { [DRAFT_WRITER_HEADER]: JSON.stringify({ ...this.#writer(), save }) };
 	}
 
 	/** This draft is the one worked on from now. */
