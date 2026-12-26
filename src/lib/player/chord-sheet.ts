@@ -174,7 +174,7 @@ export function chordSheet(score: alphaTab.model.Score): ChordSheet {
 	const stored = storedChords(score);
 	const sounding = mergeChords(detectChords(score), stored);
 	const changes = chordChanges(sounding);
-	const keys = chordKeys(score, sounding);
+	const keys = chordKeys(score, sounding, stored);
 	const lyrics = barLyrics(score);
 
 	/** The chords to name in a bar, and when they start. */

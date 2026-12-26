@@ -167,6 +167,26 @@ ${bars}`)
 		]);
 	});
 
+	it('spells the detected chords as the file spells its own, without a key signature', () => {
+		const five = { Eb: '(6.5 8.4)', Bb: '(6.6 8.5)', B: '(7.6 9.5)', Gb: '(2.6 4.5)' };
+		const song = (names: string[]) => {
+			const [eb, bb, b, gb] = names.map((name) => (name ? `{ch "${name}"}` : ''));
+			const sheet = chordSheet(
+				alphaTab.importer.ScoreLoader.loadAlphaTex(`\\track "Guitar" { instrument distortionguitar }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) :1 ${five.Eb}${eb} | ${five.Bb}${bb} | ${five.B}${b} |
+${five.Gb}${gb} | ${five.Eb} | ${five.B} | ${five.Gb} |`)
+			);
+			return lines(sheet).join(' | ');
+		};
+		// Six flats would spell the file's own B5 as Cb5; no key has all four.
+		expect(song(['Eb5', 'Bb5', 'B5', 'Gb5'])).toBe('Eb5 | Bb5 | B5 | Gb5 | Eb5 | B5 | Gb5');
+		expect(song(['D#5', 'A#5', 'B5', 'F#5'])).toBe('D#5 | A#5 | B5 | F#5 | D#5 | B5 | F#5');
+		// A name alone in the song does not turn the rest of it round.
+		expect(song(['Eb5', '', '', ''])).toBe('Eb5 | A#5 | B5 | F#5 | D#5 | B5 | F#5');
+		// Without names, the key with the fewest signs that has them all.
+		expect(song(['', '', '', ''])).toBe('D#5 | A#5 | B5 | F#5 | D#5 | B5 | F#5');
+	});
+
 	describe('of a guitar with a capo', () => {
 		const song = (capo: number, bars: string) =>
 			chordSheet(
@@ -188,7 +208,7 @@ ${bars}`)
 		it('leaves names written as they sound', () => {
 			const sheet = song(1, `${Am}{ch "A#m"} | ${G}{ch "G#"} | ${D} |`);
 			expect(sheet.capo).toBe(0);
-			expect(lines(sheet)).toEqual(['A#m | G# | Eb']);
+			expect(lines(sheet)).toEqual(['A#m | G# | D#']);
 		});
 
 		it('leaves names no chord of which is heard', () => {
