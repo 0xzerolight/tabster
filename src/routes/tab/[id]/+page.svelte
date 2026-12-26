@@ -214,11 +214,16 @@
 	}
 
 	.name {
+		min-width: 0;
+		overflow: hidden;
 		color: var(--text);
 		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.count {
+		flex: none;
 		color: var(--text-3);
 		font-size: var(--size-s);
 	}
@@ -239,9 +244,14 @@
 		text-overflow: ellipsis;
 	}
 
+	/* On a phone the arrows alone: the links are named for a screen reader. */
 	@media (max-width: 640px) {
+		.steps {
+			flex: none;
+		}
+
 		.steps a span {
-			max-width: 6rem;
+			display: none;
 		}
 	}
 </style>
