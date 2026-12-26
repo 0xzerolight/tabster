@@ -180,6 +180,23 @@ describe('the view’s stylesheet', () => {
 	});
 });
 
+describe('bar numbers', () => {
+	it('count a pickup as bar 1, as the player does', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Guitar" \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+			\\ac :4 x.3 | :1 x.3 | :1 x.3 |
+		`);
+		const numbers = () =>
+			[...render(score).svg.matchAll(/<text[^>]*>(\d+)<\/text>/g)].map(([, text]) => text);
+		applyNotation(score, 'tab');
+		expect(numbers()).toEqual(['1', '2', '3']);
+		// Each time, so the bars after one put in are numbered again.
+		score.masterBars[2].customBarNumberText = '2';
+		applyNotation(score, 'tab');
+		expect(numbers()).toEqual(['1', '2', '3']);
+	});
+});
+
 describe('printCopy', () => {
 	/** The rest signs drawn: a whole bar's (U+E4E3) and a quarter's (U+E4E5). */
 	const rests = (svg: string) => svg.match(/&#(58595|58597);/g)?.length ?? 0;

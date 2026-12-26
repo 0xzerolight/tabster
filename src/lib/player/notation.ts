@@ -91,12 +91,14 @@ export function viewFlags(staff: StaffShape, notation: Notation): StaffFlags {
 
 /**
  * Sets every staff's flags and the stylesheet for the view, and note groups
- * that fit the bars (beaming.ts); call `api.render()` afterwards.
+ * that fit the bars (beaming.ts) and the bars' numbers; call `api.render()` afterwards.
  */
 export function applyNotation(score: Score, notation: Notation): void {
 	if (!fileLayout.has(score)) fileLayout.set(score, layoutOf(score.stylesheet));
 	Object.assign(score.stylesheet, viewLayout(fileLayout.get(score)!));
 	correctBeaming(score);
+	// alphaTab gives a pickup bar no number; everywhere else in the player it is bar 1.
+	for (const bar of score.masterBars) bar.customBarNumberText = String(bar.index + 1);
 	for (const track of score.tracks) {
 		for (const staff of track.staves) {
 			if (!original.has(staff)) original.set(staff, flagsOf(staff));
