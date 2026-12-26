@@ -79,7 +79,7 @@
 </Popover>
 
 <style>
-	/* One line high: an instrument there is no room for beside the name wraps out of sight. */
+	/* One line high: the instrument is cut short, and with next to no room beside the name wraps out of sight. */
 	.shown {
 		display: flex;
 		flex-wrap: wrap;
@@ -97,6 +97,10 @@
 	}
 
 	.instrument {
+		flex: 1 1 4rem;
+		max-width: max-content;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		color: var(--text-3);
 		font-weight: 400;
 	}

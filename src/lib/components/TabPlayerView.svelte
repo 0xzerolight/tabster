@@ -881,6 +881,7 @@
 				<div class="alphatab" bind:this={element} aria-label="Notation" role="img"></div>
 				{#if player}
 					<NotationOverlay overlay={player.overlay} scale={player.preferences.zoom / 100} />
+					{@render pitchShift(player)}
 				{/if}
 				{#if player?.chordLabels.length}
 					<ol class="suggestions" aria-label="Detected chords">
@@ -1392,7 +1393,7 @@
 	{/if}
 {/snippet}
 
-<!-- Practice with the synth: count-in, metronome, pitch. -->
+<!-- Practice with the synth: count-in, metronome. -->
 {#snippet practiceControls(current: TabPlayer)}
 	{@const synthOnly = current.onSynth ? '' : ' (synth only)'}
 	<button
@@ -1419,55 +1420,70 @@
 		<Icon name="metronome" />
 		<span class="dock-label" aria-hidden="true">Metronome</span>
 	</button>
-	<Popover
-		title="Pitch"
-		open={panel === 'pitch' && current.onSynth}
-		ontoggle={() => toggle('pitch')}
-		onclose={close}
-		label={`Pitch ${signed(current.state.pitch)}`}
-		hint={`Pitch shift in semitones${synthOnly}`}
-		disabled={!current.onSynth}
-		kind="ghost"
-	>
-		{#snippet button()}
-			<Icon name="pitch" />
-			<span class="dock-label" aria-hidden="true">Pitch</span>
-			<span class="dock-value" aria-hidden="true">{signed(current.state.pitch)}</span>
-		{/snippet}
-		<div class="pitch" role="group" aria-label="Pitch">
-			<button
-				type="button"
-				class="icon"
-				aria-label="Pitch down"
-				title="Pitch down a semitone"
-				disabled={current.state.pitch <= PITCH_LIMITS.min}
-				onclick={() => current.setPitch(current.state.pitch - 1)}
+{/snippet}
+
+<!-- The pitch shift, over the tuning letters it moves (where Songsterr has it). -->
+{#snippet pitchShift(current: TabPlayer)}
+	{@const { pitch } = current.state}
+	{#if current.pitchPlace && !chordsView}
+		<div
+			class={['pitch-place', pitch !== 0 && 'shifted']}
+			style:left="{current.pitchPlace.x}px"
+			style:top="{current.pitchPlace.y}px"
+			style:--height="{current.pitchPlace.height}px"
+		>
+			<Popover
+				title="Pitch"
+				open={panel === 'pitch' && current.onSynth}
+				ontoggle={() => toggle('pitch')}
+				onclose={close}
+				label={`Pitch ${signed(pitch)}`}
+				hint={`Pitch shift in semitones${current.onSynth ? '' : ' (synth only)'}`}
+				disabled={!current.onSynth}
 			>
-				<Icon name="minus" />
-			</button>
-			<output aria-label="Pitch shift" title="Pitch shift in semitones">
-				{signed(current.state.pitch)}
-			</output>
-			<button
-				type="button"
-				class="icon"
-				aria-label="Pitch up"
-				title="Pitch up a semitone"
-				disabled={current.state.pitch >= PITCH_LIMITS.max}
-				onclick={() => current.setPitch(current.state.pitch + 1)}
-			>
-				<Icon name="plus" />
-			</button>
-			<button
-				type="button"
-				class="ghost"
-				disabled={current.state.pitch === 0}
-				onclick={() => current.setPitch(0)}
-			>
-				Reset
-			</button>
+				{#snippet button()}
+					{#if pitch === 0}
+						<Icon name="pitch" />
+					{:else}
+						<span aria-hidden="true">{signed(pitch)}</span>
+					{/if}
+				{/snippet}
+				<div class="pitch" role="group" aria-label="Pitch">
+					<button
+						type="button"
+						class="icon"
+						aria-label="Pitch down"
+						title="Pitch down a semitone"
+						disabled={pitch <= PITCH_LIMITS.min}
+						onclick={() => current.setPitch(pitch - 1)}
+					>
+						<Icon name="minus" />
+					</button>
+					<output aria-label="Pitch shift" title="Pitch shift in semitones">
+						{signed(pitch)}
+					</output>
+					<button
+						type="button"
+						class="icon"
+						aria-label="Pitch up"
+						title="Pitch up a semitone"
+						disabled={pitch >= PITCH_LIMITS.max}
+						onclick={() => current.setPitch(pitch + 1)}
+					>
+						<Icon name="plus" />
+					</button>
+					<button
+						type="button"
+						class="ghost"
+						disabled={pitch === 0}
+						onclick={() => current.setPitch(0)}
+					>
+						Reset
+					</button>
+				</div>
+			</Popover>
 		</div>
-	</Popover>
+	{/if}
 {/snippet}
 
 {#snippet mixer(current: TabPlayer)}
@@ -1936,6 +1952,36 @@
 		width: 5.5rem;
 	}
 
+	/* Over alphaTab's cursors, whose z-index is 1000 and more. */
+	.pitch-place {
+		position: absolute;
+		z-index: 1010;
+	}
+
+	/* Sized as the notation is, in its pixels. */
+	.pitch-place > :global(.popover > button) {
+		min-width: calc(var(--height) * 1.2);
+		min-height: 0;
+		height: var(--height);
+		padding: 0 calc(var(--height) * 0.2);
+		border-radius: var(--radius-s);
+		background: var(--tab-bg);
+		color: var(--text-2);
+		font-size: calc(var(--height) * 0.55);
+		font-weight: 600;
+	}
+
+	.pitch-place > :global(.popover > button > .icon) {
+		max-width: calc(var(--height) * 0.6);
+		max-height: calc(var(--height) * 0.6);
+	}
+
+	.pitch-place.shifted > :global(.popover > button) {
+		border-color: transparent;
+		background: var(--accent-soft);
+		color: var(--accent);
+	}
+
 	.pitch {
 		display: flex;
 		align-items: center;
@@ -2026,11 +2072,7 @@
 		}
 	}
 
-	@media (max-width: 900px) {
-		.top :global(.bar-label) {
-			display: none;
-		}
-
+	@media (max-width: 1100px) {
 		.dock {
 			gap: 0.25rem 0.5rem;
 			padding-inline: 0.75rem;
@@ -2040,12 +2082,15 @@
 			padding-inline: 0.375rem;
 		}
 
-		.dock.recording :global(.current) {
-			max-width: 4rem;
-		}
-
 		.dock .volume input {
 			width: 4rem;
+		}
+	}
+
+	@media (max-width: 900px) {
+		.top :global(.bar-label),
+		.dock.recording :global(.current) {
+			display: none;
 		}
 	}
 
@@ -2064,6 +2109,13 @@
 	.compact .heading {
 		flex: 1 1 0;
 		min-width: min(4rem, 22vw);
+	}
+
+	/* Small to see, 44 pixels to tap. */
+	.compact .pitch-place > :global(.popover > button)::after {
+		position: absolute;
+		inset: -0.75rem;
+		content: '';
 	}
 
 	/* Clearing the selection: 24 pixels to see, 44 to tap. */
@@ -2120,6 +2172,7 @@
 	/* The narrowest phones: the track's name has the room of what can be told without. */
 	@media (max-width: 420px) {
 		.position .more,
+		.dock .track :global(.instrument),
 		.dock .group :global(.popover > button > .icon) {
 			display: none;
 		}
@@ -2154,6 +2207,13 @@
 			width: min(45%, 356px);
 			max-height: none;
 			border-width: 0 0 1px 1px;
+		}
+	}
+
+	/* Ctrl+P: the notation as it is, without the button over it. */
+	@media print {
+		.pitch-place {
+			display: none;
 		}
 	}
 

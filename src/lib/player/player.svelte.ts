@@ -7,8 +7,8 @@
 // synthesizer with the mixer, pitch and selection kept.
 //
 // The reactive fields (`status`, `state`, `preferences`, `tracks`, `mixer`,
-// `selection`, `looping`, `selectionRects`, `chordLabels`, `overlay`, `sources`, `source`) are
-// what the page renders; change them only through the methods, which apply the change
+// `selection`, `looping`, `selectionRects`, `chordLabels`, `overlay`, `pitchPlace`,
+// `sources`, `source`) are what the page renders; change them only through the methods, which apply the change
 // to alphaTab and save what is remembered on the server.
 //
 // What plays is the synthesizer or real audio (`setSource`): an attached file
@@ -20,8 +20,9 @@
 // so exports and drafts never pick up an attached source's).
 //
 // The notation is alphaTab's with the app's look (paper.ts, notation.ts), and
-// two things drawn over it by the page (`overlay`): the rhythm row under a
-// tab staff and the song's words (overlay.ts).
+// three things drawn over it by the page: the rhythm row under a tab staff and
+// the song's words (`overlay`, overlay.ts), and the pitch button over the start
+// of the first line (`pitchPlace`, pitch-place.ts).
 
 import * as alphaTab from '@coderline/alphatab';
 import { instrumentName } from '#lib/music.js';
@@ -55,6 +56,7 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
+import { pitchPlace, pitchRoom, type PitchPlace } from './pitch-place';
 import type { TrackSound } from './banks';
 import { ChannelMix } from './channel-mix';
 import { kitsOf, programsOf, rewriteMidi, usualSound, type TrackSounds } from './realism';
@@ -105,6 +107,9 @@ export const FONT_DIRECTORY = '/font/';
 
 /** The room around the notation, sideways and above and below: it runs nearly edge to edge. */
 const NOTATION_PADDING = [20, 16];
+
+/** Left of the first bar, at 100% zoom: the padding, and the bracket or the tuning letters. */
+const BEFORE_FIRST_BAR = 40;
 
 /**
  * How long typing in the editor must pause before the edited song's MIDI is
@@ -315,6 +320,8 @@ export class TabPlayer {
 	chordLabels = $state.raw<ChordLabel[]>([]);
 	/** The rhythm row and the words to draw over the notation as last drawn. */
 	overlay = $state.raw<Overlay>(NO_OVERLAY);
+	/** Where the pitch button goes on the notation as last drawn; null until it is. */
+	pitchPlace = $state.raw<PitchPlace | null>(null);
 
 	#options: PlayerOptions;
 	#unsubscribe: (() => void)[] = [];
@@ -1128,6 +1135,7 @@ export class TabPlayer {
 		this.preferences.zoom = zoom;
 		this.#options.savePreferences({ zoom });
 		this.api.settings.display.scale = zoom / 100;
+		if (this.score) this.#leaveRoom(this.score);
 		this.#rerender();
 	}
 
@@ -1174,6 +1182,7 @@ export class TabPlayer {
 			display: {
 				layoutMode: alphaTab.LayoutMode.Page,
 				resources: lightPaperColours(),
+				firstSystemPaddingTop: 0,
 				firstNotationStaffPaddingTop: 0,
 				notationStaffPaddingBottom: 0,
 				lastNotationStaffPaddingBottom: 0,
@@ -1309,8 +1318,8 @@ export class TabPlayer {
 
 	/**
 	 * Sets what depends on the shown track: its dynamics, and the room for
-	 * what the page draws under it (the rhythm row under each tab staff, the
-	 * words under each line of the notation).
+	 * what the page draws over the first line (the pitch button) and under each
+	 * (the rhythm row under a tab staff, the words under the line).
 	 * The words' room is the line's and not its last staff's: with one track
 	 * shown, alphaTab 1.9 gives the last staff's padding to the line's first
 	 * staff, which put the words over the tab staff of the Both view. Call
@@ -1325,9 +1334,22 @@ export class TabPlayer {
 		const words = roomUnder(false, sung ? lyricLines(sung).length : 0);
 		this.#room = row;
 		const between = this.#linePadding.between + words;
-		if (display.notationStaffPaddingBottom === row && display.systemPaddingBottom === between) {
+		const above = pitchRoom(score.tracks[this.shown], display.scale, NOTATION_PADDING[1]);
+		// alphaTab scrolls to the cursor's bar itself. These bring the first one to
+		// the page's very edge, or it would open with the pitch button cut off.
+		const player = this.api.settings.player;
+		const down = -Math.ceil((NOTATION_PADDING[1] + above) * display.scale);
+		if (
+			display.notationStaffPaddingBottom === row &&
+			display.systemPaddingBottom === between &&
+			display.firstSystemPaddingTop === above &&
+			player.scrollOffsetY === down
+		) {
 			return;
 		}
+		player.scrollOffsetY = down;
+		player.scrollOffsetX = -Math.ceil(BEFORE_FIRST_BAR * display.scale);
+		display.firstSystemPaddingTop = above;
 		display.notationStaffPaddingBottom = row;
 		display.lastNotationStaffPaddingBottom = row;
 		display.systemPaddingBottom = between;
@@ -1335,15 +1357,17 @@ export class TabPlayer {
 		this.api.updateSettings();
 	}
 
-	/** The rhythm row and the words for the notation just drawn. */
+	/** The rhythm row, the words and the pitch button for the notation just drawn. */
 	#drawOverlay(): void {
 		const score = this.score;
 		const lookup = this.api.boundsLookup;
 		if (!score || !lookup) {
 			this.overlay = NO_OVERLAY;
+			this.pitchPlace = null;
 			return;
 		}
 		const scale = this.api.settings.display.scale;
+		this.pitchPlace = pitchPlace(lookup, scale);
 		this.overlay = readOverlay(lookup, {
 			scale,
 			room: this.#room,

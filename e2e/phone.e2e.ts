@@ -265,6 +265,27 @@ for (const { name, viewport } of sizes) {
 			await expect(speed).toHaveCount(0);
 		});
 
+		test('the track and the pitch are in reach without the sheet', async ({ page, request }) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.locator('.dock').getByRole('button', { name: 'Track: Lead Guitar' }).tap();
+			const tracks = page.getByRole('dialog', { name: 'Tracks' });
+			await expect(tracks).toBeInViewport({ ratio: 1 });
+			await tracks.getByRole('button', { name: /Bass/ }).tap();
+			await expect(player(page)).toHaveAttribute('data-track', '1');
+
+			// The small button over the tuning letters takes a tap just beside it.
+			const pitch = page.locator('.viewport').getByRole('button', { name: 'Pitch 0' });
+			const box = (await pitch.boundingBox())!;
+			await page.touchscreen.tap(box.x + box.width / 2, box.y - 8);
+			const panel = page.getByRole('dialog', { name: 'Pitch' });
+			await expect(panel).toBeInViewport({ ratio: 1 });
+			await panel.getByRole('button', { name: 'Pitch up' }).tap();
+			await expect(player(page)).toHaveAttribute('data-pitch', '1');
+			expect(await overflow(page)).toBe(0);
+		});
+
 		test('the audio dialog fits with audio attached', async ({ page, request }) => {
 			const tab = await upload(request, 'saints');
 			const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
@@ -401,7 +422,6 @@ for (const { name, viewport } of sizes) {
 			// A panel opens under the row of buttons: a second tap in the same place closes it.
 			for (const [name, title] of [
 				[/^Audio source: /, 'Audio source'],
-				[/^Pitch /, 'Pitch'],
 				['Mixer', 'Mixer']
 			] as const) {
 				const button = sheet.getByRole('button', { name }).first();

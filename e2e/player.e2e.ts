@@ -1365,6 +1365,118 @@ test('shifts the pitch and remembers it', async ({ page, request }) => {
 	expect(await state.json()).toMatchObject({ pitch: -1 });
 });
 
+test('the pitch button stands over the tuning letters at the start of the first line', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const button = page.locator('.viewport').getByRole('button', { name: /^Pitch [+−\d]/ });
+	const box = async (what: Locator) => (await what.boundingBox())!;
+	const middle = (at: { y: number; height: number }) => at.y + at.height / 2;
+	const letters = notation(page).locator('text', { hasText: /^[A-G]$/ });
+	const first = async (text: RegExp) =>
+		box(notation(page).locator('text', { hasText: text }).first());
+	/** Over the first letter, and left of the tempo mark and the first section's name. */
+	const placed = async () => {
+		// The page opens with it in sight: no scrolling to the first bar cuts it off.
+		await expect(button).toBeInViewport({ ratio: 1 });
+		const at = await box(button);
+		const letter = await box(letters.first());
+		// A letter's box is taller than the letter.
+		expect(at.y + at.height).toBeLessThan(middle(letter));
+		expect(letter.y - (at.y + at.height)).toBeLessThan(at.height);
+		expect(at.x).toBeLessThanOrEqual(letter.x + 1);
+		expect(at.x + at.width).toBeLessThanOrEqual((await first(/^Verse$/)).x);
+		expect(at.x + at.width).toBeLessThanOrEqual((await first(/= 160$/)).x);
+	};
+	await placed();
+	expect(await box(button)).toMatchObject({ height: 20 });
+
+	// It shows a shift, and keeps its place with it, at another zoom too.
+	await button.click();
+	for (let step = 0; step < 2; step++) {
+		await page.getByRole('button', { name: 'Pitch up' }).click();
+	}
+	await expect(button).toHaveText('+2');
+	await placed();
+	await page.keyboard.press('Escape');
+	const menu = await viewMenu(page);
+	for (const zoom of ['50', '200']) {
+		await redraw(page, () => menu.getByLabel('Zoom').selectOption(zoom));
+		await placed();
+	}
+	await redraw(page, () => menu.getByLabel('Zoom').selectOption('100'));
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('horizontal'));
+	await placed();
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
+
+	// Without letters it is over the start of the first staff all the same.
+	await redraw(page, () => menu.getByRole('button', { name: 'Sheet' }).click());
+	const staff = await barBox(page);
+	const sheet = await box(button);
+	expect(sheet.y + sheet.height).toBeLessThanOrEqual(staff.y);
+	expect(Math.abs(sheet.x - staff.x)).toBeLessThan(2);
+
+	// It scrolls with the notation, and goes while the chords cover it.
+	await page.keyboard.press('Escape');
+	await redraw(page, () => page.setViewportSize({ width: 700, height: 330 }));
+	const before = middle(await box(button));
+	await page.locator('.viewport').hover();
+	await page.mouse.wheel(0, 40);
+	await expect.poll(async () => middle(await box(button))).toBeLessThan(before - 20);
+	await redraw(page, () => page.setViewportSize({ width: 1280, height: 720 }));
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(player(page)).toHaveAttribute('data-view', 'chords');
+	await expect(button).toHaveCount(0);
+});
+
+test('the dock keeps to one line: a long track name, bars selected, sections, a recording', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+	);
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: {
+			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: silence(16) },
+			label: 'A recording with a long name'
+		}
+	});
+	expect(attached.status()).toBe(201);
+	const { id } = (await attached.json()) as { id: number };
+	for (const source of ['synth', `audio:${id}`]) {
+		const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+			data: { source, loop: { start: 4, end: 5 } }
+		});
+		expect(saved.status()).toBe(200);
+		await open(page, tab.id);
+		await expect(page.getByText('Bars 5–6')).toBeVisible();
+		for (const width of [1280, 1024, 800]) {
+			await page.setViewportSize({ width, height: 768 });
+			const dock = await page.locator('.dock').evaluate((element) => ({
+				rows: new Set(
+					[...element.querySelectorAll('.group')].map((group) => {
+						const { top, height } = group.getBoundingClientRect();
+						return Math.round(top + height / 2);
+					})
+				).size,
+				right: Math.max(
+					...[...element.querySelectorAll('button')].map(
+						(button) => button.getBoundingClientRect().right
+					)
+				),
+				name: element.querySelector('.track .name')!.getBoundingClientRect().width
+			}));
+			const where = `${source} at ${width}`;
+			expect(dock.rows, where).toBe(1);
+			expect(dock.right, where).toBeLessThanOrEqual(width);
+			expect(dock.name, where).toBeGreaterThan(40);
+		}
+	}
+});
+
 test('switching the track redraws it, drums included', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
