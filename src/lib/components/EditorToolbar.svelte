@@ -1360,6 +1360,22 @@
 		padding-inline: 0.375rem;
 	}
 
+	/* On a phone a row's name goes above its buttons, or the last ones would be cut off. */
+	@media (max-width: 420px) {
+		.variants tr {
+			display: block;
+			white-space: nowrap;
+		}
+
+		.variants th {
+			display: block;
+		}
+
+		.variants td:not(.choices) {
+			display: inline-block;
+		}
+	}
+
 	.choices {
 		display: flex;
 		gap: 0.25rem;
