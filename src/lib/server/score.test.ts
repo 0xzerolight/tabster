@@ -104,6 +104,20 @@ describe('parseScore and readMetadata', () => {
 		expect(greensleeves.tracks[1]).toMatchObject({ name: 'Bass', tuningName: 'Drop D' });
 	});
 
+	it('reads the instrument a track starts with, not the one it names and never plays', () => {
+		const { score } = parseScore(
+			new TextEncoder().encode(
+				`\\track { instrument overdrivenguitar } :1 3.3 {instrument electricguitarclean} | 3.3 |
+				\\track { instrument overdrivenguitar } :1 3.3 | 3.3 {instrument electricguitarclean} |`
+			)
+		);
+		expect(score.tracks.map((track) => track.playbackInfo.program)).toEqual([29, 29]);
+		expect(readTracks(score).map(({ instrument, name }) => [instrument, name])).toEqual([
+			[27, 'Electric Guitar (clean)'],
+			[29, 'Overdriven Guitar']
+		]);
+	});
+
 	it('reads the same metadata from a Guitar Pro 7 file', () => {
 		const bytes = fixtureGp7('ode-to-joy');
 		const { score, format } = parseScore(bytes);

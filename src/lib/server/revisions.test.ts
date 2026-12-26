@@ -345,6 +345,28 @@ describe('rereadTracks', () => {
 		}
 	});
 
+	it('takes the instrument a track starts with, where an older version stored the one it names', async () => {
+		const bytes = new TextEncoder().encode(
+			`\\track "One" { instrument overdrivenguitar } \\staff { tabs } \\tuning (D4 A3 F3 C3 G2 D2)
+			:1 3.3 {instrument acousticguitarsteel} |`
+		);
+		olderLibrary([
+			{ program: 29, bytes },
+			{ program: 29, bytes: song('overdrivenguitar', 'tabs') }
+		]);
+		const older = openLibrary(dir());
+		try {
+			const programs = () =>
+				older.db.prepare('SELECT instrument FROM tracks ORDER BY tab_id').pluck().all();
+			expect(programs()).toEqual([29, 29]);
+			await rereadTracks(older);
+			expect(programs()).toEqual([25, 29]);
+			expect(older.db.prepare('SELECT * FROM tracks_to_read').all()).toEqual([]);
+		} finally {
+			closeLibrary(older);
+		}
+	});
+
 	it('goes on after a file it cannot read, which it tries again at the next start', async () => {
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 		olderLibrary([
