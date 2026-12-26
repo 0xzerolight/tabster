@@ -11,6 +11,7 @@
 import * as alphaTab from '@coderline/alphatab/core';
 import { isFretted, type StaffShape } from '#lib/tunings.js';
 import { correctBeaming } from './beaming';
+import { shownText } from './lyrics';
 import type { Notation } from './state';
 
 type Staff = alphaTab.model.Staff;
@@ -190,10 +191,10 @@ export function rememberNotation(copy: Score, { staves, layout }: FileNotation):
 
 /**
  * A copy of the score to print. Nothing is drawn over the paper, so alphaTab
- * draws the rests on the tab staff itself, and resting bars are joined where
- * the file joins them. A copy, because alphaTab's print view takes the score
- * only once its fonts are ready: the score on screen keeps the view's
- * stylesheet meanwhile.
+ * draws the words (as they read, see lyrics.ts) and the rests on the tab staff
+ * itself, and resting bars are joined where the file joins them. A copy,
+ * because alphaTab's print view takes the score only once its fonts are ready:
+ * the score on screen keeps the view's stylesheet meanwhile.
  */
 export function printCopy(score: Score, settings: alphaTab.Settings): Score {
 	const { JsonConverter } = alphaTab.model;
@@ -202,6 +203,12 @@ export function printCopy(score: Score, settings: alphaTab.Settings): Score {
 	copy.stylesheet.tabConfig.rests = { ...file.tabConfig.rests, isVisible: true };
 	copy.stylesheet.perTrackMultiBarRest = file.perTrackMultiBarRest;
 	copy.stylesheet.multiTrackMultiBarRest = file.multiTrackMultiBarRest;
+	const voices = copy.tracks.flatMap(({ staves }) =>
+		staves.flatMap(({ bars }) => bars.flatMap((bar) => bar.voices))
+	);
+	for (const beat of voices.flatMap((voice) => voice.beats)) {
+		beat.lyrics = beat.lyrics?.map(shownText) ?? null;
+	}
 	return copy;
 }
 

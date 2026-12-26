@@ -265,6 +265,24 @@ describe('printCopy', () => {
 		applyNotation(score, 'tab');
 		expect(render(printCopy(score, new alphaTab.Settings())).bars).toEqual([0, 1, 4]);
 	});
+
+	it('has the words as they read on screen, without the joining signs of the file', () => {
+		const score = alphaTab.importer.ScoreLoader.loadAlphaTex(`
+			\\track "Voice" { instrument acousticgrandpiano } \\staff { score }
+			:4 C4 { lyrics "might+hurt" } C4 { lyrics 1 "Aaah__" } C4 { lyrics "___" } C4 |
+		`);
+		applyNotation(score, 'tab');
+		const words = (each: alphaTab.model.Score) =>
+			[...render(each).svg.matchAll(/<text[^>]*>([^<&]*[a-z_+][^<&]*)<\/text>/g)].map(
+				([, text]) => text
+			);
+		expect(words(printCopy(score, new alphaTab.Settings()))).toEqual([
+			'might hurt',
+			'Aaah',
+			'Voice'
+		]);
+		expect(score.tracks[0].staves[0].bars[0].voices[0].beats[0].lyrics).toEqual(['might+hurt']);
+	});
 });
 
 describe('applyDynamics', () => {

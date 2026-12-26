@@ -29,7 +29,7 @@ export interface Syllable {
  * words on one note and underscores where a syllable is held. alphaTab's own
  * reader of lyrics does the same.
  */
-const shownText = (text: string) =>
+export const shownText = (text: string) =>
 	text
 		.replaceAll('+', ' ')
 		.replace(/[_\s]+$/, '')
