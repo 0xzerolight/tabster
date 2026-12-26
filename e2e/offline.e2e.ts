@@ -325,6 +325,38 @@ test('what was saved in the player and its editor is there offline', async ({
 	await context.setOffline(false);
 });
 
+test('a setting for every tab is in the stored copy of each, not only where it was changed', async ({
+	page,
+	context,
+	request
+}) => {
+	const setMetronome = (metronome: boolean) =>
+		request.patch('/api/preferences/player', { data: { metronome } });
+	await setMetronome(false);
+	const [first, second] = [await upload(request), await upload(request)];
+	const open = async (tab: { id: number }) => {
+		await page.goto(`/tab/${tab.id}`);
+		await ready(page);
+	};
+	for (const tab of [first, second]) {
+		await open(tab);
+		await expect
+			.poll(() => stored(page, [`/tab/${tab.id}`, SOUNDFONT]), { timeout: 20_000 })
+			.toBe(true);
+	}
+	const metronome = page.getByRole('button', { name: 'Metronome', exact: true });
+	await metronome.click();
+	const copy = () =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), `/tab/${first.id}`);
+	await expect.poll(copy).toContain('metronome:true');
+
+	await context.setOffline(true);
+	await open(first);
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+	await context.setOffline(false);
+	await setMetronome(false);
+});
+
 test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s error', async ({
 	page,
 	request,

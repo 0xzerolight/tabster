@@ -11,7 +11,8 @@
 // answers and tab files, and `media` full copies of attached audio files that
 // played, both kept across versions. Writes are never queued: offline, they fail.
 // Deleting a tab, an attached audio or a share drops the copies it made stale,
-// and so does the server's answer that one of them is no longer there.
+// and so does the server's answer that one of them is no longer there; a change
+// the server took has the copies it shows in asked for again.
 
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
@@ -19,6 +20,7 @@ import { assets, immutable } from '$app/manifest';
 import {
 	anyQuery,
 	cacheKey,
+	changedBy,
 	gone,
 	goneWith,
 	holdsCopies,
@@ -40,7 +42,8 @@ import {
 	strategyFor,
 	type Answer,
 	type NetworkFirst,
-	type Removal
+	type Removal,
+	type Renewal
 } from '#lib/offline/strategy.js';
 import { unreachable } from '#lib/offline/unreachable.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
@@ -88,6 +91,11 @@ self.addEventListener('fetch', (event) => {
 		event.respondWith(remove(request, removal));
 		return;
 	}
+	const changed = changedBy(url, request.method, self.location.origin);
+	if (changed) {
+		event.respondWith(save(event, changed));
+		return;
+	}
 	if (request.method === 'HEAD' && url.origin === self.location.origin) {
 		event.respondWith(ask(request));
 		return;
@@ -133,13 +141,16 @@ async function renewPages(): Promise<void> {
 			const key = cacheKey(new URL(url));
 			if (!(await pages.match(key))) missing.add(key);
 		}
-		await renew([...missing], {
-			fetch: (url) => fetch(url),
-			write: (url, response) => pages.put(url, response),
-			drop: (url) => forgetAt(new URL(url))
-		});
+		await renew([...missing], renewal(pages));
 	}
 }
+
+/** How the copies in `pages` are asked for again. */
+const renewal = (pages: Cache): Renewal => ({
+	fetch: (url) => fetch(url),
+	write: (url, response) => pages.put(url, response),
+	drop: (url) => forgetAt(new URL(url))
+});
 
 /**
  * Brings this version's files of sounds where tabs played with older ones,
@@ -371,6 +382,36 @@ async function remove(request: Request, removal: Removal): Promise<Response> {
 	const response = await fetch(request);
 	if (response.ok) await forget(removal);
 	return response;
+}
+
+/** Sends a change; once the server has taken it, the copies it shows in are renewed. */
+async function save(event: FetchEvent, changed: (path: string) => boolean): Promise<Response> {
+	const response = await fetch(event.request);
+	if (response.ok) event.waitUntil(renewChanged(changed));
+	return response;
+}
+
+/** The stored pages and data that were changed since they were last asked for. */
+const outOfDate = new Set<string>();
+/** Asks for them; one that is changed meanwhile is asked for once more. */
+let refreshing: Promise<void> | undefined;
+
+async function renewChanged(changed: (path: string) => boolean): Promise<void> {
+	const pages = await caches.open(PAGES);
+	for (const { url } of await pages.keys()) if (changed(new URL(url).pathname)) outOfDate.add(url);
+	if (outOfDate.size) await (refreshing ??= refresh(pages));
+}
+
+async function refresh(pages: Cache): Promise<void> {
+	try {
+		while (outOfDate.size) {
+			const urls = [...outOfDate];
+			outOfDate.clear();
+			await renew(urls, renewal(pages));
+		}
+	} finally {
+		refreshing = undefined;
+	}
 }
 
 /** Drops the stored copies at an address where Tabster has nothing, and of all that is gone with it. */

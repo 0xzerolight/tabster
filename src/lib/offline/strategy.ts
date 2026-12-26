@@ -25,7 +25,8 @@
 //   backup, the editor's drafts, the app's version check) passes through
 //   untouched; a delete of a tab, an attached audio or a share drops the stored
 //   copies it made stale, and so does Tabster's word that one of them is no
-//   longer there.
+//   longer there. The stored copies a change shows in are asked for again once
+//   the server has taken it: the player's settings are in every tab's.
 
 import { unreachable } from './unreachable';
 
@@ -394,6 +395,21 @@ export function offlinePage(path: string): string {
 <p>Tabs you have opened here still open and play: <a href="/">go to the library</a>.</p>
 </body>
 </html>`;
+}
+
+/**
+ * The stored pages and data, by their paths, that no longer read as they did
+ * once the server has taken a change; null for a request that changes none.
+ */
+export function changedBy(
+	url: URL,
+	method: string,
+	origin: string
+): ((path: string) => boolean) | null {
+	if (method !== 'PATCH' || url.origin !== origin) return null;
+	// The player's settings are every tab's, and each tab's page is sent with them.
+	if (url.pathname === '/api/preferences/player') return (path) => TAB_PAGE.test(path);
+	return null;
 }
 
 /** What is no longer on the server, which makes stored copies stale. */

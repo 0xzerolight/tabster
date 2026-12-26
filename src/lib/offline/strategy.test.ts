@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 import {
 	cacheKey,
+	changedBy,
 	gone,
 	goneWith,
 	holdsCopies,
@@ -625,5 +626,24 @@ describe('removalFor and staleAfter', () => {
 			'/s/tok12/file',
 			'/s/tok12/audio/3'
 		]);
+	});
+});
+
+describe('changedBy', () => {
+	const changes = (path: string, method: string) => changedBy(at(path), method, ORIGIN);
+
+	it('is every tab’s page and data for the player’s settings', () => {
+		const changed = changes('/api/preferences/player', 'PATCH')!;
+		const stored = ['/tab/1', '/tab/12/__data.json', '/tab/1/revisions', '/', '/tuner', '/s/token'];
+		expect(stored.filter(changed)).toEqual(['/tab/1', '/tab/12/__data.json']);
+	});
+
+	it('is nothing for another request', () => {
+		expect(changes('/api/preferences/player', 'GET')).toBeNull();
+		expect(changes('/api/tabs/12/draft', 'PUT')).toBeNull();
+		expect(changes('/api/history', 'POST')).toBeNull();
+		expect(
+			changedBy(new URL('https://elsewhere.example/api/preferences/player'), 'PATCH', ORIGIN)
+		).toBeNull();
 	});
 });

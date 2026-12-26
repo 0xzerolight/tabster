@@ -312,6 +312,74 @@ describe('a page whose data the server sends anew', () => {
 	});
 });
 
+describe('a setting for every tab', () => {
+	const change = { method: 'PATCH', body: '{"metronome":true}' };
+	/** How many changes the server has taken, which its pages say. */
+	let version = 0;
+	/** What the worker asked the server for. */
+	let asked: string[] = [];
+	beforeEach(() => {
+		version = 0;
+		asked = [];
+		network = (url) => {
+			asked.push(url.pathname + url.search);
+			if (url.pathname === '/api/preferences/player') version++;
+			return new Response(`${url.pathname}${url.search} ${version}`);
+		};
+	});
+
+	it('is in the stored copies of all of them once it is saved, and of nothing else', async () => {
+		const worker = await running('1');
+		for (const path of ['/', '/tab/1', '/tab/2/__data.json?playlist=3', '/tab/2/revisions']) {
+			await worker.text(path);
+		}
+		expect(await worker.text('/api/preferences/player', change)).toBe('/api/preferences/player 1');
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 1');
+		expect(await worker.text('/tab/2/__data.json?playlist=3')).toBe(
+			'/tab/2/__data.json?playlist=3 1'
+		);
+		expect(await worker.text('/')).toBe('/ 0');
+		expect(await worker.text('/tab/2/revisions')).toBe('/tab/2/revisions 0');
+	});
+
+	it('changed again while the copies are asked for, has them asked for once more', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		asked = [];
+		const server = network;
+		const held: (() => void)[] = [];
+		network = (url) =>
+			url.pathname === '/tab/1'
+				? new Promise((resolve) => {
+						const answer = server(url);
+						held.push(() => resolve(answer));
+					})
+				: server(url);
+		const first = worker.request('/api/preferences/player', change);
+		const done = first.done();
+		await vi.waitUntil(() => held.length === 1);
+		const others = [1, 2].map(() => worker.request('/api/preferences/player', change));
+		await Promise.all(others.map(({ answer }) => answer));
+		network = server;
+		held[0]();
+		await Promise.all([done, ...others.map((other) => other.done())]);
+		expect(asked.filter((path) => path === '/tab/1')).toHaveLength(2);
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 3');
+	});
+
+	it('refused by the server or never sent leaves them as they are', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		network = () => new Response('', { status: 400 });
+		await worker.text('/api/preferences/player', change);
+		network = offline;
+		await expect(worker.request('/api/preferences/player', change).answer).rejects.toThrow();
+		expect(await worker.text('/tab/1')).toBe('/tab/1 0');
+	});
+});
+
 describe('offline, a tab opened before', () => {
 	it('opens from a playlist and from the library, whichever it was opened from', async () => {
 		network = (url) => new Response(`server: ${url.pathname}${url.search}`);
