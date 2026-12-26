@@ -337,6 +337,38 @@ test('scrolls the notation to keep the playing line in view', async ({ page, req
 	expect(bar.y + bar.height).toBeLessThanOrEqual(view!.y + view!.height + 1);
 });
 
+/** Ode to Joy played three times over, twice as fast: 24 bars, two to a line on a narrow window. */
+const threeTimes = (text: string) =>
+	text
+		.replace('\\tempo 120', '\\tempo 240')
+		.replace(/(?<=\(E4 B3 G3 D3 A2 E2\)\n)(:4.*\n:4.*\n)/, '$1$1$1');
+
+test('a new line scrolls the notation only when it or the next one is out of view', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 680 });
+	const tab = await upload(request, 'ode-to-joy', threeTimes);
+	await open(page, tab.id);
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const top = async () => (await barBox(page)).y - (await viewport.boundingBox())!.y;
+	expect(await scrollTop()).toBe(0);
+	const first = await top();
+	await page.keyboard.press('Space');
+	// The second and the third line, each with the next one below it.
+	for (const bar of [2, 4]) {
+		await expect.poll(() => number(page, 'bar'), { timeout: 10_000 }).toBeGreaterThan(bar);
+		await expect.poll(top).toBeGreaterThan(first);
+		expect(await scrollTop()).toBe(0);
+	}
+	// A line further down comes to the top, with room for the marks over it.
+	await expect.poll(scrollTop, { timeout: 10_000 }).toBeGreaterThan(0);
+	await expect.poll(top).toBeLessThan(first + 20);
+	await page.keyboard.press('Space');
+	expect(await top()).toBeGreaterThan(16);
+});
+
 test('scrolling by hand stops the notation following the cursor, until Play', async ({
 	page,
 	request
