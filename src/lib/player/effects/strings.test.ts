@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GUITAR, SAMPLE_RATE, exporterOf, rendered, side } from '../testing';
+import { Biquad } from './filters';
 
 // strings.ts: a slide and a vibrato, heard through the whole synthesizer.
 
@@ -19,6 +20,16 @@ const heard = (audio: Float32Array, from: number, seconds: number) => {
 	return { decibels: 10 * Math.log10(level), bright: 10 * Math.log10(edge / level) };
 };
 
+/** How much of a sound is above 3 kHz, over 40 ms from a moment on, in decibels. */
+const topEnd = (audio: Float32Array, from: number) => {
+	const start = Math.round((from - 0.02) * SAMPLE_RATE);
+	const part = audio.slice(start, start + Math.round(0.06 * SAMPLE_RATE));
+	for (let i = 0; i < 2; i++) new Biquad().highPass(SAMPLE_RATE, 3000).run(part, part.length);
+	let sum = 0;
+	for (const value of part.subarray(Math.round(0.02 * SAMPLE_RATE))) sum += value ** 2;
+	return 10 * Math.log10(sum);
+};
+
 describe('a slid note', () => {
 	it('scrapes over a wound string', () => {
 		const slid = played(':2 7.5{sl} 8.5 |');
@@ -26,6 +37,25 @@ describe('a slid note', () => {
 		// Alike until the hand moves.
 		expect(heard(slid, 0.5, 0.2).decibels).toBeCloseTo(heard(held, 0.5, 0.2).decibels, 1);
 		expect(heard(slid, 1.02, 0.05).bright).toBeGreaterThan(heard(held, 1.02, 0.05).bright + 2);
+	});
+
+	it('scrapes over the frets of a long slide no louder than over one, nor softer', () => {
+		/** What a slide to the second half of a bar adds to its top end, just after. */
+		const wakes = (slide: string) => {
+			const audio = played(slide);
+			return (
+				topEnd(audio, 1.01) -
+				// The quarter of a second before the hand moves.
+				topEnd(audio, 0.8)
+			);
+		};
+		for (const string of [4, 5, 6]) {
+			const one = wakes(`:2 3.${string}{sl} 4.${string} |`);
+			expect(wakes(`:2 3.${string}{sl} 11.${string} |`), `string ${string}`).toBeLessThan(one + 3);
+			expect(wakes(`:2 11.${string}{sl} 3.${string} |`), `string ${string}`).toBeGreaterThan(
+				one - 12
+			);
+		}
 	});
 
 	it('loses some of its sound on the way down', () => {

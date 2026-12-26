@@ -57,12 +57,14 @@ interface Preset {
 	regions: Region[] | null;
 }
 
-/** A sample as a preset plays it: where it starts and ends in its frames, the keys and velocities it answers, its filter. */
+/** A sample as a preset plays it: where it starts and ends in its frames, its tuning, the keys and velocities it answers, its filter. */
 interface Region {
 	samples: Float32Array;
 	offset: number;
 	end: number;
 	sampleRate: number;
+	transpose: number;
+	tune: number;
 	attenuation: number;
 	loKey: number;
 	hiKey: number;

@@ -640,7 +640,9 @@ describe('rewriteMidi: slides', () => {
 	};
 
 	it('scrapes over each fret of a wound string, less where it sinks one fret back', () => {
-		expect(told(':2 5.5{sl} 8.5 |').scrapes).toEqual([12, 12, 12]);
+		expect(told(':2 5.5{sl} 7.5 |').scrapes).toEqual([12, 12]);
+		// A little less on each fret of a longer one.
+		expect(told(':2 5.5{sl} 8.5 |').scrapes).toEqual([10.5, 10.5, 10.5]);
 		expect(told(':2 8.5{sl} 6.5 |').scrapes).toEqual([12, 12]);
 		expect(told(':2 8.5{sl} 7.5 |').scrapes).toEqual([4]);
 		// Its third string is wound on a steel-string guitar alone.

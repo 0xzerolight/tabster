@@ -147,12 +147,21 @@ export const MOST_LOST = 9;
 /** Decibels a slide that leads nowhere fades by, for each fret: the finger lets go on the way. */
 export const LEAVES = 1.6;
 
+/** The frets up to which a slide is a short one, and those from which a longer one scrapes no differently. */
+const SHORT = 2;
+const LONG = 8;
 /**
  * Decibels a wound string's top end rises by where a finger scrapes over a
  * fret: it wakes it nearly as a pick does, but for a single fret towards the
- * nut, where the string sinks on to the fret behind.
+ * nut, where the string sinks on to the fret behind. In a long slide the
+ * string's own top end climbs with the pitch, or sinks, and the finger makes up
+ * for it: less on each fret on the way up, more on the way down.
  */
-export const scrapeRise = (frets: number, down: boolean): number => (down && frets === 1 ? 4 : 12);
+export function scrapeRise(frets: number, down: boolean): number {
+	if (down && frets === 1) return 4;
+	const more = Math.max(0, Math.min(LONG, frets) - SHORT);
+	return 12 + (down ? 2 : -1.5) * more;
+}
 /**
  * Whether an open string is one that scrapes: a wound one, up to the D of an
  * electric guitar and the G of a steel-string one. A nylon-string guitar's
