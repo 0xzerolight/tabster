@@ -117,6 +117,8 @@ function alphaTexReason(error: unknown): string {
 			: null;
 	if (!diagnostics) return UNREADABLE;
 	for (const diagnostic of diagnostics.iterateDiagnostics()) {
+		if (diagnostic.severity !== alphaTab.importer.alphaTex.AlphaTexDiagnosticsSeverity.Error)
+			continue;
 		const where = diagnostic.start
 			? `line ${diagnostic.start.line}, column ${diagnostic.start.col}: `
 			: '';

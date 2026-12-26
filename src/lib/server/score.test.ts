@@ -164,6 +164,12 @@ describe('parseScore and readMetadata', () => {
 		expect(error.code).toBe('unreadable');
 		expect(error.message).toMatch(/^Not a valid alphaTex file: line 2, column \d+: /);
 	});
+
+	it('names the error, not a hint that comes before it', () => {
+		// alphaTab hints that the older "." line can go; the "x" is what is wrong.
+		const error = rejection(new TextEncoder().encode('\\title "x"\n.\n3.3 4.x'));
+		expect(error.message).toMatch(/^Not a valid alphaTex file: line 3, column 7: /);
+	});
 });
 
 describe('a staff without strings, saved by the editor', () => {
