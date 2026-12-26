@@ -2085,6 +2085,36 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await expect(view).not.toContainText('Detected from the notes');
 });
 
+test('the chords view starts at the capo above which the file writes its chords', async ({
+	page,
+	request
+}) => {
+	const text = `\\title "Above ${unique()}" \\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) \\capo 2
+:1 (0.5 2.4 2.3 1.2 0.1){ch "Am"} | (3.6 2.5 0.4 0.3 0.2 3.1){ch "G"} | (0.4 2.3 3.2 2.1){ch "D"} |`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'capo.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+	await (await chordsMenu(page, 'Chords view')).click();
+	const view = page.getByRole('region', { name: 'Chords view' });
+	const capo = view.getByRole('combobox', { name: 'Capo' });
+	await expect(capo).toHaveValue('2');
+	await expect(view.locator('.chord')).toHaveText(['Am', 'G', 'D']);
+	// As they sound; the choice stays for this tab.
+	await capo.selectOption('0');
+	await expect(view.locator('.chord')).toHaveText(['Bm', 'A', 'E']);
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(capo).toHaveValue('0');
+});
+
 test('Tab, Sheet, Both and "Back to the tab" leave the chords view', async ({ page, request }) => {
 	const tab = await upload(request, 'saints');
 	await open(page, tab.id);
