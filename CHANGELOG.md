@@ -121,6 +121,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **A new title or favourite mark shows in every list offline.** The stored library, My tabs, playlists and revisions pages kept the old one until they were opened again online.
 - **The notation no longer jumps while the sounds load.** The dock keeps its height, with the loading notice on one line.
 - **The cursor stays on the screen in bars wider than the window.** In the horizontal layout the notation now scrolls on within such a bar, on a phone above all.
+- **A ukulele, mandolin or 12-string sounds like one whatever instrument its file names.** Tabster now goes by the instrument the track starts with, as the track list already did.
+- **A bar inserted in the editor joins its notes like the bars beside it.** One put before the bar that sets the file's own grouping used to get the usual groups of its metre.
 
 ## [1.1.0] - 2026-12-24
 
