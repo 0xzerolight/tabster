@@ -103,6 +103,11 @@ export function applyNotation(score: Score, notation: Notation): void {
 		for (const staff of track.staves) {
 			if (!original.has(staff)) original.set(staff, flagsOf(staff));
 			Object.assign(staff, viewFlags(staff, notation));
+			// Drums have no key, but the song's may stand in their bars. It stays there:
+			// a Guitar Pro file takes the whole song's key from its first track.
+			if (staff.isPercussion) {
+				staff.scoreConfig = { ...staff.scoreConfig, keySignature: { isVisible: false } };
+			}
 		}
 	}
 }

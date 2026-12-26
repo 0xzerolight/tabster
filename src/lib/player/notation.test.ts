@@ -197,6 +197,25 @@ describe('bar numbers', () => {
 	});
 });
 
+describe('key signatures', () => {
+	it('are not drawn on drums, whose bars keep the key of the file', () => {
+		/** The flats (U+E260) drawn for F major. */
+		const flats = (track: string) => {
+			const score = alphaTab.importer.ScoreLoader.loadAlphaTex(
+				`\\track "One" { instrument ${track} } \\staff { score } \\ks F :1 r | :1 r |`
+			);
+			applyNotation(score, 'tab');
+			expect(score.tracks[0].staves[0].bars[0].keySignature).toBe(-1);
+			const settings = new alphaTab.Settings();
+			return [score, printCopy(score, settings)].map(
+				(each) => render(each).svg.match(/&#57952;/g)?.length ?? 0
+			);
+		};
+		expect(flats('percussion')).toEqual([0, 0]);
+		expect(flats('acousticgrandpiano')).toEqual([1, 1]);
+	});
+});
+
 describe('printCopy', () => {
 	/** The rest signs drawn: a whole bar's (U+E4E3) and a quarter's (U+E4E5). */
 	const rests = (svg: string) => svg.match(/&#(58595|58597);/g)?.length ?? 0;
