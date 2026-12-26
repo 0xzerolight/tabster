@@ -14,8 +14,10 @@
 //   the network fails or does not answer within `PATIENCE`, or a proxy answers
 //   for a stopped server. A new version of the app asks for the stored
 //   pages again, since each belongs to the build that rendered it; one it could
-//   not get stays, with the old build, until it can. A page opened from its copy
-//   loads itself again when the late answer is another page.
+//   not get stays, with the old build, until it can. A page's data sent anew
+//   (something on it was saved) has its stored copies renewed too. A page opened
+//   from its copy loads itself again when the late answer is another page, and
+//   its data once the server is back where no answer came.
 // - Attached audio files: the network first; a full copy is stored the first
 //   time one plays (and again when another file took its address), and offline
 //   the browser's Range requests are answered from that copy.
@@ -29,12 +31,15 @@ import { unreachable } from './unreachable';
 
 export type Strategy = 'immutable' | 'static' | 'sounds' | 'network' | 'media' | 'pass';
 
-/** Static files (under `static/`) the app needs offline. */
-const STATIC_FILES = [
-	/^\/font\/Bravura\.(woff2|woff)$/,
-	/^\/icons\/[\w.-]+\.(png|svg)$/,
-	/^\/manifest\.webmanifest$/
-];
+/**
+ * alphaTab's font, without which no tab is drawn. Named here: the build copies
+ * it into `static/` too late for SvelteKit's list of the files there, which has
+ * it only where an earlier build left it.
+ */
+const FONT_FILES = ['/font/Bravura.woff2', '/font/Bravura.woff'];
+
+/** The other static files (under `static/`) the app needs offline. */
+const STATIC_FILES = [/^\/icons\/[\w.-]+\.(png|svg)$/, /^\/manifest\.webmanifest$/];
 
 /** Attached audio files: the owner's and a shared page's. */
 const MEDIA = [/^\/api\/tabs\/\d+\/audio\/\d+\/file$/, /^\/s\/[^/]+\/audio\/\d+$/];
@@ -56,7 +61,9 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	if (method !== 'GET' || url.origin !== origin) return 'pass';
 	const path = url.pathname;
 	if (path.startsWith('/_app/immutable/')) return 'immutable';
-	if (STATIC_FILES.some((pattern) => pattern.test(path))) return 'static';
+	if (FONT_FILES.includes(path) || STATIC_FILES.some((pattern) => pattern.test(path))) {
+		return 'static';
+	}
 	// Another version's too: a page kept from that version still asks for them.
 	if (/^\/sounds\/[\w-]+\.sf3$/.test(path)) return 'sounds';
 	// Not worth storing: the credits.
@@ -67,11 +74,19 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	return 'network';
 }
 
+/** A tab's page and its data. */
+const TAB_PAGE = /^\/tab\/\d+(\/__data\.json)?$/;
+
+/** The tuner's page and its data. */
+const TUNER_PAGE = /^\/tuner(\/__data\.json)?$/;
+
 /**
  * The key a response is stored under: the URL without SvelteKit's
- * `x-sveltekit-*` parameters (which say which data a client already has) and
- * without its fragment, its query written one way (`a%20b` and `a+b` alike),
- * so every visit to a page or its data shares one copy.
+ * `x-sveltekit-*` parameters (which say which data a client already has),
+ * without its fragment and what only the browser reads from a tab's address
+ * (`?bar=`, `?edit`) or the tuner's (its tuning), its query written one way
+ * (`a%20b` and `a+b` alike), so every visit to a page or its data shares one
+ * copy.
  */
 export function cacheKey(url: URL): string {
 	const key = new URL(url);
@@ -80,9 +95,20 @@ export function cacheKey(url: URL): string {
 	for (const name of [...params.keys()]) {
 		if (name.startsWith('x-sveltekit-')) params.delete(name);
 	}
-	key.search = params.toString();
+	if (TAB_PAGE.test(key.pathname)) {
+		params.delete('bar');
+		params.delete('edit');
+	}
+	key.search = TUNER_PAGE.test(key.pathname) ? '' : params.toString();
 	return key.href;
 }
+
+/**
+ * Whether a stored copy of the page under another query stands in for it: a
+ * tab opened from a playlist (`?playlist=`) is the one the library opens.
+ */
+export const anyQuery = (page: URL): boolean =>
+	TAB_PAGE.test(page.pathname) && pageDataUrl(page) !== null;
 
 /**
  * The URL of SvelteKit's data for a page (what moving to it within the app
@@ -129,16 +155,18 @@ export function precacheList(
 	assets: readonly { path: string }[]
 ): string[] {
 	const files = [...immutable, ...assets].map(({ path }) => `/${path.replace(/^\//, '')}`);
-	return files.filter(
+	const needed = files.filter(
 		(path) =>
 			path.startsWith('/_app/immutable/') || STATIC_FILES.some((pattern) => pattern.test(path))
 	);
+	return [...needed, ...FONT_FILES];
 }
 
 /**
  * How long the network has to answer where a stored copy could (milliseconds):
  * away from home, a private address may drop what is sent to it, and the
- * browser would wait for minutes.
+ * browser would wait for minutes. The worker does not wait again for a while
+ * after that (`SILENCE` there).
  */
 export const PATIENCE = 4000;
 

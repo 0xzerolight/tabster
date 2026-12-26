@@ -3,9 +3,12 @@
 // worker could not reach the server. Service workers (and so offline use and
 // installing) exist only in a secure context: HTTPS or localhost.
 
+import { invalidateAll } from '$app/navigation';
+import { page } from '$app/state';
 import type { ServiceWorkerNotice, ServiceWorkerRequest } from './messages';
-import { cacheKey } from './strategy';
+import { cacheKey, pageDataUrl } from './strategy';
 import { unreachable } from './unreachable';
+import type { Tab } from '#lib/types.js';
 
 /** Chromium's install prompt (not in TypeScript's DOM types). */
 interface InstallPrompt extends Event {
@@ -34,6 +37,8 @@ class Connection {
 	editing = false;
 	/** The page last heard of as opened from an old copy. */
 	#outdated = '';
+	/** The pages opened from their stored copies while the server was away. */
+	#copies = new Set<string>();
 
 	get online(): boolean {
 		return this.network && this.server;
@@ -50,17 +55,15 @@ class Connection {
 		this.network = navigator.onLine;
 		on('online', () => {
 			this.network = true;
-			this.server = true;
+			// Any network brings this, and Tabster need not be reachable on it.
+			if (this.server) this.renew();
+			else this.#ask();
 		});
 		on('offline', () => (this.network = false));
 
 		// Tried again now and then, so the notice goes once the server is back.
 		const retry = setInterval(() => {
-			if (!this.network || this.server) return;
-			fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(
-				(response) => (this.server = !unreachable(response.status)),
-				() => {}
-			);
+			if (this.network && !this.server) this.#ask();
 		}, RETRY);
 		cleanups.push(() => clearInterval(retry));
 
@@ -71,6 +74,7 @@ class Connection {
 			const onmessage = (event: MessageEvent<ServiceWorkerNotice>) => {
 				const notice = event.data;
 				if (notice?.type === 'reachable') this.server = notice.value;
+				if (notice?.type === 'copy') this.#copies.add(notice.page);
 				if (notice?.type === 'outdated') {
 					this.#outdated = notice.page;
 					this.renew();
@@ -114,13 +118,38 @@ class Connection {
 		return () => cleanups.forEach((cleanup) => cleanup());
 	}
 
+	/** Asks Tabster itself whether it can be reached again. */
+	#ask(): void {
+		fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(
+			(response) => {
+				this.server = !unreachable(response.status);
+				this.renew();
+			},
+			() => {}
+		);
+	}
+
 	/**
-	 * Loads the page again where it shows an old copy and the server has answered
-	 * with another. Called on every move within the app too: the answer can
-	 * come before the page shows.
+	 * Brings a page that shows an old copy up to date: loads it again where the
+	 * server has answered with another, and where it was not heard, its data once
+	 * it is back. Called on every move within the app too: the answer can come
+	 * before the page shows.
 	 */
 	renew(): void {
-		if (!this.editing && this.#outdated === cacheKey(new URL(location.href))) location.reload();
+		if (this.editing) return;
+		const shown = cacheKey(new URL(location.href));
+		if (this.#outdated === shown) location.reload();
+		else if (this.online && this.#copies.delete(shown)) void this.#reload();
+	}
+
+	/**
+	 * Loads the page's data again, under a tab that may be playing: what was set
+	 * in the player stays. Another revision of the tab needs a new player.
+	 */
+	async #reload(): Promise<void> {
+		const before = shownRevision();
+		await invalidateAll();
+		if (shownRevision() !== before) location.reload();
 	}
 
 	/** Hides the plain-http note for good in this browser. */
@@ -139,6 +168,9 @@ class Connection {
 }
 
 export const connection = new Connection();
+
+/** The revision of the tab the page is about, if it is about one. */
+const shownRevision = () => (page.data as { tab?: Tab }).tab?.revision.id;
 
 /**
  * Runs a step on the browser's storage, which throws where the owner blocked
@@ -162,6 +194,15 @@ function ownFiles(entries: PerformanceEntryList): string[] {
 /** Asks the service worker to store pages and data for offline use. */
 export function keep(urls: string[]): void {
 	tell({ type: 'keep', urls });
+}
+
+/**
+ * Asks the service worker for the page at this address and its data anew: what
+ * was just saved on it did not load the data again, so the stored copies lack it.
+ */
+export function keepChanged(page: string): void {
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- an address, not state
+	keep([pageDataUrl(new URL(page))!.href]);
 }
 
 function tell(message: ServiceWorkerRequest): void {

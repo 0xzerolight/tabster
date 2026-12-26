@@ -236,11 +236,16 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	await page.keyboard.press('Escape');
 	expect(await speed()).toBe(100);
 
-	// Online again, the change goes out by itself.
+	// Online again, the change goes out by itself, and the page shows what the
+	// server has by now, under the same player.
+	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
 	await context.setOffline(false);
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
 	await expect(unsaved).toHaveCount(0);
 	expect(await speed()).toBe(50);
+	await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
+	await expect(page.locator('html[data-first]')).toHaveCount(1);
+	await expect(player(page)).toHaveAttribute('data-speed', '50');
 
 	// And the page is the server's copy again, where changes are saved.
 	await page.reload();
@@ -269,6 +274,55 @@ test('going offline on an open page says so, and back online it goes', async ({
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
 	await page.getByRole('button', { name: '125%', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+});
+
+test('what was saved in the player and its editor is there offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const [path, file] = [`/tab/${tab.id}`, `/api/tabs/${tab.id}/file`];
+	await page.goto(path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path, file, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
+	/** The stored copy of the page, whose script holds its data. */
+	const copy = () =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), new URL(path, page.url()).href);
+
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await expect.poll(copy).toContain('speed:50');
+	const star = page.getByRole('button', { name: `Favourite ${tab.title}` });
+	await star.click();
+	await expect.poll(copy).toContain('favourite:true');
+
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await page.keyboard.press('7');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+	await page.getByRole('button', { name: 'Save revision' }).click();
+	await page.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	const current = (await request.get(file)).headers().etag;
+	const keptFile = () =>
+		page.evaluate(async (url) => (await caches.match(url))!.headers.get('etag'), file);
+	await expect.poll(keptFile).toBe(current);
+	await expect.poll(copy).toContain('lastRevisionNumber:2');
+
+	await context.setOffline(true);
+	await page.reload();
+	await ready(page);
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(player(page)).toHaveAttribute('data-speed', '50');
+	await expect(star).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+	await context.setOffline(false);
 });
 
 test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s error', async ({
@@ -324,6 +378,8 @@ test('a page opened from its copy on a slow network loads itself again when the 
 	request,
 	baseURL
 }) => {
+	// The network has its time (`PATIENCE`) three times over.
+	test.setTimeout(60_000);
 	const tab = await upload(request);
 	const path = `/tab/${tab.id}`;
 	await using proxy = await startProxy(baseURL!);
@@ -380,13 +436,17 @@ test('a page opened from its copy on a slow network loads itself again when the 
 	await expect(first).toHaveCount(1);
 
 	// With the editor open the page stays as it is.
-	await rename(`${tab.title} third`);
+	const third = await rename(`${tab.title} third`);
 	await openSlowly(second);
 	await page.keyboard.press('e');
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
 	await answered();
 	await expect(first).toHaveCount(1);
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	// Closed, it gives way to the newer page.
+	await page.keyboard.press('e');
+	await expect(heading(third)).toBeVisible();
+	await expect(first).toHaveCount(0);
 });
 
 test('a tab opened within the app from old data loads itself again, so its sync points are the newest', async ({

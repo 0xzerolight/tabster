@@ -614,6 +614,33 @@ for (const { name, viewport } of sizes) {
 			}
 		});
 
+		test('a playlist’s bar is one line: its name shortened, the place in it whole', async ({
+			page,
+			request
+		}) => {
+			const tabs = [
+				await upload(request, 'ode-to-joy'),
+				await upload(request, 'saints'),
+				await upload(request, 'ode-to-joy')
+			];
+			const name = `Practice songs with a rather long name ${unique()}`;
+			const created = await request.post('/api/playlists', { data: { name } });
+			const { id } = (await created.json()) as { id: number };
+			for (const tab of tabs) {
+				await request.post(`/api/playlists/${id}/tabs`, { data: { tabId: tab.id } });
+			}
+			await page.goto(`/tab/${tabs[1].id}?playlist=${id}`);
+			await ready(page);
+			const bar = page.getByRole('navigation', { name: 'Playlist' });
+			expect((await bar.boundingBox())!.height).toBeLessThan(40);
+			const place = bar.getByText('2 of 3', { exact: true });
+			expect((await place.boundingBox())!.height).toBeLessThan(24);
+			for (const link of ['Previous: ', 'Next: ']) {
+				await expect(bar.getByRole('link', { name: link })).toBeInViewport({ ratio: 1 });
+			}
+			expect(await overflow(page)).toBe(0);
+		});
+
 		test('a shared tab plays on a phone, its controls within reach', async ({ page, request }) => {
 			const tab = await upload(request, 'ode-to-joy');
 			const share = (await (await request.post(`/api/tabs/${tab.id}/share`)).json()) as {

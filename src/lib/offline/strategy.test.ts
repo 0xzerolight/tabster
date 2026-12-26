@@ -96,6 +96,22 @@ describe('cacheKey', () => {
 		expect(cacheKey(at('/tab/12?playlist=3#bar'))).toBe(`${ORIGIN}/tab/12?playlist=3`);
 	});
 
+	it('drops what only the browser reads from a tab’s address, not its playlist', () => {
+		expect(cacheKey(at('/tab/12?bar=8'))).toBe(`${ORIGIN}/tab/12`);
+		expect(cacheKey(at('/tab/12?edit'))).toBe(`${ORIGIN}/tab/12`);
+		expect(cacheKey(at('/tab/12/__data.json?playlist=3&bar=8&x-sveltekit-invalidated=01'))).toBe(
+			`${ORIGIN}/tab/12/__data.json?playlist=3`
+		);
+		expect(cacheKey(at('/?bar=8'))).toBe(`${ORIGIN}/?bar=8`);
+	});
+
+	it('is one for the tuner, whatever tuning a tab opens it with', () => {
+		expect(cacheKey(at('/tuner?tuning=40%2C45&name=Lead+Guitar'))).toBe(`${ORIGIN}/tuner`);
+		expect(cacheKey(at('/tuner/__data.json?tuning=40&x-sveltekit-invalidated=01'))).toBe(
+			`${ORIGIN}/tuner/__data.json`
+		);
+	});
+
 	it('writes a query one way, as the page has it and as its data request does', () => {
 		expect(cacheKey(at('/__data.json?q=Ode%20to&x-sveltekit-invalidated=01'))).toBe(
 			cacheKey(at('/__data.json?q=Ode+to'))
@@ -168,10 +184,15 @@ describe('precacheList', () => {
 		expect(list).toEqual([
 			'/_app/immutable/entry/start.js',
 			'/_app/immutable/workers/mp3.worker.js',
-			'/font/Bravura.woff2',
 			'/icons/icon-512.png',
-			'/manifest.webmanifest'
+			'/manifest.webmanifest',
+			'/font/Bravura.woff2',
+			'/font/Bravura.woff'
 		]);
+	});
+
+	it('has the font where a clean checkout’s first build lists none among the static files', () => {
+		expect(precacheList([], [])).toEqual(['/font/Bravura.woff2', '/font/Bravura.woff']);
 	});
 });
 

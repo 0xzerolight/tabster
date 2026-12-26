@@ -9,8 +9,8 @@ export type ServiceWorkerRequest = { type: 'keep'; urls: string[] } | { type: 'r
 
 /**
  * Worker → pages: whether the server answers, when that changes or a page
- * asked; or that `page` (its address as `cacheKey` writes it) was opened from a
- * stored copy and the server has now answered with another one.
+ * asked; that `page` (its address as `cacheKey` writes it) was opened from its
+ * stored copy; or that the server has since answered with another one.
  */
 export type ServiceWorkerNotice =
-	{ type: 'reachable'; value: boolean } | { type: 'outdated'; page: string };
+	{ type: 'reachable'; value: boolean } | { type: 'copy' | 'outdated'; page: string };

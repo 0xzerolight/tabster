@@ -237,6 +237,56 @@ test('lets the microphone go when the page is left while the browser asks for it
 		.toBe('ended');
 });
 
+test('says so when the microphone is unplugged, and starts again', async ({ page }) => {
+	await page.addInitScript(() => {
+		const devices = navigator.mediaDevices;
+		const ask = devices.getUserMedia.bind(devices);
+		devices.getUserMedia = async (constraints) => {
+			const stream = await ask(constraints);
+			Object.assign(window, { track: stream.getAudioTracks()[0] });
+			return stream;
+		};
+	});
+	await page.goto('/tuner');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
+	// What the browser does when the device goes away.
+	await page.evaluate(() => {
+		const { track } = window as unknown as { track: MediaStreamTrack };
+		track.stop();
+		track.dispatchEvent(new Event('ended'));
+	});
+	await expect(tuner(page).getByRole('alert')).toHaveText('The microphone was disconnected.');
+	await expect(tuner(page)).toHaveAttribute('data-state', 'error');
+	await expect(tuner(page)).toHaveAttribute('data-note', '');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
+	await expect(tuner(page).getByRole('alert')).toHaveCount(0);
+});
+
+test.describe('on a phone', () => {
+	test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+
+	test('the chosen tuning reads whole', async ({ page }) => {
+		await page.goto('/tuner');
+		const tuning = page.getByLabel('Tuning');
+		await expect(tuning.locator('option:checked')).toHaveText('E standard (E A D G B E)');
+		/** What the select lacks of the width the name takes. */
+		const lacking = await tuning.evaluate((select: HTMLSelectElement) => {
+			const copy = select.cloneNode(true) as HTMLSelectElement;
+			copy.replaceChildren(select.selectedOptions[0].cloneNode(true));
+			copy.style.cssText = 'position: absolute; width: max-content';
+			select.after(copy);
+			const needed = copy.getBoundingClientRect().width;
+			copy.remove();
+			return needed - select.getBoundingClientRect().width;
+		});
+		expect(lacking).toBeLessThanOrEqual(0);
+		const top = async (name: string) => (await page.getByLabel(name).boundingBox())!.y;
+		expect(await top('Tuning')).toBeGreaterThan(await top('Reference pitch (A4) in hertz'));
+	});
+});
+
 test('opens from the player on the shown track’s tuning', async ({ page, request }) => {
 	const text = readFileSync(
 		new URL('./fixtures/scarborough-fair.alphatex', import.meta.url),

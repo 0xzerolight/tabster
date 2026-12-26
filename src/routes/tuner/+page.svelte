@@ -176,11 +176,18 @@
 		failure = '';
 		const smoother = createSmoother();
 		try {
-			const opened = await listen((frame, sampleRate) => {
-				const heard = sounding ? null : detectPitch(frame, sampleRate);
-				const steady = smoother.push(heard?.frequency ?? null);
-				frequency = sounding ? null : steady;
-			});
+			const opened = await listen(
+				(frame, sampleRate) => {
+					const heard = sounding ? null : detectPitch(frame, sampleRate);
+					const steady = smoother.push(heard?.frequency ?? null);
+					frequency = sounding ? null : steady;
+				},
+				() => {
+					stop();
+					phase = 'error';
+					failure = 'The microphone was disconnected.';
+				}
+			);
 			if (left) {
 				opened.stop();
 				return;
@@ -573,6 +580,14 @@
 	.failure {
 		color: var(--danger);
 		text-align: center;
+	}
+
+	/* On a phone the tuning has a row of its own, under the mode and A4, and reads whole. */
+	@media (max-width: 640px) {
+		.settings select {
+			order: 1;
+			flex-basis: 100%;
+		}
 	}
 
 	/* A phone on its side: the reading (if there is a microphone) beside the settings, strings and button. */

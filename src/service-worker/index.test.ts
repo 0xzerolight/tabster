@@ -17,12 +17,21 @@ let full = false;
 class StandInCache {
 	readonly #stored = new Map<string, Response>();
 
+	#at(key: Key, { ignoreSearch = false }: CacheQueryOptions = {}): string[] {
+		const address = (url: string) => (ignoreSearch ? url.split('?')[0] : url);
+		return [...this.#stored.keys()].filter((url) => address(url) === address(href(key)));
+	}
 	match(key: Key) {
 		return Promise.resolve(this.#stored.get(href(key))?.clone());
+	}
+	matchAll(key: Key, options?: CacheQueryOptions) {
+		return Promise.resolve(this.#at(key, options).map((url) => this.#stored.get(url)!.clone()));
 	}
 	async put(key: Key, response: Response) {
 		const body = await response.arrayBuffer();
 		if (full) throw new DOMException('The storage is full', 'QuotaExceededError');
+		// A copy written again is the newest, as in the browser.
+		this.#stored.delete(href(key));
 		this.#stored.set(
 			href(key),
 			new Response(body, { status: response.status, headers: response.headers })
@@ -34,8 +43,9 @@ class StandInCache {
 	async addAll(keys: Key[]) {
 		for (const key of keys) await this.add(key);
 	}
-	keys() {
-		return Promise.resolve([...this.#stored.keys()].map((url) => ({ url })));
+	keys(key?: Key, options?: CacheQueryOptions) {
+		const urls = key === undefined ? [...this.#stored.keys()] : this.#at(key, options);
+		return Promise.resolve(urls.map((url) => ({ url })));
 	}
 	delete(key: Key) {
 		return Promise.resolve(this.#stored.delete(href(key)));
@@ -255,6 +265,73 @@ describe('a page handed over by the app', () => {
 	});
 });
 
+describe('a page whose data the server sends anew', () => {
+	/** A server whose every answer says how often the tab was changed by then. */
+	let changes = 0;
+	const asked: string[] = [];
+	beforeEach(() => {
+		changes = 0;
+		asked.length = 0;
+		network = (url) => {
+			asked.push(url.pathname + url.search);
+			return new Response(`${url.pathname}${url.search} ${changes}`);
+		};
+	});
+
+	it('is stored again as it is now, from each place it was opened from', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		await worker.text('/tab/1?playlist=3');
+		await worker.text('/tab/2');
+		changes++;
+		await worker.text('/tab/1/__data.json?x-sveltekit-invalidated=01');
+		network = offline;
+		expect(await worker.text('/tab/1')).toBe('/tab/1 1');
+		expect(await worker.text('/tab/1?playlist=3')).toBe('/tab/1?playlist=3 1');
+		expect(await worker.text('/tab/2')).toBe('/tab/2 0');
+	});
+
+	it('is not stored where only its data was: a search of the library', async () => {
+		const worker = await running('1');
+		await worker.text('/');
+		asked.length = 0;
+		await worker.text('/__data.json?q=ode&x-sveltekit-invalidated=01');
+		expect(asked).toEqual(['/__data.json?q=ode&x-sveltekit-invalidated=01']);
+	});
+
+	it('is stored again when the page hands over its data', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1?playlist=3');
+		changes++;
+		await worker.keep([ORIGIN + '/tab/1/__data.json?playlist=3']);
+		network = offline;
+		expect(await worker.text('/tab/1?playlist=3')).toBe('/tab/1?playlist=3 1');
+		expect(await worker.text('/tab/1/__data.json?playlist=3')).toBe(
+			'/tab/1/__data.json?playlist=3 1'
+		);
+	});
+});
+
+describe('offline, a tab opened before', () => {
+	it('opens from a playlist and from the library, whichever it was opened from', async () => {
+		network = (url) => new Response(`server: ${url.pathname}${url.search}`);
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		await worker.text('/tab/2?playlist=3');
+		await worker.text('/tab/2?playlist=4');
+		await worker.text('/?q=ode');
+		network = offline;
+		expect(await worker.text('/tab/1?playlist=3')).toBe('server: /tab/1');
+		expect(await worker.text('/tab/1?playlist=3&bar=8')).toBe('server: /tab/1');
+		expect(await worker.text('/tab/2')).toBe('server: /tab/2?playlist=4');
+		// Its own copy where there is one.
+		expect(await worker.text('/tab/2?playlist=3')).toBe('server: /tab/2?playlist=3');
+		// Another search is not the one asked for.
+		expect((await worker.request('/?q=saints').answer).type).toBe('error');
+		expect((await worker.request('/').answer).type).toBe('error');
+	});
+});
+
 describe('behind a proxy whose Tabster is stopped', () => {
 	const down = () => new Response('Bad Gateway', { status: 502 });
 
@@ -263,17 +340,15 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		await worker.text('/tab/1');
 		network = down;
 		expect(await worker.text('/tab/1')).toBe('server: /tab/1');
-		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+		const copy = { type: 'copy', page: `${ORIGIN}/tab/1` };
+		expect(notices).toEqual([{ type: 'reachable', value: false }, copy]);
 		// A page opened since then has not heard yet; the proxy's own answer is no sign of life.
 		expect(await worker.text('/tab/2')).toBe('Bad Gateway');
-		expect(notices).toEqual([
-			{ type: 'reachable', value: false },
-			{ type: 'reachable', value: false }
-		]);
+		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: false }]);
 		network = (url) => new Response(`server: ${url.pathname}`);
 		await worker.text('/tab/1');
 		await worker.text('/tab/1');
-		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }]);
+		expect(notices.slice(3)).toEqual([{ type: 'reachable', value: true }]);
 	});
 
 	it('a page that opened from its stored copy hears it on asking', async () => {
@@ -282,7 +357,10 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }]);
 		network = down;
 		await worker.text('/');
-		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: false }]);
+		expect(await worker.reachable()).toEqual([
+			{ type: 'reachable', value: false },
+			{ type: 'copy', page: `${ORIGIN}/` }
+		]);
 	});
 
 	it('an attached recording plays from its stored copy', async () => {
@@ -319,16 +397,72 @@ describe('where the server’s network drops what is sent to it', () => {
 		expect(opened).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(await (await answer).text()).toBe('server: /tab/1');
-		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+		const copy = { type: 'copy', page: `${ORIGIN}/tab/1` };
+		expect(notices).toEqual([{ type: 'reachable', value: false }, copy]);
 
 		answerLate('newer');
 		await done();
 		const outdated = { type: 'outdated', page: `${ORIGIN}/tab/1` };
-		expect(notices.slice(1)).toEqual([{ type: 'reachable', value: true }, outdated]);
+		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }, outdated]);
 		// A page that listens only later hears it on asking.
-		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }, outdated]);
+		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }, copy, outdated]);
 		network = offline;
 		expect(await worker.text('/tab/1')).toBe('newer');
+	});
+
+	it('what a page asks for after it comes from its copy at once, for a while', async () => {
+		const worker = await running('1');
+		for (const path of ['/tab/1', '/api/tabs/1/file', '/']) await worker.text(path);
+		const answerLate = hold();
+		void worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(4000);
+		const opened = vi.fn();
+		const file = worker.request('/api/tabs/1/file');
+		void file.answer.then(opened);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(opened).toHaveBeenCalled();
+		expect(await (await file.answer).text()).toBe('server: /api/tabs/1/file');
+
+		// It was asked for all the same: its late answer says the server is there again.
+		answerLate('newer');
+		await file.done();
+		expect(notices.at(-1)).toEqual({ type: 'reachable', value: true });
+		hold();
+		const library = worker.request('/');
+		void library.answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).toHaveBeenCalledOnce();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(opened).toHaveBeenCalledTimes(2);
+		// The server is given its time again after a while.
+		await vi.advanceTimersByTimeAsync(LONG);
+		void worker.request('/tab/1').answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).toHaveBeenCalledTimes(2);
+	});
+
+	it('the page finding the server again ends that', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		hold();
+		void worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(4000);
+		network = () => new Response(null);
+		await worker.text('/tab/1', { method: 'HEAD' });
+		network = () => new Response('newer');
+		expect(await worker.text('/tab/1')).toBe('newer');
+	});
+
+	it('an answer in time says nothing against the server', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		await worker.text('/');
+		await vi.advanceTimersByTimeAsync(5000);
+		hold();
+		const opened = vi.fn();
+		void worker.request('/tab/1').answer.then(opened);
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(opened).not.toHaveBeenCalled();
 	});
 
 	it('an attached recording plays from its stored copy', async () => {
@@ -486,6 +620,34 @@ describe('a new version of the app', () => {
 		network = offline;
 		expect(await worker.text(SOUNDFONT)).toBe(`${SOUNDFONT} of 2`);
 		expect((await worker.request(older).answer.catch(() => Response.error())).type).toBe('error');
+	});
+
+	it('brings the packs of sounds an older version stored, and no others', async () => {
+		const [stored, never] = PACKS.map((pack) => pack.file);
+		const worker1 = await first();
+		await worker1.text(SOUNDFONT.replace(/[0-9a-f]{8}/, '00000000'));
+		await worker1.text(stored.replace(/[0-9a-f]{8}/, '00000000'));
+		network = server('2');
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text(stored)).toBe(`${stored} of 2`);
+		await expect(worker.request(never).answer).rejects.toThrow('Failed to fetch');
+	});
+
+	it('opens an old copy of a tab from elsewhere too, and renews one under an older address', async () => {
+		const worker1 = await first();
+		await worker1.text('/tab/2?playlist=3');
+		await (await caches.open('pages-1')).put('/tab/3?bar=8', new Response('/tab/3 of 1'));
+		network = server('2', (url) =>
+			url.pathname === '/tab/2' ? new Response('', { status: 500 }) : undefined
+		);
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text('/tab/2')).toBe('/tab/2 of 1');
+		expect(await worker.text('/tab/3')).toBe('/tab/3 of 2');
+		network = server('2');
+		await worker.text('/');
+		expect(kept(/-1$/)).toEqual([]);
 	});
 
 	it('does not give an old page’s data to its own pages', async () => {
