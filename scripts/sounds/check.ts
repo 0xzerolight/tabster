@@ -365,8 +365,9 @@ export async function main([candidate]: string[] = []): Promise<void> {
 
 	// A hammer-on and a pull-off on each of the six strings, a sixteenth, an
 	// eighth, a quarter and a half note after the pick (at a quarter of the
-	// speed the first two: after four seconds a string is all but still, and is
-	// struck anew), beside the level their string had sunk to just before, as
+	// speed after two and four seconds too, when a string is all but still: in a
+	// guitarist's trills, one on so quiet a string comes in 4 dB above it or more
+	// in a quarter of them), beside the level their string had sunk to just before, as
 	// reference.ts measures a guitarist's. And their top end: once the finger's
 	// own noise is past, beside the string's; and beside the same note picked.
 	// Not through an amp that clips.
@@ -399,8 +400,13 @@ export async function main([candidate]: string[] = []): Promise<void> {
 				)
 			);
 		for (const [program, name] of UNCLIPPED) {
-			for (const tempo of program === 27 ? [120, 30] : [120]) {
-				const levels = (tempo < 120 ? [16, 8] : [16, 8, 4, 2]).map((length) => {
+			for (const [tempo, lengths, when, most] of [
+				[120, [16, 8, 4, 2], '', 0],
+				[30, [16, 8], ', at 1/4 speed', 0],
+				[30, [4, 2], ', after 2 and 4 s', 6]
+			] as const) {
+				if (tempo < 120 && program !== 27) continue;
+				const levels = lengths.map((length) => {
 					const audio = pairs(program, length, '{h}', tempo);
 					return middleOf(
 						OPEN.map((_, i) => {
@@ -410,10 +416,10 @@ export async function main([candidate]: string[] = []): Promise<void> {
 					);
 				});
 				fact(
-					`${name}: a ${technique} beside its string${tempo < 120 ? ', at 1/4 speed' : ''}`,
+					`${name}: a ${technique} beside its string${when}`,
 					`${levels.map((level) => level.toFixed(1)).join(' / ')} dB`,
-					levels.every((level) => level >= least && level <= 0),
-					`${least} to 0 (a guitarist's ${theirs})`
+					levels.every((level) => level >= least && level <= most),
+					`${least} to ${most} (a guitarist's ${theirs})`
 				);
 			}
 			const tops = [16, 4].map((length) => {
@@ -471,23 +477,32 @@ export async function main([candidate]: string[] = []): Promise<void> {
 			under >= -6 && under <= -3,
 			'-6 to -3 dB beside a pick'
 		);
-		// What a slide has taken of the string is gone for the hammer-on after it.
-		const slid = play(
-			guitar(
-				program,
-				OPEN.map((_, i) => `:8 13.${i + 1}{sl} 5.${i + 1}{h} :2 7.${i + 1} :4 r |`).join(' ')
-			)
-		);
-		const rises = OPEN.map((_, i) =>
-			decibels(loudest(slid, 2 * i + 0.5, 2 * i + 0.56) / power(slid, 2 * i + 0.46, 2 * i + 0.495))
-		);
-		const most = Math.max(...rises);
-		fact(
-			`${name}: a hammer-on after a long slide`,
-			`${most.toFixed(1)} dB`,
-			most <= 2,
-			'at most 2 dB up'
-		);
+		// What a slide has taken of the string is gone for the hammer-on after it,
+		// at once and when the string has had time to die away.
+		for (const [length, rest, when, limit] of [
+			[8, ':4 r', '', 2],
+			[4, '', ', held', 4]
+		] as const) {
+			const slid = play(
+				guitar(
+					program,
+					OPEN.map(
+						(_, i) => `:${length} 13.${i + 1}{sl} 5.${i + 1}{h} :2 7.${i + 1} ${rest} |`
+					).join(' ')
+				)
+			);
+			const rises = OPEN.map((_, i) => {
+				const at = 2 * i + 4 / length;
+				return decibels(loudest(slid, at, at + 0.06) / power(slid, at - 0.04, at - 0.005));
+			});
+			const most = Math.max(...rises);
+			fact(
+				`${name}: a hammer-on after a long slide${when}`,
+				`${most.toFixed(1)} dB`,
+				most <= limit,
+				`at most ${limit} dB up`
+			);
+		}
 		// A trill in sixteenths, and a run up and down in eighths: once it has sunk
 		// as far as it does, each beat of it beside the picked note's loudest 20 ms.
 		// Of 151 trills on EG-IPT's electric guitar, the middle one is 13 dB under

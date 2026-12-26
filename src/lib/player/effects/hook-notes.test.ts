@@ -80,6 +80,24 @@ describe('a hammered or pulled note', () => {
 		}
 	});
 
+	it('does not jump out of its line after a note that has nearly died away', () => {
+		// Four seconds after the pick, on a clean guitar's second and third strings.
+		const clean = GUITAR.replace('30', '27');
+		for (const string of [2, 3]) {
+			for (const [from, to] of [
+				[5, 7],
+				[7, 5]
+			]) {
+				const audio = sound(
+					`:1 ${from}.${string} | -.${string}{h} | :2 ${to}.${string} r |`,
+					clean
+				);
+				const rises = level(audio, 4.02, 4.06) - level(audio, 3.96, 3.995);
+				expect(rises).toBeLessThan(8);
+			}
+		}
+	});
+
 	it('is no louder than a pick where its sample is a short one', () => {
 		// General MIDI's muted guitar: late in its sample there is only a tail, which is not turned up.
 		const muted = GUITAR.replace('30', '28');

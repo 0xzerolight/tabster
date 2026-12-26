@@ -43,7 +43,18 @@ import { Chorus } from './chorus';
 import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
-import { highsOf, Join, joinAt, levelAt, PICK, RISES, SLURS, soundingAt, TopEnd } from './slur';
+import {
+	highsOf,
+	Join,
+	joinAt,
+	leastOn,
+	levelAt,
+	PICK,
+	RISES,
+	SLURS,
+	soundingAt,
+	TopEnd
+} from './slur';
 import { Strings, type StringSynth } from './strings';
 import { Tail } from './tail';
 import { voicingOf, type Voicing } from './voicings';
@@ -796,9 +807,13 @@ function slurred(synth: Synth, kind: Slur, up: number | null): void {
 			const gain = from.noteGainDb + 20 * Math.log10(from.ampEnv.level + 1e-6) - lost;
 			const now = levelAt(from.region, from.sourceSamplePosition) + gain;
 			const muted = isMuted(synth.presets?.[from.playingPreset]);
-			const { least, leastInRun, leastMuted, most } = settings;
-			const lowest = muted ? leastMuted : JOINS.has(from) ? leastInRun : least;
-			level = Math.max(picked + lowest - lost, Math.min(picked + most, now + settings.level));
+			const lowest = muted
+				? settings.leastMuted
+				: leastOn(settings, now + lost - picked, JOINS.has(from));
+			level = Math.max(
+				picked + lowest - lost,
+				Math.min(picked + settings.most, now + settings.level)
+			);
 			if (!muted) highest = TopEnd.level(from, from.sourceSamplePosition, rate) + gain + RISES;
 		}
 		at = soundingAt(region, at);
