@@ -271,10 +271,12 @@ describe('time signature', () => {
 		editor.setTimeSignature({ numerator: 6, denominator: 8 });
 		const threes = Array(3).fill('8: 3+3').concat(Array(3).fill(twos));
 		expect(groups(editor.score)).toEqual(threes);
-		expect(groups(saved(editor.score))).toEqual(threes);
+		// A save gives the 3/4 bars after them their own metre's groups (beaming.ts).
+		const kept = Array(3).fill('8: 2+2+2');
+		expect(groups(saved(editor.score))).toEqual([...threes.slice(0, 3), ...kept]);
 		// A second change further on, and odd metres.
 		at(editor, 1).setTimeSignature({ numerator: 7, denominator: 8 });
-		const odd = ['8: 3+3', '8: 4+3', '8: 4+3', twos, twos, twos];
+		const odd = ['8: 3+3', '8: 4+3', '8: 4+3', ...kept];
 		expect(groups(editor.score)).toEqual(odd);
 		expect(groups(saved(editor.score))).toEqual(odd);
 		at(editor, 3).setTimeSignature({ numerator: 5, denominator: 16 });
