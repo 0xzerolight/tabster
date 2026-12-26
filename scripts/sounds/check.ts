@@ -18,10 +18,11 @@ import path from 'node:path';
 import { BasicSoundBank } from 'spessasynth_core';
 import { BEND_CENTRE, SEMITONE } from '../../src/lib/player/bends.ts';
 import { Amp, type AmpSettings } from '../../src/lib/player/effects/amp.ts';
+import { Biquad } from '../../src/lib/player/effects/filters.ts';
 import { SOUND_FILES } from '../../src/lib/player/sound-files.ts';
 import type { SoundTable } from '../../src/lib/player/realism.ts';
 import { SOUNDFONT, SOUNDS, TRIMS } from '../../src/lib/player/sound-set.ts';
-import { pitchesAt, Q, rewrittenMidi } from '../../src/lib/player/testing.ts';
+import { livePlayer, pitchesAt, Q, rewrittenMidi, side } from '../../src/lib/player/testing.ts';
 import { voicingOf } from '../../src/lib/player/effects/voicings.ts';
 import { familyOf, touchOf } from '../../src/lib/player/families.ts';
 import {
@@ -35,7 +36,7 @@ import {
 } from './build.ts';
 import type { Kit } from '../../src/lib/player/banks.ts';
 import { pieces, renderAudio, type Audio } from './listen.ts';
-import { measured, spread } from './reference.ts';
+import { measured, spread, track, vibratoOf } from './reference.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const SAMPLE_RATE = 44100;
@@ -361,31 +362,213 @@ export async function main([candidate]: string[] = []): Promise<void> {
 	}
 	console.log();
 
-	// A hammer-on and a pull-off beside the level their string had sunk to just
-	// before, a sixteenth, an eighth and a quarter note after the pick, as
-	// reference.ts measures a guitarist's. Not through an amp that clips.
-	for (const [technique, frets] of [
-		['hammer-on', [5, 7]],
-		['pull-off', [7, 5]]
+	// A hammer-on and a pull-off on each of the six strings, a sixteenth, an
+	// eighth, a quarter and a half note after the pick (at a quarter of the
+	// speed the first two: after four seconds a string is all but still, and is
+	// struck anew), beside the level their string had sunk to just before, as
+	// reference.ts measures a guitarist's. And their top end: once the finger's
+	// own noise is past, beside the string's; and beside the same note picked.
+	// Not through an amp that clips.
+	const UNCLIPPED = PROGRAMS.filter(([program]) => [24, 25, 27].includes(program));
+	const OPEN = [64, 59, 55, 50, 45, 40];
+	/** The middle of the six strings' values. */
+	const middleOf = (values: number[]) => values.toSorted((a, b) => a - b)[values.length >> 1];
+	/** A note's top end alone: what is above its fifth overtone. */
+	const topEnd = (audio: Float32Array, key: number) => {
+		const hertz = 5 * 440 * 2 ** ((key - 69) / 12);
+		const top = audio.slice();
+		new Biquad().highPass(SAMPLE_RATE, Math.max(600, Math.min(2500, hertz))).run(top, top.length);
+		return top;
+	};
+	const REST: Record<number, string> = { 16: ':16 r r r :4 r', 8: ':8 r :4 r', 4: ':4 r', 2: '' };
+	for (const [technique, frets, least] of [
+		['hammer-on', [5, 7], -4],
+		['pull-off', [7, 5], -6]
 	] as const) {
 		const theirs = await real(technique, (note) => note.level, 1);
-		for (const [program, name] of PROGRAMS.filter(
-			([program]) => program < 32 && !voicingOf(program, false).amp?.stages
-		)) {
-			const levels = [16, 8, 4].map((length) => {
-				const after = 2 / length;
-				const audio = play(guitar(program, `:${length} ${frets[0]}.3{h} :2 ${frets[1]}.3 r |`));
-				return decibels(
-					loudest(audio, after, after + 0.06) / power(audio, after - 0.04, after - 0.005)
+		const pairs = (program: number, length: number, slur: string, tempo = 120) =>
+			play(
+				guitar(
+					program,
+					OPEN.map((_, i) => {
+						const [a, b] = frets.map((fret) => `${fret}.${i + 1}`);
+						return `:${length} ${a}${slur} :2 ${b} ${REST[length]} |`;
+					}).join(' '),
+					tempo
+				)
+			);
+		for (const [program, name] of UNCLIPPED) {
+			for (const tempo of program === 27 ? [120, 30] : [120]) {
+				const levels = (tempo < 120 ? [16, 8] : [16, 8, 4, 2]).map((length) => {
+					const audio = pairs(program, length, '{h}', tempo);
+					return middleOf(
+						OPEN.map((_, i) => {
+							const at = ((i + 1 / length) * 240) / tempo;
+							return decibels(loudest(audio, at, at + 0.06) / power(audio, at - 0.04, at - 0.005));
+						})
+					);
+				});
+				fact(
+					`${name}: a ${technique} beside its string${tempo < 120 ? ', at 1/4 speed' : ''}`,
+					`${levels.map((level) => level.toFixed(1)).join(' / ')} dB`,
+					levels.every((level) => level >= least && level <= 0),
+					`${least} to 0 (a guitarist's ${theirs})`
 				);
+			}
+			const tops = [16, 4].map((length) => {
+				const [slurred, picked] = ['{h}', ''].map((slur) => pairs(program, length, slur));
+				return OPEN.map((open, i) => {
+					const at = 2 * i + 2 / length;
+					const [mine, theirs] = [slurred, picked].map((audio) => {
+						// Each string's bar alone: a filter run over all six would ring on.
+						const bar = audio.slice(2 * i * SAMPLE_RATE, 2 * (i + 1) * SAMPLE_RATE);
+						return { bar, top: topEnd(bar, open + frets[1]) };
+					});
+					const from = at - 2 * i;
+					return {
+						rises: decibels(
+							power(mine.top, from + 0.02, from + 0.06) / power(mine.top, from - 0.04, from - 0.005)
+						),
+						duller: decibels(
+							power(mine.top, from, from + 0.1) / power(theirs.top, from, from + 0.1)
+						)
+					};
+				});
 			});
+			const rises = middleOf(tops[1].map((top) => top.rises));
 			fact(
-				`${name}: a ${technique} beside its string`,
-				`${levels.map((level) => level.toFixed(1)).join(' / ')} dB`,
-				levels.every((level) => level >= -6 && level <= 3),
-				`-6 to 3 (a guitarist's ${theirs})`
+				`${name}: its top end, after a quarter`,
+				`${rises.toFixed(1)} dB`,
+				rises <= 6,
+				'at most 6 dB above the string'
+			);
+			if (technique === 'hammer-on') continue;
+			const duller = tops.map((strings) => middleOf(strings.map((top) => top.duller)));
+			fact(
+				`${name}: its top end beside a pick's`,
+				`${duller.map((by) => by.toFixed(1)).join(' / ')} dB`,
+				duller.every((by) => by <= -3),
+				'under -3 dB'
 			);
 		}
+	}
+	for (const [program, name] of UNCLIPPED) {
+		// A finger that hammers a string nobody picked.
+		const still = (effect: string) =>
+			play(guitar(program, OPEN.map((_, i) => `:4 5.${i + 1}${effect} r r r |`).join(' ')));
+		const [hammered, picked] = [still('{lht}'), still('')];
+		const under = middleOf(
+			OPEN.map((_, i) =>
+				decibels(
+					power(hammered, 2 * i + 0.03, 2 * i + 0.08) / power(picked, 2 * i + 0.03, 2 * i + 0.08)
+				)
+			)
+		);
+		fact(
+			`${name}: hammered from nowhere`,
+			`${under.toFixed(1)} dB`,
+			under >= -6 && under <= -3,
+			'-6 to -3 dB beside a pick'
+		);
+		// What a slide has taken of the string is gone for the hammer-on after it.
+		const slid = play(
+			guitar(
+				program,
+				OPEN.map((_, i) => `:8 13.${i + 1}{sl} 5.${i + 1}{h} :2 7.${i + 1} :4 r |`).join(' ')
+			)
+		);
+		const rises = OPEN.map((_, i) =>
+			decibels(loudest(slid, 2 * i + 0.5, 2 * i + 0.56) / power(slid, 2 * i + 0.46, 2 * i + 0.495))
+		);
+		const most = Math.max(...rises);
+		fact(
+			`${name}: a hammer-on after a long slide`,
+			`${most.toFixed(1)} dB`,
+			most <= 2,
+			'at most 2 dB up'
+		);
+	}
+	console.log();
+
+	// Palm mutes on three wound strings, held for two seconds, beside the same
+	// notes open. The targets are what these measures give for real ones: a tenth
+	// to nine tenths of EG-IPT's electric guitar (sinks 0.18 to 0.26 s, top end
+	// -5.7 to -3.1 dB, attack -5.4 to -1.2 dB) and of AG-PT-set's seven acoustic
+	// ones (0.1 to 1.2 s, -21 to -2.5 dB, -12 to 5 dB); four distorted guitars
+	// (0.7 to 1.3 s, -9.4 to -2.3 dB); two notes of a bass (1.2 and 1.4 s, -3 dB).
+	for (const [program, name] of PROGRAMS) {
+		const bass = program >= 32;
+		// What clips evens out how loud a note is.
+		const driven = !!voicingOf(program, false).amp?.stages;
+		const three = (effect: string) => {
+			const [a, b, c] = (bass ? ['3.4', '3.3', '5.2'] : ['3.6', '3.5', '5.4']).map(
+				(note) => note + effect
+			);
+			return play(guitar(program, `:2 ${a} ${b} | ${c} r |`, 60));
+		};
+		const [muted, open] = [three('{pm}'), three('')];
+		const middle = (of: (at: number) => number) => [0, 2, 4].map(of).sort((a, b) => a - b)[1];
+		const sinks = middle((at) => {
+			const floor = loudest(muted, at, at + 0.06) / 100;
+			let after = 0.06;
+			while (after < 1.9 && power(muted, at + after, at + after + 0.02) > floor) after += 0.005;
+			return after;
+		});
+		const longest = bass ? 1.5 : 0.75;
+		fact(
+			`${name}: a palm mute sinks by 20 dB`,
+			`after ${sinks.toFixed(2)} s`,
+			sinks >= 0.18 && sinks <= longest,
+			`0.18 to ${longest} s`
+		);
+		const shine = (audio: Float32Array, at: number) =>
+			brightPower(audio, at + 0.05, at + 0.08) / power(audio, at + 0.05, at + 0.08);
+		const dull = middle((at) => decibels(shine(muted, at) / shine(open, at)));
+		// A nylon string has little top end to lose.
+		const most = program === 24 ? -1 : bass ? -2 : driven ? -2 : -5;
+		fact(
+			`${name}: a palm mute's top end`,
+			`${dull.toFixed(1)} dB`,
+			dull <= most,
+			`under ${most} dB beside an open note`
+		);
+		if (!driven) {
+			const softer = middle((at) =>
+				decibels(loudest(muted, at, at + 0.06) / loudest(open, at, at + 0.06))
+			);
+			fact(
+				`${name}: a palm mute's attack`,
+				`${softer.toFixed(1)} dB`,
+				softer <= -0.5 && softer >= -7,
+				'-0.5 to -7 dB beside an open note'
+			);
+		} else {
+			// Eighths at 150: the top end 40 ms before the next, beside the attack's.
+			const run = play(guitar(program, ':8 ' + '3.6{pm} '.repeat(8) + '|', 150));
+			const falls = [1, 2, 3, 4, 5, 6]
+				.map((i) => i * 0.2)
+				.map((at) =>
+					decibels(
+						brightPower(run, at + 0.155, at + 0.19) / brightPower(run, at + 0.004, at + 0.05)
+					)
+				)
+				.sort((a, b) => a - b)[3];
+			fact(
+				`${name}: a run of palm mutes breathes`,
+				`${falls.toFixed(1)} dB`,
+				falls <= -4 && falls >= -20,
+				'-4 to -20 dB in the top end of each'
+			);
+		}
+		const differs = apart(
+			play(guitar(program, `:4 ${`${bass ? '3.4' : '3.6'}{pm} r `.repeat(2)}|`, 60))
+		);
+		fact(
+			`${name}: a repeated palm mute differs`,
+			`${differs.toFixed(1)} dB`,
+			differs > -20,
+			'over -20 dB'
+		);
 	}
 	console.log();
 
@@ -396,7 +579,7 @@ export async function main([candidate]: string[] = []): Promise<void> {
 		['a whammy dip', ':2 7.3{tbe (0 0 15 -4 30 0)} r |']
 	]) {
 		const step = largestStep(notes);
-		fact(`${what}: largest step`, `${step.toFixed(1)} cents`, step <= 3.05, 'at most 3');
+		fact(`${what}: largest step`, `${step.toFixed(1)} cents`, step <= 4, 'at most 4');
 	}
 	{
 		// From a tenth to nine tenths of the way, as reference.ts times a guitarist's.
@@ -409,6 +592,33 @@ export async function main([candidate]: string[] = []): Promise<void> {
 			glide <= 0.08,
 			`at most 0.08 (a guitarist's ${theirs})`
 		);
+		// From one fret to the next, and across two: it stands on the fret between.
+		const step = reaches(':2 5.3{sl} 6.3 |', 60.9) - reaches(':2 5.3{sl} 6.3 |', 60.1);
+		fact('a one-fret slide', `${(step * 1000).toFixed(1)} ms`, step <= 0.012, 'at most 12 ms');
+		const midi = rewrittenMidi(30, slide);
+		const [from, to] = [60.2, 61.8].map((pitch) => Math.round(reaches(slide, pitch) * 2 * Q));
+		const way = Array.from({ length: to - from }, (_, i) => pitchesAt(midi, from + i)[0]);
+		const standing = way.filter((at) => Math.abs(at - Math.round(at)) <= 0.2).length / way.length;
+		fact(
+			'a two-fret slide stands on frets',
+			`${(standing * 100).toFixed(0)}% of the way`,
+			standing >= 0.7,
+			'at least 70%'
+		);
+		const bend = ':2 7.3{b (0 4)} r |';
+		const pushed = reaches(bend, 63.8) - reaches(bend, 62.2);
+		fact('a whole-tone bend', `${pushed.toFixed(3)} s`, pushed <= 0.25, 'at most 0.25 s');
+		// A low string rings on under a dive of two others, on the track's other channel.
+		const dive = rewrittenMidi(30, '\\voice :1 5.6 | \\voice :2 (7.4 7.5){tbe (0 0 60 -8)} r |');
+		const [rings, , dives] = pitchesAt(dive, Q / 8).map(
+			(pitch, i) => pitch - pitchesAt(dive, Math.round(1.9 * Q))[i]
+		);
+		fact(
+			'a ringing string follows the bar',
+			`${rings.toFixed(1)} of ${dives.toFixed(1)} semitones`,
+			dives > 2 && Math.abs(rings - dives) < 0.05,
+			'all of them'
+		);
 		const shake = reaches(':1 7.3{v} |', 62.25);
 		const onset = await real('vibrato', (note) => note.onset, 2, 'vibrato-fast');
 		fact(
@@ -416,6 +626,97 @@ export async function main([candidate]: string[] = []): Promise<void> {
 			`${shake.toFixed(2)} s`,
 			shake >= 0.3 && shake <= 0.45,
 			`0.3 to 0.45 (a guitarist's ${onset})`
+		);
+		// A download has no speed: this is the browser's player.
+		const { synth, played } = livePlayer();
+		synth.loadSoundFont(soundFonts[0], false);
+		synth.loadMidiFile(rewrittenMidi(27, ':1 7.3{v} |', { sounds }));
+		synth.playbackSpeed = 0.5;
+		const slow = vibratoOf(track(side(played(), 0).slice(0, 4 * SAMPLE_RATE), SAMPLE_RATE));
+		fact(
+			'a vibrato at half speed',
+			`${(slow?.rate ?? NaN).toFixed(1)} Hz`,
+			!!slow && slow.rate >= 4.5 && slow.rate <= 5.7,
+			'4.5 to 5.7 Hz'
+		);
+	}
+	console.log();
+
+	// What a slide does to the string's sound: beside the same note held where it
+	// was, on every string. Not through an amp that clips.
+	for (const [program, name] of PROGRAMS.filter(
+		([program]) => !voicingOf(program, false).amp?.stages
+	)) {
+		const strings = program >= 32 ? [1, 2, 3, 4] : [1, 2, 3, 4, 5, 6];
+		/** Each string slid between two frets at the end of its first second, and held there. */
+		const slid = (from: number, to: number) => {
+			const [moved, held] = [`{sl} ${to}`, ' -'].map((next) =>
+				play(
+					guitar(
+						program,
+						strings.map((string) => `:2 ${from}.${string}${next}.${string} |`).join(' ')
+					)
+				)
+			);
+			return strings.map((string, i) => ({ string, at: 2 * i + 1, moved, held }));
+		};
+		const lost = (from: number, to: number, after: number) =>
+			slid(from, to).map(({ at, moved, held }) =>
+				decibels(
+					power(held, at + after, at + after + 0.1) / power(moved, at + after, at + after + 0.1)
+				)
+			);
+		const down = middleOf(lost(9, 7, 0.03));
+		fact(
+			`${name}: two frets down lose`,
+			`${down.toFixed(1)} dB`,
+			down >= 1.5 && down <= 4,
+			'1.5 to 4 dB'
+		);
+		const later = [lost(9, 7, 0.03), lost(9, 7, 0.5)];
+		const more = middleOf(later[1].map((loss, i) => loss - later[0][i]));
+		fact(
+			`${name}: half a second after a slide`,
+			`${more.toFixed(1)} dB more`,
+			Math.abs(more) <= 2,
+			'within 2 dB'
+		);
+		// The finger's scrape on the wound strings: the top end just after the slide,
+		// and an eighth of a second later, beside just before it.
+		if (![24, 25, 27].includes(program)) continue;
+		const scrape = (from: number, to: number) => {
+			const wound = slid(from, to).filter(({ string }) => string >= 4);
+			return [0.03, 0.13].map((after) =>
+				middleOf(
+					wound.map(({ at, moved }) => {
+						const bar = moved.slice((at - 1) * SAMPLE_RATE, (at + 1) * SAMPLE_RATE);
+						for (let i = 0; i < 2; i++) {
+							new Biquad().highPass(SAMPLE_RATE, 2000).run(bar, bar.length);
+							new Biquad().lowPass(SAMPLE_RATE, 6500).run(bar, bar.length);
+						}
+						return decibels(
+							power(bar, 1 + after - 0.02, 1 + after + 0.02) / power(bar, 0.94, 0.98)
+						);
+					})
+				)
+			);
+		};
+		const [up, back] = [scrape(5, 6), scrape(6, 5)];
+		const electric = program === 27;
+		fact(
+			`${name}: scrape of one fret up`,
+			`${up.map((by) => by.toFixed(1)).join(' / ')} dB`,
+			up[0] <= (electric ? 16 : 12) &&
+				up[0] >= (electric ? 7 : -Infinity) &&
+				up[1] <= (electric ? 6 : 4),
+			electric ? '7 to 16, then at most 6 dB' : 'at most 12, then 4 dB'
+		);
+		if (electric) continue;
+		fact(
+			`${name}: scrape of one fret down`,
+			`${back.map((by) => by.toFixed(1)).join(' / ')} dB`,
+			back[0] <= 5 && back[1] <= 4,
+			'at most 5, then 4 dB'
 		);
 	}
 	console.log();

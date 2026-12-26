@@ -1,6 +1,6 @@
 // The banks of Tabster's SoundFont beyond General MIDI's bank 0: the build
 // fills them (scripts/sounds/build.ts), realism.ts switches to them note by
-// note, and the synthesizer's effects (effects/hook.ts) know the legato ones
+// note, and the synthesizer's effects (effects/hook.ts) know the muted ones
 // by number.
 
 /**
@@ -77,33 +77,32 @@ export type TrackSound = StringSound | Kit;
 export const isKit = (sound: TrackSound): sound is Kit => sound in KITS;
 
 /**
- * Seconds of each sample a legato sound leaves out at its start: the pick.
- * The build cuts every sample so that its attack starts at the same point, so
- * one number does for all. The synthesizer skips them (effects/hook.ts):
- * alphaTab drops a SoundFont's own start offsets for compressed samples.
+ * The MIDI controllers of Tabster's own, which realism.ts and bends.ts tell
+ * the synthesizer with what MIDI has no word for. General MIDI leaves these
+ * numbers undefined, and alphaTab ignores what it does not know.
  */
-export const LEGATO_SKIP = 0.025;
-
-/**
- * The controller realism.ts sends right before a hammered or pulled note: how
- * long its string has rung since the note before it was struck, from 0 to 127
- * for `LEGATO_AGE` seconds. The synthesizer starts the note that much further
- * into its sample (effects/hook.ts), where its level and its brightness have
- * sunk as the string's have. General MIDI leaves controller 103 undefined.
- */
-export const AGE_CONTROLLER = 103;
-
-/** The seconds a string has rung that a hammered or pulled note counts at most: a guitarist's measured ones had rung that long. */
-export const LEGATO_AGE = 0.5;
-
-/**
- * Decibels a hammered note is turned up: the legato sounds are that much
- * softer than a picked note's (the recipe's legato gain), which a note that
- * starts where its string's level has sunk to does not need. It then comes in
- * at about the level of the string before it, as a guitarist's do
- * (scripts/sounds/reference.ts).
- */
-export const HAMMER_ON = 2.4;
-
-/** Decibels a pull-off is softer than a hammer-on (measured likewise): the finger plucks the string as it leaves. */
-export const PULL_OFF = -2.7;
+export const CONTROLLERS = {
+	/**
+	 * On each channel of a track: the channel the track's sound gathers on.
+	 * alphaTab plays a track on two channels (bent notes go to the second) and
+	 * its synthesizer knows nothing of tracks.
+	 */
+	bus: 102,
+	/**
+	 * Right before a note the fretting hand hammers on to its string or pulls
+	 * off to: the key that string sounds until then, as `SLUR_FROM` plus how
+	 * much higher it is than the new one (0: the string is still). The
+	 * synthesizer carries the string's sound on into the new note
+	 * (effects/slur.ts).
+	 */
+	hammer: 103,
+	pull: 104,
+	/** What a hand does to a sounding note (moves.ts, effects/strings.ts): a slide takes some of its sound, */
+	fade: 106,
+	/** a vibrato shakes it, */
+	shake: 107,
+	/** and a wound string scrapes over a fret. */
+	scrape: 108
+} as const;
+export type Slur = 'hammer' | 'pull';
+export const SLUR_FROM = 64;

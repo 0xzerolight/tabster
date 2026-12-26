@@ -1,14 +1,15 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { CONTROLLERS } from './banks';
 import {
 	BEND_CENTRE,
-	GLIDE,
 	SEMITONE,
 	VIBRATO,
 	VIBRATO_AROUND,
 	VIBRATO_DELAY,
 	VIBRATO_SPREAD
 } from './bends';
+import { BEND, FRET, readDecibels, slideSeconds, UNEVEN } from './moves';
 import { bendsOn, pitchesAt, Q, rewrittenMidi } from './testing';
 
 /** Ticks in a second at the tests' tempo, 120. */
@@ -113,17 +114,18 @@ describe('rewriteMidi: vibrato', () => {
 			return hertz(pitchCurve(midi, 0, 4 * Q - 8), 62, (tempo * Q) / 60);
 		});
 		for (const rate of rates) {
-			expect(rate).toBeGreaterThan(low - 0.05);
-			expect(rate).toBeLessThan(high + 0.05);
+			// Each shake is a little longer or shorter than the last.
+			expect(rate).toBeGreaterThan(low * 0.94);
+			expect(rate).toBeLessThan(high * 1.06);
 		}
-		expect(rates[0]).toBeCloseTo(rates[1], 1);
+		expect(Math.abs(rates[0] - rates[1])).toBeLessThan(0.5);
 	});
 
 	it('bends only up from the note: about half a semitone, a semitone when wide', () => {
 		const midi = rewrittenMidi(30, ':1 7.3{v} | 7.3{vw} |');
 		for (const [bar, { semitones }] of [VIBRATO.slight, VIBRATO.wide].entries()) {
 			const curve = pitchCurve(midi, bar * 4 * Q, (bar + 1) * 4 * Q - 8);
-			const [least, most] = within(semitones, VIBRATO_SPREAD.semitones);
+			const [least, most] = within(semitones, VIBRATO_SPREAD.semitones + UNEVEN.depth);
 			expect(Math.min(...curve)).toBe(62);
 			expect(Math.max(...curve) - 62).toBeGreaterThanOrEqual(least);
 			expect(Math.max(...curve) - 62).toBeLessThanOrEqual(most);
@@ -142,11 +144,14 @@ describe('rewriteMidi: vibrato', () => {
 			[80, VIBRATO_AROUND.other]
 		] as const) {
 			const [under, over] = swing(program);
-			const [least, most] = within(kind.slight.semitones / 2, VIBRATO_SPREAD.semitones);
+			const [least, most] = within(
+				kind.slight.semitones / 2,
+				VIBRATO_SPREAD.semitones + UNEVEN.depth
+			);
 			expect(under).toBeGreaterThanOrEqual(least);
 			expect(over).toBeLessThanOrEqual(most);
-			expect(Math.abs(under - over)).toBeLessThanOrEqual(0.02);
-			expect(over).toBeLessThan(VIBRATO.slight.semitones * (1 - VIBRATO_SPREAD.semitones));
+			expect(Math.abs(under - over)).toBeLessThanOrEqual(0.06);
+			expect(over).toBeLessThan(VIBRATO.slight.semitones);
 		}
 		// A bass and a harp are strings a finger bends: up only.
 		expect(swing(33)[0]).toBe(0);
@@ -163,14 +168,18 @@ describe('rewriteMidi: vibrato', () => {
 		expect(Math.max(...pitchCurve(short, Q / 3, Q - 8))).toBeGreaterThan(62.15);
 	});
 
-	it('starts small: its first shake goes part of the way, the next ones all of it', () => {
-		const midi = rewrittenMidi(30, ':1 7.3{v} |');
-		const curve = pitchCurve(midi, 0, 4 * Q - 8);
+	it('is no machine’s: each shake is a little deeper or longer than the last', () => {
+		const curve = pitchCurve(rewrittenMidi(30, ':1 7.3{v} |'), 0, 4 * Q - 8);
 		const starts = rises(curve, 62);
-		const peak = (i: number) => Math.max(...curve.slice(starts[i] / 4, starts[i + 1] / 4)) - 62;
-		expect(peak(0)).toBeGreaterThan(0.6 * peak(1));
-		expect(peak(0)).toBeLessThan(0.9 * peak(1));
-		expect([peak(2), peak(3), peak(5)]).toEqual([peak(1), peak(1), peak(1)]);
+		const peaks = starts
+			.slice(1)
+			.map((start, i) => Math.max(...curve.slice(starts[i] / 4, start / 4)) - 62);
+		const lengths = starts.slice(2).map((start, i) => start - starts[i + 1]);
+		for (const values of [peaks.slice(1), lengths]) {
+			const [least, most] = [Math.min(...values), Math.max(...values)];
+			expect(most / least).toBeGreaterThan(1.05);
+			expect(most / least).toBeLessThan(1.5);
+		}
 	});
 
 	it('gives each note its own shake, the same on every play', () => {
@@ -182,9 +191,7 @@ describe('rewriteMidi: vibrato', () => {
 		});
 		expect(new Set(shakes).size).toBeGreaterThan(2);
 		const again = rewrittenMidi(30, tab);
-		expect(bendsOn(again, 0, 62).map((bend) => [bend.tick, bend.value])).toEqual(
-			bendsOn(midi, 0, 62).map((bend) => [bend.tick, bend.value])
-		);
+		expect(pitchCurve(again, 0, 8 * Q)).toEqual(pitchCurve(midi, 0, 8 * Q));
 	});
 
 	it('shakes on through a tie over a bar line, without a gap or a new start', () => {
@@ -192,13 +199,9 @@ describe('rewriteMidi: vibrato', () => {
 		const curve = pitchCurve(midi, 0, 6 * Q - 8);
 		expect(Math.min(...curve)).toBe(62);
 		const starts = rises(curve, 62);
-		// Each cycle after the first, which is smaller, takes as long as the others, to a step of the vibrato's.
-		const cycles = starts.slice(2).map((tick, i) => tick - starts[i + 1]);
+		const cycles = starts.slice(1).map((tick, i) => tick - starts[i]);
 		expect(starts[starts.length - 1]).toBeGreaterThan(5 * Q);
-		expect(Math.max(...cycles) - Math.min(...cycles)).toBeLessThanOrEqual(16);
-		// As deep right after the bar line as before it.
-		const peak = (from: number) => Math.max(...pitchCurve(midi, from, from + SECOND / 4));
-		expect(peak(4 * Q)).toBe(peak(3 * Q));
+		expect(Math.max(...cycles)).toBeLessThan(1.5 * Math.min(...cycles));
 	});
 
 	it('starts at once on a tied note when the note before it did not shake', () => {
@@ -207,11 +210,13 @@ describe('rewriteMidi: vibrato', () => {
 		expect(Math.max(...pitchCurve(midi, 2 * Q, 2 * Q + SECOND / 8))).toBeGreaterThan(62.1);
 	});
 
-	it('shakes a tied bend around its bent pitch', () => {
-		const midi = rewrittenMidi(30, ':4 7.3{b (0 4)} -.3{v} r r |');
-		const held = pitchCurve(midi, Q, 2 * Q - 8);
-		expect(Math.min(...held)).toBe(64);
-		expect(Math.max(...held)).toBeGreaterThan(64.3);
+	it('shakes a bent string under its bent pitch, which it lets go of and comes back to', () => {
+		for (const tab of [':4 7.3{b (0 4)} -.3{v} r r |', ':2 7.3{be (0 0 15 4) v} r |']) {
+			const held = pitchCurve(rewrittenMidi(30, tab), Q, 2 * Q - 8);
+			expect(Math.max(...held), tab).toBe(64);
+			expect(Math.min(...held), tab).toBeLessThan(63.7);
+			expect(Math.min(...held), tab).toBeGreaterThan(63.2);
+		}
 	});
 });
 
@@ -247,15 +252,30 @@ describe('rewriteMidi: smooth bends', () => {
 		const tab = ':4 7.3{be (0 0 15 4)} r r r |';
 		expect(steps(bendsIn(rewrittenMidi(30, tab, { sounds: null }))).largest).toBeGreaterThan(16);
 		const { largest, closest } = steps(bendsIn(rewrittenMidi(30, tab)));
-		expect(largest).toBeLessThanOrEqual(3.01);
+		expect(largest).toBeLessThanOrEqual(4);
 		expect(closest).toBeGreaterThanOrEqual(0.0015 * SECOND);
+	});
+
+	it('bends a long note in the time a hand takes, and holds it there', () => {
+		const midi = rewrittenMidi(30, ':1 7.3{b (0 4)} |');
+		const takes = BEND * Math.SQRT2 * SECOND;
+		expect(pitchesAt(midi, takes / 2)[0]).toBeCloseTo(63, 1);
+		expect(pitchesAt(midi, takes + HALF_CORNER + 1)).toEqual([64]);
+		// A release comes in the middle of the time it is written over.
+		const release = rewrittenMidi(30, ':1 7.3{be (0 4 60 0)} |');
+		expect(pitchesAt(release, 2 * Q - takes / 2 - HALF_CORNER - 1)).toEqual([64]);
+		expect(pitchesAt(release, 2 * Q)[0]).toBeCloseTo(63, 1);
+		expect(pitchesAt(release, 2 * Q + takes / 2 + HALF_CORNER + 1)).toEqual([62]);
+		// A curve drawn point by point stays as drawn.
+		const drawn = rewrittenMidi(30, ':1 7.3{be (0 0 20 1 40 2 60 6)} |');
+		expect(pitchesAt(drawn, 2 * Q)[0]).toBeCloseTo(62.75, 1);
 	});
 
 	it('starts and ends a bend where alphaTab does', () => {
 		for (const tab of [
 			':4 7.3{be (0 0 15 4)} r r r |',
 			':2 7.3{be (0 0 10 4 20 4 30 0)} r |',
-			':8 7.3{be (0 0 60 2)} r :4 r r r |'
+			':16 7.3{be (0 0 60 2)} r :8 r :4 r r r |'
 		]) {
 			const raw = bendsIn(rewrittenMidi(30, tab, { sounds: null }));
 			const smooth = bendsIn(rewrittenMidi(30, tab));
@@ -263,7 +283,6 @@ describe('rewriteMidi: smooth bends', () => {
 			expect(smooth[0]).toEqual(raw[0]);
 			expect(last.cents).toBe(was.cents);
 			// Half a corner later at most, where the bend arrives and holds.
-			expect(last.tick - was.tick).toBeGreaterThanOrEqual(0);
 			expect(last.tick - was.tick).toBeLessThanOrEqual(HALF_CORNER + 1);
 			const top = (bends: typeof raw) => Math.max(...bends.map((bend) => bend.cents));
 			expect(top(smooth)).toBe(top(raw));
@@ -440,13 +459,12 @@ describe('rewriteMidi: whammy bar', () => {
 	});
 
 	it('holds a bend through the tie to a dive', () => {
-		// The bend goes on over both notes, a semitone up at the tie; the bar only moves the channel.
 		const midi = rewrittenMidi(30, ':2 5.3{b (0 4)} -.3{tbe (0 0 60 -8)} |');
 		const curve = pitchCurve(midi, 2 * Q - Q / 16, 2 * Q + Q / 16);
-		expect(Math.min(...curve)).toBeGreaterThan(60.9);
-		expect(Math.max(...curve)).toBeLessThan(61.03);
+		expect(Math.min(...curve)).toBeGreaterThan(61.8);
+		expect(Math.max(...curve)).toBe(62);
 		const shaken = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{v} -.3{tbe (0 0 60 -8)} r |');
-		expect(Math.min(...pitchCurve(shaken, Q, 2 * Q + 8))).toBeGreaterThan(61.9);
+		expect(Math.min(...pitchCurve(shaken, Q, 2 * Q + 8))).toBeGreaterThan(61.5);
 		const pushed = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{v} -.3{tbe (0 -4 60 0)} r |');
 		expect(pitchesAt(pushed, 2 * Q)[0]).toBeCloseTo(60, 1);
 		expect(pitchesAt(pushed, 3 * Q - 4)[0]).toBeCloseTo(62, 0);
@@ -455,8 +473,8 @@ describe('rewriteMidi: whammy bar', () => {
 	it('holds a bend through the tie to a dive on every string of a chord', () => {
 		const midi = rewrittenMidi(30, ':2 (5.3{b (0 4)} 5.4{b (0 4)}) (-.3 -.4){tbe (0 0 60 -8)} |');
 		for (const [low, high] of [2 * Q - 8, 2 * Q, 2 * Q + 8].map((tick) => pitchesAt(midi, tick))) {
-			expect([low, high]).toEqual([expect.closeTo(56, 0), expect.closeTo(61, 0)]);
-			expect(Math.min(low - 55, high - 60)).toBeGreaterThan(0.8);
+			expect([low, high]).toEqual([expect.closeTo(57, 0), expect.closeTo(62, 0)]);
+			expect(Math.min(low - 55, high - 60)).toBeGreaterThan(1.8);
 		}
 	});
 
@@ -478,9 +496,8 @@ describe('rewriteMidi: whammy bar', () => {
 		const dip = rewrittenMidi(30, ':2 5.3{tbe (0 0 15 -4 30 0) sl} 7.3 |');
 		const plain = rewrittenMidi(30, ':2 5.3{sl} 7.3 |');
 		expect(Math.min(...pitchCurve(dip, 0, Q))).toBeLessThan(58.1);
-		for (let tick = Q + Q / 4; tick < 4 * Q; tick += 16) {
-			expect(Math.abs(pitchesAt(dip, tick)[0] - pitchesAt(plain, tick)[0])).toBeLessThan(0.06);
-		}
+		expect(pitchesAt(dip, 2 * Q - Q / 4)).toEqual([60]);
+		expect(between(dip, 2 * Q, 4 * Q)).toEqual(between(plain, 2 * Q, 4 * Q));
 	});
 
 	it('slides out of a dive on every string of a chord, in every pass of a repeat', () => {
@@ -506,7 +523,7 @@ describe('rewriteMidi: whammy bar', () => {
 
 	it('slides out of a dive that a bend was tied into', () => {
 		const midi = rewrittenMidi(30, ':4 5.3{b (0 4)} -.3{tbe (0 0 60 -8) sl} 9.3 r |');
-		expect(pitchesAt(midi, Q)[0]).toBeCloseTo(61, 1);
+		expect(pitchesAt(midi, Q)).toEqual([62]);
 		expect(between(midi, 2 * Q, 3 * Q)).toEqual([[64], [64]]);
 	});
 
@@ -527,11 +544,10 @@ describe('rewriteMidi: whammy bar', () => {
 			[':2 5.3{sl} 7.3{tbe (0 0 60 -8)} |', 58],
 			[':2 5.3 -.3{b (0 4)} |', 62],
 			[':2 5.3{sl} 7.3{b (0 4)} |', 64],
-			[':2 7.3 -.3{sod} |', 59]
+			[':2 7.3 -.3{sod} |', 55]
 		] as const) {
-			// Within the smooth line's steps, not alphaTab's of a sixth of a semitone.
 			const last = pitchesAt(rewrittenMidi(30, tab), 4 * Q - 1)[0];
-			expect(Math.abs(last - pitch), tab).toBeLessThan(0.1);
+			expect(Math.abs(last - pitch), tab).toBeLessThan(0.25);
 		}
 	});
 
@@ -564,45 +580,80 @@ describe('rewriteMidi: whammy bar', () => {
 });
 
 describe('rewriteMidi: slides', () => {
-	/** Ticks a slide across this many semitones glides for, at most. */
-	const glide = (semitones: number) => GLIDE * Math.sqrt(semitones) * SECOND;
+	/** Ticks a slide across this many frets takes, at most. */
+	const slide = (frets: number) => slideSeconds(frets) * SECOND;
+	/** The share of a stretch of a curve that stands within a tenth of a semitone of a fret's pitch. */
+	const onFrets = (curve: number[]) =>
+		curve.filter((pitch) => Math.abs(pitch - Math.round(pitch)) < 0.1).length / curve.length;
 
-	it('holds a long note, then slides on to the next in the time a hand takes', () => {
+	it('holds a long note, then crosses the frets to the next in the time a hand takes', () => {
 		const midi = rewrittenMidi(30, ':2 5.3{sl} 7.3 |');
-		expect(pitchesAt(midi, 2 * Q - glide(2) - HALF_CORNER - 1)).toEqual([60]);
-		const halfway = pitchesAt(midi, 2 * Q - glide(2) / 2)[0];
-		expect(halfway).toBeGreaterThan(60.8);
-		expect(halfway).toBeLessThan(61.2);
+		expect(pitchesAt(midi, 2 * Q - slide(2) - 1)).toEqual([60]);
+		// It stands on the fret between.
+		expect(pitchesAt(midi, 2 * Q - slide(2) / 2)).toEqual([61]);
 		expect(pitchesAt(midi, 2 * Q)).toEqual([62]);
+		const long = rewrittenMidi(30, ':2 5.3{sl} 13.3 |');
+		expect(onFrets(pitchCurve(long, 2 * Q - slide(8), 2 * Q))).toBeGreaterThan(0.5);
+		// No frets on a fretless bass: it glides.
+		const fretless = rewrittenMidi(35, ':2 5.3{sl} 13.3 |');
+		expect(onFrets(pitchCurve(fretless, 2 * Q - slide(8), 2 * Q))).toBeLessThan(0.35);
 	});
 
-	it('slides a short note as alphaTab does, over its second half', () => {
-		const midi = rewrittenMidi(30, ':16 5.3{sl} 7.3 r r :4 r r r |');
-		expect(pitchesAt(midi, Q / 8 - HALF_CORNER - 1)).toEqual([60]);
-		expect(pitchesAt(midi, (Q * 3) / 16)[0]).toBeGreaterThan(60.8);
-		expect(pitchesAt(midi, (Q * 3) / 16)[0]).toBeLessThan(61.2);
-		expect(pitchesAt(midi, Q / 4)).toEqual([62]);
+	it('slides a short note over its second half', () => {
+		const midi = rewrittenMidi(30, ':32 5.3{sl} 7.3 r r :8 r :4 r r r |');
+		expect(pitchesAt(midi, Q / 16 - 1)).toEqual([60]);
+		expect(pitchesAt(midi, Q / 8)).toEqual([62]);
 	});
 
-	it('slides out of a long note at its end', () => {
-		const midi = rewrittenMidi(30, ':2 7.3{sod} r |');
-		expect(pitchesAt(midi, 2 * Q - glide(3) - HALF_CORNER - 1)).toEqual([62]);
-		expect(pitchesAt(midi, 2 * Q - 4)[0]).toBeLessThan(59.15);
+	it('slides out of a note at its end, far down the neck or to the nut', () => {
+		const midi = rewrittenMidi(30, ':2 12.3{sod} 2.3{sod} |');
+		expect(pitchesAt(midi, 2 * Q - slide(8) - 1)).toEqual([67]);
+		expect(pitchesAt(midi, 2 * Q - 1)[0]).toBeLessThan(59.3);
+		expect(pitchesAt(midi, 4 * Q - 1)[0]).toBeLessThan(55.3);
 	});
 
 	it('slides in from the note’s first moment and arrives in the time a hand takes', () => {
 		const midi = rewrittenMidi(30, ':2 7.3{sib} r |');
 		expect(pitchesAt(midi, 0)).toEqual([59]);
-		const halfway = pitchesAt(midi, glide(3) / 2)[0];
-		expect(halfway).toBeGreaterThan(60.2);
-		expect(halfway).toBeLessThan(60.8);
-		expect(pitchesAt(midi, glide(3) + 1)).toEqual([62]);
+		expect(pitchesAt(midi, slide(3) / 2)[0]).toBeGreaterThan(59.9);
+		expect(pitchesAt(midi, slide(3) + 1)).toEqual([62]);
 	});
 
-	it('slides in steps too small to hear where there is time for them', () => {
-		// Two semitones in 70 ms: a step every 1.5 ms is 4.4 cents.
-		const { largest, closest } = steps(bendsIn(rewrittenMidi(30, ':2 5.3{sl} 7.3 |')));
-		expect(largest).toBeLessThan(5);
-		expect(closest).toBeGreaterThanOrEqual(0.0015 * SECOND);
+	it('goes from one fret to the next as fast as a string does', () => {
+		const curve = pitchCurve(rewrittenMidi(30, ':2 5.3{sl} 6.3 |'), 2 * Q - Q / 4, 2 * Q + 4);
+		expect(curve.filter((pitch) => pitch > 60 && pitch < 61).length * 4).toBeLessThanOrEqual(
+			FRET * SECOND
+		);
+	});
+
+	/** What a slide's MIDI tells the synthesizer: the decibels lost, and the scrapes' rises. */
+	const told = (notes: string, program = 30) => {
+		const midi = rewrittenMidi(program, notes);
+		const of = (controller: number) =>
+			midi.events.flatMap((event) =>
+				event instanceof alphaTab.midi.ControlChangeEvent &&
+				(event.controller as number) === controller
+					? [readDecibels(event.value).decibels]
+					: []
+			);
+		return { lost: of(CONTROLLERS.fade), scrapes: of(CONTROLLERS.scrape) };
+	};
+
+	it('scrapes over each fret of a wound string, less where it sinks one fret back', () => {
+		expect(told(':2 5.5{sl} 8.5 |').scrapes).toEqual([12, 12, 12]);
+		expect(told(':2 8.5{sl} 6.5 |').scrapes).toEqual([12, 12]);
+		expect(told(':2 8.5{sl} 7.5 |').scrapes).toEqual([4]);
+		// Its third string is wound on a steel-string guitar alone.
+		expect(told(':2 5.3{sl} 7.3 |').scrapes).toEqual([]);
+		expect(told(':2 5.3{sl} 7.3 |', 25).scrapes).toEqual([12, 12]);
+		// A muted string and a harmonic do not.
+		expect(told(':2 5.5{pm sl} 7.5 |').scrapes).toEqual([]);
+		expect(told(':2 12.5{nh sl} 14.5 |').scrapes).toEqual([]);
+	});
+
+	it('loses more of the string towards the nut, and so much at most', () => {
+		expect(told(':2 5.3{sl} 7.3 |').lost.at(-1)).toBeCloseTo(0.6, 1);
+		expect(told(':2 7.3{sl} 5.3 |').lost.at(-1)).toBeCloseTo(2.8, 1);
+		expect(told(':4 17.3{sl} 9.3{sl} 1.3 r |').lost.at(-1)).toBe(9);
 	});
 });

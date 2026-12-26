@@ -1,0 +1,17 @@
+// Steel, nylon and clean electric guitars: a palm-muted picking pattern, soft
+// and loud, with open notes on top. Written for Tabster's sound bench.
+\title "Palm mutes, unamplified"
+\tempo 100
+
+\track "Steel Guitar" { instrument acousticguitarsteel }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 0.6{pm} 0.6{pm} 2.4{pm} 0.6{pm} 2.3{pm} 0.6{pm} 0.2 0.1 | :8 3.6{pm} 3.6{pm} 0.4{pm} 3.6{pm} 0.3{pm} 3.6{pm} 0.2 3.1 | r.1 | r.1 | r.1 | r.1 |
+\track "Nylon Guitar" { instrument acousticguitarnylon }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+r.1 | r.1 | :8 0.6{pm} 0.6{pm} 2.4{pm} 0.6{pm} 2.3{pm} 0.6{pm} 0.2 0.1 | :8 3.6{pm} 3.6{pm} 0.4{pm} 3.6{pm} 0.3{pm} 3.6{pm} 0.2 3.1 | r.1 | r.1 |
+\track "Clean Guitar" { instrument electricguitarclean }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+r.1 | r.1 | r.1 | r.1 | :8 0.6{pm} 0.6{pm} 2.4{pm} 0.6{pm} 2.3{pm} 0.6{pm} 0.2 0.1 | :8 3.6{pm} 3.6{pm} 0.4{pm} 3.6{pm} 0.3{pm} 3.6{pm} 0.2 3.1 |

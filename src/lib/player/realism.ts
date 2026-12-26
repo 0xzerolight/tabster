@@ -10,7 +10,8 @@
 //   (scripts/sounds/build.ts): the channel switches to the bank just for the
 //   note's start, so the other notes of a chord and the mixer are untouched;
 // - hammered-on, pulled-off and tapped notes and the later notes of a trill
-//   play a sound without the pick's attack, another of those banks;
+//   play their string's own sound, and tell the synthesizer which note it
+//   carries on from (effects/slur.ts);
 // - a note the SoundFont holds several takes of plays the one performance.ts
 //   picks, in the same way: each take is a bank;
 // - a chord's strings start one after the other, as a pick crosses them, the
@@ -40,23 +41,21 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import {
-	AGE_CONTROLLER,
+	CONTROLLERS,
 	DRUM_CHANNEL,
-	HAMMER_ON,
-	LEGATO_AGE,
 	isKit,
 	KITS,
-	PULL_OFF,
+	SLUR_FROM,
 	STRING_SOUNDS,
 	type Extra,
 	type Kit,
+	type Slur,
 	type StringSound,
 	type TrackSound
 } from './banks';
 import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
 import { feelDrums } from './drum-feel';
-import { BUS_CONTROLLER } from './effects/voicings';
-import { familyOf, touchOf, touchSensitive } from './families';
+import { familyOf, touchOf, touchSensitive, type Family } from './families';
 import { Performer, type Chord } from './performance';
 import { playedBar } from './simile';
 
@@ -77,6 +76,8 @@ export interface ProgramSounds {
 	 * has. A sound with fewer takes than the program plays its first for the rest.
 	 */
 	readonly banks: Readonly<Partial<Record<'plain' | Technique, readonly number[]>>>;
+	/** Seconds each take of a technique sound recorded as such lasts: it has takes of its own, not the program's. */
+	readonly recorded?: Readonly<Partial<Record<Technique, readonly number[]>>>;
 	/**
 	 * The lowest velocity of each layer of samples above its softest, when it
 	 * has several: a note struck harder or softer than written stays in the
@@ -86,8 +87,7 @@ export interface ProgramSounds {
 	/**
 	 * The sounds a track may be told to play in the program's place (banks.ts
 	 * `EXTRAS`), each with the bank and length of each of its takes and its own
-	 * layers. Only a plain note plays one: its muted, dead and hammered notes
-	 * and its harmonics are the program's own.
+	 * layers. Its muted and dead notes and its harmonics are the program's own.
 	 */
 	readonly extras?: Readonly<
 		Partial<
@@ -165,6 +165,9 @@ export function usualSounds(score: alphaTab.model.Score, sounds: SoundTable): Tr
 const QUARTER = 960;
 /** How much softer alphaTab plays a note for each dynamic it is under another, in velocity. */
 const DYNAMIC = 16;
+
+/** The instruments whose strings a finger can hammer on to or pull off. */
+const SLURRED: ReadonlySet<Family> = new Set(['guitar', 'bass', 'plucked']);
 
 /** Programs whose notes ring on: nylon, steel, jazz and clean electric guitars. */
 export const RINGING_PROGRAMS: ReadonlySet<number> = new Set([24, 25, 26, 27]);
@@ -303,7 +306,7 @@ function busEvents(score: alphaTab.model.Score): MidiEvent[] {
 					track.index,
 					0,
 					channel,
-					BUS_CONTROLLER as alphaTab.midi.ControllerType,
+					CONTROLLERS.bus as alphaTab.midi.ControllerType,
 					primaryChannel
 				)
 		);
@@ -405,7 +408,11 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 
 	const programs = new Map<number, number>();
 	/** Bank and program to switch to around a note-on, by its index. */
-	const switches = new Map<number, { bank: number; program: number; age: number | null }>();
+	const switches = new Map<number, { bank: number; program: number }>();
+	/** The notes the fretting hand sounds: how, and the key their string sounded before less their own (null: none). */
+	const slurs = new Map<number, { kind: Slur; up: number | null }>();
+	/** The note-on each string sounded last, by its index, for each track. */
+	const sounding = new Map<Track, Map<number, number>>();
 	/** Note-offs moved later, which go before anything else at their new tick. */
 	const moved = new Set<MidiEvent>();
 	/** The trills that have started, by note and pass of its bar: their later notes are not picked. */
@@ -419,10 +426,10 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			if (pedal) sustain(events, index, pedal, tickShift, moved);
 			const program = programs.get(event.channel) ?? 0;
 			const dead = slaps.has(event) && (sounds[program] as ProgramSounds | undefined)?.banks.dead;
-			if (dead) switches.set(index, { bank: dead[0], program, age: null });
+			if (dead) switches.set(index, { bank: dead[0], program });
 			const played = traced.get(event);
 			if (!played) return;
-			const end = RINGING_PROGRAMS.has(program) ? ringEnd(played) : null;
+			const end = (RINGING_PROGRAMS.has(program) ? ringEnd(played) : null) ?? muteEnd(played);
 			if (end !== null) ring(events, index, end + tickShift, moved);
 			const { note, beat, bar } = played;
 			const performer = performers.get(note.beat.voice.bar.staff.track)!;
@@ -431,45 +438,57 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			const picked = !note.isTrill || !trilling.has(trill);
 			trilling.add(trill);
 			const mine = sounds[program] as ProgramSounds | undefined;
-			/** For a hammered or pulled note with a sound of its own: the seconds its string has rung. */
-			let age: number | null = null;
+			const family = familyOf(program);
+			const touch = touchOf(family);
 			/** The velocity layers of the sound the note plays. */
 			let layers = mine?.layers;
+			const sound = techniqueOf(note) ?? (picked ? 'plain' : 'legato');
+			let slur: { kind: Slur; up: number | null } | null = null;
+			if (note.isStringed) {
+				const track = note.beat.voice.bar.staff.track;
+				const strings = sounding.get(track) ?? new Map<number, number>();
+				sounding.set(track, strings);
+				const last = strings.get(note.string);
+				strings.set(note.string, index);
+				if (sound === 'legato' && SLURRED.has(family)) {
+					const before = last === undefined ? null : (events[last] as alphaTab.midi.NoteOnEvent);
+					const rings = before && (noteOff(events, last!)?.tick ?? 0) >= event.tick;
+					const up = rings ? before.noteKey - event.noteKey : null;
+					const origin = note.isTrill ? undefined : note.hammerPullOrigin;
+					const falls = origin ? note.realValue < origin.realValue : (up ?? 0) > 0;
+					slur = { kind: beat.tap ? 'hammer' : falls && up !== null ? 'pull' : 'hammer', up };
+					slurs.set(index, slur);
+				}
+			}
 			if (mine) {
-				const sound = techniqueOf(note) ?? (picked ? 'plain' : 'legato');
+				// What the fretting hand sounds goes on with the string's own sound.
+				const kind = sound === 'legato' ? 'plain' : sound;
 				const told = trackSounds[note.beat.voice.bar.staff.track.index];
 				const other =
-					sound === 'plain' && told && !isKit(told)
-						? mine.extras?.[extraOf(told, note)]
-						: undefined;
-				const takes = other ? other.banks : mine.banks[sound];
-				const tails = other ? other.tails : mine.tails;
+					kind === 'plain' && told && !isKit(told) ? mine.extras?.[extraOf(told, note)] : undefined;
+				const takes = other ? other.banks : mine.banks[kind];
+				const tails = other
+					? other.tails
+					: (kind !== 'plain' && mine.recorded?.[kind]) || mine.tails;
 				if (other) layers = other.layers;
-				// A tapped note is struck anew, and a trill's later notes follow too fast to tell.
-				const slurred = sound === 'legato' && !!takes && picked && !tapped(note);
-				if (slurred && note.hammerPullOrigin) {
-					const ticks = rungFor(note, note.hammerPullOrigin);
-					age = Math.min(LEGATO_AGE, seconds(event.tick - Math.max(0, ticks), event.tick));
-				}
 				const take = tails
 					? performer.take(
 							note.isStringed ? note.string : -event.noteKey,
 							event.tick - tickShift,
-							seconds(event.tick, off) + (age ?? 0),
-							tails
+							seconds(event.tick, off),
+							tails,
+							!!slur && slur.up !== null
 						)
 					: 0;
 				const bank = takes?.[take] ?? takes?.[0] ?? 0;
-				if (bank !== 0) switches.set(index, { bank, program, age });
+				if (bank !== 0) switches.set(index, { bank, program });
 			}
 			// The hand: last, so that everything above saw the note where it is written.
-			const family = familyOf(program);
-			const touch = touchOf(family);
 			const tick = event.tick - tickShift;
 			/** What tells the note from the others of its beat: its string, or its key. */
 			const place = note.isStringed ? note.string : -event.noteKey;
 			const chord =
-				picked && touch === 'strummed' && note.isStringed
+				picked && !slur && touch === 'strummed' && note.isStringed
 					? chordOf(played, tick, (ticks) => seconds(event.tick, event.tick + ticks))
 					: null;
 			let stroke = { delay: 0, gain: 0 };
@@ -480,15 +499,9 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 			if (!touchSensitive(family)) return;
 			const gain =
 				stroke.gain + performer.strength(place, tick, beat.playbackStart === 0, !!chord?.up);
-			if (age === null) {
-				event.noteVelocity = struck(event.noteVelocity, gain, layers);
-			} else {
-				// alphaTab plays it a dynamic softer; here its place in its sample makes it softer.
-				const written = Math.min(127, event.noteVelocity + DYNAMIC);
-				const pulled = note.realValue < note.hammerPullOrigin!.realValue;
-				const slur = HAMMER_ON + (pulled ? PULL_OFF : 0);
-				event.noteVelocity = struck(written, gain + slur, layers);
-			}
+			// alphaTab plays a hammered note a dynamic softer; here the string it sounds on says how loud.
+			const slack = note.isHammerPullDestination && slur ? DYNAMIC : 0;
+			event.noteVelocity = struck(Math.min(127, event.noteVelocity + slack), gain, layers);
 			// Its own bends are written from its beat on: it stays with them.
 			if (stroke.delay === 0 || bendsOf(note) || beat.hasWhammyBar) return;
 			const ticks = Math.round((stroke.delay * tempoAt(event.tick) * QUARTER) / 60);
@@ -502,25 +515,22 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 	};
 	events.forEach((event, index) => {
 		const change = switches.get(index);
-		if (!change) {
-			add(event);
-			return;
-		}
+		const slur = slurs.get(index);
 		const on = event as alphaTab.midi.NoteOnEvent;
-		select(on, change.bank, change.program).forEach(add);
-		if (change.age !== null) {
+		if (change) select(on, change.bank, change.program).forEach(add);
+		if (slur) {
 			add(
 				new alphaTab.midi.ControlChangeEvent(
 					on.track,
 					on.tick,
 					on.channel,
-					AGE_CONTROLLER as alphaTab.midi.ControllerType,
-					Math.round((change.age / LEGATO_AGE) * 127)
+					CONTROLLERS[slur.kind] as alphaTab.midi.ControllerType,
+					slur.up === null ? 0 : Math.max(1, Math.min(127, SLUR_FROM + slur.up))
 				)
 			);
 		}
-		add(on);
-		select(on, 0, change.program).forEach(add);
+		add(event);
+		if (change) select(on, 0, change.program).forEach(add);
 	});
 	return out
 		.sort((a, b) => a.event.tick - b.event.tick || a.order - b.order)
@@ -666,20 +676,6 @@ function chordOf(
 	return { tick, strings: struckStrings, spacing: gap > 0 ? secondsOf(gap) : 0, up };
 }
 
-/** Whether a finger of either hand sounds a note by tapping it on to the fretboard. */
-const tapped = (note: Note) => note.isLeftHandTapped || note.beat.tap;
-
-/**
- * The ticks a hammered or pulled note's string has rung when the note sounds:
- * since the note it comes from was struck, which for a tied one is where its
- * tie started.
- */
-function rungFor(note: Note, origin: Note): number {
-	let struck = origin;
-	while (struck.isTieDestination && struck.tieOrigin) struck = struck.tieOrigin;
-	return note.beat.absolutePlaybackStart - struck.beat.absolutePlaybackStart;
-}
-
 /**
  * A velocity some decibels louder (alphaTab's synthesizer plays a velocity as
  * a gain), kept within the layer of samples it is in (`layers`, the lowest
@@ -697,7 +693,7 @@ function struck(velocity: number, decibels: number, layers: readonly number[] = 
  * voice next plays its string, slaps the dead strings or rests, else at the
  * end of its bar. A note
  * that ties or legato slides carry on rings from the chain's last note. Null
- * for notes whose length is part of how they are played (muted, staccato, let
+ * for notes whose length is part of how they are played (dead, staccato, let
  * ring, bent, slid off, trilled, tremolo picked, strummed rasgueado), and for
  * notes on a beat with a whammy bar or vibrato, whose bends move the whole
  * channel and so would bend a note still ringing from it.
@@ -708,7 +704,6 @@ function ringEnd({ note, bar }: Played): number | null {
 	const held = chain.every(
 		(link, i) =>
 			!link.isDead &&
-			!link.isPalmMute &&
 			!link.isStaccato &&
 			!link.isLetRing &&
 			!link.hasBend &&
@@ -730,6 +725,21 @@ function ringEnd({ note, bar }: Played): number | null {
 			return lastBar.start + next.playbackStart;
 	}
 	return lastBar.end;
+}
+
+/**
+ * Where a palm-muted note is let go, in the score's ticks: at the end of its
+ * written length, that of the last note tied to it. alphaTab ends every one
+ * after a twelfth of a second, which cuts a low string's off in its first
+ * swings: the palm damps a string, and does not stop it. Null for any other
+ * note, and for a staccato one.
+ */
+function muteEnd({ note, bar }: Played): number | null {
+	if (!note.isPalmMute || note.isDead || note.isStaccato) return null;
+	const chain = chainOf(note);
+	const last = chain[chain.length - 1];
+	const lastBar = barOf(bar, last);
+	return lastBar && lastBar.start + last.beat.playbackStart + last.beat.playbackDuration;
 }
 
 /** The event that ends the note the note-on at `index` starts, if any does: its channel's next note-off of its key. */

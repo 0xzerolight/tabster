@@ -44,29 +44,51 @@ export interface Entry {
 	offset: number;
 }
 
-/** Some of the zip's bytes: from one to another, or its last ones. */
-async function range(from: number, to?: number): Promise<Buffer> {
-	const url = SOURCES[SOURCE].url;
-	const bytes = to === undefined ? `-${from}` : `${from}-${to}`;
+/** A zip on a server: where it is, where its directory is kept once read, and, for one stored inside another, which of that one's bytes it is. */
+export interface Zip {
+	url: string;
+	kept: string;
+	from?: number;
+	size?: number;
+}
+
+const EGIPT: Zip = { url: SOURCES[SOURCE].url, kept: path.join(OUT, 'directory.json') };
+
+/** Some of a zip's bytes: from one to another, or its last ones. */
+async function range(zip: Zip, from: number, to?: number): Promise<Buffer> {
+	const start = zip.from ?? 0;
+	const bytes =
+		to !== undefined
+			? `${start + from}-${start + to}`
+			: zip.size !== undefined
+				? `${start + zip.size - from}-${start + zip.size - 1}`
+				: `-${from}`;
 	// The host refuses Node's own client name.
-	const response = await fetch(url, {
+	const response = await fetch(zip.url, {
 		headers: { Range: `bytes=${bytes}`, 'User-Agent': 'sounds-fetch/1.0' }
 	});
-	if (response.status !== 206) throw new Error(`${url}: HTTP ${response.status}`);
+	if (response.status !== 206) throw new Error(`${zip.url}: HTTP ${response.status}`);
 	return Buffer.from(await response.arrayBuffer());
 }
 
+/** Where a file stored in a zip starts in it: after its own header, whose name and extra field have a length of their own there. */
+export async function startOf(zip: Zip, { offset }: Entry): Promise<number> {
+	const header = await range(zip, offset, offset + 29);
+	return offset + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
+}
+
 /** The zip's directory (kept once read): a zip lists its files at its end. */
-export async function directory(): Promise<Entry[]> {
-	const kept = path.join(OUT, 'directory.json');
+export async function directory(zip: Zip = EGIPT): Promise<Entry[]> {
+	const { kept } = zip;
 	if (existsSync(kept)) return JSON.parse(readFileSync(kept, 'utf8')) as Entry[];
-	const tail = await range(65536);
-	// A zip this large says where its directory is in its 64-bit end record.
-	const end = tail.lastIndexOf(Buffer.from('PK\x06\x06', 'latin1'));
-	if (end < 0) throw new Error('the zip has no 64-bit end record');
-	const size = Number(tail.readBigUInt64LE(end + 40));
-	const start = Number(tail.readBigUInt64LE(end + 48));
-	const bytes = await range(start, start + size - 1);
+	const tail = await range(zip, 65536);
+	// A zip over 4 GB says where its directory is in its 64-bit end record.
+	const large = tail.lastIndexOf(Buffer.from('PK\x06\x06', 'latin1'));
+	const end = tail.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
+	if (end < 0) throw new Error(`${zip.url} has no end record`);
+	const size = large < 0 ? tail.readUInt32LE(end + 12) : Number(tail.readBigUInt64LE(large + 40));
+	const start = large < 0 ? tail.readUInt32LE(end + 16) : Number(tail.readBigUInt64LE(large + 48));
+	const bytes = await range(zip, start, start + size - 1);
 	const entries: Entry[] = [];
 	for (let at = 0; at < bytes.length && bytes.readUInt32LE(at) === 0x02014b50;) {
 		const nameLength = bytes.readUInt16LE(at + 28);
@@ -97,6 +119,7 @@ export async function directory(): Promise<Entry[]> {
 		entries.push(entry);
 		at = extraEnd + bytes.readUInt16LE(at + 32);
 	}
+	mkdirSync(path.dirname(kept), { recursive: true });
 	writeFileSync(kept, JSON.stringify(entries));
 	return entries;
 }
@@ -109,13 +132,14 @@ export async function directory(): Promise<Entry[]> {
 export async function files(
 	entries: Entry[],
 	folder: string,
-	only: (name: string) => boolean = () => true
+	only: (name: string) => boolean = () => true,
+	zip: Zip = EGIPT
 ): Promise<{ name: string; bytes: Buffer }[]> {
 	const wanted = entries
 		.filter(
 			(entry) =>
 				entry.name.startsWith(`${folder}/`) &&
-				entry.name.endsWith('.wav') &&
+				/\.(wav|csv)$/.test(entry.name) &&
 				only(path.basename(entry.name, '.wav'))
 		)
 		.sort((a, b) => a.offset - b.offset);
@@ -128,7 +152,7 @@ export async function files(
 		const from = wanted[first].offset;
 		const endOf = (entry: Entry) => entry.offset + header(entry) + entry.packed;
 		while (last + 1 < wanted.length && endOf(wanted[last + 1]) - from <= most) last++;
-		const chunk = await range(from, endOf(wanted[last]) - 1);
+		const chunk = await range(zip, from, endOf(wanted[last]) - 1);
 		for (const entry of wanted.slice(first, last + 1)) {
 			const at = entry.offset - from;
 			if (chunk.readUInt32LE(at) !== 0x04034b50) throw new Error(`${entry.name}: no file header`);

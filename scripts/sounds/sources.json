@@ -116,6 +116,29 @@
 		"url": "https://github.com/sfzinstruments/karoryfer.black-and-blue-basses/releases/download/v1.002/Black_And_Blue_Basses_1002.zip",
 		"sha256": "cf77fc782abf996826fe75cfd948d356968de7c8b967c471c6a433835d2b4f55"
 	},
+	"ag-pt": {
+		"name": "AG-PT-set (Acoustic Guitar Playing Technique dataset)",
+		"author": "Domenico Stefani and Luca Turchet",
+		"licence": "CC BY 4.0",
+		"licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+		"homepage": "https://doi.org/10.5281/zenodo.10159492",
+		"url": "https://zenodo.org/api/records/10159492/files/aGPTset_z.zip/content",
+		"local": "ag-pt"
+	},
+	"pastabass": {
+		"name": "Karoryfer Samples Pastabass",
+		"author": "spacecoyote (recording) and Drogomir Smolken (Karoryfer Samples)",
+		"licence": "CC0 1.0",
+		"licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+		"homepage": "https://github.com/sfzinstruments/karoryfer.pastabass",
+		"url": "https://github.com/sfzinstruments/karoryfer.pastabass",
+		"local": "pastabass",
+		"tree": {
+			"repo": "sfzinstruments/karoryfer.pastabass",
+			"commit": "90135cd026db5d4fa0fe538240b4203f085f5244",
+			"folders": ["samples/linguine", "samples/tagliatelle"]
+		}
+	},
 	"emilyguitar": {
 		"name": "Karoryfer Samples Emilyguitar 1.001",
 		"author": "Drogomir Smolken (Karoryfer Samples)",
