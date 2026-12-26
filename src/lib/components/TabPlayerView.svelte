@@ -64,8 +64,9 @@
 	} from '#lib/player/state.js';
 	import type { AudioSource, Draft, SyncPoint, Tab } from '#lib/types.js';
 
-	// The player screen: a top bar for the tab (title, track, view, edit, more),
-	// the notation over the whole width, and playback in a dock along the bottom.
+	// The player screen: a top bar for the tab (title, view, edit, more), the
+	// notation over the whole width, and a dock along the bottom (playback and
+	// the track shown).
 	// The owner's page (/tab/[id]) adds the editor and saves what the player
 	// remembers; a shared page (/s/[token], `owner` null) is read-only: no
 	// editor, nothing saved, no link into the library, and no request outside
@@ -720,17 +721,8 @@
 			{@render star?.()}
 		{/if}
 		{#if player}
-			<div class="track">
-				<TrackPicker
-					{player}
-					open={panel === 'tracks'}
-					ontoggle={() => toggle('tracks')}
-					onclose={close}
-				/>
-			</div>
 			{#if !compact.current}
 				<div class="tools">
-					{@render notationSwitch(player)}
 					<Popover
 						title="View"
 						open={panel === 'view'}
@@ -738,13 +730,14 @@
 						onclose={close}
 						align="end"
 						label="View"
-						hint="Chords, layout, zoom and theme"
+						hint="Tab or sheet, chords, layout, zoom and theme"
 					>
 						{#snippet button()}
 							<Icon name="view" />
 							<span class="bar-label" aria-hidden="true">View</span>
 							<Icon name="chevron-down" size={14} />
 						{/snippet}
+						{@render notationSwitch(player)}
 						{@render viewOptions(player)}
 					</Popover>
 					{@render drumLegend(player)}
@@ -928,7 +921,7 @@
 		></div>
 	</div>
 
-	<footer class="dock opens-up">
+	<footer class={['dock opens-up', player && !player.onSynth && 'recording']}>
 		{#if player && compact.current}
 			{#if player.selection || (player.status.audio !== 'ready' && player.status.phase !== 'error')}
 				<div class="readout">
@@ -939,6 +932,7 @@
 			<div class="group left">
 				{@render playButton(player)}
 				{@render position(player)}
+				{@render tracks(player)}
 			</div>
 			<div class="group right">
 				{@render loop(player)}
@@ -966,6 +960,7 @@
 			<div class="group left">
 				{@render playButton(player)}
 				{@render position(player)}
+				{@render tracks(player)}
 				{@render audioStatus(player)}
 			</div>
 			<div class="group centre">
@@ -1040,12 +1035,25 @@
 {#snippet position(current: TabPlayer)}
 	<p class="position" aria-label="Position">
 		<span class="time">
-			<strong>{minutes(current.status.time)}</strong> / {minutes(current.status.endTime)}
+			<strong>{minutes(current.status.time)}</strong>
+			<span class="more">/ {minutes(current.status.endTime)}</span>
 		</span>
 		<span class="bars">
-			Bar {Math.min(current.status.bar + 1, current.status.barCount)} / {current.status.barCount}
+			<span class="more">Bar</span>
+			{Math.min(current.status.bar + 1, current.status.barCount)} / {current.status.barCount}
 		</span>
 	</p>
+{/snippet}
+
+{#snippet tracks(current: TabPlayer)}
+	<div class="track">
+		<TrackPicker
+			player={current}
+			open={panel === 'tracks'}
+			ontoggle={() => toggle('tracks')}
+			onclose={close}
+		/>
+	</div>
 {/snippet}
 
 {#snippet audioStatus(current: TabPlayer)}
@@ -1620,7 +1628,7 @@
 		margin: 0;
 	}
 
-	/* ---- The top bar: the tab, its track, how it is shown ---- */
+	/* ---- The top bar: the tab, how it is shown ---- */
 	.top {
 		display: flex;
 		align-items: center;
@@ -1656,11 +1664,6 @@
 		font-size: var(--size-s);
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-
-	.track {
-		display: flex;
-		margin-left: 0.75rem;
 	}
 
 	.tools {
@@ -1826,13 +1829,26 @@
 		gap: 0.25rem;
 	}
 
-	.group.left,
-	.group.right {
-		flex: 1 1 0;
+	/* The track's button gets the room to spare; without any, its name gives way. */
+	.group.left {
+		flex: 3 1 0;
+		min-width: 13rem;
 	}
 
 	.group.right {
+		flex: 1 1 0;
 		justify-content: flex-end;
+	}
+
+	.track {
+		display: flex;
+		min-width: 0;
+		margin-left: 0.5rem;
+	}
+
+	.track > :global(.popover),
+	.track > :global(.popover > button) {
+		min-width: 0;
 	}
 
 	.play {
@@ -1871,7 +1887,9 @@
 	}
 
 	.audio {
-		margin-left: 0.75rem;
+		flex: 1 1 4.5rem;
+		min-width: 4.5rem;
+		margin-left: 0.5rem;
 		color: var(--text-2);
 		font-size: var(--size-s);
 	}
@@ -1936,6 +1954,10 @@
 	}
 
 	/* ---- Menus ---- */
+	.segmented button {
+		flex: 1;
+	}
+
 	.setting {
 		display: flex;
 		align-items: center;
@@ -1991,8 +2013,15 @@
 	}
 
 	/* A narrower window: the buttons keep their icons and lose their words. */
-	@media (max-width: 1180px) {
+	@media (max-width: 1260px) {
 		.dock :global(.dock-label) {
+			display: none;
+		}
+	}
+
+	/* A recording's name, volume and sync need the words' room sooner. */
+	@media (max-width: 1440px) {
+		.dock.recording :global(.dock-label) {
 			display: none;
 		}
 	}
@@ -2002,17 +2031,31 @@
 			display: none;
 		}
 
-		.track {
-			margin-left: 0.25rem;
+		.dock {
+			gap: 0.25rem 0.5rem;
+			padding-inline: 0.75rem;
 		}
 
-		.track :global(.name) {
-			max-width: 8rem;
+		.dock :global(button.ghost) {
+			padding-inline: 0.375rem;
+		}
+
+		.dock.recording :global(.current) {
+			max-width: 4rem;
+		}
+
+		.dock .volume input {
+			width: 4rem;
 		}
 	}
 
 	/* Compact (a phone, see `compact`): one header row, the transport's main
 	   buttons along the bottom where a thumb reaches, the rest in the sheet. */
+	/* As low as the screen, or large system text would push the dock out of it. */
+	.player.compact {
+		min-height: 0;
+	}
+
 	.compact .top {
 		min-height: 2.75rem;
 		padding: 0.25rem 0.5rem;
@@ -2021,17 +2064,6 @@
 	.compact .heading {
 		flex: 1 1 0;
 		min-width: min(4rem, 22vw);
-	}
-
-	/* The track's name gives way (large system text), down to the button's icons. */
-	.compact .track {
-		flex: 0 1 auto;
-		min-width: 0;
-	}
-
-	.compact .track > :global(.popover),
-	.compact .track > :global(.popover > button) {
-		min-width: 0;
 	}
 
 	/* Clearing the selection: 24 pixels to see, 44 to tap. */
@@ -2047,7 +2079,8 @@
 	}
 
 	.compact .group.left {
-		flex: 1 1 auto;
+		flex: 1 1 0;
+		min-width: min(10.5rem, 100%);
 	}
 
 	.compact .group.right {
@@ -2069,7 +2102,8 @@
 
 	/* Room for a finger: 44 pixels. */
 	.compact .dock .group > button,
-	.compact .dock .group > :global(.popover > button) {
+	.compact .dock .group > :global(.popover > button),
+	.compact .track > :global(.popover > button) {
 		min-width: 2.75rem;
 		min-height: 2.75rem;
 	}
@@ -2081,6 +2115,14 @@
 
 	.compact .dock :global(.dock-label) {
 		display: none;
+	}
+
+	/* The narrowest phones: the track's name has the room of what can be told without. */
+	@media (max-width: 420px) {
+		.position .more,
+		.dock .group :global(.popover > button > .icon) {
+			display: none;
+		}
 	}
 
 	/* The video above the notation, or beside it on a phone on its side; never over the transport. */

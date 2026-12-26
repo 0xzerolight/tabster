@@ -557,6 +557,8 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(view).toHaveAttribute('data-editor', 'off');
 
 	// It plays, and the practice tools work without saving anything.
+	const viewButton = shared.getByRole('button', { name: 'View', exact: true });
+	await viewButton.click();
 	await shared.getByRole('button', { name: 'Sheet', exact: true }).click();
 	await expect(view).toHaveAttribute('data-notation', 'score');
 	await shared.getByRole('button', { name: 'Play', exact: true }).click();
@@ -566,7 +568,6 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(view).toHaveAttribute('data-playback', 'paused');
 
 	// So do the chord tools, auto-switch and the theme.
-	const viewButton = shared.getByRole('button', { name: 'View', exact: true });
 	await viewButton.click();
 	const options = shared.getByRole('dialog', { name: 'View' });
 	await options.getByRole('button', { name: 'Detect chords' }).click();

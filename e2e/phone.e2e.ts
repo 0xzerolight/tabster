@@ -439,16 +439,19 @@ for (const { name, viewport } of sizes) {
 				}, size);
 				const track = page.getByRole('button', { name: /^Track:/ });
 				await expect(track).toBeInViewport({ ratio: 1 });
-				expect(
-					await page
-						.locator('.top')
-						.evaluate((element) => element.scrollWidth - element.clientWidth),
-					`${size}%`
-				).toBe(0);
-				// Its arrow is still there: the name gave way.
+				for (const bar of ['.top', '.dock']) {
+					expect(
+						await page
+							.locator(bar)
+							.evaluate((element) => element.scrollWidth - element.clientWidth),
+						`${bar} at ${size}%`
+					).toBe(0);
+				}
+				// A part of its name is still there.
 				const box = (await track.boundingBox())!;
-				const arrow = (await track.locator('svg').last().boundingBox())!;
-				expect(arrow.x + arrow.width).toBeLessThanOrEqual(box.x + box.width);
+				const name = (await track.getByText('Lead Guitar').boundingBox())!;
+				expect(name.width).toBeGreaterThan(20);
+				expect(name.x + name.width).toBeLessThanOrEqual(box.x + box.width);
 			}
 			expect(await overflow(page)).toBe(0);
 		});

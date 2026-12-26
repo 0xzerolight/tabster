@@ -144,7 +144,7 @@ async function barBox(page: Page) {
 	return box;
 }
 
-/** The View menu (chords, layout, zoom, theme), opened. */
+/** The View menu (tab or sheet, chords, layout, zoom, theme), opened. */
 async function viewMenu(page: Page) {
 	const menu = page.getByRole('dialog', { name: 'View' });
 	if (!(await menu.isVisible())) {
@@ -152,6 +152,10 @@ async function viewMenu(page: Page) {
 	}
 	return menu;
 }
+
+/** Tab, Sheet and Both, the first of the View menu, opened. */
+const notationMenu = async (page: Page) =>
+	(await viewMenu(page)).getByRole('group', { name: 'Notation' });
 
 /** A button of the View menu's chords ("Detect chords", "Chords view"), with the menu open. */
 async function chordsMenu(page: Page, name: 'Detect chords' | 'Chords view') {
@@ -1454,7 +1458,13 @@ test('Alt+L and the Legend button show the drum legend of a drum track', async (
 test('switches between tab, sheet and both', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
+	// It is in the View menu alone, over its other rows.
 	const group = page.getByRole('group', { name: 'Notation' });
+	await expect(group).toHaveCount(0);
+	const menu = await viewMenu(page);
+	const chords = (await menu.getByRole('button', { name: 'Detect chords' }).boundingBox())!;
+	const place = (await group.boundingBox())!;
+	expect(place.y + place.height).toBeLessThanOrEqual(chords.y);
 	await expect(group.getByRole('button', { name: 'Tab' })).toHaveAttribute('aria-pressed', 'true');
 	const tabView = await notation(page).innerHTML();
 
@@ -1531,16 +1541,14 @@ test('the tab view: tuning beside the strings, a rhythm row and the words under 
 	);
 	await expect(words).toHaveText(sung);
 	await expect.poll(stemCount).toBeGreaterThan(0);
-	await redraw(page, () =>
-		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Sheet' }).click()
-	);
+	const sheet = (await notationMenu(page)).getByRole('button', { name: 'Sheet' });
+	await redraw(page, () => sheet.click());
 	await expect(stems).toHaveCount(0);
 	await expect(words).toHaveText(sung);
 
 	// With both staves shown the words stand under the lower one, the tab.
-	await redraw(page, () =>
-		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Both' }).click()
-	);
+	const both = (await notationMenu(page)).getByRole('button', { name: 'Both' });
+	await redraw(page, () => both.click());
 	await expect(words).toHaveText(sung);
 	const staves = await barBox(page);
 	expect((await words.first().boundingBox())!.y).toBeGreaterThan(staves.y + staves.height);
@@ -1936,14 +1944,13 @@ test('Tab, Sheet, Both and "Back to the tab" leave the chords view', async ({ pa
 	await expect(view).toHaveCount(0);
 
 	// The notation already chosen, another one, and the key that swaps them.
-	const notations = page.getByRole('group', { name: 'Notation' });
 	for (const [name, notation] of [
 		['Tab', 'tab'],
 		['Sheet', 'score'],
 		['Both', 'both']
 	]) {
 		await show();
-		await notations.getByRole('button', { name }).click();
+		await (await notationMenu(page)).getByRole('button', { name }).click();
 		await expect(view).toHaveCount(0);
 		await expect(player(page)).toHaveAttribute('data-notation', notation);
 	}

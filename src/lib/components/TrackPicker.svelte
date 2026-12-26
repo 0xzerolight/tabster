@@ -35,10 +35,12 @@
 	{#snippet button()}
 		<Icon name={current?.isPercussion ? 'drum' : 'tracks'} />
 		<span class="visually-hidden">Track:</span>
-		<span class="name">{current?.name ?? 'Tracks'}</span>
-		{#if current}
-			<span class="instrument" aria-hidden="true">{current.detail}</span>
-		{/if}
+		<span class="shown">
+			<span class="name">{current?.name ?? 'Tracks'}</span>
+			{#if current}
+				<span class="instrument" aria-hidden="true">{current.detail}</span>
+			{/if}
+		</span>
 		<Icon name="chevron-down" size={14} />
 	{/snippet}
 	<ul class="menu">
@@ -77,6 +79,16 @@
 </Popover>
 
 <style>
+	/* One line high: an instrument there is no room for beside the name wraps out of sight. */
+	.shown {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 0.375rem;
+		min-width: 0;
+		height: 1.2em;
+		overflow: hidden;
+	}
+
 	.name {
 		max-width: 12rem;
 		overflow: hidden;
@@ -85,11 +97,8 @@
 	}
 
 	.instrument {
-		max-width: 9rem;
-		overflow: hidden;
 		color: var(--text-3);
 		font-weight: 400;
-		text-overflow: ellipsis;
 	}
 
 	.menu {
@@ -116,12 +125,5 @@
 		align-items: center;
 		gap: 0.5rem;
 		padding: 0.25rem 0.5rem;
-	}
-
-	/* A narrow screen: the name alone. */
-	@media (max-width: 900px) {
-		.instrument {
-			display: none;
-		}
 	}
 </style>
