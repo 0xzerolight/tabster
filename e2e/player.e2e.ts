@@ -887,6 +887,23 @@ test('changes the playback speed', async ({ page, request }) => {
 	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
 	await expect(tempo).toHaveValue('60');
 
+	// The preset speeds, four in a row, stand between the slider's edges.
+	const slider = (await dialog.getByRole('slider', { name: 'Speed' }).boundingBox())!;
+	const boxes = await dialog
+		.getByRole('group', { name: 'Preset speeds' })
+		.getByRole('button')
+		.evaluateAll((buttons) =>
+			buttons.map((button) => {
+				const { left, right, top } = button.getBoundingClientRect();
+				return { left, right, top };
+			})
+		);
+	expect(boxes[0].left).toBeCloseTo(slider.x, 0);
+	expect(boxes[3].right).toBeCloseTo(slider.x + slider.width, 0);
+	expect(boxes.map(({ top }) => boxes.filter((box) => box.top === top).length)).toEqual([
+		4, 4, 4, 4, 3, 3, 3
+	]);
+
 	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
 	await expect(player(page)).toHaveAttribute('data-speed', '200');
 	await expect(player(page)).toHaveAttribute('data-end-time', '8000');
