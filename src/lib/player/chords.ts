@@ -462,13 +462,18 @@ export function trackChords(track: alphaTab.model.Track): ChordMark[] {
 }
 
 /**
- * The chord names written in the file, on the first track that has any (a
- * file's chords usually sit on one guitar track), in order. A bar that repeats
- * others has theirs.
+ * The chord names written in the file, in order: those of the first track that
+ * has any (a file's chords usually sit on one guitar track), and in bars where
+ * it has none those of the next track that does. A bar that repeats others has
+ * theirs.
  */
 export function storedChords(score: Score): ChordMark[] {
-	const staves = score.tracks.flatMap((track) => track.staves);
-	return staves.map((staff) => staffChords(staff, playedBar)).find((marks) => marks.length) ?? [];
+	const stored: ChordMark[] = [];
+	for (const staff of score.tracks.flatMap((track) => track.staves)) {
+		const named = new Set(stored.map((mark) => mark.bar));
+		stored.push(...staffChords(staff, playedBar).filter((mark) => !named.has(mark.bar)));
+	}
+	return stored.sort((a, b) => a.bar - b.bar || a.start - b.start);
 }
 
 const CHORD_NAME = /^([A-G])([#b]?)(.*?)(?:\/([A-G])([#b]?))?$/;
