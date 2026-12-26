@@ -128,7 +128,7 @@ export function blankBar(like: Bar | undefined): Bar {
 	return bar;
 }
 
-/** A new empty column with the time signature, clefs and keys of bar `like`. */
+/** A new empty column with the time signature, how notes are joined, clefs and keys of bar `like`. */
 export function blankColumn(score: Score, like: number): BarColumn {
 	const reference = score.masterBars[like];
 	const master = new alphaTab.model.MasterBar();
@@ -136,6 +136,7 @@ export function blankColumn(score: Score, like: number): BarColumn {
 		master.timeSignatureNumerator = reference.timeSignatureNumerator;
 		master.timeSignatureDenominator = reference.timeSignatureDenominator;
 		master.timeSignatureCommon = reference.timeSignatureCommon;
+		master.beamingRules = fileBeaming(reference);
 		master.tripletFeel = reference.tripletFeel;
 	}
 	return { master, bars: allStaves(score).map((staff) => blankBar(staff.bars[like])) };
@@ -184,6 +185,8 @@ export function insertBarStep(score: Score, caret: Caret, where: 'before' | 'aft
 	const column = blankColumn(score, caret.bar);
 	const [opening] = score.masterBars;
 	const pickup = at === 0 && opening.isAnacrusis;
+	const like = score.masterBars[caret.bar];
+	const rules = like.beamingRules;
 	let undoTempo = () => {};
 	return {
 		apply() {
@@ -194,6 +197,8 @@ export function insertBarStep(score: Score, caret: Caret, where: 'before' | 'aft
 		revert() {
 			undoTempo();
 			if (pickup) opening.isAnacrusis = true;
+			// alphaTab took them from it, as a bar before it said the same.
+			like.beamingRules = rules;
 			removeColumns(score, at, 1);
 		},
 		touches: { staves: allStaves(score), first: at, last: at - 1 },
