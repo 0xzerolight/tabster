@@ -5,12 +5,14 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import { CHOSEN_TUNING, isFretted, isStandIn } from '#lib/tunings.js';
+import { correctBeaming } from './beaming';
 import { fileNotation, rememberNotation, withFileNotation, type FileNotation } from './notation';
 
 type Score = alphaTab.model.Score;
 
 /** The score as a Guitar Pro 7 file, with the file's notation flags. */
 export function exportGp7(score: Score, settings: alphaTab.Settings): Uint8Array<ArrayBuffer> {
+	correctBeaming(score);
 	const bytes = withFileNotation(score, () =>
 		withPlayedSyncPoints(score, () =>
 			withChosenTunings(score, () => new alphaTab.exporter.Gp7Exporter().export(score, settings))

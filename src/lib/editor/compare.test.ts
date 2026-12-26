@@ -1,5 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
+import { exportGp7 } from '#lib/player/gp7.js';
 import { fixtureText } from '#lib/server/testing.js';
 import { barList, changedBars, compareScores, scoreJson } from './compare';
 import type { Editor } from './editor';
@@ -49,6 +50,20 @@ describe('compareScores', () => {
 			[[], [], false],
 			[[], [], false]
 		]);
+	});
+
+	it('finds nothing where the save only groups the notes by their metre', () => {
+		const settings = new alphaTab.Settings();
+		const file = alphaTab.importer.ScoreLoader.loadAlphaTex(
+			'\\track "Piano" \\staff { score } \\ts (12 8) \\beaming (8 2 2 2 2) :1 C4 | :1 C4 | \\ts (4 4) :1 C4 |'
+		);
+		const older = new alphaTab.exporter.Gp7Exporter().export(file, settings);
+		const read = (bytes: Uint8Array) => alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
+		const changes = compareScores(
+			scoreJson(read(older)),
+			scoreJson(read(exportGp7(read(older), settings)))
+		);
+		expect(changes).toMatchObject([{ older: [], newer: [], settings: false }]);
 	});
 
 	it('marks the edited bar of the edited track only', () => {

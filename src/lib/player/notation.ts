@@ -10,6 +10,7 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import { isFretted, type StaffShape } from '#lib/tunings.js';
+import { correctBeaming } from './beaming';
 import type { Notation } from './state';
 
 type Staff = alphaTab.model.Staff;
@@ -88,10 +89,14 @@ export function viewFlags(staff: StaffShape, notation: Notation): StaffFlags {
 	};
 }
 
-/** Sets every staff's flags and the stylesheet for the view; call `api.render()` afterwards. */
+/**
+ * Sets every staff's flags and the stylesheet for the view, and note groups
+ * that fit the bars (beaming.ts); call `api.render()` afterwards.
+ */
 export function applyNotation(score: Score, notation: Notation): void {
 	if (!fileLayout.has(score)) fileLayout.set(score, layoutOf(score.stylesheet));
 	Object.assign(score.stylesheet, viewLayout(fileLayout.get(score)!));
+	correctBeaming(score);
 	for (const track of score.tracks) {
 		for (const staff of track.staves) {
 			if (!original.has(staff)) original.set(staff, flagsOf(staff));
