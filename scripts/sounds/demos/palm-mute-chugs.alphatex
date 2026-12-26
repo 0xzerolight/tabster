@@ -1,0 +1,12 @@
+// Distorted guitar: palm-muted power chords in eighths and sixteenths, single
+// muted notes up the strings, and open chords between them. Written for
+// Tabster's sound bench.
+\title "Palm-mute chugs"
+\tempo 120
+
+\track "Rhythm Guitar" { instrument distortionguitar }
+\staff { tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+:8 (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (3.6{pm} 5.5{pm}) (3.6{pm} 5.5{pm}) (5.6 7.5) (5.6 7.5) |
+:16 (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) (0.6{pm} 2.5{pm}) :4 (3.6 5.5 5.4) (0.5{pm} 2.4{pm} 2.3{pm}) |
+:8 0.6{pm} 3.6{pm} 5.6{pm} 0.5{pm} 3.5{pm} 5.5{pm} 0.4{pm} 2.4{pm} | :4 0.6{pm} 0.6{pm} :2 (0.6 2.5 2.4) |

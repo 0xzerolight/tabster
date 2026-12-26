@@ -588,7 +588,7 @@ test('the header shows what the offline copies take, and clears them', async ({
 	const megabytes = async () =>
 		Number(/([\d.]+) MB/.exec((await row.getByRole('status').textContent()) ?? '')?.[1]);
 	await appearance.click();
-	// The SoundFont alone is about 30 MB.
+	// The SoundFont alone is about 37 MB.
 	await expect.poll(megabytes).toBeGreaterThan(25);
 
 	// In a window a little too low for it the menu ends inside, though the row's

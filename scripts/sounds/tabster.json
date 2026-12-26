@@ -35,16 +35,27 @@
 			"direct": true
 		},
 		{
-			"source": "fsbs-direct",
+			"source": "eg-ipt",
 			"programs": [28],
 			"name": "Muted Guitar",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/electric/mutes.sfz",
+						"velocities": [0, 127]
+					}
+				]
+			},
 			"keys": [28, 108],
-			"tail": 6,
-			"takes": [6, 3, 3],
-			"layers": 2,
-			"release": 0.12,
+			"tail": 1,
+			"takes": [1, 1, 1, 1, 1],
+			"borrowed": true,
+			"recorded": 3,
+			"layers": 1,
+			"release": 0.05,
 			"direct": true,
-			"technique": "palmMute"
+			"level": true,
+			"gain": 10.5
 		},
 		{
 			"source": "fsbs-direct",
@@ -186,6 +197,157 @@
 			"layers": 1,
 			"release": 0.05,
 			"gain": 4
+		},
+		{
+			"source": "eg-ipt",
+			"programs": [26, 27],
+			"name": "Palm Mute",
+			"sound": "palmMute",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/electric/mutes.sfz",
+						"velocities": [0, 127]
+					}
+				]
+			},
+			"keys": [28, 108],
+			"tail": 1,
+			"takes": [1, 1, 1, 1, 1],
+			"borrowed": true,
+			"recorded": 3,
+			"layers": 1,
+			"release": 0.05,
+			"level": true,
+			"gain": 10.5
+		},
+		{
+			"source": "eg-ipt",
+			"programs": [29, 30],
+			"name": "Driven Palm Mute",
+			"sound": "palmMute",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/electric/mutes.sfz",
+						"velocities": [0, 127]
+					}
+				]
+			},
+			"keys": [28, 108],
+			"tail": 1,
+			"takes": [1, 1, 1, 1, 1],
+			"borrowed": true,
+			"recorded": 3,
+			"layers": 1,
+			"release": 0.05,
+			"level": true,
+			"gain": 3
+		},
+		{
+			"source": "eg-ipt",
+			"programs": [28],
+			"name": "Muted Guitar Palm Mute",
+			"sound": "palmMute",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/electric/mutes.sfz",
+						"velocities": [0, 127]
+					}
+				]
+			},
+			"keys": [28, 108],
+			"tail": 1,
+			"takes": [1, 1, 1, 1, 1],
+			"borrowed": true,
+			"recorded": 3,
+			"layers": 1,
+			"release": 0.05,
+			"level": true,
+			"gain": 10.5
+		},
+		{
+			"source": "ag-pt",
+			"programs": [25],
+			"name": "Steel Palm Mute",
+			"sound": "palmMute",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/steel/mutes.sfz"
+					}
+				]
+			},
+			"keys": [28, 108],
+			"tail": 1,
+			"takes": [1, 1],
+			"layers": 2,
+			"release": 0.08,
+			"level": true,
+			"gain": 8
+		},
+		{
+			"source": "ag-pt",
+			"programs": [24],
+			"name": "Nylon Palm Mute",
+			"sound": "palmMute",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/nylon/mutes.sfz",
+						"velocities": [0, 127],
+						"match": "_v71_"
+					}
+				]
+			},
+			"keys": [28, 108],
+			"tail": 1,
+			"takes": [1, 1],
+			"layers": 1,
+			"release": 0.08,
+			"level": true,
+			"gain": 6
+		},
+		{
+			"source": "pastabass",
+			"programs": [33],
+			"name": "Finger Bass Palm Mute",
+			"sound": "palmMute",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/bass-finger/mutes.sfz"
+					}
+				]
+			},
+			"keys": [21, 76],
+			"tail": 1.5,
+			"takes": [1.5, 1.5],
+			"layers": 2,
+			"release": 0.08,
+			"level": true,
+			"gain": -1
+		},
+		{
+			"source": "pastabass",
+			"programs": [34],
+			"name": "Pick Bass Palm Mute",
+			"sound": "palmMute",
+			"sfz": {
+				"maps": [
+					{
+						"file": "mutes/bass-pick/mutes.sfz"
+					}
+				]
+			},
+			"keys": [21, 76],
+			"tail": 1.5,
+			"takes": [1.5, 1.5],
+			"layers": 2,
+			"release": 0.08,
+			"level": true,
+			"gain": -1
 		},
 		{
 			"source": "salamander",
@@ -1630,12 +1792,12 @@
 		"paired": [25, 27],
 		"palmMute": {
 			"open": 6000,
-			"close": 0.06,
-			"cutoff": 1200,
+			"close": 0.04,
+			"cutoff": 500,
 			"hold": 0.05,
 			"decay": 0.8,
 			"release": 0.3,
-			"gain": 0
+			"gain": -3
 		},
 		"dead": {
 			"open": 5000,
@@ -1650,11 +1812,6 @@
 			"ratio": 2.5,
 			"gain": 2,
 			"plain": [29, 30, 31]
-		},
-		"legato": {
-			"attack": 0.008,
-			"cutoff": 6000,
-			"gain": -2.4
 		}
 	},
 	"packs": {

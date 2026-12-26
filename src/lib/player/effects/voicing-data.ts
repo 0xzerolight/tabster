@@ -56,11 +56,11 @@ export const AMPS = {
 		bands: [1.5, 7.4, 1, 0.3, -2.2, -2.1, -1.7, -0.2, -0.9, 6.3, -7.2]
 	},
 	distortion: {
-		drive: 30,
+		drive: 16,
 		tight: 109,
 		push: 5.3,
 		stages: 3,
-		gain: 20,
+		gain: 15,
 		bias: 0.39,
 		smooth: 17846,
 		power: -7.7,
