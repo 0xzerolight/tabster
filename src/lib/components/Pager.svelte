@@ -5,13 +5,18 @@
 	import type { LibraryPage } from '#lib/types.js';
 
 	interface Props {
+		/** The listing shown. */
 		query: ListQuery;
+		/** The listing asked for last, whose pages the links go to. */
+		wanted: ListQuery;
 		page: LibraryPage;
 	}
 
-	let { query, page }: Props = $props();
+	let { query, wanted, page }: Props = $props();
 
-	const href = (number: number) => resolve(`/${searchString({ ...query, page: number })}`);
+	/** The page asked for last: an address can ask for one past the last, which shows the last. */
+	let at = $derived(wanted.page === query.page ? page.page : wanted.page);
+	const href = (number: number) => resolve(`/${searchString({ ...wanted, page: number })}`);
 	let first = $derived((page.page - 1) * page.pageSize + 1);
 	let last = $derived(Math.min(page.page * page.pageSize, page.total));
 </script>
@@ -21,14 +26,14 @@
 		<span>{first}–{last} of {page.total}</span>
 		<span class="steps">
 			{#if page.page > 1}
-				<a class="button ghost" href={href(page.page - 1)} rel="prev">
+				<a class="button ghost" href={href(at - 1)} rel="prev">
 					<Icon name="chevron-left" />
 					Previous
 				</a>
 			{/if}
 			<span>Page {page.page} of {page.pageCount}</span>
 			{#if page.page < page.pageCount}
-				<a class="button ghost" href={href(page.page + 1)} rel="next">
+				<a class="button ghost" href={href(at + 1)} rel="next">
 					Next
 					<Icon name="chevron-right" />
 				</a>

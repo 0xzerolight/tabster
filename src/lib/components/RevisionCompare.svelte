@@ -203,7 +203,7 @@
 		border-radius: var(--radius);
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.head {
 			padding-left: 0.75rem;
 		}

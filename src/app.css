@@ -25,7 +25,7 @@
 	--text: #1a1c1f;
 	--text-2: #596068;
 	--text-3: #62686f;
-	--danger: #c43c2c;
+	--danger: #c03a2a;
 	--ok: #17804f;
 	--shadow: 0 8px 28px #1a1c1f24, 0 1px 2px #1a1c1f1f;
 	--backdrop: #1a1c1f59;
@@ -51,7 +51,7 @@
 	--tab-ink-secondary: #1a1c1f73;
 	--tab-line: #b4b9c0;
 	--tab-bar: #7a8088;
-	--tab-number: #8a9098;
+	--tab-number: #6b7178;
 	/* The rhythm row and the words under the staff. */
 	--tab-rhythm: #4c5259;
 	--tab-muted: #6b7178;
@@ -292,6 +292,10 @@ button.ghost:hover:not(:disabled),
 	color: var(--text);
 }
 
+button[aria-disabled='true']:hover:not(:disabled) {
+	background: var(--surface);
+}
+
 button.ghost[aria-disabled='true']:hover:not(:disabled) {
 	background: none;
 	color: var(--text-2);
@@ -457,6 +461,12 @@ input[type='range'],
 input[type='checkbox'],
 input[type='radio'] {
 	accent-color: var(--accent);
+}
+
+input[type='checkbox'] {
+	flex: none;
+	width: 1rem;
+	height: 1rem;
 }
 
 /* ---- Forms: labelled fields one under another, as in a dialog ---- */
@@ -658,7 +668,7 @@ kbd {
 	border-top: 1px solid var(--border);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40em) {
 	.page {
 		padding: 1rem 0.75rem;
 	}

@@ -22,7 +22,8 @@
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { format, resolveConfig } from 'prettier';
@@ -148,6 +149,12 @@ export interface MelodicPart {
 	 * long as the first share its samples and cost no memory.
 	 */
 	borrowed?: boolean;
+	/**
+	 * With `borrowed`: the takes the source did record of every note, which the
+	 * borrowed ones go round. A part with three of its own and six takes plays
+	 * its own three, then each of them from the key above.
+	 */
+	recorded?: number;
 	/** The maps it plays of a source that is an SFZ instrument. */
 	sfz?: Sfz;
 	/** The folders it plays of a source that is recordings named after their notes. */
@@ -156,8 +163,8 @@ export interface MelodicPart {
 	 * It is not its programs' own sound but their sound for this technique,
 	 * recorded as such (a bass's ghost notes, a guitar's muted strings): it
 	 * goes to the technique's banks, in place of the sound the recipe's
-	 * `variants` would make of the programs' own samples. It has at most as
-	 * many takes as each program, and is levelled with it.
+	 * `variants` would make of the programs' own samples. It has takes of its
+	 * own, as many as it likes, and is levelled with its program.
 	 */
 	sound?: 'dead' | 'palmMute';
 	/** Decibels louder than recorded. */
@@ -283,20 +290,6 @@ export interface Harmonic {
 	plain: number[];
 }
 
-/**
- * Notes the fretting hand sounds (hammered on, pulled off, tapped): the
- * program's own samples from past the pick's attack (banks.ts `LEGATO_SKIP`),
- * which the synthesizer skips, coming in softly.
- */
-export interface Legato {
-	/** Seconds the note takes to come in. */
-	attack: number;
-	/** The low-pass filter's cutoff in hertz: a string not picked is a little duller. */
-	cutoff: number;
-	/** Decibels louder than the program's own sound (alphaTab already plays these notes a dynamic softer). */
-	gain: number;
-}
-
 /** Technique sounds for some programs, in banks of their own (BANKS) that realism.ts switches to. */
 export interface Variants {
 	programs: number[];
@@ -308,7 +301,6 @@ export interface Variants {
 	palmMute: Muting;
 	dead: Muting;
 	harmonic: Harmonic;
-	legato: Legato;
 }
 
 export type Technique = Exclude<keyof typeof BANKS, 'plain'>;
@@ -323,6 +315,8 @@ export interface ProgramSounds {
 	tails?: number[];
 	/** The bank of each take, of the plain sound and of each technique sound. */
 	banks: Partial<Record<keyof typeof BANKS, number[]>>;
+	/** Seconds each take of a technique sound recorded as such lasts: it has takes of its own. */
+	recorded?: Partial<Record<'dead' | 'palmMute', number[]>>;
 	/** The lowest velocity of each layer of samples above its softest, when it has several. */
 	layers?: number[];
 	/** The sounds a track may be told to play in its place, each with the bank of each take. */
@@ -587,7 +581,7 @@ function openSource(id: string, sfz?: Sfz, files?: Files[]): Promise<BasicSoundB
 	return bank;
 }
 
-async function readSource(id: string, sfz?: Sfz, files?: Files[]): Promise<BasicSoundBank> {
+export async function readSource(id: string, sfz?: Sfz, files?: Files[]): Promise<BasicSoundBank> {
 	if (!sfz && !files) return bakeModulators(loadBank(await sourceFile(id)));
 	const first = sfz ? sfz.maps[0].file : files![0].folder;
 	const root = (await sourceFile(id, first)).slice(0, -first.length);
@@ -1259,8 +1253,10 @@ function melodicPart(
 	const tails = [part.tail, ...(part.takes ?? [])];
 	const most = part.extra ? EXTRA_TAKES[part.extra] : MAX_TAKES;
 	if (tails.length > most) throw new Error(`${part.name} has more than ${most} takes`);
-	if (part.borrowed && tails.length > 3)
-		throw new Error(`${part.name} borrows more than two takes: a key has two beside it`);
+	/** The takes that are recordings of their own, which the borrowed ones go round. */
+	const recorded = part.borrowed ? (part.recorded ?? 1) : tails.length;
+	if (tails.length > 3 * recorded)
+		throw new Error(`${part.name} borrows more than two rounds of takes: a key has two beside it`);
 	/** The key ranges the source has samples for, lowest first. */
 	const ranges = [
 		...new Map(
@@ -1269,17 +1265,17 @@ function melodicPart(
 	].sort((a, b) => a.min - b.min);
 	/** The range whose samples a range plays in a borrowed take: the one above, then the one below; at either end, the second on the other side. */
 	const lender = (range: number, take: number) => {
-		const step = take === 1 ? 1 : -1;
+		const step = take < 2 * recorded ? 1 : -1;
 		return ranges[range + step] ? range + step : range - 2 * step;
 	};
 	tails.forEach((tail, take) => {
-		const lent = part.borrowed && take > 0;
+		const lent = take >= recorded;
 		const instrument = trimmedInstrument(
 			bank,
 			maker,
 			take === 0 ? part.name : `${part.name.slice(0, 17)} t${take + 1}`,
 			source,
-			(zones) => keepLayers(voicesOf(zones), part.layers, part.borrowed ? 0 : take, starts),
+			(zones) => keepLayers(voicesOf(zones), part.layers, take % recorded, starts),
 			() => tail,
 			(zone) => {
 				if (!lent) return [{ min: zone.keyRange.min, max: zone.keyRange.max }];
@@ -1536,9 +1532,8 @@ function plays(preset: BasicPreset, key: number): boolean {
  * NaN, but plays ffmpeg's.
  */
 async function compress(bank: BasicSoundBank, quality: number): Promise<void> {
-	const work = path.join(CACHE, 'tmp');
-	rmSync(work, { recursive: true, force: true });
-	mkdirSync(work, { recursive: true });
+	// Of its own: two builds may run side by side.
+	const work = mkdtempSync(path.join(tmpdir(), 'tabster-sounds-'));
 	const pending = bank.samples;
 	let next = 0;
 	const worker = async () => {
@@ -1874,13 +1869,9 @@ export async function build(recipe: Recipe): Promise<{
 	const replaced = new Set(own.flatMap((part) => part.programs));
 	for (const part of recipe.melodic) {
 		if (!part.sound) continue;
-		const takes = 1 + (part.takes?.length ?? 0);
 		for (const program of part.programs) {
-			const mine = own.find((other) => other.programs.includes(program));
-			if (!mine || 1 + (mine.takes?.length ?? 0) < takes)
-				throw new Error(
-					`${part.name} is a sound of program ${program}, which has no part of as many takes`
-				);
+			if (!own.some((other) => other.programs.includes(program)))
+				throw new Error(`${part.name} is a sound of program ${program}, which has no part`);
 		}
 	}
 	// Only the General MIDI presets stay: alphaTab decodes every bank's preset of
@@ -1975,9 +1966,9 @@ export async function build(recipe: Recipe): Promise<{
 				preset(bankOf(sound, 0)),
 				keys.filter((key) => plays(preset(0), key))
 			);
-			sounds[program].banks[sound] = [part.tail, ...(part.takes ?? [])].map((_, take) =>
-				bankOf(sound, take)
-			);
+			const tails = [part.tail, ...(part.takes ?? [])];
+			sounds[program].banks[sound] = tails.map((_, take) => bankOf(sound, take));
+			(sounds[program].recorded ??= {})[sound] = tails;
 		}
 	}
 	for (const part of recipe.melodic) {
@@ -2152,33 +2143,6 @@ function mutedInstrument(
 	return muted;
 }
 
-/** Generators a legato sound sets itself. */
-const COMING_IN = [G.attackVolEnv, G.initialFilterFc];
-
-/** A preset zone's instrument copied to come in softly and a little duller; the samples are shared. */
-function legatoInstrument(
-	bank: BasicSoundBank,
-	preset: BasicPreset,
-	presetZone: PresetZone,
-	legato: Legato
-): BasicInstrument {
-	const instrument = presetZone.instrument;
-	const slurred = new BasicInstrument();
-	slurred.name = `${instrument.name.slice(0, 15)} leg`;
-	copyZone(instrument.globalZone, slurred.globalZone, COMING_IN);
-	for (const zone of instrument.zones) {
-		const copy = movedZone(slurred, preset, presetZone, zone, COMING_IN);
-		copy.setGenerator(G.attackVolEnv, timecents(legato.attack));
-		copy.setGenerator(
-			G.initialFilterFc,
-			Math.min(copy.getGenerator(G.initialFilterFc, 13500), cents(legato.cutoff))
-		);
-	}
-	hoist(slurred);
-	bank.addInstruments(slurred);
-	return slurred;
-}
-
 /**
  * A preset zone's instrument copied for harmonics: a zone per key, each
  * filtered at a multiple of its key's frequency (no generator follows the key,
@@ -2337,10 +2301,10 @@ function checkKeys(preset: BasicPreset, keys: number[]): void {
 }
 
 /**
- * Adds the technique sounds, each program's own samples (no free bank has
- * real ones): palm-muted and dead notes muffled and short and legato notes
- * without the pick, for each take; harmonics filtered down to their fundamental, the first take only (they are
- * rare, and a zone a key costs many generators). Variants copy their
+ * Adds the technique sounds no part of the recipe has recordings of, made of
+ * each program's own samples: palm-muted and dead notes muffled and short, for
+ * each take; harmonics filtered down to their fundamental, the first take only
+ * (they are rare, and a zone a key costs many generators). Variants copy their
  * program's levelled attenuation. Adds the banks each program has to `sounds`.
  */
 function addVariants(
@@ -2402,22 +2366,6 @@ function addVariants(
 				return muted.bankMSB;
 			});
 		}
-		banks.legato = takes.map((preset, take) => {
-			const slurred = variantPreset(
-				bank,
-				preset,
-				'legato',
-				bankOf('legato', take),
-				COMING_IN,
-				variants.legato.gain,
-				(zone) =>
-					shared('legato', preset, zone, COMING_IN, () =>
-						legatoInstrument(bank, preset, zone, variants.legato)
-					)
-			);
-			checkKeys(slurred, keys);
-			return slurred.bankMSB;
-		});
 		if (!variants.harmonic.plain.includes(program)) {
 			const preset = takes[0];
 			const harmonic = variantPreset(
@@ -2502,7 +2450,7 @@ function credits(recipe: Recipe, names: string[]): string {
 		packs.length === 0
 			? `${core} is Tabster's SoundFont.`
 			: `Tabster's sounds are the SoundFont files here: ${core}, which every song loads, and ${packs.join(', ')}, each loaded for the songs that play its instruments.`;
-	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording, and the sharpest peaks of the hits of the kits beside the standard one are rounded off. Sounds the banks do not have are made from their samples: muted notes and harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
+	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording, and the sharpest peaks of the hits of the kits beside the standard one are rounded off. The palm mutes of the guitars, of the finger and pick basses and of the muted guitar are recordings (the banks below that play a palm mute or the muted guitar) that were equalised to the tone of Tabster's own guitars and basses, damped, faded out, brought to a lower sample rate and stretched to neighbouring keys; the nylon guitar plays a steel guitar's. Sounds the banks do not have are made from their samples: the other instruments' muted notes, the dead notes that have no recording and the harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
 	return `Tabster's sounds
 ================
 

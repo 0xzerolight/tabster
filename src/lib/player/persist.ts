@@ -7,7 +7,8 @@
 
 import { unreachable } from '#lib/offline/unreachable.js';
 
-export type SaveState = 'idle' | 'pending' | 'error';
+/** 'conflict': the last change was refused for what the server has instead (`onconflict`). */
+export type SaveState = 'idle' | 'pending' | 'error' | 'conflict';
 
 export interface Saver<T> {
 	/** Queues a change; it is sent after the delay, merged with later changes. */
@@ -29,6 +30,12 @@ export interface SaverOptions {
 	 * stands until the server has taken what failed.
 	 */
 	onstate?: (state: SaveState) => void;
+	/**
+	 * Given what the server has instead when it refuses a change as made from
+	 * something older (409): that change is dropped, and with it any made since.
+	 * Without this a 409 is a failure like any other.
+	 */
+	onconflict?: (stored: unknown) => void;
 	fetch?: typeof fetch;
 }
 
@@ -43,6 +50,7 @@ export function createSaver<T>(url: string, options: SaverOptions = {}): Saver<T
 	let chain = Promise.resolve();
 	let inFlight = 0;
 	let failed = false;
+	let refused = false;
 	/** The page is being closed or left. */
 	let left = false;
 
@@ -51,7 +59,10 @@ export function createSaver<T>(url: string, options: SaverOptions = {}): Saver<T
 		waiting = null;
 		return patch;
 	};
-	const report = () => options.onstate?.(failed ? 'error' : timer || inFlight ? 'pending' : 'idle');
+	const report = () =>
+		options.onstate?.(
+			failed ? 'error' : timer || inFlight ? 'pending' : refused ? 'conflict' : 'idle'
+		);
 	const stop = () => {
 		if (timer) clearTimeout(timer);
 		timer = null;
@@ -73,6 +84,7 @@ export function createSaver<T>(url: string, options: SaverOptions = {}): Saver<T
 				if (!patch) return;
 				let ok = false;
 				let answered = false;
+				refused = false;
 				try {
 					const response = await send(url, {
 						method: 'PATCH',
@@ -82,6 +94,12 @@ export function createSaver<T>(url: string, options: SaverOptions = {}): Saver<T
 					});
 					ok = response.ok;
 					answered = !unreachable(response.status);
+					if (response.status === 409 && options.onconflict) {
+						const stored: unknown = await response.json();
+						waiting = null;
+						ok = refused = true;
+						options.onconflict(stored);
+					}
 				} catch {
 					// No answer at all: offline, or the server is down.
 				}

@@ -27,7 +27,6 @@ export type PlayerAction =
 	| 'zoomOut'
 	| 'fullscreen'
 	| 'editor'
-	| 'search'
 	| 'keys'
 	| 'close';
 
@@ -55,7 +54,6 @@ export const PLAYER_ACTIONS: Record<PlayerAction, string> = {
 	legend: 'Drum legend',
 	print: 'Print',
 	editor: 'Open or close the tab editor',
-	search: 'Search the library',
 	keys: 'This list',
 	close: 'Close a panel, or clear the selection'
 };
@@ -102,9 +100,6 @@ export const PLAYER_KEYS: readonly KeyBinding[] = [
 	{ key: 'p', action: 'print', label: 'P' },
 	{ key: 'l', alt: true, action: 'legend', label: 'Alt+L' },
 	{ key: 'e', action: 'editor', label: 'E' },
-	// The slash too is a shifted key on some keyboards.
-	{ key: '/', action: 'search', label: '/' },
-	{ key: '/', shift: true, action: 'search', label: '/' },
 	{ key: '?', shift: true, action: 'keys', label: '?' },
 	{ key: 'Escape', inFields: true, action: 'close', label: 'Esc' }
 ];
@@ -178,12 +173,13 @@ export function bindingFor(
 
 /** Whether a key press scrolls the page a screen up or down, or to one of its ends. */
 export function isScrollKey(press: KeyPress): boolean {
+	// Shift+Space goes a screen up, unless it presses a button.
+	const scrolls =
+		press.key === ' '
+			? press.shiftKey && (press.target as { tagName?: unknown } | null)?.tagName !== 'BUTTON'
+			: ['PageUp', 'PageDown', 'Home', 'End'].includes(press.key);
 	return (
-		['PageUp', 'PageDown', 'Home', 'End'].includes(press.key) &&
-		!press.altKey &&
-		!press.ctrlKey &&
-		!press.metaKey &&
-		!isTypingTarget(press.target)
+		scrolls && !press.altKey && !press.ctrlKey && !press.metaKey && !isTypingTarget(press.target)
 	);
 }
 

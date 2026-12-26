@@ -10,7 +10,7 @@
 // is derived from positions, then finishes the staff as an import would.
 
 import * as alphaTab from '@coderline/alphatab';
-import { isFretted } from '#lib/tunings.js';
+import { hasTablature } from '#lib/player/notation.js';
 
 export type Score = alphaTab.model.Score;
 export type Track = alphaTab.model.Track;
@@ -51,10 +51,10 @@ export const MAX_FRET = 24;
 /** Ticks of a quarter note in alphaTab's model. */
 export const QUARTER_TICKS = 960;
 
-/** The editable staff of a track: its first, when it is fretted (see `isFretted`) or a drum staff. */
+/** The editable staff of a track: its first, when it is fretted (see `hasTablature`) or a drum staff. */
 export function editableStaff(track: Track | undefined): Staff | null {
 	const staff = track?.staves[0];
-	if (!staff || !(staff.isPercussion || isFretted(staff))) return null;
+	if (!staff || !(staff.isPercussion || hasTablature(staff))) return null;
 	return staff;
 }
 
@@ -237,8 +237,33 @@ function* notesOf(staff: Staff): Generator<Note> {
  */
 export function refinish(staff: Staff, settings: Settings | null): void {
 	clearDerived(staff);
-	// A shared data bag makes alphaTab resolve ties again (without one it skips them).
-	staff.finish(settings as Settings, new Map());
+	finishPickups(staff.track.score, () => {
+		// A shared data bag makes alphaTab resolve ties again (without one it skips them).
+		staff.finish(settings as Settings, new Map());
+	});
+}
+
+/**
+ * Runs `finish` (of a staff or of the whole score) with the pickup bars as long
+ * as their notes. alphaTab makes such a bar as long as its longest voice and a
+ * whole-bar rest as long as its bar, so the rests of the other tracks would
+ * hold it at the length it had. The bars after a pickup start where it ends.
+ */
+export function finishPickups(score: Score, finish: () => void): void {
+	const rests = score.masterBars
+		.filter((masterBar) => masterBar.isAnacrusis)
+		.flatMap(({ index }) => score.tracks.flatMap((track) => track.staves.map((s) => s.bars[index])))
+		.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats))
+		.filter((beat) => beat.isFullBarRest);
+	for (const rest of rests) rest.playbackDuration = 0;
+	finish();
+	if (score.masterBars.some((masterBar) => masterBar.isAnacrusis)) {
+		const shared = new Map<string, unknown>();
+		for (const masterBar of score.masterBars) masterBar.finish(shared);
+	}
+	for (const rest of rests) {
+		rest.playbackDuration = rest.displayDuration = barLength(rest.voice.bar);
+	}
 }
 
 /** Clears what alphaTab derives from positions on every beat, note and pedal mark of the staff (see refinish). */

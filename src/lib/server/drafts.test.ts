@@ -158,6 +158,20 @@ describe('a tab open in two editors', () => {
 		expect(deleteDraft(library, tab.id, desk)).toEqual({ status: 'deleted' });
 	});
 
+	it('keeps the newest of one editor’s saves, in whatever order they arrive', async () => {
+		const desk = opened('desk');
+		const newest = await saveDraft(library, tab.id, edited(7), { ...desk, save: 2 });
+		await later();
+		expect(await saveDraft(library, tab.id, edited(5), { ...desk, save: 1 })).toEqual(newest);
+		expect(stored()).toEqual(edited(7));
+		await saveDraft(library, tab.id, edited(9), { ...desk, save: 3 });
+		expect(stored()).toEqual(edited(9));
+		// Another editor counts its own.
+		const phone = opened('phone');
+		await saveDraft(library, tab.id, edited(5), { ...phone, save: 1 });
+		expect(stored()).toEqual(edited(5));
+	});
+
 	it('refuses a draft made before another revision became current, until that is seen', async () => {
 		const desk = opened('desk');
 		const second = await restoreRevision(library, tab.id, 1);

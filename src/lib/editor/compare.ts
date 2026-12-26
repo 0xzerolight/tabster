@@ -9,9 +9,11 @@
 // Formats fill the model differently (an alphaTex upload and the editor's
 // Guitar Pro 7 save of it differ in fields nobody changed), so each score is
 // first written as Guitar Pro 7 and read back, as the editor's saves are; that
-// round trip gives the same model twice in a row.
+// round trip gives the same model twice in a row. The note groups are corrected
+// as for a save: a file and its first save do not differ by them.
 
 import * as alphaTab from '@coderline/alphatab';
+import { correctBeaming } from '#lib/player/beaming.js';
 import { withPlayedSyncPoints } from '#lib/player/gp7.js';
 import type { Score } from './model';
 
@@ -20,16 +22,22 @@ type Json = Map<string, unknown>;
 /** Keys that differ between equal bars: object ids and positions in the whole song. */
 const IGNORED = new Set(['id', 'start']);
 
-/** A stable string of a serialised alphaTab object, keys sorted, the ignored keys left out. */
+/**
+ * A stable string of a serialised alphaTab object, keys sorted, the ignored
+ * keys left out, and the ids of linked notes too: one more note renumbers all
+ * those after it. That a note is hammered on, tied or slid stays in it.
+ */
 function print(value: unknown, ignored: ReadonlySet<string>): string {
 	if (value instanceof Map) {
 		const entries = [...(value as Json).entries()]
-			.filter(([key]) => !ignored.has(key))
+			.filter(([key]) => !ignored.has(key) && !key.endsWith('noteid'))
 			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 		return `{${entries.map(([key, item]) => `${key}:${print(item, ignored)}`).join(',')}}`;
 	}
 	if (Array.isArray(value)) return `[${value.map((item) => print(item, ignored)).join(',')}]`;
 	if (value === undefined) return 'u';
+	// The points of a bend come out of a file a hair off what went in.
+	if (typeof value === 'number') return String(Math.round(value * 1e6) / 1e6);
 	return JSON.stringify(value) ?? 'u';
 }
 
@@ -50,6 +58,7 @@ export interface ScoreJson {
 export function scoreJson(score: Score, without: readonly string[] = []): ScoreJson {
 	const ignored = new Set([...IGNORED, ...without]);
 	const stringify = (value: unknown) => print(value, ignored);
+	correctBeaming(score);
 	const bytes = withPlayedSyncPoints(score, () =>
 		new alphaTab.exporter.Gp7Exporter().export(score, null)
 	);

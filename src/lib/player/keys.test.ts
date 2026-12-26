@@ -54,7 +54,6 @@ describe('bindingFor', () => {
 			KeyP: 'print',
 			'Alt+KeyL': 'legend',
 			KeyE: 'editor',
-			Slash: 'search',
 			'Shift+Slash': 'keys',
 			Escape: 'close'
 		});
@@ -91,9 +90,6 @@ describe('bindingFor', () => {
 		expect(action('-')).toBe('zoomOut');
 		expect(action('f')).toBe('fullscreen');
 		expect(action('?', { shiftKey: true })).toBe('keys');
-		// The slash is Shift and 7 on a German keyboard.
-		expect(action('/')).toBe('search');
-		expect(action('/', { shiftKey: true, code: 'Digit7' })).toBe('search');
 		// Ctrl with plus or minus stays the browser's own zoom.
 		expect(action('+', { ctrlKey: true })).toBeUndefined();
 		expect(action('-', { ctrlKey: true })).toBeUndefined();
@@ -186,7 +182,11 @@ describe('isScrollKey', () => {
 		for (const key of ['PageUp', 'PageDown', 'Home', 'End']) {
 			expect(isScrollKey(press(key)), key).toBe(true);
 		}
+		expect(isScrollKey(press(' ', { shiftKey: true }))).toBe(true);
 		expect(isScrollKey(press('ArrowDown'))).toBe(false);
+		// Play, and what presses a button.
+		expect(isScrollKey(press(' '))).toBe(false);
+		expect(isScrollKey(press(' ', { shiftKey: true, target: { tagName: 'BUTTON' } }))).toBe(false);
 		// The next tab of the browser.
 		expect(isScrollKey(press('PageDown', { ctrlKey: true }))).toBe(false);
 		expect(isScrollKey(press('Home', { target: { tagName: 'INPUT', type: 'range' } }))).toBe(false);

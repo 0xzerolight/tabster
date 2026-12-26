@@ -62,18 +62,6 @@ describe('validatePatch', () => {
 		expect(DEFAULT_PREFERENCES.clickVolume).toBe(100);
 	});
 
-	it('takes what each track is told to sound like, in the tracks’ order', () => {
-		const sounds = ['auto', 'own', 'twelve', 'unison', 'ukulele'];
-		expect(validatePatch(TAB_STATE_RULES, { sounds })).toEqual({ patch: { sounds } });
-		expect(validatePatch(TAB_STATE_RULES, { sounds: [] })).toEqual({ patch: { sounds: [] } });
-		for (const wrong of [['banjo'], 'auto', [1], Array.from({ length: 1001 }, () => 'auto')]) {
-			expect(validatePatch(TAB_STATE_RULES, { sounds: wrong })).toHaveProperty('error');
-		}
-		// Absent until a choice is made: every track plays what its name and tuning say.
-		expect(DEFAULT_TAB_STATE.sounds).toBeUndefined();
-		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { sounds }).sounds).toEqual(sounds);
-	});
-
 	it('takes each track’s mixer channel and the bars to loop', () => {
 		const mixer = [
 			{ volume: 40, mute: true, solo: false },
@@ -111,7 +99,7 @@ describe('validatePatch', () => {
 		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { mixer, loop }).loop).toEqual(loop);
 	});
 
-	it('takes the tracks the sounds and the mixer are for', () => {
+	it('takes the tracks the mixer is for', () => {
 		const tracks = [trackKey('Lead Guitar', 30), trackKey(' Drums ', 'kit')];
 		expect(tracks).toEqual(['30:Lead Guitar', 'kit:Drums']);
 		expect(validatePatch(TAB_STATE_RULES, { tracks })).toEqual({ patch: { tracks } });
@@ -128,6 +116,16 @@ describe('validatePatch', () => {
 		expect(readState(PREFERENCE_RULES, DEFAULT_PREFERENCES, { paper: 'dark', zoom: 150 })).toEqual({
 			...DEFAULT_PREFERENCES,
 			zoom: 150
+		});
+	});
+
+	it('no longer takes a sound for each track: its name and its tuning say it', () => {
+		const sounds = ['auto', 'twelve'];
+		expect(validatePatch(TAB_STATE_RULES, { sounds })).toHaveProperty('error');
+		// A state saved while there was a choice still reads.
+		expect(readState(TAB_STATE_RULES, DEFAULT_TAB_STATE, { sounds, speed: 80 })).toEqual({
+			...DEFAULT_TAB_STATE,
+			speed: 80
 		});
 	});
 
@@ -170,12 +168,12 @@ describe('validatePatch', () => {
 	it('refuses unknown fields, empty patches and non-objects', () => {
 		expect(validatePatch(TAB_STATE_RULES, { tempo: 90 })).toEqual({
 			error:
-				'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, tracks, sounds, mixer, loop, looping, chordsCapo.'
+				'Unknown field "tempo"; the fields are track, speed, pitch, notation, source, tracks, mixer, loop, looping, chordsCapo.'
 		});
 		expect(validatePatch(TAB_STATE_RULES, { toString: 1 })).toHaveProperty('error');
 		expect(validatePatch(TAB_STATE_RULES, {})).toEqual({
 			error:
-				'Nothing to change: send any of track, speed, pitch, notation, source, tracks, sounds, mixer, loop, looping, chordsCapo.'
+				'Nothing to change: send any of track, speed, pitch, notation, source, tracks, mixer, loop, looping, chordsCapo.'
 		});
 		for (const body of [null, [], 'speed', 3]) {
 			expect(validatePatch(TAB_STATE_RULES, body)).toEqual({

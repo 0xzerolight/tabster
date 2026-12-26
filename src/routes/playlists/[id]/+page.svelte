@@ -67,8 +67,18 @@
 		if (document.activeElement === document.body) button.focus();
 	}
 
-	function remove(item: LibraryItem) {
-		if (!busy) void send(entryUrl(item), { method: 'DELETE' });
+	/** Null once another page was opened. */
+	let card: HTMLElement | null = null;
+	let back: HTMLAnchorElement;
+
+	/** Removes a tab. Its row goes, and the focus to the button of the next one, or the last, or the way back. */
+	async function remove(item: LibraryItem, index: number) {
+		if (busy) return;
+		await send(entryUrl(item), { method: 'DELETE' });
+		await tick();
+		if (!card || document.activeElement !== document.body) return;
+		const buttons = card.querySelectorAll<HTMLElement>('.remove');
+		(buttons[Math.min(index, buttons.length - 1)] ?? back).focus({ preventScroll: true });
 	}
 
 	async function rename(event: SubmitEvent) {
@@ -92,7 +102,7 @@
 
 <div class="page">
 	<div class="narrow">
-		<a class="button ghost back" href={resolve('/my')}>
+		<a class="button ghost back" href={resolve('/my')} bind:this={back}>
 			<Icon name="arrow-left" />
 			My tabs
 		</a>
@@ -130,7 +140,7 @@
 
 		{#if problem && !renaming && !deleting}<p class="problem" role="alert">{problem}</p>{/if}
 
-		<section class="card">
+		<section class="card" bind:this={card}>
 			{#if data.items.length}
 				<TabList
 					items={data.items}
@@ -161,11 +171,11 @@
 						</button>
 						<button
 							type="button"
-							class="ghost icon"
+							class="ghost icon remove"
 							aria-label="Remove {item.title} from the playlist"
 							title="Remove from the playlist"
 							aria-disabled={busy}
-							onclick={() => remove(item)}
+							onclick={() => remove(item, index)}
 						>
 							<Icon name="x" />
 						</button>
@@ -230,7 +240,7 @@
 		padding: 1rem;
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		.tools {
 			flex-basis: 100%;
 			margin-left: 0;

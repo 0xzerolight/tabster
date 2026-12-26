@@ -270,14 +270,27 @@ const GM_FAMILIES = [
 
 const clampProgram = (program: number) => Math.min(127, Math.max(0, Math.trunc(program) || 0));
 
-/** "Overdriven Guitar", "Electric Bass (finger)", "Drums". */
-export function instrumentName(program: number, isPercussion: boolean): string {
+const VOCALS = 'Vocals';
+
+/**
+ * Whether a track is a singer's: MIDI has no program for one, so files give
+ * the part a saxophone, a flute or a trumpet, and only its name tells. The
+ * library's filter asks the same in SQL (server/tabs.ts).
+ */
+function isVocals(program: number, isPercussion: boolean, name: string): boolean {
+	const fretted = clampProgram(program) >= 24 && clampProgram(program) <= 39;
+	return !isPercussion && !fretted && /vocal|voice/i.test(name);
+}
+
+/** "Overdriven Guitar", "Electric Bass (finger)", "Drums"; "Vocals" where the track's `name` says so. */
+export function instrumentName(program: number, isPercussion: boolean, name = ''): string {
+	if (isVocals(program, isPercussion, name)) return VOCALS;
 	return isPercussion ? 'Drums' : GM_PROGRAMS[clampProgram(program)];
 }
 
-/** "Guitar", "Bass", "Drums", "Piano", ... */
-export function instrumentFamily(program: number, isPercussion: boolean): string {
-	return isPercussion ? 'Drums' : GM_FAMILIES[clampProgram(program) >> 3];
+/** "Guitar", "Bass", "Drums", "Piano", ...; "Vocals" where the track's `name` says so. */
+export function instrumentFamily(program: number, isPercussion: boolean, name = ''): string {
+	return INSTRUMENT_FAMILIES[familyIndex(program, isPercussion, name)].name;
 }
 
 /** An instrument family as the library filters by it. */
@@ -285,20 +298,21 @@ export interface InstrumentFamily {
 	/** For URLs: "guitar", "chromatic-percussion". */
 	slug: string;
 	name: string;
-	/** Its General MIDI programs, first and last; null for drums (percussion tracks). */
+	/** Its General MIDI programs, first and last; null for drums (percussion tracks) and vocals (tracks named so). */
 	programs: [number, number] | null;
 }
 
 const slug = (name: string) => name.toLowerCase().replace(/\s+/g, '-');
 
-/** Drums, then the General MIDI families in program order. */
+/** Drums, then the General MIDI families in program order, then vocals. */
 export const INSTRUMENT_FAMILIES: readonly InstrumentFamily[] = [
 	{ slug: 'drums', name: 'Drums', programs: null },
 	...GM_FAMILIES.map((name, index): InstrumentFamily => ({
 		slug: slug(name),
 		name,
 		programs: [index * 8, index * 8 + 7]
-	}))
+	})),
+	{ slug: slug(VOCALS), name: VOCALS, programs: null }
 ];
 
 export function familyBySlug(value: string): InstrumentFamily | null {
@@ -306,7 +320,8 @@ export function familyBySlug(value: string): InstrumentFamily | null {
 }
 
 /** The family a track belongs to, by its index in INSTRUMENT_FAMILIES. */
-export function familyIndex(program: number, isPercussion: boolean): number {
+export function familyIndex(program: number, isPercussion: boolean, name = ''): number {
+	if (isVocals(program, isPercussion, name)) return INSTRUMENT_FAMILIES.length - 1;
 	return isPercussion ? 0 : (clampProgram(program) >> 3) + 1;
 }
 

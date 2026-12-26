@@ -14,9 +14,16 @@ import type { Library } from './library';
 import { now } from './revisions';
 import { importFile } from './tabs';
 
+export interface FoundFile {
+	/** Its path in the bytes the disk has: a name need not be UTF-8 (old archives' are not). */
+	path: Buffer;
+	/** Relative to the folder with "/" between parts, with U+FFFD for what is not UTF-8. */
+	name: string;
+}
+
 export interface FolderScan {
-	/** Tab files, relative to the folder with "/" between parts, in name order. */
-	files: string[];
+	/** Tab files, in name order. */
+	files: FoundFile[];
 	/** Other files, left alone. */
 	skipped: number;
 	/** Subfolders that could not be read. */
@@ -33,46 +40,51 @@ const code = (error: unknown) => (error as NodeJS.ErrnoException).code ?? String
  */
 export async function scanFolder(root: string): Promise<FolderScan> {
 	const scan: FolderScan = { files: [], skipped: 0, unreadable: [] };
-	async function walk(relative: string) {
-		const entries = await readdir(path.join(root, relative), { withFileTypes: true });
+	async function walk(folder: Buffer, relative: string) {
+		const found = await readdir(folder, { withFileTypes: true, encoding: 'buffer' });
+		const entries = found.map((entry) => ({ entry, name: entry.name.toString() }));
 		entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-		for (const entry of entries) {
-			if (entry.name.startsWith('.')) continue;
-			const child = relative ? `${relative}/${entry.name}` : entry.name;
+		for (const { entry, name } of entries) {
+			if (name.startsWith('.')) continue;
+			const child = { path: joinBytes(folder, entry.name), name: relative + name };
 			if (entry.isDirectory()) {
 				try {
-					await walk(child);
+					await walk(child.path, `${child.name}/`);
 				} catch (error) {
 					scan.unreadable.push({
-						path: `${child}/`,
+						path: `${child.name}/`,
 						status: 'rejected',
 						reason: `The folder could not be read (${code(error)}).`
 					});
 				}
-			} else if (entry.isFile() || (entry.isSymbolicLink() && (await isLinkToFile(root, child)))) {
-				if (isTabFileName(entry.name)) scan.files.push(child);
+			} else if (entry.isFile() || (entry.isSymbolicLink() && (await isLinkToFile(child.path)))) {
+				if (isTabFileName(name)) scan.files.push(child);
 				else scan.skipped++;
 			}
 		}
 	}
-	await walk('');
+	await walk(Buffer.from(root), '');
 	return scan;
 }
 
-async function isLinkToFile(root: string, relative: string): Promise<boolean> {
-	return (await stat(path.join(root, relative)).catch(() => null))?.isFile() ?? false;
+/** `path.join` for paths as bytes. */
+const joinBytes = (folder: Buffer, name: Buffer) =>
+	Buffer.concat([folder, Buffer.from(path.sep), name]);
+
+async function isLinkToFile(file: Buffer): Promise<boolean> {
+	return (await stat(file).catch(() => null))?.isFile() ?? false;
 }
 
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Imports the files of a scan into the library, updating `job` as it goes. */
-async function importFiles(library: Library, root: string, scan: FolderScan, job: FolderImport) {
+async function importFiles(library: Library, scan: FolderScan, job: FolderImport) {
 	// On the job from the start: an import that stops still says what it refused.
 	const entries: FolderImportEntry[] = (job.entries = [...scan.unreadable]);
 	job.rejected = entries.length;
-	for (const relative of scan.files) {
-		job.current = relative;
-		const entry = await importOne(library, path.join(root, relative), relative);
+	for (const file of scan.files) {
+		job.current = file.name;
+		const entry = await importOne(library, file);
 		if (entry === null) job.imported++;
 		else {
 			entries.push(entry);
@@ -85,17 +97,14 @@ async function importFiles(library: Library, root: string, scan: FolderScan, job
 }
 
 /** Imports one file; null when it became a new tab, otherwise what happened. */
-async function importOne(
-	library: Library,
-	file: string,
-	relative: string
-): Promise<FolderImportEntry | null> {
+async function importOne(library: Library, file: FoundFile): Promise<FolderImportEntry | null> {
+	const { path: source, name: relative } = file;
 	let bytes: Buffer;
 	try {
-		if ((await stat(file)).size > library.maxFileBytes) {
+		if ((await stat(source)).size > library.maxFileBytes) {
 			return { path: relative, status: 'rejected', reason: tooLargeReason(library.maxFileBytes) };
 		}
-		bytes = await readFile(file);
+		bytes = await readFile(source);
 	} catch (error) {
 		return {
 			path: relative,
@@ -133,7 +142,7 @@ export async function runFolderImport(
 		job.total = scan.files.length;
 		job.skipped = scan.skipped;
 		job.state = 'importing';
-		await importFiles(library, root, scan, job);
+		await importFiles(library, scan, job);
 		job.state = 'done';
 	} catch (error) {
 		job.state = 'failed';

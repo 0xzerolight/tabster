@@ -54,9 +54,9 @@ class FakeWorker {
 }
 
 /** A player with a song loaded, as the exports see it. */
-function fakePlayer(): TabPlayer {
+function fakePlayer(tex = '3.3.4 5.3 7.3 8.3'): TabPlayer {
 	const settings = new alphaTab.Settings();
-	const score = alphaTab.importer.ScoreLoader.loadAlphaTex('3.3.4 5.3 7.3 8.3', settings);
+	const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
 	return {
 		score,
 		api: { settings },
@@ -68,6 +68,51 @@ function fakePlayer(): TabPlayer {
 		trackSounds: {},
 		renewMidi: vi.fn()
 	} as unknown as TabPlayer;
+}
+
+/**
+ * Each track of a MIDI file as another program plays it: the channels its notes
+ * are on, and the instruments those have by then, whichever track chose them.
+ */
+function instruments(file: Uint8Array): { channels: number[]; programs: number[] }[] {
+	let at = 14;
+	const events: { tick: number; track: number; status: number; data: number }[] = [];
+	for (let track = 0; at < file.length; track++) {
+		const end = at + 8 + new DataView(file.buffer, file.byteOffset).getUint32(at + 4);
+		at += 8;
+		const long = () => {
+			let value = 0;
+			for (;;) {
+				const byte = file[at++];
+				value = (value << 7) | (byte & 127);
+				if (byte < 128) return value;
+			}
+		};
+		for (let tick = 0; at < end;) {
+			tick += long();
+			const status = file[at++];
+			if (status === 0xff) at++;
+			if (status >= 0xf0) {
+				const length = long();
+				at += length;
+				continue;
+			}
+			events.push({ tick, track, status, data: file[at] });
+			at += status >> 4 === 0xc || status >> 4 === 0xd ? 1 : 2;
+		}
+	}
+	const programs = new Map<number, number>();
+	const tracks: { channels: number[]; programs: number[] }[] = [];
+	const add = (list: number[], value: number) => list.includes(value) || list.push(value);
+	for (const { track, status, data } of events.sort((a, b) => a.tick - b.tick)) {
+		const channel = status & 15;
+		if (status >> 4 === 0xc) programs.set(channel, data);
+		if (status >> 4 !== 9) continue;
+		tracks[track] ??= { channels: [], programs: [] };
+		add(tracks[track].channels, channel);
+		add(tracks[track].programs, programs.get(channel) ?? 0);
+	}
+	return tracks;
 }
 
 /** The names of the files handed to the browser. */
@@ -89,6 +134,41 @@ afterEach(() => {
 });
 
 const closed = () => FakeWorker.made.map((worker) => worker.closed);
+
+describe('the MIDI download', () => {
+	const guitar = (program: number, notes: string) =>
+		`\\track "Track" { instrument ${program} }\n\\staff { tabs }\n\\tuning (E4 B3 G3 D3 A2 E2)\n${notes}`;
+	const drums = `\\track "Drums" { instrument percussion }\n\\staff { score }\n\\articulation defaults\n:4 SnareHit SnareHit SnareHit SnareHit |`;
+	/** A bent note, which alphaTab plays on the track's second channel. */
+	const notes = ':4 5.3 7.3{b (0 4)} 5.3 7.3 |';
+	const download = async (...tracks: string[]) => {
+		const { signal } = new AbortController();
+		const [file] = await EXPORTS.midi.build(fakePlayer(tracks.join('\n')), () => {}, signal);
+		return instruments(file as Uint8Array);
+	};
+
+	it('plays each of many tracks with its own instrument, the drums on their channel', async () => {
+		const programs = [30, 73, 27, 33, 40, 25, 48, 73, 56, 0, 11];
+		const tracks = await download(...programs.map((program) => guitar(program, notes)), drums);
+		expect(tracks.map((track) => track.programs)).toEqual([
+			...programs.map((program) => [program]),
+			[25]
+		]);
+		expect(tracks.at(-1)?.channels).toEqual([9]);
+		const channels = tracks.flatMap((track) => track.channels);
+		expect(new Set(channels).size).toBe(channels.length);
+		// Fifteen channels: four of the tracks bend on a second one.
+		expect(tracks.map((track) => track.channels.length)).toEqual([
+			2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1
+		]);
+	});
+
+	it('has tracks of the same instrument share a channel when there are too many', async () => {
+		const programs = Array.from({ length: 18 }, (_, index) => (index < 14 ? 24 + index : 30));
+		const tracks = await download(...programs.map((program) => guitar(program, ':4 r 5.3 r r |')));
+		expect(tracks.map((track) => track.programs)).toEqual(programs.map((program) => [program]));
+	});
+});
 
 describe('the WAV download', () => {
 	it('is a header and each chunk as 16-bit samples, as it was rendered', async () => {

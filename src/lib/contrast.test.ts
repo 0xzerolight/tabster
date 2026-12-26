@@ -55,6 +55,16 @@ describe.each(['light', 'dark'] as const)('the %s theme', (theme) => {
 		}
 	});
 
+	it('--danger is readable on the page, a card and a menu row pointed at', () => {
+		for (const back of [bg, surface, surface2]) {
+			expect(contrast(colours.danger, back)).toBeGreaterThanOrEqual(4.5);
+		}
+	});
+
+	it('the bar numbers are readable on the notation', () => {
+		expect(contrast(colours['tab-number'], colours['tab-bg'])).toBeGreaterThanOrEqual(4.5);
+	});
+
 	it.each(['blue', 'green', 'rust'])('%s is readable, and so is the text on it', (name) => {
 		const accent = colours[name];
 		const hover = colours[`${name}-hover`];

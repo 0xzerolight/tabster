@@ -86,7 +86,7 @@ describe('scanFolder', () => {
 		symlinkSync(path.join(folder, 'Folk'), path.join(folder, 'loop'));
 		symlinkSync(path.join(folder, 'broken.gp5'), path.join(folder, 'link.gp5'));
 		const scan = await scanFolder(folder);
-		expect(scan.files).toEqual([
+		expect(scan.files.map((file) => file.name)).toEqual([
 			'Beethoven/Late/ode copy.alphatex',
 			'Beethoven/ode.alphatex',
 			'Folk/Ballads/fair.ALPHATEX',
@@ -150,6 +150,27 @@ describe('runFolderImport', () => {
 		expect(readFileSync(path.join(folder, 'Beethoven/ode.alphatex'))).toEqual(before);
 		expect(statSync(path.join(folder, 'Beethoven/ode.alphatex')).mtimeMs).toBe(mtime);
 	});
+
+	// macOS takes no such names.
+	it.skipIf(process.platform === 'darwin')(
+		'imports files and folders whose names are not UTF-8',
+		async () => {
+			const latin1 = (...parts: string[]) =>
+				Buffer.concat(
+					[`${folder}/`, ...parts].map((part, index) =>
+						Buffer.from(part, index === 0 ? 'utf8' : 'latin1')
+					)
+				);
+			mkdirSync(latin1('Björk'));
+			writeFileSync(latin1('Björk', '/Jóga.tex'), '3.3 4.3 1.1 2.2');
+			symlinkSync(latin1('Björk', '/Jóga.tex'), latin1('Björk', '/link é.tex'));
+			const job = emptyJob();
+			await runFolderImport(library, folder, job);
+			expect(job).toMatchObject({ imported: 1, duplicates: 1, rejected: 0 });
+			expect(job.entries?.map((entry) => entry.path)).toEqual(['Bj\ufffdrk/link \ufffd.tex']);
+			expect(listTabs(library).items.map((item) => item.title)).toEqual(['J\ufffdga']);
+		}
+	);
 
 	it('finds everything a duplicate the second time', async () => {
 		fill();

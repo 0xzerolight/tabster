@@ -144,7 +144,7 @@
 		aria-valuetext={`${player.state.speed}%`}
 		min={snapped ? presets[0] : SPEED_LIMITS.min}
 		max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
-		step={snapped ? 25 : 5}
+		step={snapped ? 25 : 1}
 		value={player.state.speed}
 		oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
 		use:focus
@@ -239,14 +239,15 @@
 	}
 
 	.presets {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.25rem;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.25rem 0.5rem;
+		padding: 0 0.25rem;
 	}
 
 	.presets button {
 		min-height: 1.625rem;
-		padding: 0 0.5rem;
+		padding: 0;
 		font-size: var(--size-s);
 	}
 

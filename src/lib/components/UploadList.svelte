@@ -123,7 +123,7 @@
 		color: var(--danger);
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		section {
 			padding-inline: 0.75rem;
 		}

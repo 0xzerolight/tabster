@@ -26,6 +26,26 @@ describe('trackActivity', () => {
 });
 
 describe('planSwitches', () => {
+	it('lets one singer stand in for another, whatever instruments the file gives them', () => {
+		const tracks = trackActivity(
+			alphaTab.importer.ScoreLoader.loadAlphaTex(`
+\\track "Lead Vocals" { instrument altosax } \\staff { score } :1 C4 | r | r | C4
+\\track "Saxophone" { instrument altosax } \\staff { score } :1 C4 | C4 | C4 | C4
+\\track "Backing Vocals" { instrument trombone } \\staff { score } :1 r | C4 | C4 | r`)
+		);
+		expect(tracks.map(({ family }) => family)).toEqual(['Vocals', 'Reed', 'Vocals']);
+		expect(planSwitches(tracks, 0)).toEqual([0, 2, 2, 0]);
+	});
+
+	it('goes by the instrument a track starts with, not the one it names', () => {
+		const tracks = trackActivity(
+			alphaTab.importer.ScoreLoader.loadAlphaTex(`
+\\track "A" { instrument acousticgrandpiano } \\staff { score } :1 C4 {instrument flute} | C4
+\\track "B" { instrument piccolo } \\staff { score } :1 C4 | C4`)
+		);
+		expect(tracks.map(({ family }) => family)).toEqual(['Pipe', 'Pipe']);
+	});
+
 	it('shows a track of the same family through a rest, and the chosen one again after', () => {
 		const tracks = [
 			track('Guitar', 'xx..xxxx'),

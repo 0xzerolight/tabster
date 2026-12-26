@@ -7,8 +7,8 @@
 // synthesizer with the mixer, pitch and selection kept.
 //
 // The reactive fields (`status`, `state`, `preferences`, `tracks`, `mixer`,
-// `selection`, `looping`, `selectionRects`, `chordLabels`, `overlay`, `sources`, `source`) are
-// what the page renders; change them only through the methods, which apply the change
+// `selection`, `looping`, `selectionRects`, `chordLabels`, `overlay`, `pitchPlace`,
+// `sources`, `source`) are what the page renders; change them only through the methods, which apply the change
 // to alphaTab and save what is remembered on the server.
 //
 // What plays is the synthesizer or real audio (`setSource`): an attached file
@@ -20,15 +20,16 @@
 // so exports and drafts never pick up an attached source's).
 //
 // The notation is alphaTab's with the app's look (paper.ts, notation.ts), and
-// two things drawn over it by the page (`overlay`): the rhythm row under a
-// tab staff and the song's words (overlay.ts).
+// three things drawn over it by the page: the rhythm row under a tab staff and
+// the song's words (`overlay`, overlay.ts), and the pitch button over the start
+// of the first line (`pitchPlace`, pitch-place.ts).
 
 import * as alphaTab from '@coderline/alphatab';
-import { noteName, tuningName } from '#lib/music.js';
-import { isFretted } from '#lib/tunings.js';
+import { instrumentName } from '#lib/music.js';
+import { decodeText } from '#lib/text-encoding.js';
 import type { AudioKind, AudioSource, ScoreFormat, SyncPoint } from '#lib/types.js';
 import { planSwitches, trackActivity } from './autoswitch';
-import { CHORD_ROOM, placeChords, type ChordLabel } from './chord-labels';
+import { CHORD_ROOM, CHORD_TEXT, chordRooms, placeChords, type ChordLabel } from './chord-labels';
 import { detectChords, suggestedChords, trackChords, type ChordMark } from './chords';
 import { cursorHandler, staffSpan } from './cursor';
 import { narrowEmptyBars, widenBars } from './empty-bars';
@@ -45,7 +46,7 @@ import {
 } from './loop';
 import { AudioFileMedia, snapRate, type Media, type MediaEvents } from './media';
 import { LYRICS, lyricLines, lyricStaff } from './lyrics';
-import { applyDynamics, applyNotation, nextNotation, printCopy } from './notation';
+import { applyDynamics, applyNotation, hasTablature, nextNotation, printCopy } from './notation';
 import { NO_OVERLAY, readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay';
 import {
 	applyLettering,
@@ -55,10 +56,13 @@ import {
 	sameColours,
 	type PaperColours
 } from './paper';
-import { KIT_SOUNDS, type TrackSound } from './banks';
+import { pitchPlace, pitchRoom, type PitchPlace } from './pitch-place';
+import { openingProgram } from './program';
+import { isKit, leaveDrumChannel, type TrackSound } from './banks';
 import { ChannelMix } from './channel-mix';
 import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds } from './realism';
 import { Postponed } from './postponed';
+import { NotationScroll } from './scroll';
 import { sectionsOf, type Section } from './sections';
 import { soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
@@ -81,7 +85,6 @@ import {
 	type Layout,
 	type Notation,
 	type PlayerPreferences,
-	type SoundChoice,
 	type TrackMix,
 	type SourceKey,
 	type TabState,
@@ -167,17 +170,11 @@ export interface TrackInfo {
 	index: number;
 	name: string;
 	isPercussion: boolean;
-	/** "Drums", or the tuning and capo: "Drop D, capo 2". */
+	/** Its instrument and capo: "Drums", "Overdriven Guitar, capo 2". */
 	detail: string;
 	/** The open strings as MIDI notes from the lowest; empty without strings. */
 	tuning: number[];
-	/** The sounds it may be told to play in place of its program's own (banks.ts), */
-	sounds: TrackSound[];
-	/** what its owner chose of them, */
-	choice: SoundChoice;
-	/** the one its name or tuning asks for (what `auto` plays), */
-	usual: TrackSound | null;
-	/** and the one it plays, if any. */
+	/** The sound its name or tuning asks for in place of its program's own (realism.ts `usualSound`), if any. */
 	sound: TrackSound | null;
 }
 
@@ -187,6 +184,21 @@ export interface Rect {
 	w: number;
 	h: number;
 }
+
+/** What the mixer is set to for a track, of the score now or gone from it. */
+interface MixEntry {
+	/** As `keyOf` names it, */
+	key: string;
+	/** and itself, for as long as its score is the one loaded. */
+	track: alphaTab.model.Track | null;
+	/** Where it is among them all. */
+	place: number;
+	mix: TrackMix;
+}
+
+const DEFAULT_MIX: TrackMix = { volume: 100, mute: false, solo: false };
+const isDefault = ({ volume, mute, solo }: TrackMix) =>
+	volume === DEFAULT_MIX.volume && !mute && !solo;
 
 export interface PlayerOptions {
 	/** The element alphaTab draws into. */
@@ -226,17 +238,28 @@ const keyOf = (track: alphaTab.model.Track) =>
 /** A fretted track's open strings from the lowest (alphaTab lists them from the highest). */
 function trackTuning(track: alphaTab.model.Track): number[] {
 	const staff = track.staves[0];
-	return isPercussion(track) || !staff || !isFretted(staff) ? [] : [...staff.tuning].reverse();
+	return isPercussion(track) || !staff || !hasTablature(staff) ? [] : [...staff.tuning].reverse();
 }
 
-/** What the track picker says under a track's name. */
-function trackDetail(track: alphaTab.model.Track): string {
-	if (isPercussion(track)) return 'Drums';
-	const staff = track.staves[0];
-	const strings = trackTuning(track);
-	const tuning = strings.length ? (tuningName(strings) ?? strings.map(noteName).join(' ')) : '';
-	const capo = staff?.capo ? `capo ${staff.capo}` : '';
-	return [tuning, capo].filter(Boolean).join(', ');
+/** What the track picker calls the sounds that no program names. */
+const SOUND_NAMES: Record<TrackSound, string> = {
+	twelve: '12-string guitar',
+	unison: 'Mandolin',
+	ukulele: 'Ukulele',
+	standard: 'Standard kit',
+	jazz: 'Jazz kit',
+	brush: 'Brush kit'
+};
+
+/** What the track picker says beside a track's name: the instrument it starts as, and its capo. */
+function trackDetail(track: alphaTab.model.Track, sound: TrackSound | null): string {
+	const program = openingProgram(track);
+	const instrument =
+		sound && (isKit(sound) || soundsOf(program, SOUNDS).includes(sound))
+			? SOUND_NAMES[sound]
+			: instrumentName(program, isPercussion(track), track.name);
+	const capo = track.staves[0]?.capo;
+	return capo ? `${instrument}, capo ${capo}` : instrument;
 }
 
 /** The shown track, as alphaTab's tick lookup takes it. */
@@ -246,9 +269,32 @@ function trackLookup(index: number): Set<number> {
 
 /** Reads a tab file the way the server did: alphaTex by its parser, the rest by signature. */
 export function parseScore(bytes: Uint8Array, format: ScoreFormat, settings: alphaTab.Settings) {
-	return format === 'alphatex'
-		? alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(bytes), settings)
-		: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+	const score =
+		format === 'alphatex'
+			? alphaTab.importer.ScoreLoader.loadAlphaTex(decodeText(bytes), settings)
+			: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+	leaveDrumChannel(score);
+	return score;
+}
+
+/**
+ * Has alphaTab leave out what it hears of a drawing once a newer one is on its
+ * way. It reads where the bars and beats were put into the score as that is by
+ * then: edited faster than it is drawn, it may have lost some of them. The
+ * newest drawing is always heard of last. This reaches into alphaTab's worker
+ * renderer; one without a worker draws at once.
+ */
+function dropOldDrawings(api: alphaTab.AlphaTabApi): void {
+	interface WorkerRenderer {
+		_lastScoreId: number;
+		_handleWorkerMessage?: (event: MessageEvent<{ scoreId?: number }>) => void;
+	}
+	const { instance } = (api as unknown as { _renderer: { instance: WorkerRenderer } })._renderer;
+	const handle = instance._handleWorkerMessage;
+	if (!handle) return;
+	instance._handleWorkerMessage = (event) => {
+		if ((event.data.scoreId ?? Infinity) >= instance._lastScoreId) handle.call(instance, event);
+	};
 }
 
 export class TabPlayer {
@@ -281,7 +327,10 @@ export class TabPlayer {
 	 * before the sounds were there: it starts by itself once they are (`#start`).
 	 */
 	starting = $state(false);
-	/** Whether the notation scrolls with the cursor during playback (`#followScroll`). */
+	/**
+	 * Whether the notation scrolls with the cursor during playback. Off from
+	 * the moment the reader scrolls by hand until Play or a jump of the cursor.
+	 */
 	followsScroll = $state(true);
 	/** Remembered for every tab. */
 	preferences = $state<PlayerPreferences>({ ...DEFAULT_PREFERENCES });
@@ -313,6 +362,8 @@ export class TabPlayer {
 	chordLabels = $state.raw<ChordLabel[]>([]);
 	/** The rhythm row and the words to draw over the notation as last drawn. */
 	overlay = $state.raw<Overlay>(NO_OVERLAY);
+	/** Where the pitch button goes on the notation as last drawn; null until it is. */
+	pitchPlace = $state.raw<PitchPlace | null>(null);
 
 	#options: PlayerOptions;
 	#unsubscribe: (() => void)[] = [];
@@ -320,10 +371,16 @@ export class TabPlayer {
 	/** The tracks `mixer` was last read for, in its order. */
 	#mixed: alphaTab.model.Track[] = [];
 	/**
-	 * The tracks `mixer` and the state's `sounds` are for, as `keyOf` names
-	 * them: null for lists saved before these were kept, which go by index.
+	 * The tracks `mixer` is for, as `keyOf` names them: null for a list saved
+	 * before these were kept, which goes by index.
 	 */
 	#listed: string[] | null = null;
+	/**
+	 * The mixer's settings for tracks that are not in the score now, each with
+	 * its place among all of them: an undo or the saved revision brings a
+	 * deleted track back, a draft the ones added in it.
+	 */
+	#gone: MixEntry[] = [];
 	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
 	#audio: AudioSource[] = [];
 	/** The audio bytes the loaded file carries (Guitar Pro 8), if any. */
@@ -340,7 +397,7 @@ export class TabPlayer {
 	/** Those files, the one every song loads first. */
 	#soundFiles: string[] = [SOUNDFONT];
 	#ticker: ReturnType<typeof setInterval> | null = null;
-	/** Set while alphaTab must leave the playing media alone (new sync points or MIDI mid-play). */
+	/** Set while alphaTab must leave the playing media alone (new sync points mid-play). */
 	#holdMedia = false;
 	/** The source that failed to play; the synth stands in until another is chosen. */
 	#failed: SourceKey | null = null;
@@ -352,6 +409,8 @@ export class TabPlayer {
 	 * reports the first of those bars, or the start.
 	 */
 	#putBackTick: number | null = null;
+	/** Where the song plays, for a pause to stay there (`#stay`). */
+	#playingTick = 0;
 	/** An edited song's MIDI, made once typing pauses (`renewMidi`), */
 	#edited = new Postponed(() => this.#reloadMidi(), MIDI_PAUSE);
 	/** and the beat the cursor goes to then: the one asked for last (the editor's caret). */
@@ -364,15 +423,19 @@ export class TabPlayer {
 	#detected: ChordMark[] | null = null;
 	/** Auto-switch's track for each bar, worked out when first needed for the chosen track. */
 	#plan: number[] | null = null;
+	/** Scrolls the notation to the cursor. */
+	#scroll: NotationScroll;
 	/** The mixer as the synthesizer was told it. */
 	#channels = new ChannelMix();
 	/** While set (the editor is open), the chosen track stays drawn. */
 	#holdTrack = false;
 	/** Set by `load` until the song's MIDI is there: the cursor has yet to go to the remembered bars. */
 	#opened = false;
+	/** The bar the song opens at, until it is drawn and the cursor is there, whichever comes first. */
+	#openAt: number | null = null;
 	/** Set by `destroy`: a file or a choice that comes later (the page was left) does nothing. */
 	#destroyed = false;
-	/** Measures the words under the staff (see `#wordWidth`). */
+	/** Measures what the page draws over the notation (see `#textWidth`). */
 	#ruler: CanvasRenderingContext2D | null = null;
 	/** The room left under a tab staff for its rhythm row (`#leaveRoom`), at 100% zoom. */
 	#room = 0;
@@ -416,7 +479,8 @@ export class TabPlayer {
 						: alphaTab.PlayerMode.EnabledExternalMedia,
 				// No SoundFont of alphaTab's own loading: `#sounds` hands over the song's.
 				scrollElement: viewport,
-				scrollMode: alphaTab.ScrollMode.Continuous,
+				// `#scroll` scrolls to the cursor.
+				scrollMode: alphaTab.ScrollMode.Off,
 				// Clicks and drags are handled here: clicks seek, drags select whole bars.
 				enableSeekToClick: false,
 				enablePlaybackRangeSelection: false
@@ -429,7 +493,16 @@ export class TabPlayer {
 			last: settings.display.lastSystemPaddingBottom
 		};
 		this.api = new alphaTab.AlphaTabApi(element, settings);
-		this.api.customCursorHandler = cursorHandler(() => this.api.settings.display.scale);
+		dropOldDrawings(this.api);
+		const scale = () => this.api.settings.display.scale;
+		this.api.customCursorHandler = cursorHandler(scale);
+		this.#scroll = new NotationScroll({
+			viewport,
+			scale,
+			horizontal: () => this.preferences.layout === 'horizontal',
+			follows: () => this.followsScroll && this.status.playback === 'playing'
+		});
+		this.api.customScrollHandler = this.#scroll;
 		this.#unsubscribe.push(watchLabels(element));
 		const api = this.api;
 		const on = <T>(emitter: alphaTab.IEventEmitterOfT<T>, handler: (value: T) => void) =>
@@ -497,8 +570,19 @@ export class TabPlayer {
 			const playing = event.state === alphaTab.synth.PlayerState.Playing;
 			if (playing && this.status.audio === 'ready') this.starting = false;
 			// Play follows the cursor again, wherever the reader had scrolled to.
-			if (playing && this.status.playback !== 'playing') this.#followScroll(true);
+			if (playing && this.status.playback !== 'playing') {
+				this.followsScroll = true;
+				this.#revealCursor();
+				this.#playingTick = api.tickPosition;
+			}
+			const paused = !playing && !event.stopped && this.status.playback === 'playing';
+			// Over, the song goes back to its first bar to play; the editor stays at its caret.
+			const over = event.stopped && this.status.playback === 'playing';
+			if (over && this.followsScroll && !this.#holdTrack) {
+				this.#revealBar(this.selection?.start ?? 0);
+			}
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
+			if (paused) this.#stay();
 			this.#follow();
 		});
 		onEvent(api.playerFinished, () => {
@@ -512,10 +596,14 @@ export class TabPlayer {
 			const jumps = [0, this.#toldRange?.startTick ?? 0];
 			if (!event.isSeek || !jumps.some((tick) => Math.abs(event.currentTick - tick) <= 1))
 				this.#putBackTick = null;
+			if (api.playerState === alphaTab.synth.PlayerState.Playing)
+				this.#playingTick = event.currentTick;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
-			// At the song's end, where it waits for its echo, the last bar is still the one playing.
-			const tick = Math.min(event.currentTick, event.endTick - 1);
+			// At the song's end, where it waits for its echo, the last bar is still the one
+			// playing; at the end of the selected bars, which a loop overshoots a little, too.
+			const end = Math.min(event.endTick, this.#toldRange?.endTick ?? Infinity);
+			const tick = Math.min(event.currentTick, end - 1);
 			this.status.bar = this.#barAt(tick);
 			this.status.tempo = this.#tempoAt(tick);
 			this.#follow();
@@ -528,6 +616,11 @@ export class TabPlayer {
 			this.#drawSelection();
 			this.#drawChords();
 			this.#drawOverlay();
+			// Drawn anew (another zoom, track or width), the cursor may be anywhere. An
+			// edit leaves the notation where it is.
+			if (this.#openAt !== null) this.#revealBar(this.#openAt);
+			else if (this.followsScroll && !this.#holdTrack) this.#revealCursor();
+			if (!this.#opened) this.#openAt = null;
 			this.#start();
 		});
 		on(api.error, (error) => {
@@ -545,6 +638,8 @@ export class TabPlayer {
 		const doubleClick = () => {
 			this.renewMidi();
 			if (this.status.audio === 'ready') this.api.play();
+			// Once the sounds are there, as Play does; asked again it would not.
+			else if (!this.starting) this.playPause();
 		};
 		window.addEventListener('mouseup', release);
 		element.addEventListener('dblclick', doubleClick);
@@ -593,29 +688,6 @@ export class TabPlayer {
 		return Object.fromEntries(this.tracks.map((track) => [track.index, track.sound]));
 	}
 
-	/**
-	 * Tells a track what to sound like; the song's MIDI is made again. That
-	 * stops alphaTab: a song that played goes on from the same place, once the
-	 * new sound is there. A recording, where it cannot be heard, plays on.
-	 */
-	setTrackSound(index: number, choice: SoundChoice): void {
-		const track = this.tracks[index];
-		if (!track || track.choice === choice) return;
-		this.state.sounds = this.tracks.map((other) => (other.index === index ? choice : other.choice));
-		this.#saveTracks();
-		if (this.score) this.#readScore(this.score);
-		const playing = this.status.playback === 'playing';
-		if (playing) this.starting = true;
-		this.#holdMedia = playing;
-		try {
-			this.#reloadMidi();
-			this.#start();
-		} finally {
-			this.#holdMedia = false;
-		}
-		if (playing && this.#media) this.#externalOutput()?.updatePosition(this.#media.time);
-	}
-
 	/** Parses the file and draws the remembered track; a file alphaTab cannot read becomes an error. */
 	load(bytes: Uint8Array, format: ScoreFormat): void {
 		if (this.#destroyed) return;
@@ -646,8 +718,11 @@ export class TabPlayer {
 			this.training = null;
 		}
 		this.#opened = true;
+		const asked = this.#options.startBar;
+		this.#openAt =
+			asked !== undefined && asked < this.status.barCount ? asked : (this.selection?.start ?? null);
 		applyNotation(score, this.state.notation);
-		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
+		if (!this.#holdTrack) this.#narrowBars(score);
 		this.shown = this.state.track;
 		this.#leaveRoom(score);
 		this.api.renderScore(score, [this.state.track]);
@@ -684,7 +759,7 @@ export class TabPlayer {
 		}
 		if (this.selection && this.selection.end >= this.status.barCount) this.select(null);
 		applyNotation(score, this.state.notation);
-		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
+		if (!this.#holdTrack) this.#narrowBars(score);
 		const target = score.tracks[this.state.track];
 		this.shown = this.state.track;
 		this.#leaveRoom(score);
@@ -746,10 +821,11 @@ export class TabPlayer {
 		if (this.status.audio === 'ready') this.api.play();
 	}
 
-	/** Backspace: to the start of the selection, or of the song. */
+	/** Backspace: to the start of the selection, or of the song, in view. */
 	toLoopStart(): void {
 		this.renewMidi();
 		this.#seekTick(this.selection ? this.#rangeTicks(this.selection).startTick : 0);
+		this.#revealBar(this.selection?.start ?? 0);
 	}
 
 	/**
@@ -766,14 +842,19 @@ export class TabPlayer {
 		if (tick !== undefined) this.#seekTick(tick);
 	}
 
-	/** Left/Right: the cursor to the previous or next beat of the shown track. */
+	/** Left/Right: the cursor to the previous or next beat of the shown track, through repeats as they play, in view. */
 	moveCursor(direction: -1 | 1): void {
 		this.renewMidi();
-		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
-		if (!found) return;
+		const { tickCache, tickPosition } = this.api;
+		const track = trackLookup(this.shown);
+		const found = tickCache?.findBeat(track, tickPosition);
 		const target =
-			direction > 0 ? (found.nextBeat?.beat ?? found.beat.nextBeat) : found.beat.previousBeat;
-		if (target) this.seekToBeat(target);
+			direction > 0
+				? found?.nextBeat
+				: found && found.start > 0 && tickCache?.findBeat(track, found.start - 1);
+		if (!target) return;
+		this.#seekTick(target.start);
+		this.#revealCursor();
 	}
 
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
@@ -800,7 +881,7 @@ export class TabPlayer {
 			this.score?.tracks[this.shown]?.staves[0]?.bars[target.bar]?.voices[0]?.beats[0];
 		if (!beat) return;
 		this.seekToBeat(beat);
-		this.#reveal(lookup.findMasterBarByIndex(target.bar)?.staffSystemBounds?.realBounds);
+		this.#revealBar(target.bar);
 	}
 
 	/** The cursor to a bar's start, in view; bars selected elsewhere are dropped, as by a click there. */
@@ -819,31 +900,30 @@ export class TabPlayer {
 		this.#revealBar(range.start);
 	}
 
-	/** Scrolls to a bar: to its line, and in the horizontal layout along it. */
-	#revealBar(bar: number): void {
-		const bounds = this.api.boundsLookup?.findMasterBarByIndex(bar);
-		if (!bounds) return;
-		this.#reveal(bounds.staffSystemBounds?.realBounds);
-		const { viewport } = this.#options;
-		const { x, w } = bounds.visualBounds;
-		if (x < viewport.scrollLeft || x + w > viewport.scrollLeft + viewport.clientWidth) {
-			viewport.scrollLeft = x;
-		}
+	/** Scrolls to a bar, or to a beat of one too wide to show, unless it is in view. */
+	#revealBar(bar: number, beat?: Beat): void {
+		const lookup = this.api.boundsLookup;
+		const bounds = lookup?.findMasterBarByIndex(bar);
+		if (bounds) this.#scroll.reveal(bounds, (beat && lookup?.findBeat(beat)) ?? undefined);
 	}
 
-	/** Scrolls a line of the notation into view (alphaTab scrolls to its cursor only while playing). */
-	#reveal(line: alphaTab.rendering.Bounds | undefined): void {
+	#revealCursor(): void {
+		// Waiting at the song's end, the cursor is still in the last bar.
+		const tick = this.#resumeTick ?? Math.min(this.api.tickPosition, this.api.endTick - 1);
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), tick);
+		this.#revealBar(this.#barAt(tick), found?.beat);
+	}
+
+	/** Scrolls no further than it takes to show a rectangle of the notation (the editor's caret). */
+	showRect({ x, y, w, h }: Rect): void {
 		const { element, viewport } = this.#options;
-		if (!line) return;
-		const top =
-			element.getBoundingClientRect().top -
-			viewport.getBoundingClientRect().top +
-			viewport.scrollTop;
-		const start = top + line.y;
-		const end = start + line.h;
-		if (start < viewport.scrollTop || end > viewport.scrollTop + viewport.clientHeight) {
-			viewport.scrollTop = start;
-		}
+		const [notation, view] = [element.getBoundingClientRect(), viewport.getBoundingClientRect()];
+		const nearest = (start: number, size: number, scroll: number, room: number) =>
+			Math.min(start, Math.max(scroll, start + size - room));
+		const left = notation.left - view.left + viewport.scrollLeft + x;
+		const top = notation.top - view.top + viewport.scrollTop + y;
+		viewport.scrollLeft = nearest(left, w, viewport.scrollLeft, viewport.clientWidth);
+		viewport.scrollTop = nearest(top, h, viewport.scrollTop, viewport.clientHeight);
 	}
 
 	// Tracks and mixer
@@ -884,7 +964,7 @@ export class TabPlayer {
 		const score = this.score;
 		if (score) {
 			if (on) widenBars(score);
-			else narrowEmptyBars(score, this.#wordWidth(1));
+			else this.#narrowBars(score);
 			this.api.render();
 		}
 		this.#follow();
@@ -917,20 +997,25 @@ export class TabPlayer {
 		this.#saveMixer();
 	}
 
-	#saveMixer(): void {
-		this.state.mixer ??= [];
-		this.#saveTracks();
+	/** The mixer's settings with the tracks they are for (`keys`), those of tracks that are gone among them. */
+	#mixEntries(keys: readonly string[]): MixEntry[] {
+		const entries = keys.map((key, place): MixEntry => ({
+			key,
+			place,
+			track: this.#mixed[place] ?? null,
+			mix: this.mixer[place] ?? DEFAULT_MIX
+		}));
+		for (const gone of this.#gone) entries.splice(gone.place, 0, gone);
+		return entries;
 	}
 
-	/**
-	 * Saves what is remembered by track (each one's sound, the mixer). The
-	 * lists go together, with the tracks they are for: the saved ones are
-	 * never for different tracks.
-	 */
-	#saveTracks(): void {
-		const patch: Partial<TabState> = { tracks: this.#mixed.map(keyOf) };
-		if (this.state.sounds) patch.sounds = [...this.state.sounds];
-		if (this.state.mixer) patch.mixer = this.mixer.map((mix) => ({ ...mix }));
+	/** Saves the mixer with the tracks it is for: the saved lists are never for different tracks. */
+	#saveMixer(): void {
+		const entries = this.#mixEntries(this.#mixed.map(keyOf));
+		const patch: Partial<TabState> = {
+			tracks: entries.map(({ key }) => key),
+			mixer: entries.map(({ mix }) => ({ ...mix }))
+		};
 		Object.assign(this.state, patch);
 		this.#options.saveState(patch);
 	}
@@ -990,7 +1075,7 @@ export class TabPlayer {
 	 * to the cursor until Play or a jump.
 	 */
 	lookAway(): void {
-		if (this.status.playback === 'playing') this.#followScroll(false);
+		if (this.status.playback === 'playing') this.followsScroll = false;
 	}
 
 	setPitch(semitones: number): void {
@@ -1087,12 +1172,15 @@ export class TabPlayer {
 	setSync(points: SyncPoint[]): void {
 		const audio = this.syncSource;
 		if (!audio) return;
-		this.#audio = this.#audio.map((entry) =>
-			entry.id === audio.id ? { ...entry, sync: points } : entry
-		);
+		this.takeSync({ ...audio, sync: points });
+		this.#options.saveSync?.(audio.id, points);
+	}
+
+	/** Shows an attached source as given, its sync points too, without saving them. */
+	takeSync(audio: AudioSource): void {
+		this.#audio = this.#audio.map((entry) => (entry.id === audio.id ? audio : entry));
 		this.sources = this.#sourceOptions();
 		this.#refreshSync();
-		this.#options.saveSync?.(audio.id, points);
 	}
 
 	/**
@@ -1148,6 +1236,7 @@ export class TabPlayer {
 		this.preferences.layout = layout;
 		this.#options.savePreferences({ layout });
 		this.api.settings.display.layoutMode = this.#layoutMode(layout);
+		if (this.score) this.#leaveRoom(this.score);
 		this.#rerender();
 	}
 
@@ -1157,6 +1246,7 @@ export class TabPlayer {
 		this.preferences.zoom = zoom;
 		this.#options.savePreferences({ zoom });
 		this.api.settings.display.scale = zoom / 100;
+		if (this.score) this.#leaveRoom(this.score);
 		this.#rerender();
 	}
 
@@ -1174,6 +1264,7 @@ export class TabPlayer {
 		this.preferences.detectChords = on;
 		this.#options.savePreferences({ detectChords: on });
 		this.api.settings.display.firstNotationStaffPaddingTop = this.#chordRoom();
+		if (this.score && !this.#holdTrack) this.#narrowBars(this.score);
 		this.#rerender();
 	}
 
@@ -1188,7 +1279,7 @@ export class TabPlayer {
 		// Another track's words are not on the paper: the bars it rests through need no room for them.
 		if (!this.#holdTrack) narrowEmptyBars(score);
 		const copy = printCopy(score, this.api.settings);
-		if (!this.#holdTrack) narrowEmptyBars(score, this.#wordWidth(1));
+		if (!this.#holdTrack) this.#narrowBars(score);
 		// alphaTab prints the tracks its api shows: this one shows the copy's.
 		const api = Object.create(this.api, {
 			score: { value: copy },
@@ -1202,7 +1293,9 @@ export class TabPlayer {
 			},
 			display: {
 				layoutMode: alphaTab.LayoutMode.Page,
+				padding: NOTATION_PADDING,
 				resources: lightPaperColours(),
+				firstSystemPaddingTop: 0,
 				firstNotationStaffPaddingTop: 0,
 				notationStaffPaddingBottom: 0,
 				lastNotationStaffPaddingBottom: 0,
@@ -1300,11 +1393,29 @@ export class TabPlayer {
 			if (this.chordLabels.length) this.chordLabels = [];
 			return;
 		}
+		const { scale } = this.api.settings.display;
+		const marks = this.#suggested(score, track);
+		this.chordLabels = placeChords(lookup, track, marks, this.#chordWidth(scale), scale);
+	}
+
+	/** The detected chords named over a track. */
+	#suggested(score: Score, track: alphaTab.model.Track): ChordMark[] {
 		this.#detected ??= detectChords(score);
-		this.chordLabels = placeChords(
-			lookup,
-			track,
-			suggestedChords(this.#detected, trackChords(track))
+		return suggestedChords(this.#detected, trackChords(track));
+	}
+
+	/**
+	 * Narrows the bars each track rests through, with room for the words under
+	 * them and, while they show, the detected chords over them. Before a render.
+	 */
+	#narrowBars(score: Score): void {
+		const width = this.#chordWidth(1);
+		narrowEmptyBars(
+			score,
+			this.#wordWidth(1),
+			this.preferences.detectChords
+				? (track) => chordRooms(this.#suggested(score, track), width)
+				: undefined
 		);
 	}
 
@@ -1318,8 +1429,7 @@ export class TabPlayer {
 		const chosen = this.state.track;
 		let target = chosen;
 		if (this.preferences.autoSwitch && !this.#holdTrack) {
-			// Stopped for new MIDI (a track's new sound), it is about to go on.
-			if (this.status.playback === 'paused' || this.starting) return;
+			if (this.status.playback === 'paused') return;
 			if (this.status.playback === 'playing') {
 				this.#plan ??= planSwitches(trackActivity(score), chosen);
 				target = this.#plan[this.status.bar] ?? chosen;
@@ -1339,12 +1449,14 @@ export class TabPlayer {
 
 	/**
 	 * Sets what depends on the shown track: its dynamics, and the room for
-	 * what the page draws under it (the rhythm row under each tab staff, the
-	 * words under each line of the notation).
+	 * what the page draws over the first line (the pitch button) and under each
+	 * (the rhythm row under a tab staff, the words under the line).
 	 * The words' room is the line's and not its last staff's: with one track
 	 * shown, alphaTab 1.9 gives the last staff's padding to the line's first
-	 * staff, which put the words over the tab staff of the Both view. Call
-	 * before a render.
+	 * staff, which put the words over the tab staff of the Both view. And the
+	 * button's room is the padding's in the horizontal layout: alphaTab 1.9 adds
+	 * `firstSystemPaddingTop` to the places it reports there, but not to what it
+	 * draws. Call before a render.
 	 */
 	#leaveRoom(score: Score): void {
 		applyDynamics(score, score.tracks[this.shown]);
@@ -1355,9 +1467,22 @@ export class TabPlayer {
 		const words = roomUnder(false, sung ? lyricLines(sung).length : 0);
 		this.#room = row;
 		const between = this.#linePadding.between + words;
-		if (display.notationStaffPaddingBottom === row && display.systemPaddingBottom === between) {
+		const [side, edge] = NOTATION_PADDING;
+		// The padding is in pixels, whatever the zoom.
+		const room = pitchRoom(score.tracks[this.shown], display.scale, edge);
+		const horizontal = display.layoutMode === alphaTab.LayoutMode.Horizontal;
+		const above = horizontal ? 0 : room;
+		const top = horizontal ? edge + room * display.scale : edge;
+		if (
+			display.notationStaffPaddingBottom === row &&
+			display.systemPaddingBottom === between &&
+			display.firstSystemPaddingTop === above &&
+			display.padding[1] === top
+		) {
 			return;
 		}
+		display.firstSystemPaddingTop = above;
+		display.padding = [side, top, side, edge];
 		display.notationStaffPaddingBottom = row;
 		display.lastNotationStaffPaddingBottom = row;
 		display.systemPaddingBottom = between;
@@ -1365,15 +1490,17 @@ export class TabPlayer {
 		this.api.updateSettings();
 	}
 
-	/** The rhythm row and the words for the notation just drawn. */
+	/** The rhythm row, the words and the pitch button for the notation just drawn. */
 	#drawOverlay(): void {
 		const score = this.score;
 		const lookup = this.api.boundsLookup;
 		if (!score || !lookup) {
 			this.overlay = NO_OVERLAY;
+			this.pitchPlace = null;
 			return;
 		}
 		const scale = this.api.settings.display.scale;
+		this.pitchPlace = pitchPlace(lookup, scale);
 		this.overlay = readOverlay(lookup, {
 			scale,
 			room: this.#room,
@@ -1385,9 +1512,22 @@ export class TabPlayer {
 
 	/** Measures a word as the page draws it at a zoom (1 for 100%). */
 	#wordWidth(scale: number): (text: string) => number {
+		return this.#textWidth(LYRICS.size * scale, 400);
+	}
+
+	/** Measures a detected chord's name as the page draws it at a zoom. */
+	#chordWidth(scale: number): (text: string) => number {
+		return this.#textWidth(CHORD_TEXT.size * scale, CHORD_TEXT.weight);
+	}
+
+	#textWidth(size: number, weight: number): (text: string) => number {
 		const ruler = (this.#ruler ??= document.createElement('canvas').getContext('2d'));
-		if (ruler) ruler.font = `${LYRICS.size * scale}px ${this.#options.font}`;
-		return (text) => ruler?.measureText(text).width ?? text.length * LYRICS.size * 0.5 * scale;
+		const font = `${weight} ${size}px ${this.#options.font}`;
+		return (text) => {
+			if (!ruler) return text.length * size * 0.5;
+			ruler.font = font;
+			return ruler.measureText(text).width;
+		};
 	}
 
 	/** The bar playing at a tick (playedBeatChanged does not fire on seeks while paused). */
@@ -1402,9 +1542,21 @@ export class TabPlayer {
 		return change?.tempo ?? this.score?.tempo ?? 0;
 	}
 
+	/**
+	 * Paused, alphaTab has just sent the cursor to the start of its beat, but
+	 * where bars that repeat play for the first time, whichever time it was: to
+	 * that beat's start in the time that was playing.
+	 */
+	#stay(): void {
+		// The cursor waits for another source, or for new MIDI.
+		if (this.#resumeTick !== null) return;
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.#playingTick);
+		if (found && found.start !== this.api.tickPosition) this.api.tickPosition = found.start;
+	}
+
 	/** Moves the cursor; with bars selected it stays among them (see `withinRange`). */
 	#seekTick(tick: number): void {
-		this.#followScroll(true);
+		this.followsScroll = true;
 		// The cursor waiting to be restored is this one now.
 		if (this.#resumeTick !== null) this.#resumeTick = tick;
 		this.#putBackTick = null;
@@ -1449,19 +1601,6 @@ export class TabPlayer {
 		this.#putBackTick = tick;
 	}
 
-	/**
-	 * Whether the notation scrolls with the cursor during playback. Off from
-	 * the moment the reader scrolls by hand until Play or a jump of the cursor.
-	 */
-	#followScroll(on: boolean): void {
-		if (on === this.followsScroll) return;
-		this.followsScroll = on;
-		this.api.settings.player.scrollMode = on
-			? alphaTab.ScrollMode.Continuous
-			: alphaTab.ScrollMode.Off;
-		this.api.updateSettings();
-	}
-
 	#rangeTicks(range: BarRange) {
 		const score = this.score;
 		const cache = this.api.tickCache;
@@ -1497,54 +1636,46 @@ export class TabPlayer {
 
 	/** Track list, mixer channels and bar count from a new or changed score. */
 	#readScore(score: Score): void {
-		// Where each track's entry is in what is remembered by track (its sound,
-		// its mixer channel). In the same score (edited), a track keeps its own
-		// when tracks before it come or go. A newly loaded score finds them by
-		// its tracks' names and instruments: a draft and its revision need not
-		// have the same tracks.
+		// Where each track's channel is in the mixer. In the same score (edited), a
+		// track keeps its own when tracks before it come or go. A newly loaded
+		// score finds them by its tracks' names and instruments: a draft and its
+		// revision need not have the same tracks.
 		const keys = score.tracks.map(keyOf);
+		const listed = this.#listed ?? keys;
+		const entries = this.#mixEntries(listed);
 		const edited = score.tracks.some((track) => this.#mixed.includes(track));
 		const places = edited
-			? score.tracks.map((track) => this.#mixed.indexOf(track))
-			: this.#listed
-				? trackPlaces(this.#listed, keys)
-				: keys.map((_, index) => index);
-		const before = this.state.sounds ?? [];
-		const choices = places.map((place) => before[place] ?? 'auto');
-		if (this.state.sounds) this.state.sounds = choices;
-		this.tracks = score.tracks.map((track, index) => {
-			const sounds: TrackSound[] = isPercussion(track)
-				? KIT_SOUNDS
-				: soundsOf(track.playbackInfo.program, SOUNDS);
-			// A choice made for another track's program (the file changed) is none.
-			const wanted = choices[index];
-			const choice =
-				wanted === 'auto' || wanted === 'own' || sounds.includes(wanted) ? wanted : 'auto';
-			const usual = usualSound(track, SOUNDS);
-			const sound = choice === 'auto' ? usual : choice === 'own' ? null : choice;
+			? score.tracks.map((track) => entries.findIndex((entry) => entry.track === track))
+			: trackPlaces(
+					entries.map(({ key }) => key),
+					keys
+				);
+		this.tracks = score.tracks.map((track) => {
+			const sound = usualSound(track, SOUNDS);
 			return {
 				index: track.index,
 				name: track.name.trim() || `Track ${track.index + 1}`,
 				isPercussion: isPercussion(track),
-				detail: trackDetail(track),
+				detail: trackDetail(track, sound),
 				tuning: trackTuning(track),
-				sounds,
-				choice,
-				usual,
 				sound
 			};
 		});
-		const listed = this.#listed ?? [];
 		const moved =
 			edited &&
 			(keys.length !== listed.length ||
-				keys.some((key, index) => key !== listed[index] || places[index] !== index));
-		const mixer = this.mixer;
-		this.mixer = places.map((place) => mixer[place] ?? { volume: 100, mute: false, solo: false });
+				keys.some(
+					(key, index) => key !== listed[index] || score.tracks[index] !== this.#mixed[index]
+				));
+		this.mixer = places.map((place) => ({ ...(entries[place]?.mix ?? DEFAULT_MIX) }));
+		// Kept while the score is edited; after that, only what was set by hand.
+		this.#gone = entries
+			.map((entry, place) => ({ ...entry, place, track: edited ? entry.track : null }))
+			.filter(({ place, mix }) => !places.includes(place) && (edited || !isDefault(mix)));
 		this.#mixed = [...score.tracks];
 		this.#listed = keys;
-		// Tracks came, went or changed: what is remembered by track is written again.
-		if (moved && (this.state.sounds || this.state.mixer)) this.#saveTracks();
+		// Tracks came, went or changed: the mixer is written again.
+		if (moved && this.state.mixer) this.#saveMixer();
 		this.#detected = null;
 		this.#plan = null;
 		this.status.barCount = score.masterBars.length;

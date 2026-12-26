@@ -14,19 +14,23 @@ import {
 import {
 	CHOSEN_TUNING,
 	isBassProgram,
-	isFretted,
+	isGuitarOrBass,
 	isStandIn,
 	MAX_CAPO,
 	MAX_STRINGS,
 	MIN_STRINGS,
 	NAME_MAX_LENGTH,
+	STAND_IN_TUNINGS,
 	TITLE_MAX_LENGTH,
 	TUNING_RANGE
 } from '#lib/tunings.js';
-import { DRUM_CHANNEL } from '#lib/player/banks.js';
+import { DRUM_CHANNEL, freeChannels } from '#lib/player/banks.js';
+import { exportGp7 } from '#lib/player/gp7.js';
+import { fileTablature, hasTablature, setFileTablature } from '#lib/player/notation.js';
+import { isInstrumentChange, openingProgram } from '#lib/player/program.js';
 import type { Caret } from './caret';
 import { kitArticulations } from './drums';
-import { type Beat, type Score, type Track } from './model';
+import { beside, ensureBeats, type Beat, type Score, type Track } from './model';
 import { blankBar, type ScoreStep } from './structure';
 import { keepTrillFrets } from './techniques';
 
@@ -88,21 +92,6 @@ function isGuitarProgram(program: number): boolean {
 }
 
 /**
- * The two MIDI channels (main, effects) a new track gets: the lowest two no
- * track uses. Past 16 they go on counting, as alphaTab's importers do.
- */
-export function freeChannels(score: Score): [number, number] {
-	const used = new Set<number>([DRUM_CHANNEL]);
-	for (const track of score.tracks) {
-		used.add(track.playbackInfo.primaryChannel);
-		used.add(track.playbackInfo.secondaryChannel);
-	}
-	const free: number[] = [];
-	for (let channel = 0; free.length < 2; channel++) if (!used.has(channel)) free.push(channel);
-	return [free[0], free[1]];
-}
-
-/**
  * The tuning of a spec, named as alphaTab knows it ("Guitar Standard Tuning"...),
  * or so that it is not taken for the one of a staff without strings.
  */
@@ -158,7 +147,7 @@ export function trackSpecOf(track: Track): TrackSpec {
 	const staff = track.staves[0];
 	return {
 		name: track.name,
-		instrument: track.playbackInfo.program,
+		instrument: openingProgram(track),
 		tuning: [...staff.tuning].reverse(),
 		capo: staff.capo
 	};
@@ -244,9 +233,6 @@ export function blankScore(spec: NewTabSpec, settings = new alphaTab.Settings())
 
 // Editor steps
 
-const isInstrumentChange = (automation: alphaTab.model.Automation) =>
-	automation.type === alphaTab.model.AutomationType.Instrument;
-
 /** Adds a track with empty bars after the others; the caret moves onto it. */
 export function addTrackStep(score: Score, spec: TrackSpec): ScoreStep {
 	const track = buildTrack(score, spec);
@@ -280,6 +266,8 @@ interface TrackSettings {
 	tuning: alphaTab.model.Tuning;
 	capo: number;
 	displayTranspositionPitch: number;
+	/** Whether the file shows the track as tablature. */
+	tablature: boolean;
 }
 
 function settingsOf(track: Track): TrackSettings {
@@ -289,7 +277,8 @@ function settingsOf(track: Track): TrackSettings {
 		program: track.playbackInfo.program,
 		tuning: staff.stringTuning,
 		capo: staff.capo,
-		displayTranspositionPitch: staff.displayTranspositionPitch
+		displayTranspositionPitch: staff.displayTranspositionPitch,
+		tablature: fileTablature(staff)
 	};
 }
 
@@ -300,6 +289,7 @@ function restoreSettings(track: Track, settings: TrackSettings): void {
 	staff.stringTuning = settings.tuning;
 	staff.capo = settings.capo;
 	staff.displayTranspositionPitch = settings.displayTranspositionPitch;
+	setFileTablature(staff, settings.tablature);
 }
 
 const sameSettings = (a: TrackSettings, b: TrackSettings) =>
@@ -324,8 +314,8 @@ export function shiftStrings(beat: Beat, shift: number): void {
 }
 
 /**
- * The instrument automations that only repeat the track's own program: those
- * before the first real change. alphaTab puts one on the song's first beat, and
+ * The instrument automations that only repeat the one the track starts with:
+ * those before the first real change. alphaTab puts one on the song's first beat, and
  * that beat may since have moved to a later bar.
  */
 function ownInstrumentAutomations(track: Track): alphaTab.model.Automation[] {
@@ -341,8 +331,54 @@ function ownInstrumentAutomations(track: Track): alphaTab.model.Automation[] {
 		)
 		.sort((a, b) => a.bar - b.bar || a.start - b.start)
 		.map(({ automation }) => automation);
-	const change = inOrder.findIndex(({ value }) => value !== track.playbackInfo.program);
+	const opening = openingProgram(track);
+	const change = inOrder.findIndex(({ value }) => value !== opening);
 	return change < 0 ? inOrder : inOrder.slice(0, change);
+}
+
+/** Whether a track without strings has them once it starts as this instrument and is saved. */
+const getsStrings = (track: Track, program: number) =>
+	track.staves.every((staff) => !staff.isPercussion) &&
+	track.staves[0].tuning.length === 0 &&
+	isGuitarOrBass(program);
+
+/**
+ * Gives the staves of a track that have none the strings and frets a saved file
+ * gives them (it needs them on every note), at the pitches they have; read from
+ * such a file, as alphaTab finds them while it writes one.
+ */
+function findStrings(score: Score, track: Track): () => void {
+	const settings = new alphaTab.Settings();
+	const file = beside(() =>
+		alphaTab.importer.ScoreLoader.loadScoreFromBytes(exportGp7(score, settings), settings)
+	);
+	const found = file.tracks[track.index].staves.map(({ stringTuning, bars }) => ({
+		stringTuning,
+		places: bars.map((bar) =>
+			bar.voices.map((voice) =>
+				voice.beats.map((beat) => beat.notes.map(({ string, fret }) => ({ string, fret })))
+			)
+		)
+	}));
+	return () => {
+		track.staves.forEach((staff, index) => {
+			if (staff.tuning.length > 0) return;
+			const { stringTuning, places } = found[index];
+			staff.stringTuning = stringTuning;
+			for (const bar of staff.bars) {
+				for (const voice of bar.voices) {
+					for (const beat of voice.beats) {
+						for (const note of beat.notes) {
+							const place = places[bar.index][voice.index][beat.index][note.index];
+							Object.assign(note, place, { octave: NaN, tone: NaN });
+						}
+					}
+				}
+			}
+		});
+		// A place for the caret, as when it goes to a track that has strings.
+		ensureBeats(track.staves[0]);
+	};
 }
 
 /**
@@ -351,37 +387,47 @@ function ownInstrumentAutomations(track: Track): alphaTab.model.Automation[] {
  * keep their string counted from the top, as Guitar Pro does: a seventh
  * string is added below, and notes on strings that are taken away are
  * deleted. A track without strings (drums, piano) only takes the name, and
- * the instrument unless it is percussion. False when nothing changes.
+ * the instrument unless it is percussion; a guitar or a bass gives it strings.
+ * False when nothing changes.
  */
 export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): ScoreStep | false {
 	const track = score.tracks[caret.track];
 	if (!track) return false;
 	const before = settingsOf(track);
-	const fretted = isFretted(track.staves[0]);
+	const fretted = hasTablature(track.staves[0]);
 	const percussion = track.staves.some((staff) => staff.isPercussion);
+	// Not told from the track's own program: that may be one it never plays.
+	const reinstrumented = !percussion && spec.instrument !== openingProgram(track);
+	const program = reinstrumented ? spec.instrument : before.program;
 	const after: TrackSettings = fretted
 		? {
 				name: spec.name || instrumentName(spec.instrument, false),
-				program: spec.instrument,
+				program,
 				tuning: namedTuning(spec),
 				capo: spec.capo,
-				displayTranspositionPitch: isGuitarProgram(spec.instrument) ? -12 : 0
+				displayTranspositionPitch: isGuitarProgram(spec.instrument) ? -12 : 0,
+				// Only that says so on another instrument than a guitar or a bass.
+				tablature: before.tablature || !isGuitarOrBass(spec.instrument)
 			}
 		: {
 				...before,
 				name: spec.name || instrumentName(percussion ? 0 : spec.instrument, percussion),
-				program: percussion ? before.program : spec.instrument
+				program
 			};
-	if (sameSettings(before, after)) return false;
+	if (!reinstrumented && sameSettings(before, after)) return false;
+
+	// A save would give the track strings, and leave it a guitar with them.
+	const strung =
+		reinstrumented && getsStrings(track, spec.instrument) ? findStrings(score, track) : null;
+	const tunings = track.staves.map((staff) => staff.stringTuning);
 
 	// Strings counted from the top stay: alphaTab numbers them from the bottom.
 	const shift = fretted ? after.tuning.tunings.length - before.tuning.tunings.length : 0;
-	const program = after.program !== before.program;
 	return {
 		apply() {
-			if (program) {
+			if (reinstrumented) {
 				// They would play the old instrument over the new one.
-				for (const automation of ownInstrumentAutomations(track)) automation.value = after.program;
+				for (const automation of ownInstrumentAutomations(track)) automation.value = program;
 			}
 			keepTrillFrets(track.staves[0], () => {
 				restoreSettings(track, after);
@@ -392,13 +438,18 @@ export function editTrackStep(score: Score, caret: Caret, spec: TrackSpec): Scor
 					}
 				}
 			});
+			strung?.();
 		},
-		revert: () => restoreSettings(track, before),
-		touches: sameSettings({ ...before, name: after.name }, after)
-			? undefined
-			: { staves: track.staves, first: 0, last: score.masterBars.length - 1 },
+		revert() {
+			restoreSettings(track, before);
+			track.staves.forEach((staff, index) => (staff.stringTuning = tunings[index]));
+		},
+		touches:
+			!reinstrumented && sameSettings({ ...before, name: after.name }, after)
+				? undefined
+				: { staves: track.staves, first: 0, last: score.masterBars.length - 1 },
 		firstBar: 0,
-		caret: { ...caret, string: caret.string + shift },
+		caret: { ...caret, string: strung ? STAND_IN_TUNINGS.first.length : caret.string + shift },
 		tracks: true
 	};
 }
@@ -428,7 +479,8 @@ export function instrumentChangeAt(track: Track, bar: number): number | null {
  * From the start of the caret's bar the track plays another General MIDI
  * instrument; null removes the change. On the bar's first beat: Guitar Pro 7
  * files, as alphaTab writes and reads them, keep instrument changes per bar.
- * False when nothing changes.
+ * A track without strings that starts as a guitar becomes one, as a save makes
+ * it. False when nothing changes.
  */
 export function instrumentChangeStep(
 	score: Score,
@@ -441,6 +493,9 @@ export function instrumentChangeStep(
 	const current = instrumentChangeAt(track, caret.bar);
 	if (program === current || (current === null && program === programBefore(track, caret.bar))) {
 		return false;
+	}
+	if (caret.bar === 0 && program !== null && getsStrings(track, program)) {
+		return editTrackStep(score, caret, { ...trackSpecOf(track), instrument: program });
 	}
 	return {
 		apply() {

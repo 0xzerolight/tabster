@@ -6,18 +6,21 @@
 // (stored at install); `pages-<version>` the HTML and page data, which belong
 // to the build that rendered them (a new version asks for the stored pages
 // again, and older caches go once it has them all); `sounds` the files of
-// Tabster's sounds, each stored when a song first needs it (an update brings a
-// changed SoundFont at install) and kept while its name stays; `data` the
-// API's answers and tab files, and `media` full copies of attached audio files
-// that played, both kept across versions. Writes are never queued: offline, they fail.
+// Tabster's sounds, each stored when a song first needs it (an update brings the
+// changed ones at install) and kept while its name stays; `data` the API's
+// answers and tab files, and `media` full copies of attached audio files that
+// played, both kept across versions. Writes are never queued: offline, they fail.
 // Deleting a tab, an attached audio or a share drops the copies it made stale,
-// and so does the server's answer that one of them is no longer there.
+// and so does the server's answer that one of them is no longer there; a change
+// the server took has the copies it shows in asked for again.
 
 import { self } from '$app/service-worker';
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import {
+	anyQuery,
 	cacheKey,
+	changedBy,
 	gone,
 	goneWith,
 	holdsCopies,
@@ -38,11 +41,17 @@ import {
 	staleAfter,
 	strategyFor,
 	type Answer,
-	type Removal
+	type NetworkFirst,
+	type Removal,
+	type Renewal
 } from '#lib/offline/strategy.js';
-import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
+import { unreachable } from '#lib/offline/unreachable.js';
+import type {
+	PageNotice,
+	ServiceWorkerNotice,
+	ServiceWorkerRequest
+} from '#lib/offline/messages.js';
 import { SOUND_FILES } from '#lib/player/sound-files.js';
-import { SOUNDFONT } from '#lib/player/sound-set.js';
 
 const BUILD = `build-${version}`;
 const PAGES = `pages-${version}`;
@@ -56,7 +65,7 @@ self.addEventListener('install', (event) => {
 			await (await caches.open(BUILD)).addAll(precacheList(immutable, assets));
 			// While the server answers: the app may next be opened away from it.
 			await renewPages();
-			await renewSoundFont();
+			await renewSounds();
 		})()
 	);
 });
@@ -82,8 +91,13 @@ self.addEventListener('fetch', (event) => {
 	const request = event.request;
 	const url = new URL(request.url);
 	const removal = removalFor(url, request.method, self.location.origin);
-	if (removal) {
-		event.respondWith(remove(request, removal));
+	const changed = changedBy(url, request.method, self.location.origin);
+	if (removal || changed) {
+		event.respondWith(save(event, removal, changed));
+		return;
+	}
+	if (request.method === 'HEAD' && url.origin === self.location.origin) {
+		event.respondWith(ask(request));
 		return;
 	}
 	switch (strategyFor(url, request.method, self.location.origin)) {
@@ -108,11 +122,17 @@ self.addEventListener('message', (event) => {
 	// A page loaded before the worker took control (or moved within the app)
 	// hands over what it fetched, so it opens offline too.
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
+	// The new tabs came after the answer to the request for them.
+	if (message?.type === 'imported') {
+		const { origin } = self.location;
+		event.waitUntil(renewChanged(changedBy(new URL('/api/tabs', origin), 'POST', origin)!));
+	}
 	// A page opened from its stored copy was not there yet when the pages were told.
 	if (message?.type === 'reachable') {
-		event.source?.postMessage(serverNotice());
-		const page = event.source instanceof Client && outdatedPages.get(event.source.id);
-		if (page) event.source.postMessage(outdatedNotice(page));
+		const { source } = event;
+		if (source instanceof Client) said.get(source.id)?.forEach((it) => source.postMessage(it));
+		// After that: a page opened from its copy loads it again if the server is back.
+		source?.postMessage(serverNotice());
 	}
 });
 
@@ -121,29 +141,36 @@ async function renewPages(): Promise<void> {
 	const pages = await caches.open(PAGES);
 	for (const name of olderCaches(await caches.keys(), PAGES)) {
 		const older = await caches.open(name);
-		const missing: string[] = [];
+		// An older version may have written its keys in another way.
+		const missing = new Set<string>();
 		for (const { url } of await older.keys()) {
-			if (!(await pages.match(url))) missing.push(url);
+			const key = cacheKey(new URL(url));
+			if (!(await pages.match(key))) missing.add(key);
 		}
-		await renew(missing, {
-			fetch: (url) => fetch(url),
-			write: (url, response) => pages.put(url, response),
-			drop: (url) => forgetAt(new URL(url))
-		});
+		await renew([...missing], renewal);
 	}
 }
 
+/** How stored copies are asked for again. */
+const renewal: Renewal = {
+	fetch: (url) => fetch(url),
+	write: async (url, response) => (await caches.open(storeFor(new URL(url)))).put(url, response),
+	drop: (url) => forgetAt(new URL(url))
+};
+
 /**
- * Brings this version's SoundFont where tabs played with an older one, which
- * goes with its version. A first visit does not wait for its tens of
- * megabytes: the first tab opened stores it.
+ * Brings this version's files of sounds where tabs played with older ones,
+ * which go with their version. A first visit does not wait for their tens of
+ * megabytes: the first tab that needs one stores it.
  */
-async function renewSoundFont(): Promise<void> {
+async function renewSounds(): Promise<void> {
 	const sounds = await caches.open(SOUNDS);
 	const stored = (await sounds.keys()).map(({ url }) => new URL(url).pathname);
-	const anyVersion = SOUNDFONT.slice(0, SOUNDFONT.lastIndexOf('-') + 1);
-	if (stored.includes(SOUNDFONT) || !stored.some((path) => path.startsWith(anyVersion))) return;
-	await sounds.add(SOUNDFONT).catch(() => {});
+	for (const file of SOUND_FILES) {
+		const anyVersion = file.slice(0, file.lastIndexOf('-') + 1);
+		if (stored.includes(file) || !stored.some((path) => path.startsWith(anyVersion))) continue;
+		await sounds.add(file).catch(() => {});
+	}
 }
 
 /**
@@ -156,7 +183,8 @@ async function dropOlder(): Promise<boolean> {
 		const older = await caches.open(name);
 		let left = 0;
 		for (const { url } of await older.keys()) {
-			const [old, copy] = [await older.match(url), await pages.match(url)];
+			const key = cacheKey(new URL(url));
+			const [old, copy] = [await older.match(url), await pages.match(key)];
 			if (!old) continue;
 			if (!copy) {
 				left++;
@@ -164,7 +192,7 @@ async function dropOlder(): Promise<boolean> {
 			}
 			// Opened again while this version waited to take over: the server was of
 			// this version by then, and so is the page.
-			if (sentAfter(old, copy)) await pages.put(url, old).catch(() => {});
+			if (sentAfter(old, copy)) await pages.put(key, old).catch(() => {});
 			await older.delete(url);
 		}
 		if (left === 0) await caches.delete(name);
@@ -201,6 +229,14 @@ async function cacheFirst(
 const storeFor = (url: URL) =>
 	url.pathname.startsWith('/api/') || /^\/s\/[^/]+\/file$/.test(url.pathname) ? DATA : PAGES;
 
+/** The copy of what is at an address; for a tab's page the newest one opened from elsewhere will do. */
+async function copyIn(cache: Cache, url: URL): Promise<Response | undefined> {
+	const key = cacheKey(url);
+	const own = await cache.match(key);
+	if (own || !anyQuery(url)) return own;
+	return (await cache.matchAll(key, { ignoreSearch: true })).at(-1);
+}
+
 /**
  * The copy of a page an older version stored. Its data is not used: this
  * version's code may not read it, and moving within the app then loads the page.
@@ -208,14 +244,35 @@ const storeFor = (url: URL) =>
 async function olderCopy(url: URL): Promise<Response | undefined> {
 	if (!pageDataUrl(url)) return undefined;
 	for (const name of olderCaches(await caches.keys(), PAGES)) {
-		const stored = await (await caches.open(name)).match(cacheKey(url));
+		const stored = await copyIn(await caches.open(name), url);
 		if (stored) return stored;
 	}
 	return undefined;
 }
 
-/** The time the network has to answer where a stored copy could. */
-const limit = () => new Promise<void>((resolve) => setTimeout(resolve, PATIENCE));
+/**
+ * When a request last had no answer within `PATIENCE`. For `SILENCE` after it
+ * the next ones do not wait that long again, one after another, where a copy is
+ * stored; they are sent all the same.
+ */
+let ranOut = -Infinity;
+const SILENCE = 15_000;
+
+/** A request over the network, and the time it has to answer where a stored copy could. */
+function timed(request: Request): Pick<NetworkFirst, 'fetch' | 'limit'> {
+	let over = false;
+	return {
+		fetch: () => fetch(request).finally(() => (over = true)),
+		limit: () =>
+			new Promise((resolve) => {
+				if (Date.now() - ranOut < SILENCE) return resolve();
+				setTimeout(() => {
+					if (!over) ranOut = Date.now();
+					resolve();
+				}, PATIENCE);
+			})
+	};
+}
 
 /**
  * Acts on an answer, and on the late one behind a stored copy: tells the pages
@@ -223,17 +280,40 @@ const limit = () => new Promise<void>((resolve) => setTimeout(resolve, PATIENCE)
  */
 async function heard(event: FetchEvent, url: URL, answer: Answer): Promise<void> {
 	const { response, reachable, late } = answer;
-	notify(reachable);
+	await notify(reachable);
 	if (reachable && gone(response)) await forgetAt(url);
-	if (late) {
-		event.waitUntil(
-			late.then(async (response) => {
-				if (!response) return;
-				notify(true);
-				if (gone(response)) await forgetAt(url);
-			})
-		);
-	}
+	if (!late) return;
+	const judged = pageFromCopy(event, url, response.clone(), late);
+	event.waitUntil(
+		judged.then(async (response) => {
+			if (!response) return;
+			await notify(true);
+			if (gone(response)) await forgetAt(url);
+		})
+	);
+}
+
+/**
+ * Tells a page that it was opened from its stored `copy`, and once the `late`
+ * answer came, which it gives, whether that is another page. It hears this before
+ * it hears that Tabster is back, and would load what is still a copy again.
+ */
+async function pageFromCopy(
+	event: FetchEvent,
+	url: URL,
+	copy: Response,
+	late: Promise<Response | null>
+): Promise<Response | null> {
+	const page = pageOf(url);
+	if (!page) return late;
+	const tell = (type: PageNotice['type']) =>
+		say(event.resultingClientId || event.clientId, { type, page: cacheKey(page) });
+	await tell('copy');
+	const response = await late;
+	if (!response) return null;
+	const stored = await (await caches.open(PAGES)).match(cacheKey(url));
+	await tell((await outdated(copy, response, stored)) ? 'outdated' : 'answered');
+	return response;
 }
 
 async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
@@ -242,30 +322,18 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 	const cache = await caches.open(storeFor(url));
 	try {
 		const answer = await networkFirst({
-			fetch: () => fetch(request),
-			read: async () => (await cache.match(key)) ?? (await olderCopy(url)),
-			write: (response) => cache.put(key, response),
-			limit
+			...timed(request),
+			read: async () => (await copyIn(cache, url)) ?? (await olderCopy(url)),
+			write: (response) => cache.put(key, response)
 		});
-		const { late } = answer;
-		const page = pageOf(url);
-		if (late && page) {
-			const copy = answer.response.clone();
-			event.waitUntil(
-				late.then(async (response) => {
-					if (response && (await outdated(copy, response, await cache.match(key)))) {
-						await tellOutdated(event.resultingClientId || event.clientId, cacheKey(page));
-					}
-				})
-			);
-		}
 		await heard(event, url, answer);
 		if (answer.reachable && answer.response.ok) {
 			event.waitUntil((renewing ??= renewPages().then(dropOlder)));
+			event.waitUntil(renewCopies(url));
 		}
 		return answer.response;
 	} catch {
-		notify(false);
+		await notify(false);
 		if (request.mode === 'navigate') {
 			return new Response(offlinePage(url.pathname + url.search), {
 				headers: { 'content-type': 'text/html; charset=utf-8' }
@@ -297,7 +365,7 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 		);
 	};
 	try {
-		const answer = await networkFirst({ fetch: () => fetch(event.request), read, limit });
+		const answer = await networkFirst({ ...timed(event.request), read });
 		await heard(event, url, answer);
 		const { response, reachable } = answer;
 		const stored = reachable ? await cache.match(key) : undefined;
@@ -314,21 +382,61 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
 		}
 		return response;
 	} catch {
-		notify(false);
+		await notify(false);
 		return Response.error();
 	}
 }
 
 /**
- * Sends a delete the stored copies depend on (a tab, an attached audio, a
- * share); once the server has done it, drops every copy it made stale before
- * the page hears back, so nothing deleted opens offline and a reused id never
- * gets the old copy.
+ * Sends a change the stored copies depend on. Once the server has taken it, every
+ * copy that what it removed (a tab, an attached audio, a share) made stale is
+ * dropped before the page hears back, so nothing deleted opens offline and a
+ * reused id never gets the old copy; the copies the change shows in are renewed.
  */
-async function remove(request: Request, removal: Removal): Promise<Response> {
-	const response = await fetch(request);
-	if (response.ok) await forget(removal);
+async function save(
+	event: FetchEvent,
+	removal: Removal | null,
+	changed: ((stored: URL) => boolean) | null
+): Promise<Response> {
+	const response = await fetch(event.request);
+	if (response.ok) {
+		if (removal) await forget(removal);
+		if (changed) event.waitUntil(renewChanged(changed));
+	}
 	return response;
+}
+
+/** The stored copies that were changed since they were last asked for. */
+const outOfDate = new Set<string>();
+/** Asks for them; one that is changed meanwhile is asked for once more. */
+let refreshing: Promise<void> | undefined;
+
+async function renewChanged(changed: (stored: URL) => boolean): Promise<void> {
+	for (const name of [PAGES, DATA]) {
+		for (const { url } of await (await caches.open(name)).keys()) {
+			if (changed(new URL(url))) outOfDate.add(url);
+		}
+	}
+	if (outOfDate.size) await (refreshing ??= refresh());
+}
+
+async function refresh(): Promise<void> {
+	try {
+		while (outOfDate.size) {
+			const urls = [...outOfDate];
+			outOfDate.clear();
+			await renew(urls, {
+				...renewal,
+				// One dropped while it was asked for (its tab was deleted) stays dropped.
+				write: async (url, response) => {
+					const cache = await caches.open(storeFor(new URL(url)));
+					if (await cache.match(url)) await cache.put(url, response);
+				}
+			});
+		}
+	} finally {
+		refreshing = undefined;
+	}
 }
 
 /** Drops the stored copies at an address where Tabster has nothing, and of all that is gone with it. */
@@ -378,49 +486,77 @@ async function keep(urls: string[]): Promise<void> {
 			await stored;
 		}
 		if (strategy !== 'network') continue;
+		// The data of a page that is gone comes as a good answer that holds the error.
+		if (!(await store(url))) continue;
 		const data = pageDataUrl(url);
-		const held = data && (await (await caches.open(PAGES)).match(cacheKey(data)));
-		for (const each of data && !held ? [url, data] : [url]) {
-			try {
-				const response = await fetch(each, { credentials: 'same-origin' });
-				if (response.status === 200) {
-					await (await caches.open(storeFor(each))).put(cacheKey(each), response);
-				} else if (gone(response)) {
-					// Its data comes as a good answer that holds the error.
-					await forgetAt(url);
-					break;
-				}
-			} catch {
-				// Offline already: nothing to keep.
-			}
+		if (data && !(await (await caches.open(PAGES)).match(cacheKey(data)))) await store(data);
+		await renewCopies(url);
+	}
+}
+
+/** Fetches what is at an address and stores it; false when Tabster no longer has it. */
+async function store(url: URL): Promise<boolean> {
+	try {
+		const response = await fetch(url, { credentials: 'same-origin' });
+		if (response.status === 200) {
+			await (await caches.open(storeFor(url))).put(cacheKey(url), response);
+		} else if (gone(response)) {
+			await forgetAt(url);
+			return false;
 		}
+	} catch {
+		// Offline already: nothing to keep.
+	}
+	return true;
+}
+
+/**
+ * Once the server has sent a page's `data` anew, stores the page itself again
+ * where a copy of it is stored, which would show it as it was before; a tab's
+ * from every place it was opened from.
+ */
+async function renewCopies(data: URL): Promise<void> {
+	const page = pageOf(data);
+	if (!page || page.pathname === data.pathname) return;
+	const pages = await caches.open(PAGES);
+	for (const { url } of await pages.keys(cacheKey(page), { ignoreSearch: anyQuery(page) })) {
+		await store(new URL(url));
 	}
 }
 
 /** Whether the server answered last. */
 let reachable = true;
 
+/** A page asks whether the server is back (connection.svelte.ts): what it asks for next comes from there. */
+async function ask(request: Request): Promise<Response> {
+	const response = await fetch(request);
+	if (!unreachable(response.status)) {
+		reachable = true;
+		ranOut = -Infinity;
+	}
+	return response;
+}
+
 /**
  * Tells the pages whether the server answered: that it does once, when it does
  * again; that it does not every time, for a page opened since the last time.
  */
-function notify(answered: boolean): void {
+async function notify(answered: boolean): Promise<void> {
+	if (answered) ranOut = -Infinity;
 	if (answered && reachable) return;
 	reachable = answered;
 	const notice = serverNotice();
-	void self.clients
-		.matchAll({ type: 'window' })
-		.then((clients) => clients.forEach((client) => client.postMessage(notice)));
+	const clients = await self.clients.matchAll({ type: 'window' });
+	clients.forEach((client) => client.postMessage(notice));
 }
 
 const serverNotice = (): ServiceWorkerNotice => ({ type: 'reachable', value: reachable });
 
-/** The pages that show an old copy, by client: one still opening asks for it when it listens. */
-const outdatedPages = new Map<string, string>();
+/** What was last said of each page of each client: one still opening asks for it when it listens. */
+const said = new Map<string, PageNotice[]>();
 
-async function tellOutdated(client: string, page: string): Promise<void> {
-	outdatedPages.set(client, page);
-	(await self.clients.get(client))?.postMessage(outdatedNotice(page));
+async function say(client: string, notice: PageNotice): Promise<void> {
+	const others = (said.get(client) ?? []).filter(({ page }) => page !== notice.page);
+	said.set(client, [...others, notice]);
+	(await self.clients.get(client))?.postMessage(notice);
 }
-
-const outdatedNotice = (page: string): ServiceWorkerNotice => ({ type: 'outdated', page });

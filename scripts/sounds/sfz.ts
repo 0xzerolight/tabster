@@ -393,7 +393,7 @@ export function loadFiles(root: string, sets: Files[]): BasicSoundBank {
 }
 
 /** The power at each frequency of a stretch of sound whose length is a power of two (a fast Fourier transform). */
-function spectrum(sound: Float64Array): Float64Array {
+export function spectrum(sound: Float64Array): Float64Array {
 	const size = sound.length;
 	const re = sound.slice();
 	const im = new Float64Array(size);

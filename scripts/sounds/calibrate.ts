@@ -334,10 +334,13 @@ const knob = (
  * than an amp alone makes a guitar (a compressor ahead of it, most likely):
  * left free, the search asks for over a hundred decibels of gain, which holds
  * a palm mute at full level until it is cut off and turns a chord to noise.
- * So the gain stays within what such amps have. A clean amp, which must stay
- * clean under a six-string chord, has no valve stage to drive at all and a
- * power stage far from its limit: its evenness comes from that stage giving
- * way (`sag`).
+ * So the gain stops at 46 dB, where it was 70: a run of palm mutes breathes as
+ * real ones do, the highs of a muted low E sinking by about 5.6 dB before the
+ * next, an open chord sounds the same, and a single note still rings for
+ * seconds, which less gain would cut short (`run.js check` has both). A clean
+ * amp, which must stay clean under a six-string chord, has no valve stage to
+ * drive at all and a power stage far from its limit: its evenness comes from
+ * that stage giving way (`sag`).
  */
 const REACH: Record<
 	Sound,
@@ -351,7 +354,7 @@ const REACH: Record<
 > = {
 	jazz: { stages: [0], drive: [0, 0], gain: [0, 0], power: [-30, -12], sag: 8 },
 	clean: { stages: [0], drive: [0, 0], gain: [0, 0], power: [-30, -12], sag: 8 },
-	distortion: { stages: [2, 3], drive: [6, 30], gain: [6, 20], power: [-24, 6], sag: 4 }
+	distortion: { stages: [2, 3], drive: [6, 16], gain: [6, 15], power: [-24, 6], sag: 4 }
 };
 
 /** The settings a search moves for a sound with a number of valve stages. */
@@ -598,15 +601,15 @@ async function fitted(sound: Sound, direct: BasicSoundBank): Promise<AmpSettings
 }
 
 /**
- * The overdriven sound: the distortion's amp and speaker with the gain turned
- * down to where a note cleans up as it rings and a soft one stays nearly
+ * The overdriven sound: the distortion's amp and speaker with one stage less,
+ * its gain down to where a note cleans up as it rings and a soft one stays nearly
  * clean, and more of the lows let in, which less gain leaves room for.
  */
 const overdriven = (distortion: AmpSettings): AmpSettings => ({
 	...distortion,
 	stages: 2,
-	drive: rounded(distortion.drive - 10, 1),
-	gain: rounded(distortion.gain - 6, 1),
+	drive: rounded(distortion.drive + 4, 1),
+	gain: rounded(distortion.gain - 1, 1),
 	tight: 80
 });
 

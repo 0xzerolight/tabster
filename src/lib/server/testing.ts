@@ -105,3 +105,9 @@ export function untar(archive: Buffer): { name: string; bytes: Buffer; mtime: Da
 	}
 	return files;
 }
+
+/** Text as Windows Notepad's "Unicode" saves it: UTF-16 behind a byte order mark. */
+export function utf16(text: string, order: 'LE' | 'BE'): Uint8Array {
+	const bytes = Buffer.from(`\ufeff${text}`, 'utf16le');
+	return new Uint8Array(order === 'LE' ? bytes : bytes.swap16());
+}

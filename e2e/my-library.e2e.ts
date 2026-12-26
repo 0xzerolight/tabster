@@ -268,15 +268,22 @@ test('a link opens a tab at a bar; in a playlist the next song starts when one e
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 	await expect(player(page)).toHaveAttribute('data-bar', '7');
 	await expect(page.getByLabel('Position')).toContainText('Bar 8 / 8');
+	await page.keyboard.press('f');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'on');
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 
-	// The next tab of the playlist opens and plays by itself.
+	// The next tab of the playlist opens and plays by itself, over the whole screen still.
 	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}\\?playlist=${playlist}$`), {
 		timeout: 15_000
 	});
 	await expect(page.getByRole('heading', { name: grace.title, level: 1 })).toBeVisible();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing', { timeout: 15_000 });
 	await expect(page.getByRole('navigation', { name: 'Playlist' })).toContainText('2 of 2');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'on');
+	const height = await page.evaluate(() => window.innerHeight);
+	expect((await player(page).boundingBox())!.height).toBe(height);
+	await page.keyboard.press('f');
+	await expect(player(page)).toHaveAttribute('data-fullscreen', 'off');
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 
@@ -399,6 +406,39 @@ test('a tab moves through a playlist by keyboard, its button keeping the focus',
 	await expect(entries.nth(1)).toContainText(last);
 	await expect(down).toBeFocused();
 	expect(requests).toBe(3);
+});
+
+test('removing a tab from a playlist leaves the focus on the next row’s button', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const [ode, fair, grace] = [
+		await upload(request, 'ode-to-joy', token),
+		await upload(request, 'scarborough-fair', token),
+		await upload(request, 'amazing-grace', token)
+	];
+	const created = await request.post('/api/playlists', { data: { name: `Keys ${token}` } });
+	const { id } = (await created.json()) as { id: number };
+	for (const tab of [ode, fair, grace]) {
+		await request.post(`/api/playlists/${id}/tabs`, { data: { tabId: tab.id } });
+	}
+	await page.goto(`/playlists/${id}`);
+	const remove = (tab: { title: string }) =>
+		page.getByRole('button', { name: `Remove ${tab.title} from the playlist` });
+
+	// Again until the page answers keys.
+	await expect(async () => {
+		await remove(ode).press('Enter', { timeout: 1000 });
+		await expect(remove(ode)).toHaveCount(0, { timeout: 1000 });
+	}).toPass();
+	await expect(remove(fair)).toBeFocused();
+	await remove(grace).press('Enter');
+	await expect(remove(grace)).toHaveCount(0);
+	await expect(remove(fair)).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('This playlist is empty.')).toBeVisible();
+	await expect(page.locator('main').getByRole('link', { name: 'My tabs' })).toBeFocused();
 });
 
 test('filters by favourites, instrument and tuning, with the search, in the URL', async ({
@@ -557,6 +597,8 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(view).toHaveAttribute('data-editor', 'off');
 
 	// It plays, and the practice tools work without saving anything.
+	const viewButton = shared.getByRole('button', { name: 'View', exact: true });
+	await viewButton.click();
 	await shared.getByRole('button', { name: 'Sheet', exact: true }).click();
 	await expect(view).toHaveAttribute('data-notation', 'score');
 	await shared.getByRole('button', { name: 'Play', exact: true }).click();
@@ -566,7 +608,6 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(view).toHaveAttribute('data-playback', 'paused');
 
 	// So do the chord tools, auto-switch and the theme.
-	const viewButton = shared.getByRole('button', { name: 'View', exact: true });
 	await viewButton.click();
 	const options = shared.getByRole('dialog', { name: 'View' });
 	await options.getByRole('button', { name: 'Detect chords' }).click();

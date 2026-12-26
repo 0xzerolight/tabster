@@ -327,7 +327,11 @@ const ORDER_BY: Record<LibrarySort, string> = {
 
 function summarise(tracks: TrackRow[]): Pick<LibraryItem, 'trackCount' | 'instruments' | 'tuning'> {
 	const instruments = [
-		...new Set(tracks.map((track) => instrumentFamily(track.instrument, track.is_percussion === 1)))
+		...new Set(
+			tracks.map((track) =>
+				instrumentFamily(track.instrument, track.is_percussion === 1, track.name)
+			)
+		)
 	];
 	const stringed = tracks.find((track) => track.is_percussion === 0 && track.string_count > 0);
 	const tuning = stringed
@@ -376,6 +380,10 @@ export function itemsByIds(library: Library, ids: number[]): LibraryItem[] {
 	return toItems(library, rows);
 }
 
+/** A track `k` that is a singer's: music.ts `isVocals` in SQL. */
+const IS_VOCALS = `(k.is_percussion = 0 AND k.instrument NOT BETWEEN 24 AND 39
+	AND (k.name LIKE '%vocal%' OR k.name LIKE '%voice%'))`;
+
 /**
  * The WHERE clause and its parameters for a search and filters over `tabs t`.
  * A tab matches an instrument or tuning filter when one of its tracks does,
@@ -397,11 +405,12 @@ function filterClause(
 	const family = familyBySlug(filters.instrument);
 	if (family?.programs) {
 		track.push(
-			'k.is_percussion = 0 AND min(max(k.instrument, 0), 127) BETWEEN @firstProgram AND @lastProgram'
+			`k.is_percussion = 0 AND NOT ${IS_VOCALS}
+			 AND min(max(k.instrument, 0), 127) BETWEEN @firstProgram AND @lastProgram`
 		);
 		[params.firstProgram, params.lastProgram] = family.programs;
 	} else if (family) {
-		track.push('k.is_percussion = 1');
+		track.push(family.slug === 'drums' ? 'k.is_percussion = 1' : IS_VOCALS);
 	}
 	if (filters.tuning) {
 		track.push('k.tuning_name = @tuning COLLATE NOCASE');
@@ -460,11 +469,15 @@ export function filterOptions(library: Library): FilterOptions {
 	const { db } = library;
 	const present = new Set(
 		(
-			db.prepare('SELECT DISTINCT instrument, is_percussion FROM tracks').all() as {
+			db.prepare('SELECT DISTINCT name, instrument, is_percussion FROM tracks').all() as {
+				name: string;
 				instrument: number;
 				is_percussion: 0 | 1;
 			}[]
-		).map((row) => INSTRUMENT_FAMILIES[familyIndex(row.instrument, row.is_percussion === 1)].slug)
+		).map(
+			(row) =>
+				INSTRUMENT_FAMILIES[familyIndex(row.instrument, row.is_percussion === 1, row.name)].slug
+		)
 	);
 	const others = INSTRUMENT_FAMILIES.filter(
 		(family) => present.has(family.slug) && !ALWAYS_OFFERED.includes(family.slug)

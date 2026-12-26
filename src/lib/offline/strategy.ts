@@ -14,8 +14,9 @@
 //   the network fails or does not answer within `PATIENCE`, or a proxy answers
 //   for a stopped server. A new version of the app asks for the stored
 //   pages again, since each belongs to the build that rendered it; one it could
-//   not get stays, with the old build, until it can. A page opened from its copy
-//   loads itself again when the late answer is another page.
+//   not get stays, with the old build, until it can. A page's data sent anew has its stored copies renewed too. A page opened
+//   from its copy loads itself again when the late answer is another page, and
+//   its data once the server is back where no answer came.
 // - Attached audio files: the network first; a full copy is stored the first
 //   time one plays (and again when another file took its address), and offline
 //   the browser's Range requests are answered from that copy.
@@ -23,18 +24,24 @@
 //   backup, the editor's drafts, the app's version check) passes through
 //   untouched; a delete of a tab, an attached audio or a share drops the stored
 //   copies it made stale, and so does Tabster's word that one of them is no
-//   longer there.
+//   longer there. The stored copies a change shows in are asked for again once
+//   the server has taken it (the player's settings are in every tab's, the
+//   theme in every page, a tab's title in every list, a new tab in the
+//   library), also when the page that made the change has closed since.
 
 import { unreachable } from './unreachable';
 
 export type Strategy = 'immutable' | 'static' | 'sounds' | 'network' | 'media' | 'pass';
 
-/** Static files (under `static/`) the app needs offline. */
-const STATIC_FILES = [
-	/^\/font\/Bravura\.(woff2|woff)$/,
-	/^\/icons\/[\w.-]+\.(png|svg)$/,
-	/^\/manifest\.webmanifest$/
-];
+/**
+ * alphaTab's font, without which no tab is drawn. Named here: the build copies
+ * it into `static/` too late for SvelteKit's list of the files there, which has
+ * it only where an earlier build left it.
+ */
+const FONT_FILES = ['/font/Bravura.woff2', '/font/Bravura.woff'];
+
+/** The other static files (under `static/`) the app needs offline. */
+const STATIC_FILES = [/^\/icons\/[\w.-]+\.(png|svg)$/, /^\/manifest\.webmanifest$/];
 
 /** Attached audio files: the owner's and a shared page's. */
 const MEDIA = [/^\/api\/tabs\/\d+\/audio\/\d+\/file$/, /^\/s\/[^/]+\/audio\/\d+$/];
@@ -56,7 +63,9 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	if (method !== 'GET' || url.origin !== origin) return 'pass';
 	const path = url.pathname;
 	if (path.startsWith('/_app/immutable/')) return 'immutable';
-	if (STATIC_FILES.some((pattern) => pattern.test(path))) return 'static';
+	if (FONT_FILES.includes(path) || STATIC_FILES.some((pattern) => pattern.test(path))) {
+		return 'static';
+	}
 	// Another version's too: a page kept from that version still asks for them.
 	if (/^\/sounds\/[\w-]+\.sf3$/.test(path)) return 'sounds';
 	// Not worth storing: the credits.
@@ -67,11 +76,19 @@ export function strategyFor(url: URL, method: string, origin: string): Strategy 
 	return 'network';
 }
 
+/** A tab's page and its data. */
+const TAB_PAGE = /^\/tab\/(\d+)(?:\/__data\.json)?$/;
+
+/** The tuner's page and its data. */
+const TUNER_PAGE = /^\/tuner(\/__data\.json)?$/;
+
 /**
  * The key a response is stored under: the URL without SvelteKit's
- * `x-sveltekit-*` parameters (which say which data a client already has) and
- * without its fragment, its query written one way (`a%20b` and `a+b` alike),
- * so every visit to a page or its data shares one copy.
+ * `x-sveltekit-*` parameters (which say which data a client already has),
+ * without its fragment and what only the browser reads from a tab's address
+ * (`?bar=`, `?edit`) or the tuner's (its tuning), its query written one way
+ * (`a%20b` and `a+b` alike), so every visit to a page or its data shares one
+ * copy.
  */
 export function cacheKey(url: URL): string {
 	const key = new URL(url);
@@ -80,9 +97,20 @@ export function cacheKey(url: URL): string {
 	for (const name of [...params.keys()]) {
 		if (name.startsWith('x-sveltekit-')) params.delete(name);
 	}
-	key.search = params.toString();
+	if (TAB_PAGE.test(key.pathname)) {
+		params.delete('bar');
+		params.delete('edit');
+	}
+	key.search = TUNER_PAGE.test(key.pathname) ? '' : params.toString();
 	return key.href;
 }
+
+/**
+ * Whether a stored copy of the page under another query stands in for it: a
+ * tab opened from a playlist (`?playlist=`) is the one the library opens.
+ */
+export const anyQuery = (page: URL): boolean =>
+	TAB_PAGE.test(page.pathname) && pageDataUrl(page) !== null;
 
 /**
  * The URL of SvelteKit's data for a page (what moving to it within the app
@@ -129,16 +157,18 @@ export function precacheList(
 	assets: readonly { path: string }[]
 ): string[] {
 	const files = [...immutable, ...assets].map(({ path }) => `/${path.replace(/^\//, '')}`);
-	return files.filter(
+	const needed = files.filter(
 		(path) =>
 			path.startsWith('/_app/immutable/') || STATIC_FILES.some((pattern) => pattern.test(path))
 	);
+	return [...needed, ...FONT_FILES];
 }
 
 /**
  * How long the network has to answer where a stored copy could (milliseconds):
  * away from home, a private address may drop what is sent to it, and the
- * browser would wait for minutes.
+ * browser would wait for minutes. The worker does not wait again for a while
+ * after that (`SILENCE` there).
  */
 export const PATIENCE = 4000;
 
@@ -366,6 +396,108 @@ export function offlinePage(path: string): string {
 <p>Tabs you have opened here still open and play: <a href="/">go to the library</a>.</p>
 </body>
 </html>`;
+}
+
+/** What of a tab only its own page is sent with: its player state and the audio's sync points. */
+const TAB_CHANGE = /^\/api\/tabs\/(\d+)\/(?:state|audio\/\d+)$/;
+
+/** What of a tab the pages that list it are sent with too: its details and marks. */
+const DETAILS_CHANGE = /^\/api\/tabs\/(\d+)(?:\/favourite|\/learned)?$/;
+
+/** A new revision of a tab, or one deleted: another file, with other tracks. */
+const REVISION_CHANGE = /^\/api\/tabs\/(\d+)\/revisions(?:\/\d+)?$/;
+
+/** The playlists, one of them, or its tabs. */
+const PLAYLIST_CHANGE = /^\/api\/playlists(?:\/(\d+)(?:\/tabs(?:\/\d+)?)?)?$/;
+
+/** The library, a search of it too, and its data. */
+const LIBRARY = /^\/(?:__data\.json)?$/;
+
+/** My tabs (the marks, the playlists, the history, the edited tabs) and its data. */
+const MY_TABS = /^\/my(?:\/__data\.json)?$/;
+
+/** A playlist's page and its data. */
+const PLAYLIST_PAGE = /^\/playlists\/(\d+)(?:\/__data\.json)?$/;
+
+/** A shared tab's page and its data. */
+const SHARED_PAGE = /^\/s\/[^/]+(?:\/__data\.json)?$/;
+
+/** The pages and data that may show any tab's details. */
+const LISTS = [LIBRARY, MY_TABS, PLAYLIST_PAGE, SHARED_PAGE];
+
+/** A tab's revisions page and its data. */
+const REVISIONS_PAGE = /^\/tab\/(\d+)\/revisions(?:\/__data\.json)?$/;
+
+/** The file of a tab's current revision, for its own page and for a shared tab's. */
+const TAB_FILE = /^\/api\/tabs\/(\d+)\/file$/;
+const SHARED_FILE = /^\/s\/[^/]+\/file$/;
+
+/** The playlists as the dialogs that add a tab to one list them. */
+const PLAYLISTS = '/api/playlists';
+
+/** The playlist a tab's page or data was opened from, which shows the tab's place and neighbours in it; null for any other. */
+const openedFrom = (stored: URL): string | null =>
+	TAB_PAGE.test(stored.pathname) ? stored.searchParams.get('playlist') : null;
+
+/**
+ * Which of the stored pages, data and files no longer read as they did once
+ * the server has taken a change; null for a request that changes none.
+ */
+export function changedBy(
+	url: URL,
+	method: string,
+	origin: string
+): ((stored: URL) => boolean) | null {
+	if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) || url.origin !== origin) return null;
+	switch (url.pathname) {
+		// Every page is sent with the theme and the highlight colour.
+		case '/api/preferences/appearance':
+			return (stored) => pageOf(stored) !== null;
+		// The player's settings are every tab's, and each tab's page is sent with them.
+		case '/api/preferences/player':
+			return ({ pathname }) => TAB_PAGE.test(pathname);
+		case '/api/preferences/tuner':
+			return ({ pathname }) => TUNER_PAGE.test(pathname);
+		// A tab opened: the library shows that only in its order, where that was chosen.
+		case '/api/history':
+			return ({ pathname, searchParams }) =>
+				MY_TABS.test(pathname) || (LIBRARY.test(pathname) && searchParams.get('sort') === 'opened');
+		// A new tab.
+		case '/api/tabs':
+			return ({ pathname }) => LIBRARY.test(pathname) || MY_TABS.test(pathname);
+	}
+	const list = PLAYLIST_CHANGE.exec(url.pathname);
+	if (list) {
+		const playlist = list[1];
+		return (stored) =>
+			MY_TABS.test(stored.pathname) ||
+			stored.pathname === PLAYLISTS ||
+			(playlist !== undefined &&
+				(PLAYLIST_PAGE.exec(stored.pathname)?.[1] ?? openedFrom(stored)) === playlist);
+	}
+	const own = TAB_CHANGE.exec(url.pathname)?.[1];
+	if (own) return ({ pathname }) => TAB_PAGE.exec(pathname)?.[1] === own;
+	const revised = REVISION_CHANGE.exec(url.pathname)?.[1];
+	const tab = revised ?? DETAILS_CHANGE.exec(url.pathname)?.[1];
+	if (!tab) return null;
+	const shows = ({ pathname }: URL) =>
+		LISTS.some((pattern) => pattern.test(pathname)) ||
+		(TAB_PAGE.exec(pathname) ?? REVISIONS_PAGE.exec(pathname))?.[1] === tab;
+	if (revised) {
+		return (stored) =>
+			shows(stored) ||
+			TAB_FILE.exec(stored.pathname)?.[1] === tab ||
+			SHARED_FILE.test(stored.pathname);
+	}
+	if (url.pathname === `/api/tabs/${tab}`) {
+		// A tab opened from a playlist names its neighbours there, which this tab may
+		// be; a deleted one leaves others, and a shorter playlist.
+		return (stored) =>
+			shows(stored) ||
+			openedFrom(stored) !== null ||
+			(method === 'DELETE' && stored.pathname === PLAYLISTS);
+	}
+	return shows;
 }
 
 /** What is no longer on the server, which makes stored copies stale. */

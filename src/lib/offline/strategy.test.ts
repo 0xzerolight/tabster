@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 import {
 	cacheKey,
+	changedBy,
 	gone,
 	goneWith,
 	holdsCopies,
@@ -96,6 +97,22 @@ describe('cacheKey', () => {
 		expect(cacheKey(at('/tab/12?playlist=3#bar'))).toBe(`${ORIGIN}/tab/12?playlist=3`);
 	});
 
+	it('drops what only the browser reads from a tab’s address, not its playlist', () => {
+		expect(cacheKey(at('/tab/12?bar=8'))).toBe(`${ORIGIN}/tab/12`);
+		expect(cacheKey(at('/tab/12?edit'))).toBe(`${ORIGIN}/tab/12`);
+		expect(cacheKey(at('/tab/12/__data.json?playlist=3&bar=8&x-sveltekit-invalidated=01'))).toBe(
+			`${ORIGIN}/tab/12/__data.json?playlist=3`
+		);
+		expect(cacheKey(at('/?bar=8'))).toBe(`${ORIGIN}/?bar=8`);
+	});
+
+	it('is one for the tuner, whatever tuning a tab opens it with', () => {
+		expect(cacheKey(at('/tuner?tuning=40%2C45&name=Lead+Guitar'))).toBe(`${ORIGIN}/tuner`);
+		expect(cacheKey(at('/tuner/__data.json?tuning=40&x-sveltekit-invalidated=01'))).toBe(
+			`${ORIGIN}/tuner/__data.json`
+		);
+	});
+
 	it('writes a query one way, as the page has it and as its data request does', () => {
 		expect(cacheKey(at('/__data.json?q=Ode%20to&x-sveltekit-invalidated=01'))).toBe(
 			cacheKey(at('/__data.json?q=Ode+to'))
@@ -168,10 +185,15 @@ describe('precacheList', () => {
 		expect(list).toEqual([
 			'/_app/immutable/entry/start.js',
 			'/_app/immutable/workers/mp3.worker.js',
-			'/font/Bravura.woff2',
 			'/icons/icon-512.png',
-			'/manifest.webmanifest'
+			'/manifest.webmanifest',
+			'/font/Bravura.woff2',
+			'/font/Bravura.woff'
 		]);
+	});
+
+	it('has the font where a clean checkout’s first build lists none among the static files', () => {
+		expect(precacheList([], [])).toEqual(['/font/Bravura.woff2', '/font/Bravura.woff']);
 	});
 });
 
@@ -604,5 +626,159 @@ describe('removalFor and staleAfter', () => {
 			'/s/tok12/file',
 			'/s/tok12/audio/3'
 		]);
+	});
+});
+
+describe('changedBy', () => {
+	const changes = (path: string, method: string) => {
+		const changed = changedBy(at(path), method, ORIGIN);
+		return changed && ((stored: string) => changed(at(stored)));
+	};
+	/** Pages, each followed by its data. */
+	const withData = (pages: string[]) =>
+		pages.flatMap((path) => {
+			const data = pageDataUrl(at(path))!;
+			return [path, data.pathname + data.search];
+		});
+
+	it('is every tab’s page and data for the player’s settings', () => {
+		const changed = changes('/api/preferences/player', 'PATCH')!;
+		const stored = ['/tab/1', '/tab/12/__data.json', '/tab/1/revisions', '/', '/tuner', '/s/token'];
+		expect(stored.filter(changed)).toEqual(['/tab/1', '/tab/12/__data.json']);
+	});
+
+	it('is every page and its data for the theme and the highlight colour', () => {
+		const changed = changes('/api/preferences/appearance', 'PATCH')!;
+		const stored = ['/', '/__data.json', '/my', '/tab/1', '/tab/1/revisions', '/tuner', '/s/token'];
+		const files = ['/api/tabs/1/file', '/s/token/file', '/api/playlists'];
+		expect([...stored, ...files].filter(changed)).toEqual(stored);
+	});
+
+	it('is the tuner’s page and data for its settings', () => {
+		const changed = changes('/api/preferences/tuner', 'PATCH')!;
+		const stored = ['/tuner', '/tuner/__data.json', '/tab/1', '/', '/my'];
+		expect(stored.filter(changed)).toEqual(['/tuner', '/tuner/__data.json']);
+	});
+
+	it('is the tab’s page and data for its player state and its audio’s sync', () => {
+		const stored = ['/tab/1', '/tab/12', '/tab/12/__data.json', '/tab/12/revisions', '/', '/my'];
+		for (const path of ['/api/tabs/12/state', '/api/tabs/12/audio/3']) {
+			expect(stored.filter(changes(path, 'PATCH')!), path).toEqual([
+				'/tab/12',
+				'/tab/12/__data.json'
+			]);
+		}
+	});
+
+	it('is every page that shows the tab for its details and marks', () => {
+		const pages = ['/', '/my', '/playlists/3', '/s/token', '/tab/12', '/tab/12/revisions'];
+		const shown = withData(pages);
+		const others = ['/tab/1', '/tab/1/revisions', '/tab/1/revisions/__data.json', '/tuner'];
+		others.push('/api/tabs/12/file', '/api/playlists');
+		for (const [method, path] of [
+			['PATCH', '/api/tabs/12'],
+			['PUT', '/api/tabs/12/favourite'],
+			['DELETE', '/api/tabs/12/learned']
+		]) {
+			expect([...shown, ...others].filter(changes(path, method)!), path).toEqual(shown);
+		}
+	});
+
+	const everything = [
+		...withData([
+			'/',
+			'/?q=ode&sort=opened',
+			'/my',
+			'/playlists/3',
+			'/playlists/4',
+			'/s/token',
+			'/tab/12',
+			'/tab/12?playlist=3',
+			'/tab/12/revisions',
+			'/tab/1',
+			'/tab/1?playlist=3',
+			'/tab/1?playlist=4',
+			'/tab/1/revisions',
+			'/tuner'
+		]),
+		'/api/playlists',
+		'/api/playlists?tab=1',
+		'/api/tabs/12/file',
+		'/api/tabs/1/file',
+		'/s/token/file'
+	];
+
+	it('is the library and My tabs for a new tab', () => {
+		expect(everything.filter(changes('/api/tabs', 'POST')!)).toEqual(
+			withData(['/', '/?q=ode&sort=opened', '/my'])
+		);
+	});
+
+	it('is every list and every place in a playlist for a deleted tab', () => {
+		expect(everything.filter(changes('/api/tabs/12', 'DELETE')!)).toEqual([
+			...withData([
+				...['/', '/?q=ode&sort=opened', '/my', '/playlists/3', '/playlists/4', '/s/token'],
+				...['/tab/12', '/tab/12?playlist=3', '/tab/12/revisions'],
+				...['/tab/1?playlist=3', '/tab/1?playlist=4']
+			]),
+			'/api/playlists',
+			'/api/playlists?tab=1'
+		]);
+	});
+
+	it('is every place in a playlist too for a new title, which its neighbours there show, not for a mark', () => {
+		const neighbours = withData(['/tab/1?playlist=3', '/tab/1?playlist=4']);
+		expect(neighbours.filter(changes('/api/tabs/12', 'PATCH')!)).toEqual(neighbours);
+		expect(neighbours.filter(changes('/api/tabs/12/favourite', 'PUT')!)).toEqual([]);
+	});
+
+	it('is every page that shows the tab, and its file, for its revisions', () => {
+		const shown = [
+			...withData([
+				...['/', '/?q=ode&sort=opened', '/my', '/playlists/3', '/playlists/4', '/s/token'],
+				...['/tab/12', '/tab/12?playlist=3', '/tab/12/revisions']
+			]),
+			'/api/tabs/12/file',
+			'/s/token/file'
+		];
+		expect(everything.filter(changes('/api/tabs/12/revisions', 'POST')!)).toEqual(shown);
+		expect(everything.filter(changes('/api/tabs/12/revisions/2', 'DELETE')!)).toEqual(shown);
+	});
+
+	it('is My tabs, the playlist and the tabs opened from it for a change of a playlist', () => {
+		const lists = ['/api/playlists', '/api/playlists?tab=1'];
+		const shown = withData(['/my', '/playlists/3', '/tab/12?playlist=3', '/tab/1?playlist=3']);
+		for (const [method, path] of [
+			['PATCH', '/api/playlists/3'],
+			['DELETE', '/api/playlists/3'],
+			['POST', '/api/playlists/3/tabs'],
+			['PATCH', '/api/playlists/3/tabs/12'],
+			['DELETE', '/api/playlists/3/tabs/12']
+		]) {
+			expect(everything.filter(changes(path, method)!), path).toEqual([...shown, ...lists]);
+		}
+		expect(everything.filter(changes('/api/playlists', 'POST')!)).toEqual([
+			...withData(['/my']),
+			...lists
+		]);
+	});
+
+	it('is My tabs, and the library by when a tab was opened, for the history', () => {
+		for (const method of ['POST', 'DELETE']) {
+			expect(everything.filter(changes('/api/history', method)!)).toEqual(
+				withData(['/?q=ode&sort=opened', '/my'])
+			);
+		}
+	});
+
+	it('is nothing for another request', () => {
+		expect(changes('/api/preferences/player', 'GET')).toBeNull();
+		expect(changes('/api/tabs/12/state', 'GET')).toBeNull();
+		expect(changes('/api/tabs/12/draft', 'PUT')).toBeNull();
+		expect(changes('/api/tabs/12/draft', 'DELETE')).toBeNull();
+		expect(changes('/api/import-folder', 'POST')).toBeNull();
+		expect(
+			changedBy(new URL('https://elsewhere.example/api/preferences/player'), 'PATCH', ORIGIN)
+		).toBeNull();
 	});
 });

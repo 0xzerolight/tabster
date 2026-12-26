@@ -3,11 +3,12 @@ import { listen } from './microphone';
 
 describe('listen', () => {
 	const stop = vi.fn();
+	const track = Object.assign(new EventTarget(), { stop });
 
 	beforeEach(() => {
 		stop.mockClear();
 		vi.stubGlobal('navigator', {
-			mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop }] }) }
+			mediaDevices: { getUserMedia: () => Promise.resolve({ getTracks: () => [track] }) }
 		});
 	});
 	afterEach(() => vi.unstubAllGlobals());
@@ -21,7 +22,12 @@ describe('listen', () => {
 				}
 			}
 		);
-		await expect(listen(() => {})).rejects.toThrow('no context');
+		await expect(
+			listen(
+				() => {},
+				() => {}
+			)
+		).rejects.toThrow('no context');
 		expect(stop).toHaveBeenCalledOnce();
 	});
 
@@ -36,8 +42,33 @@ describe('listen', () => {
 				}
 			}
 		);
-		await expect(listen(() => {})).rejects.toThrow('no source');
+		await expect(
+			listen(
+				() => {},
+				() => {}
+			)
+		).rejects.toThrow('no source');
 		expect(stop).toHaveBeenCalledOnce();
 		expect(close).toHaveBeenCalledOnce();
+	});
+
+	it('says when the microphone goes away', async () => {
+		vi.stubGlobal('requestAnimationFrame', () => 1);
+		vi.stubGlobal('cancelAnimationFrame', () => {});
+		vi.stubGlobal(
+			'AudioContext',
+			class {
+				sampleRate = 48000;
+				close = () => Promise.resolve();
+				resume = () => Promise.resolve();
+				createMediaStreamSource = () => ({ connect: () => {}, disconnect: () => {} });
+				createAnalyser = () => ({ fftSize: 2048 });
+			}
+		);
+		const onended = vi.fn();
+		await listen(() => {}, onended);
+		expect(onended).not.toHaveBeenCalled();
+		track.dispatchEvent(new Event('ended'));
+		expect(onended).toHaveBeenCalledOnce();
 	});
 });

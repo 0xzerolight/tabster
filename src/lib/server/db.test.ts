@@ -27,7 +27,8 @@ const ROWS: Record<number, string> = {
 			(7, 1, 'Bass, high C', 33, 0, 5, 'E1 A1 D2 G2 C3', 'A Standard', 0),
 			(7, 2, 'Lead', 30, 0, 6, 'Db2 Ab2 Db3 Gb3 Bb3 Eb4', 'Drop C#', 0),
 			(7, 3, 'Rhythm', 30, 0, 6, 'Db2 Ab2 Db3 Gb3 Ab3 Db4', 'DbAbDbGbAbDb', 0),
-			(7, 4, 'Odd', 30, 0, 6, 'E2 A2 D3 G3 Db4 Eb4', NULL, 0);`,
+			(7, 4, 'Odd', 30, 0, 6, 'E2 A2 D3 G3 Db4 Eb4', NULL, 0),
+			(7, 5, 'Voice', 52, 0, 6, 'D2 G2 C3 F3 A3 D4', 'D Standard', 0);`,
 	2: `INSERT INTO tab_states VALUES (3, '{"speed":0.5,"source":"synth"}', 'x'),
 			(7, '{"speed":1,"source":"audio:12"}', 'x');
 		INSERT INTO preferences VALUES ('player', '{"volume":0.5}', 'x');`,
@@ -130,6 +131,8 @@ describe('migrations', () => {
 			13: ['tabs'],
 			16: ['tracks']
 		};
+		// Migrations that add rows to a table that may hold some.
+		const added: Record<number, string[]> = { 18: ['tracks_to_read'] };
 		for (const { version, name } of MIGRATIONS) {
 			const before = contents(db);
 			migrate(db, MIGRATIONS.slice(0, version));
@@ -137,6 +140,7 @@ describe('migrations', () => {
 			expect(db.pragma('integrity_check', { simple: true }), name).toBe('ok');
 			const after = contents(db);
 			for (const [table, rows] of Object.entries(before)) {
+				if (added[version]?.includes(table)) continue;
 				expect(after[table], `${table} after ${name}`).toHaveLength(rows.length);
 				if (!rewritten[version]?.includes(table)) {
 					expect(after[table], `${table} after ${name}`).toMatchObject(rows);
@@ -179,8 +183,11 @@ describe('migrations', () => {
 			['Bass, high C', 'E1 A1 D2 G2 C3', 'E Standard'],
 			['Lead', 'C#2 G#2 C#3 F#3 A#3 D#4', 'Drop C#'],
 			['Rhythm', 'C#2 G#2 C#3 F#3 G#3 C#4', 'C#G#C#F#G#C#'],
-			['Odd', 'E2 A2 D3 G3 C#4 Eb4', null]
+			['Odd', 'E2 A2 D3 G3 C#4 Eb4', null],
+			['Voice', 'D2 G2 C3 F3 A3 D4', 'D Standard']
 		]);
+		// 17: the tab whose tuning may be a singer's; 18: every tab.
+		expect(all('SELECT tab_id FROM tracks_to_read')).toEqual([[3], [7]]);
 	});
 
 	it('all run at once on a library of any earlier version, as they do one by one', () => {

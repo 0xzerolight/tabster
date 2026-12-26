@@ -17,10 +17,9 @@ type Fixture = 'ode-to-joy' | 'saints';
 let counter = 0;
 const unique = () => `ph2e${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-async function upload(request: APIRequestContext, name: Fixture) {
-	const text = readFileSync(
-		new URL(`./fixtures/${name}.alphatex`, import.meta.url),
-		'utf8'
+async function upload(request: APIRequestContext, name: Fixture, change = (text: string) => text) {
+	const text = change(
+		readFileSync(new URL(`./fixtures/${name}.alphatex`, import.meta.url), 'utf8')
 	).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
@@ -117,6 +116,28 @@ const sizes = [
 	{ name: 'upright', viewport: { width: 390, height: 844 } },
 	{ name: 'on its side', viewport: { width: 844, height: 390 } }
 ];
+
+test.describe('a narrow phone', () => {
+	test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+	test('the editor’s menus of techniques show every choice', async ({ page, request }) => {
+		const tab = await upload(request, 'ode-to-joy');
+		await page.goto(`/tab/${tab.id}`);
+		await ready(page);
+		await page.getByRole('button', { name: 'More', exact: true }).tap();
+		const sheet = page.getByRole('dialog', { name: 'Player controls' });
+		await sheet.getByRole('button', { name: 'Edit', exact: true }).tap();
+		await expect(player(page)).toHaveAttribute('data-editor', 'on');
+		for (const name of ['Bend', 'Other techniques']) {
+			await page.getByRole('button', { name, exact: true }).tap();
+			const menu = page.getByRole('dialog', { name, exact: true });
+			await expect(menu).toBeInViewport();
+			expect(await menu.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
+			await page.keyboard.press('Escape');
+			await expect(menu).toHaveCount(0);
+		}
+	});
+});
 
 for (const { name, viewport } of sizes) {
 	test.describe(`a phone ${name}`, () => {
@@ -239,10 +260,7 @@ for (const { name, viewport } of sizes) {
 			await expect(page.locator('.selection > div')).toHaveCount(0);
 		});
 
-		test('the speed trainer, the sections and the search are in reach', async ({
-			page,
-			request
-		}) => {
+		test('the speed trainer and the sections are in reach', async ({ page, request }) => {
 			const tab = await upload(request, 'saints');
 			await page.goto(`/tab/${tab.id}`);
 			await ready(page);
@@ -266,11 +284,26 @@ for (const { name, viewport } of sizes) {
 			expect(await speed.evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBe(0);
 			await page.getByRole('button', { name: /^Speed \d+%/ }).tap();
 			await expect(speed).toHaveCount(0);
+		});
 
-			await page.getByRole('button', { name: 'Search', exact: true }).tap();
-			const search = page.getByRole('dialog', { name: 'Search the library' });
-			await search.getByRole('searchbox').fill(tab.title);
-			await expect(search.getByRole('link', { name: tab.title })).toBeInViewport();
+		test('the track and the pitch are in reach without the sheet', async ({ page, request }) => {
+			const tab = await upload(request, 'ode-to-joy');
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.locator('.dock').getByRole('button', { name: 'Track: Lead Guitar' }).tap();
+			const tracks = page.getByRole('dialog', { name: 'Tracks' });
+			await expect(tracks).toBeInViewport({ ratio: 1 });
+			await tracks.getByRole('button', { name: /Bass/ }).tap();
+			await expect(player(page)).toHaveAttribute('data-track', '1');
+
+			// The small button over the tuning letters takes a tap just beside it.
+			const pitch = page.locator('.viewport').getByRole('button', { name: 'Pitch 0' });
+			const box = (await pitch.boundingBox())!;
+			await page.touchscreen.tap(box.x + box.width / 2, box.y - 8);
+			const panel = page.getByRole('dialog', { name: 'Pitch' });
+			await expect(panel).toBeInViewport({ ratio: 1 });
+			await panel.getByRole('button', { name: 'Pitch up' }).tap();
+			await expect(player(page)).toHaveAttribute('data-pitch', '1');
 			expect(await overflow(page)).toBe(0);
 		});
 
@@ -410,7 +443,6 @@ for (const { name, viewport } of sizes) {
 			// A panel opens under the row of buttons: a second tap in the same place closes it.
 			for (const [name, title] of [
 				[/^Audio source: /, 'Audio source'],
-				[/^Pitch /, 'Pitch'],
 				['Mixer', 'Mixer']
 			] as const) {
 				const button = sheet.getByRole('button', { name }).first();
@@ -425,14 +457,52 @@ for (const { name, viewport } of sizes) {
 				await expect(panel).toHaveCount(0);
 			}
 
-			await sheet.getByRole('button', { name: 'Download', exact: true }).tap();
+			const download = sheet.getByRole('button', { name: 'Download', exact: true });
+			const back = sheet.getByRole('button', { name: 'Back', exact: true });
+			await download.tap();
 			await expect(sheet.getByRole('link', { name: /^Original file/ })).toBeInViewport({
 				ratio: 1
 			});
+			// The focus stays in the sheet, so its keys go on working.
+			await expect(back).toBeFocused();
+			await back.tap();
+			await expect(download).toBeFocused();
+			await download.tap();
+			await expect(back).toBeFocused();
+			await page.keyboard.press('Escape');
+			await expect(sheet).toHaveCount(0);
+			await expect(more).toBeFocused();
 
+			await more.tap();
 			await sheet.getByRole('button', { name: 'Close', exact: true }).tap();
 			await expect(sheet).toHaveCount(0);
 			await expect(more).toBeFocused();
+		});
+
+		test('the mixer in the sheet fits: volume, mute and solo of a track with a long name', async ({
+			page,
+			request
+		}) => {
+			const tab = await upload(request, 'ode-to-joy', (text) =>
+				text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+			);
+			await page.goto(`/tab/${tab.id}`);
+			await ready(page);
+			await page.getByRole('button', { name: 'More', exact: true }).tap();
+			const sheet = page.getByRole('dialog', { name: 'Player controls' });
+			await sheet.getByRole('button', { name: 'Mixer' }).tap();
+			const panel = sheet.getByRole('dialog', { name: 'Mixer' });
+			for (const width of [viewport.width, Math.min(viewport.width, 320)]) {
+				await page.setViewportSize({ width, height: viewport.height });
+				const box = (await panel.boundingBox())!;
+				for (const name of ['Volume: Lead', 'Mute Lead', 'Solo Lead', 'Solo Drums']) {
+					const control = (await panel.getByLabel(name).boundingBox())!;
+					expect(control.width, name).toBeGreaterThan(20);
+					expect(control.x + control.width, name).toBeLessThan(box.x + box.width);
+				}
+				const track = (await panel.getByRole('rowheader').first().boundingBox())!;
+				expect(track.width).toBeGreaterThan(70);
+			}
 		});
 
 		test('large system text: the track button shortens its name and nothing is cut off', async ({
@@ -448,16 +518,19 @@ for (const { name, viewport } of sizes) {
 				}, size);
 				const track = page.getByRole('button', { name: /^Track:/ });
 				await expect(track).toBeInViewport({ ratio: 1 });
-				expect(
-					await page
-						.locator('.top')
-						.evaluate((element) => element.scrollWidth - element.clientWidth),
-					`${size}%`
-				).toBe(0);
-				// Its arrow is still there: the name gave way.
+				for (const bar of ['.top', '.dock']) {
+					expect(
+						await page
+							.locator(bar)
+							.evaluate((element) => element.scrollWidth - element.clientWidth),
+						`${bar} at ${size}%`
+					).toBe(0);
+				}
+				// A part of its name is still there.
 				const box = (await track.boundingBox())!;
-				const arrow = (await track.locator('svg').last().boundingBox())!;
-				expect(arrow.x + arrow.width).toBeLessThanOrEqual(box.x + box.width);
+				const name = (await track.getByText('Lead Guitar').boundingBox())!;
+				expect(name.width).toBeGreaterThan(20);
+				expect(name.x + name.width).toBeLessThanOrEqual(box.x + box.width);
 			}
 			expect(await overflow(page)).toBe(0);
 		});
@@ -539,6 +612,33 @@ for (const { name, viewport } of sizes) {
 				await expect(main()).toBeInViewport();
 				expect(await overflow(page), path).toBe(0);
 			}
+		});
+
+		test('a playlist’s bar is one line: its name shortened, the place in it whole', async ({
+			page,
+			request
+		}) => {
+			const tabs = [
+				await upload(request, 'ode-to-joy'),
+				await upload(request, 'saints'),
+				await upload(request, 'ode-to-joy')
+			];
+			const name = `Practice songs with a rather long name ${unique()}`;
+			const created = await request.post('/api/playlists', { data: { name } });
+			const { id } = (await created.json()) as { id: number };
+			for (const tab of tabs) {
+				await request.post(`/api/playlists/${id}/tabs`, { data: { tabId: tab.id } });
+			}
+			await page.goto(`/tab/${tabs[1].id}?playlist=${id}`);
+			await ready(page);
+			const bar = page.getByRole('navigation', { name: 'Playlist' });
+			expect((await bar.boundingBox())!.height).toBeLessThan(40);
+			const place = bar.getByText('2 of 3', { exact: true });
+			expect((await place.boundingBox())!.height).toBeLessThan(24);
+			for (const link of ['Previous: ', 'Next: ']) {
+				await expect(bar.getByRole('link', { name: link })).toBeInViewport({ ratio: 1 });
+			}
+			expect(await overflow(page)).toBe(0);
 		});
 
 		test('a shared tab plays on a phone, its controls within reach', async ({ page, request }) => {

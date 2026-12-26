@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { navigating } from '$app/state';
 	import Icon from '#lib/components/Icon.svelte';
 	import { searchString, type ListQuery } from '#lib/query.js';
 
@@ -34,8 +36,14 @@
 		const value = (event.currentTarget as HTMLInputElement).value;
 		typed = value;
 		clearTimeout(timer);
-		timer = setTimeout(() => search(value), 250);
+		timer = setTimeout(() => {
+			// A tab or another page opened meanwhile: the search is over.
+			if (navigating.to && navigating.to.route.id !== '/') return;
+			search(value);
+		}, 250);
 	}
+
+	onDestroy(() => clearTimeout(timer));
 
 	function onsubmit(event: SubmitEvent) {
 		event.preventDefault();

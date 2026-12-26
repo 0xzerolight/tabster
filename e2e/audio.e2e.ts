@@ -20,8 +20,12 @@ interface Uploaded {
 }
 
 /** Ode to Joy: 8 bars of 4/4 at 120 bpm, so bar n starts at 2(n-1) seconds. */
-async function upload(request: APIRequestContext, name = 'ode-to-joy'): Promise<Uploaded> {
-	const text = fixture(name).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
+async function upload(
+	request: APIRequestContext,
+	name = 'ode-to-joy',
+	change = (text: string) => text
+): Promise<Uploaded> {
+	const text = change(fixture(name)).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
 			file: { name: `${name}.alphatex`, mimeType: 'text/plain', buffer: Buffer.from(text) }
@@ -498,6 +502,45 @@ test('Undo in the sync editor takes back each change, the last one first', async
 	await expect.poll(saved).toEqual(placed);
 });
 
+test('sync points changed in another window are shown, not saved over', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request);
+	const audio = await attachFile(request, tab.id, 'Original');
+	const url = `/api/tabs/${tab.id}/audio/${audio.id}`;
+	const saved = async () => ((await (await request.get(url)).json()) as Attached).sync;
+	await remember(request, tab.id, { source: `audio:${audio.id}`, speed: 100 });
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Sync', exact: true }).click();
+	const editor = page.getByRole('region', { name: 'Sync editor' });
+	const barOne = editor.getByRole('spinbutton', { name: 'Bar 1 starts at (seconds)' });
+	const later = editor.getByRole('button', { name: 'Bar 1 later' });
+	// Two saves of its own, one after the other, are no conflict.
+	for (const time of [10, 20]) {
+		await later.click();
+		await expect.poll(async () => (await saved())[0]?.time).toBe(time);
+		await expect(player(page)).toHaveAttribute('data-sync-save', 'idle');
+	}
+
+	const elsewhere = [
+		{ bar: 0, occurrence: 0, time: 500 },
+		{ bar: 2, occurrence: 0, time: 4600 }
+	];
+	expect((await request.patch(url, { data: { sync: elsewhere } })).status()).toBe(200);
+	await later.click();
+	await expect(player(page)).toHaveAttribute('data-sync-save', 'conflict');
+	await expect(editor.getByRole('status')).toHaveText(/changed in another window/);
+	await expect(player(page)).toHaveAttribute('data-sync-count', '2');
+	await expect(barOne).toHaveValue('0.500');
+	expect(await saved()).toEqual(elsewhere);
+
+	// From there it goes on.
+	await later.click();
+	await expect.poll(async () => (await saved()).map((point) => point.time)).toEqual([510, 4600]);
+	await expect(player(page)).toHaveAttribute('data-sync-save', 'idle');
+});
+
 test('sync points follow their bars into a revision saved from the editor', async ({
 	page,
 	request
@@ -612,6 +655,28 @@ test('speed, loop and seeking work on audio', async ({ page, request }) => {
 		.toBe(40);
 });
 
+test('pausing while bars play for the second time leaves the recording there', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy', (text) =>
+		text.replace(
+			':4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 |',
+			'\\ro :4 0.1 0.1 1.1 3.1 | \\rc 2 3.1 1.1 0.1 3.2 |'
+		)
+	);
+	const audio = await attachFile(request, tab.id, 'Original');
+	await remember(request, tab.id, { source: `audio:${audio.id}` });
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect.poll(() => number(page, 'media-time'), { timeout: 10_000 }).toBeGreaterThan(4700);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	expect(await number(page, 'media-time')).toBeGreaterThan(4400);
+	expect(await number(page, 'time')).toBeGreaterThan(4400);
+	expect(await number(page, 'bar')).toBeLessThan(2);
+});
+
 test('a recording speeds up while looping, also where it ends before the bars do', async ({
 	page,
 	request
@@ -644,6 +709,9 @@ test('a recording speeds up while looping, also where it ends before the bars do
 		await expect(player(page)).toHaveAttribute('data-media-rate', '2');
 		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 		await page.getByRole('button', { name: 'Pause', exact: true }).click();
+		// The page saves the speed the trainer reached a moment after it: the
+		// next round's state must be written after that, not under it.
+		await expect(player(page)).toHaveAttribute('data-save', 'idle');
 	}
 });
 
@@ -793,28 +861,6 @@ test('the cursor stays when the source changes again before the last one is read
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await expect(player(page)).toHaveAttribute('data-time', String(time));
 	await expect(player(page)).toHaveAttribute('data-media-time', String(time));
-});
-
-test('a new sound for a track leaves the audio where it is', async ({ page, request }) => {
-	const tab = await upload(request);
-	const audio = await attachFile(request, tab.id, 'Original');
-	await remember(request, tab.id, { source: `audio:${audio.id}` });
-	await open(page, tab.id);
-	const bar = await page.locator('.at-cursor-bar').boundingBox();
-	await page.mouse.click(bar!.x + bar!.width * 2.5, bar!.y + bar!.height / 2);
-	await expect(player(page)).toHaveAttribute('data-bar', '2');
-	const time = await number(page, 'time');
-	expect(time).toBeGreaterThanOrEqual(4000);
-
-	await page.getByRole('button', { name: /^Track:/ }).click();
-	await page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' })
-		.selectOption({ label: 'Brush kit' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own brush');
-	await expect(player(page)).toHaveAttribute('data-time', String(time));
-	await expect(player(page)).toHaveAttribute('data-media-time', String(time));
-	await expect(player(page)).toHaveAttribute('data-bar', '2');
 });
 
 test('leaving a tab while the editor closes leaves its player alone', async ({ page, request }) => {

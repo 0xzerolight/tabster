@@ -35,6 +35,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { leaveDrumChannel } from '../../src/lib/player/banks.ts';
 import { usualSounds, type SoundTable } from '../../src/lib/player/realism.ts';
 import { SOUNDS, TRIMS } from '../../src/lib/player/sound-set.ts';
 import { songExporter, type RenderOptions } from '../../src/lib/player/synth-export.ts';
@@ -120,6 +121,7 @@ export function renderAudio(
 		typeof tab === 'string'
 			? alphaTab.importer.ScoreLoader.loadAlphaTex(tab, settings)
 			: alphaTab.importer.ScoreLoader.loadScoreFromBytes(tab, settings);
+	leaveDrumChannel(score);
 	const mix = {
 		sampleRate: SAMPLE_RATE,
 		masterVolume: 1,

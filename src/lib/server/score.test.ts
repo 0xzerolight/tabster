@@ -13,7 +13,7 @@ import {
 	resolveNames,
 	ScoreRejectedError
 } from './score';
-import { fixtureBytes, fixtureGp7 } from './testing';
+import { fixtureBytes, fixtureGp7, utf16 } from './testing';
 
 const PNG_HEADER = new Uint8Array([
 	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52
@@ -104,6 +104,20 @@ describe('parseScore and readMetadata', () => {
 		expect(greensleeves.tracks[1]).toMatchObject({ name: 'Bass', tuningName: 'Drop D' });
 	});
 
+	it('reads the instrument a track starts with, not the one it names and never plays', () => {
+		const { score } = parseScore(
+			new TextEncoder().encode(
+				`\\track { instrument overdrivenguitar } :1 3.3 {instrument electricguitarclean} | 3.3 |
+				\\track { instrument overdrivenguitar } :1 3.3 | 3.3 {instrument electricguitarclean} |`
+			)
+		);
+		expect(score.tracks.map((track) => track.playbackInfo.program)).toEqual([29, 29]);
+		expect(readTracks(score).map(({ instrument, name }) => [instrument, name])).toEqual([
+			[27, 'Electric Guitar (clean)'],
+			[29, 'Overdriven Guitar']
+		]);
+	});
+
 	it('reads the same metadata from a Guitar Pro 7 file', () => {
 		const bytes = fixtureGp7('ode-to-joy');
 		const { score, format } = parseScore(bytes);
@@ -140,6 +154,24 @@ describe('parseScore and readMetadata', () => {
 		expect(score.tracks).toHaveLength(1);
 	});
 
+	it.each(['LE', 'BE'] as const)('tells alphaTex from MusicXML in UTF-16 %s', (order) => {
+		const tex = parseScore(utf16('\\title "Café"\n3.3.4 5.3 7.3 8.3', order));
+		expect([tex.format, tex.score.title]).toEqual(['alphatex', 'Café']);
+
+		const xml = parseScore(
+			utf16(
+				`<?xml version="1.0" encoding="UTF-16"?>
+<score-partwise version="4.0"><work><work-title>Café</work-title></work>
+<part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+</measure></part></score-partwise>`,
+				order
+			)
+		);
+		expect([xml.format, xml.score.title]).toEqual(['musicxml', 'Café']);
+	});
+
 	it('rejects junk with a reason', () => {
 		expect(rejection(new Uint8Array(0))).toMatchObject({
 			code: 'empty',
@@ -163,6 +195,12 @@ describe('parseScore and readMetadata', () => {
 		const error = rejection(new TextEncoder().encode('\\title "x"\n\\nosuchtag 1\n:4 0.6'));
 		expect(error.code).toBe('unreadable');
 		expect(error.message).toMatch(/^Not a valid alphaTex file: line 2, column \d+: /);
+	});
+
+	it('names the error, not a hint that comes before it', () => {
+		// alphaTab hints that the older "." line can go; the "x" is what is wrong.
+		const error = rejection(new TextEncoder().encode('\\title "x"\n.\n3.3 4.x'));
+		expect(error.message).toMatch(/^Not a valid alphaTex file: line 3, column 7: /);
 	});
 });
 
@@ -245,6 +283,16 @@ describe('names from the filename', () => {
 			title: 'Greensleeves'
 		});
 		expect(namesFromFilename('.alphatex')).toEqual({ artist: '', title: '.alphatex' });
+	});
+
+	it('takes a number before the dash as a place on the album, not the artist', () => {
+		expect(namesFromFilename('05 - Track.gp5')).toEqual({ artist: '', title: 'Track' });
+		expect(namesFromFilename('5_-_Artist_-_Title.gp5')).toEqual({
+			artist: 'Artist',
+			title: 'Title'
+		});
+		expect(namesFromFilename('311 - Down.gp5')).toEqual({ artist: '311', title: 'Down' });
+		expect(namesFromFilename('1999.gp5')).toEqual({ artist: '', title: '1999' });
 	});
 
 	it('prefers the file’s own title and artist, then the filename, then "Untitled"', () => {

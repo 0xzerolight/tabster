@@ -110,7 +110,8 @@
 	const SAVE_TEXT: Record<SaveState, string> = {
 		idle: 'Saved',
 		pending: 'Saving…',
-		error: 'Not saved: the server could not be reached'
+		error: 'Not saved: the server could not be reached',
+		conflict: 'Not saved: changed in another window, whose points are shown'
 	};
 </script>
 
@@ -122,7 +123,9 @@
 				Set where bar 1 starts. If the cursor drifts, play and press “Bar starts now” as a bar
 				begins; then nudge the points until the cursor sits on the music.
 			</p>
-			<span class="save" class:failure={saving === 'error'} role="status">{SAVE_TEXT[saving]}</span>
+			<span class="save" class:failure={saving === 'error' || saving === 'conflict'} role="status">
+				{SAVE_TEXT[saving]}
+			</span>
 			<button type="button" class="primary" onclick={onclose}>Done</button>
 		</header>
 		<div class="tools">
@@ -308,7 +311,7 @@
 	}
 
 	/* A phone on its side: the notation and the video keep most of the height. */
-	@media (max-height: 500px) {
+	@media (max-height: 31.25em) {
 		.sync {
 			max-height: 40dvh;
 			overflow: auto;

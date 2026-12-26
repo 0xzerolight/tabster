@@ -57,7 +57,7 @@ const player = (page: Page) => page.locator('.player');
  * reports the render finished; until then its bar cursor is a 1×1 box at the
  * notation's top left, which a test must not measure.
  */
-async function open(page: Page, id: number, origin = '') {
+async function open(page: Page, id: number | string, origin = '') {
 	await page.goto(`${origin}/tab/${id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
@@ -144,7 +144,7 @@ async function barBox(page: Page) {
 	return box;
 }
 
-/** The View menu (chords, layout, zoom, theme), opened. */
+/** The View menu (tab or sheet, chords, layout, zoom, theme), opened. */
 async function viewMenu(page: Page) {
 	const menu = page.getByRole('dialog', { name: 'View' });
 	if (!(await menu.isVisible())) {
@@ -152,6 +152,10 @@ async function viewMenu(page: Page) {
 	}
 	return menu;
 }
+
+/** Tab, Sheet and Both, the first of the View menu, opened. */
+const notationMenu = async (page: Page) =>
+	(await viewMenu(page)).getByRole('group', { name: 'Notation' });
 
 /** A button of the View menu's chords ("Detect chords", "Chords view"), with the menu open. */
 async function chordsMenu(page: Page, name: 'Detect chords' | 'Chords view') {
@@ -238,6 +242,54 @@ test('draws the tab, plays and pauses it with one button and goes back to the st
 	await page.keyboard.press('Backspace');
 	await expect(player(page)).toHaveAttribute('data-time', '0');
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
+});
+
+/** Ode to Joy with its first two bars, four seconds, played twice. */
+const repeated = (text: string) =>
+	text.replace(
+		':4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 |',
+		'\\ro :4 0.1 0.1 1.1 3.1 | \\rc 2 3.1 1.1 0.1 3.2 |'
+	);
+
+test('pausing while bars play for the second time stays there', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy', repeated);
+	await open(page, tab.id);
+	await expect(page.getByLabel('Position')).toContainText('0:00 / 0:20');
+	await page.keyboard.press('Space');
+	await expect.poll(() => number(page, 'time'), { timeout: 10_000 }).toBeGreaterThan(4700);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// At the start of the beat it was in, half a second long.
+	const onBeat = async () => {
+		const time = await number(page, 'time');
+		return time % 500 === 0 ? time : -1;
+	};
+	await expect.poll(onBeat).toBeGreaterThanOrEqual(4500);
+	const paused = await onBeat();
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBe(paused);
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(paused + 200);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('Left and Right go through a repeat as it plays', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy', repeated);
+	await open(page, tab.id);
+	const at = async (beat: number) => {
+		await expect(player(page)).toHaveAttribute('data-time', String(beat * 500));
+		const bar = Math.floor(beat / 4);
+		await expect(player(page)).toHaveAttribute('data-bar', String(bar < 4 ? bar % 2 : bar - 2));
+	};
+	for (let beat = 1; beat <= 17; beat++) {
+		await page.keyboard.press('ArrowRight');
+		await at(beat);
+	}
+	for (let beat = 16; beat >= 0; beat--) {
+		await page.keyboard.press('ArrowLeft');
+		await at(beat);
+	}
+	await page.keyboard.press('ArrowLeft');
+	await at(0);
 });
 
 test('the last chord’s echo dies away before the song is over, the cursor on its last bar', async ({
@@ -333,6 +385,44 @@ test('scrolls the notation to keep the playing line in view', async ({ page, req
 	expect(bar.y + bar.height).toBeLessThanOrEqual(view!.y + view!.height + 1);
 });
 
+/** Ode to Joy played three times over, twice as fast: 24 bars, two to a line on a narrow window. */
+const threeTimes = (text: string) =>
+	text
+		.replace('\\tempo 120', '\\tempo 240')
+		.replace(/(?<=\(E4 B3 G3 D3 A2 E2\)\n)(:4.*\n:4.*\n)/, '$1$1$1');
+
+/** Whether the cursor's bar is inside the visible part of the notation. */
+async function cursorInView(page: Page) {
+	const [bar, view] = await Promise.all([barBox(page), page.locator('.viewport').boundingBox()]);
+	return bar.y >= view!.y - 1 && bar.y + bar.height <= view!.y + view!.height + 1;
+}
+
+test('a new line scrolls the notation only when it or the next one is out of view', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 680 });
+	const tab = await upload(request, 'ode-to-joy', threeTimes);
+	await open(page, tab.id);
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const top = async () => (await barBox(page)).y - (await viewport.boundingBox())!.y;
+	expect(await scrollTop()).toBe(0);
+	const first = await top();
+	await page.keyboard.press('Space');
+	// The second and the third line, each with the next one below it.
+	for (const bar of [2, 4]) {
+		await expect.poll(() => number(page, 'bar'), { timeout: 10_000 }).toBeGreaterThan(bar);
+		await expect.poll(top).toBeGreaterThan(first);
+		expect(await scrollTop()).toBe(0);
+	}
+	// A line further down comes to the top, with room for the marks over it.
+	await expect.poll(scrollTop, { timeout: 10_000 }).toBeGreaterThan(0);
+	await expect.poll(top).toBeLessThan(first + 20);
+	await page.keyboard.press('Space');
+	expect(await top()).toBeGreaterThan(16);
+});
+
 test('scrolling by hand stops the notation following the cursor, until Play', async ({
 	page,
 	request
@@ -351,13 +441,15 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await expect.poll(scrollTop).toBeGreaterThan(100);
 	await expect(player(page)).toHaveAttribute('data-follow', 'on');
 
-	// While it plays, the notation stays where the reader put it.
+	// Play goes back to the cursor's line; while it plays, the notation stays
+	// where the reader puts it.
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	await page.mouse.wheel(0, 300);
+	await expect.poll(scrollTop).toBe(0);
+	await page.mouse.wheel(0, 900);
 	await expect(player(page)).toHaveAttribute('data-follow', 'off');
-	await expect.poll(scrollTop).toBeGreaterThan(300);
-	const put = await scrollTop();
+	const put = 900;
+	await expect.poll(scrollTop).toBe(put);
 	await expect(player(page)).toHaveAttribute('data-bar', '2', { timeout: 10_000 });
 	expect(await scrollTop()).toBe(put);
 
@@ -368,6 +460,54 @@ test('scrolling by hand stops the notation following the cursor, until Play', as
 	await expect(player(page)).toHaveAttribute('data-follow', 'on');
 	await expect.poll(scrollTop, { timeout: 10_000 }).toBeLessThan(put - 100);
 	await page.keyboard.press('Space');
+});
+
+test('the notation goes to the cursor on Play, when a key moves it, at the end and on opening', async ({
+	page,
+	request
+}) => {
+	await page.setViewportSize({ width: 480, height: 500 });
+	const tab = await upload(request, 'ode-to-joy', threeTimes);
+	await open(page, tab.id);
+	const viewport = page.locator('.viewport');
+	const scrollTop = () => viewport.evaluate((element) => element.scrollTop);
+	const inView = () => expect.poll(() => cursorInView(page)).toBe(true);
+	const scrollAway = async () => {
+		await viewport.hover();
+		await page.mouse.wheel(0, 3000);
+		await expect.poll(scrollTop).toBeGreaterThan(400);
+		await expect.poll(() => cursorInView(page)).toBe(false);
+	};
+
+	await scrollAway();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	expect(await number(page, 'bar')).toBe(0);
+	await inView();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	for (const key of ['Backspace', 'ArrowRight']) {
+		await scrollAway();
+		await page.keyboard.press(key);
+		await inView();
+	}
+
+	// A link to a bar, whose song then plays to its end; bars remembered to loop.
+	await open(page, `${tab.id}?bar=24`);
+	await inView();
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped', { timeout: 10_000 });
+	await expect(player(page)).toHaveAttribute('data-bar', '0');
+	await inView();
+	const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { loop: { start: 20, end: 21 } }
+	});
+	expect(saved.status()).toBe(200);
+	await open(page, tab.id);
+	await expect(player(page)).toHaveAttribute('data-bar', '20');
+	await inView();
 });
 
 test('Page Down, End and the scrollbar stop the notation following the cursor too', async ({
@@ -593,6 +733,35 @@ test('Play while the sounds load starts the tab once they are ready', async ({ p
 	expect(said).not.toContain('Loading sounds… 100%');
 });
 
+test('a double-click while the sounds load plays from there once they are ready', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(`**${SOUNDFONT}`, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/tab/${tab.id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
+	const first = await barBox(page);
+	const pause = page.getByRole('button', { name: 'Pause', exact: true });
+	// A second one does not take it back, as a second press of Play does.
+	for (let times = 0; times < 2; times++) {
+		await page.mouse.dblclick(first.x + first.width * 2.2, first.y + first.height / 2);
+		await expect(player(page)).toHaveAttribute('data-bar', '2');
+		await expect(pause).toBeEnabled();
+	}
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	release();
+	expect(await playedFrom(page, () => expect(pause).toBeEnabled(), 'data-bar')).toBe(2);
+	await pause.click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
 test('fetches sounds that could not be loaded again: on Try again, and when the connection is back', async ({
 	page,
 	request
@@ -716,40 +885,20 @@ test('a WAV download holds the sounds of a pack', async ({ page, request }) => {
 	expect(samples.some((sample) => Math.abs(sample) > 100)).toBe(true);
 });
 
-test('a track plays as the instrument it is told to be: in a WAV, after a reload and on a share link', async ({
+test('a track named after an instrument no file can name plays as it: in a WAV and on a share link', async ({
 	page,
 	request,
 	browser
 }) => {
-	const tab = await upload(request, 'frere-jacques');
-	await open(page, tab.id);
+	const plain = await upload(request, 'frere-jacques');
+	await open(page, plain.id);
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own');
 	await openDownloads(page);
 	const written = (await downloaded(page, 'WAV audio (.wav)')).bytes;
-	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', { name: 'Track: Piano' }).click();
-	const tracks = page.getByRole('dialog', { name: 'Tracks' });
-	// The steel guitar may be a twelve-string or a mandolin; a piano is a piano.
-	await expect(tracks.getByRole('combobox')).toHaveCount(1);
-	const sound = tracks.getByRole('combobox', { name: 'Sound of Guitar' });
-	await expect(sound).toHaveValue('auto');
-	await expect(sound.getByRole('option')).toHaveText([
-		'Automatic (as written)',
-		'As written',
-		'12-string guitar',
-		'Mandolin'
-	]);
-	const saved = page.waitForResponse(
-		(response) =>
-			response.request().method() === 'PATCH' &&
-			new URL(response.url()).pathname === `/api/tabs/${tab.id}/state`
+	const tab = await upload(request, 'frere-jacques', (text) =>
+		text.replace('\\track "Guitar"', '\\track "12-string"')
 	);
-	await sound.selectOption({ label: '12-string guitar' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own twelve');
-	expect((await saved).status()).toBe(200);
-	await page.keyboard.press('Escape');
-
 	await open(page, tab.id);
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own twelve');
 	await openDownloads(page);
@@ -768,13 +917,76 @@ test('a track plays as the instrument it is told to be: in a WAV, after a reload
 	await visitor.close();
 });
 
-test('a nylon guitar tuned as a ukulele plays as one, until it is told otherwise', async ({
-	page,
-	request
-}) => {
+test('the track button and its list name each track’s instrument', async ({ page, request }) => {
+	const text = `\\title "Instruments ${unique()}"
+\\tempo 100
+\\track "Lead" { instrument overdrivenguitar }
+\\staff { tabs }
+\\tuning (D4 A3 F3 C3 G2 D2)
+0.1 |
+\\track "Steel" { instrument acousticguitarsteel }
+\\staff { tabs }
+\\tuning (E4 B3 G3 D3 A2 E2)
+\\capo 2
+0.1 |
+\\track "Uke" { instrument acousticguitarnylon }
+\\staff { tabs }
+\\tuning (A4 E4 C4 G4)
+0.1 |
+\\track "Drums (brushes)" { instrument percussion }
+\\staff { score }
+\\articulation defaults
+KickHit |
+\\track "Vocals" { instrument altosax }
+\\staff { score }
+C4 |
+\\track "Clean" { instrument overdrivenguitar }
+\\staff { tabs }
+0.1 {instrument electricguitarclean} |
+\\track "Loud uke" { instrument acousticguitarnylon }
+\\staff { tabs }
+\\tuning (A4 E4 C4 G4)
+0.1 {instrument distortionguitar} |`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'band.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	await open(page, ((await response.json()) as { id: number }).id);
+	// "Loud uke" starts on a distortion guitar: it plays as one, as its label says.
+	await expect(player(page)).toHaveAttribute(
+		'data-track-sounds',
+		'own own ukulele brush own own own'
+	);
+
+	const button = page.getByRole('button', { name: /^Track:/ });
+	await expect(button).toHaveText(/Lead\s*Overdriven Guitar\s*$/);
+	await button.click();
+	const tracks = page.getByRole('dialog', { name: 'Tracks' });
+	await expect(tracks.getByRole('listitem')).toHaveText([
+		/^\s*Lead\s*Overdriven Guitar\s*$/,
+		/^\s*Steel\s*Acoustic Guitar \(steel\), capo 2\s*$/,
+		/^\s*Uke\s*Ukulele\s*$/,
+		/^\s*Drums \(brushes\)\s*Brush kit\s*$/,
+		/^\s*Vocals\s*Vocals\s*$/,
+		// The sound they switch to on their first beat, not the one they name.
+		/^\s*Clean\s*Electric Guitar \(clean\)\s*$/,
+		/^\s*Loud uke\s*Distortion Guitar\s*$/
+	]);
+	// Every sound is as the file and its names say: nothing to choose here but the track.
+	await expect(tracks.getByRole('combobox')).toHaveCount(0);
+	await redraw(page, () => tracks.getByRole('button', { name: /^Uke/ }).click());
+	await expect(button).toHaveText(/Uke\s*Ukulele\s*$/);
+	await button.click();
+	await redraw(page, () => tracks.getByRole('button', { name: /^Clean/ }).click());
+	await expect(button).toHaveText(/Clean\s*Electric Guitar \(clean\)\s*$/);
+});
+
+test('a nylon guitar tuned as a ukulele plays as one', async ({ page, request }) => {
 	const text = `\\title "Open strings ${unique()}"
 \\tempo 100
-\\track "Uke" { instrument acousticguitarnylon }
+\\track "Track 1" { instrument acousticguitarnylon }
 \\staff { tabs }
 \\tuning (A4 E4 C4 G4)
 :4 0.4 0.3 0.2 0.1 | (0.4 0.3 0.2 3.1).1 |`;
@@ -790,19 +1002,9 @@ test('a nylon guitar tuned as a ukulele plays as one, until it is told otherwise
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(300);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
-
-	await page.getByRole('button', { name: 'Track: Uke' }).click();
-	const sound = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Uke' });
-	await expect(sound.getByRole('option').first()).toHaveText('Automatic (ukulele)');
-	await sound.selectOption({ label: 'As written' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own');
-	await sound.selectOption({ label: 'Ukulele' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'ukulele');
 });
 
-test('a drum track plays the kit it is told to, from a file fetched for it; its name may say the kit', async ({
+test('a drum track named after a kit plays it, from a file fetched for it', async ({
 	page,
 	request
 }) => {
@@ -835,185 +1037,23 @@ test('a drum track plays the kit it is told to, from a file fetched for it; its 
 	const standard = (await downloaded(page, 'WAV audio (.wav)')).bytes;
 	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', { name: 'Track: Drums' }).click();
-	const kit = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' });
-	await expect(kit.getByRole('option')).toHaveText([
-		'Automatic (as written)',
-		'As written',
-		'Standard kit',
-		'Jazz kit',
-		'Brush kit'
-	]);
-	const fetched = page.waitForResponse((response) => new URL(response.url()).pathname === brush);
-	await kit.selectOption({ label: 'Brush kit' });
+	asked.length = 0;
+	await open(page, await uploaded('Drums (brushes)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'brush');
-	expect((await fetched).ok()).toBe(true);
-	await page.keyboard.press('Escape');
-	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
+	expect([...asked].sort()).toEqual([brush, SOUNDFONT].sort());
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
-
-	// Remembered, and in the audio a download holds.
-	asked.length = 0;
-	await open(page, id);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'brush');
-	expect([...asked].sort()).toEqual([brush, SOUNDFONT].sort());
 	await openDownloads(page);
 	const brushed = (await downloaded(page, 'WAV audio (.wav)')).bytes;
 	expect(brushed.subarray(0, 4).toString('latin1')).toBe('RIFF');
 	expect(brushed.equals(standard)).toBe(false);
 
-	// A drum track named after a kit plays it without being told.
 	asked.length = 0;
 	await open(page, await uploaded('Drums (jazz kit)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'jazz');
 	expect([...asked].sort()).toEqual([jazz, SOUNDFONT].sort());
-});
-
-test('a new sound for a track keeps the cursor where it is', async ({ page, request }) => {
-	const tab = await upload(request, 'ode-to-joy');
-	await open(page, tab.id);
-	const first = await barBox(page);
-	await page.mouse.click(first.x + first.width * 2.5, first.y + first.height / 2);
-	await expect(player(page)).toHaveAttribute('data-bar', '2');
-	const time = await number(page, 'time');
-	expect(time).toBeGreaterThanOrEqual(4000);
-	const playPause = (name: 'Play' | 'Pause') =>
-		page.getByRole('button', { name, exact: true }).click();
-	const choose = async (kit: string) => {
-		await page.getByRole('button', { name: /^Track:/ }).click();
-		await page
-			.getByRole('dialog', { name: 'Tracks' })
-			.getByRole('combobox', { name: 'Sound of Drums' })
-			.selectOption({ label: kit });
-		await page.keyboard.press('Escape');
-		await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
-	};
-	// A kit whose file has yet to be fetched, then one the synthesizer has.
-	await choose('Brush kit');
-	expect(await playedFrom(page, () => playPause('Play'))).toBe(time);
-	await playPause('Pause');
-	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
-	const paused = await number(page, 'time');
-	await choose('Standard kit');
-	expect(await playedFrom(page, () => playPause('Play'))).toBeGreaterThanOrEqual(paused - 5);
-	await playPause('Pause');
-});
-
-test('a new sound for a track while it plays: the song goes on from the same place', async ({
-	page,
-	request
-}) => {
-	const tab = await upload(request, 'ode-to-joy');
-	await open(page, tab.id);
-	const first = await barBox(page);
-	await page.mouse.click(first.x + first.width * 1.5, first.y + first.height / 2);
-	await expect(player(page)).toHaveAttribute('data-bar', '1');
-	await page.getByRole('button', { name: /^Track:/ }).click();
-	const kit = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' });
-	await page.getByRole('button', { name: 'Play', exact: true }).focus();
-	await page.keyboard.press('Space');
-	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(2500);
-	// A kit whose file has yet to be fetched, then one the synthesizer has.
-	for (const label of ['Brush kit', 'Standard kit']) {
-		const before = await number(page, 'time');
-		const began = await playedFrom(page, () => kit.selectOption({ label }));
-		expect(began).toBeGreaterThanOrEqual(before - 5);
-		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-		await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
-	}
-	// Another sound before the first is there, as arrow keys on the list choose them.
-	const before = await number(page, 'time');
-	const began = await playedFrom(page, () =>
-		kit.evaluate(async (element) => {
-			const list = element as HTMLSelectElement;
-			const view = list.closest('.player')!;
-			const pick = (label: string) => {
-				list.value = [...list.options].find((option) => option.label === label)!.value;
-				list.dispatchEvent(new Event('change', { bubbles: true }));
-			};
-			pick('Brush kit');
-			await new Promise<void>((resolve) => {
-				const observer = new MutationObserver(() => {
-					if (view.getAttribute('data-playback') !== 'stopped') return;
-					observer.disconnect();
-					resolve();
-				});
-				observer.observe(view, { attributes: true });
-			});
-			pick('As written');
-		})
-	);
-	expect(began).toBeGreaterThanOrEqual(before - 5);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', /own$/);
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(began + 300);
-	// It plays once: Pause pauses it.
-	await page.getByRole('button', { name: 'Pause', exact: true }).click();
-	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
-});
-
-test('a new sound for a track leaves a recording playing', async ({ page, request }) => {
-	// Every pause and jump of the page's audio element.
-	await page.addInitScript(() => {
-		const breaks: string[] = [];
-		(window as unknown as { breaks: string[] }).breaks = breaks;
-		const pause = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'pause')!;
-		HTMLMediaElement.prototype.pause = function () {
-			breaks.push('pause');
-			(pause.value as () => void).call(this);
-		};
-		const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
-		Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
-			...time,
-			set(value: number) {
-				breaks.push(`seek ${value}`);
-				time.set!.call(this, value);
-			}
-		});
-	});
-	const tab = await upload(request, 'ode-to-joy');
-	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
-		multipart: {
-			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: silence(30) },
-			label: 'Take'
-		}
-	});
-	expect(attached.status()).toBe(201);
-	const { id } = (await attached.json()) as { id: number };
-	const source = await request.patch(`/api/tabs/${tab.id}/state`, {
-		data: { source: `audio:${id}` }
-	});
-	expect(source.status()).toBe(200);
-	await open(page, tab.id);
-	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${id}`);
-	await page.getByRole('button', { name: /^Track:/ }).click();
-	const kit = page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' });
-	await page.getByRole('button', { name: 'Play', exact: true }).focus();
-	await page.keyboard.press('Space');
-	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(1000);
-	const breaks = () => page.evaluate(() => (window as unknown as { breaks: string[] }).breaks);
-	const before = await breaks();
-	const time = await number(page, 'time');
-	await kit.selectOption({ label: 'Brush kit' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', /brush/);
-	// The cursor goes on with it.
-	await expect.poll(() => number(page, 'time')).toBeGreaterThan(time + 500);
-	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
-	expect(await breaks()).toEqual(before);
-	const [cursor, media] = [await number(page, 'time'), await number(page, 'media-time')];
-	expect(Math.abs(cursor - media)).toBeLessThan(250);
-	await page.keyboard.press('Space');
-	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('changes the playback speed', async ({ page, request }) => {
@@ -1032,6 +1072,23 @@ test('changes the playback speed', async ({ page, request }) => {
 	await expect(player(page)).toHaveAttribute('data-tempo', '120');
 	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
 	await expect(tempo).toHaveValue('60');
+
+	// The preset speeds, four in a row, stand between the slider's edges.
+	const slider = (await dialog.getByRole('slider', { name: 'Speed' }).boundingBox())!;
+	const boxes = await dialog
+		.getByRole('group', { name: 'Preset speeds' })
+		.getByRole('button')
+		.evaluateAll((buttons) =>
+			buttons.map((button) => {
+				const { left, right, top } = button.getBoundingClientRect();
+				return { left, right, top };
+			})
+		);
+	expect(boxes[0].left).toBeCloseTo(slider.x, 0);
+	expect(boxes[3].right).toBeCloseTo(slider.x + slider.width, 0);
+	expect(boxes.map(({ top }) => boxes.filter((box) => box.top === top).length)).toEqual([
+		4, 4, 4, 4, 3, 3, 3
+	]);
 
 	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
 	await expect(player(page)).toHaveAttribute('data-speed', '200');
@@ -1058,6 +1115,7 @@ test('sets the speed by the percent, by the tempo and down to 15%', async ({ pag
 	await tempo.press('Enter');
 	await expect(player(page)).toHaveAttribute('data-speed', '77');
 	await expect(tempo).toHaveValue('92');
+	await expect(dialog.getByRole('slider', { name: 'Speed' })).toHaveValue('77');
 
 	// Slower than the slowest speed is the slowest, and the field says so each time.
 	for (const wish of ['10', '3']) {
@@ -1325,6 +1383,16 @@ test('a click moves the cursor, a double-click plays from there, a drag loops ba
 	await expect(player(page)).toHaveAttribute('data-bar', '1');
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
+	// The button that drops the selection goes with it: the focus moves to Loop.
+	await page.getByRole('button', { name: 'Clear the selection' }).press('Enter');
+	await expect(player(page)).toHaveAttribute('data-selection', '');
+	await expect(page.getByRole('button', { name: 'Loop' })).toBeFocused();
+	await page.mouse.move(first.x + first.width * 0.3, middle);
+	await page.mouse.down();
+	await page.mouse.move(first.x + first.width * 1.5, middle, { steps: 4 });
+	await page.mouse.up();
+	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
+
 	// A click outside the selection drops it.
 	await page.mouse.click(first.x + first.width * 3.5, middle);
 	await expect(player(page)).toHaveAttribute('data-selection', '');
@@ -1511,6 +1579,209 @@ test('shifts the pitch and remembers it', async ({ page, request }) => {
 	expect(await state.json()).toMatchObject({ pitch: -1 });
 });
 
+test('the pitch button stands over the tuning letters at the start of the first line', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints');
+	await open(page, tab.id);
+	const button = page.locator('.viewport').getByRole('button', { name: /^Pitch [+−\d]/ });
+	const box = async (what: Locator) => (await what.boundingBox())!;
+	const middle = (at: { y: number; height: number }) => at.y + at.height / 2;
+	const letters = notation(page).locator('text', { hasText: /^[A-G]$/ });
+	const first = async (text: RegExp) =>
+		box(notation(page).locator('text', { hasText: text }).first());
+	/** Over the first letter, and left of the tempo mark and the first section's name. */
+	const placed = async () => {
+		// The page opens with it in sight: no scrolling to the first bar cuts it off.
+		await expect(button).toBeInViewport({ ratio: 1 });
+		const at = await box(button);
+		const letter = await box(letters.first());
+		// A letter's box is taller than the letter.
+		expect(at.y + at.height).toBeLessThan(middle(letter));
+		expect(letter.y - (at.y + at.height)).toBeLessThan(at.height);
+		expect(at.x).toBeLessThanOrEqual(letter.x + 1);
+		expect(at.x + at.width).toBeLessThanOrEqual((await first(/^Verse$/)).x);
+		expect(at.x + at.width).toBeLessThanOrEqual((await first(/= 160$/)).x);
+	};
+	await placed();
+	expect(await box(button)).toMatchObject({ height: 20 });
+
+	// It shows a shift, and keeps its place with it, at another zoom too.
+	await button.click();
+	for (let step = 0; step < 2; step++) {
+		await page.getByRole('button', { name: 'Pitch up' }).click();
+	}
+	await expect(button).toHaveText('+2');
+	await placed();
+	await page.keyboard.press('Escape');
+	const menu = await viewMenu(page);
+	for (const zoom of ['50', '200']) {
+		await redraw(page, () => menu.getByLabel('Zoom').selectOption(zoom));
+		await placed();
+	}
+	await redraw(page, () => menu.getByLabel('Zoom').selectOption('100'));
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('horizontal'));
+	await placed();
+	await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
+
+	// Without letters it is over the start of the first staff all the same.
+	await redraw(page, () => menu.getByRole('button', { name: 'Sheet' }).click());
+	const staff = await barBox(page);
+	const sheet = await box(button);
+	expect(sheet.y + sheet.height).toBeLessThanOrEqual(staff.y);
+	expect(Math.abs(sheet.x - staff.x)).toBeLessThan(2);
+
+	// It scrolls with the notation, and goes while the chords cover it.
+	await page.keyboard.press('Escape');
+	await redraw(page, () => page.setViewportSize({ width: 700, height: 330 }));
+	const before = middle(await box(button));
+	await page.locator('.viewport').hover();
+	await page.mouse.wheel(0, 40);
+	await expect.poll(async () => middle(await box(button))).toBeLessThan(before - 20);
+	await redraw(page, () => page.setViewportSize({ width: 1280, height: 720 }));
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(player(page)).toHaveAttribute('data-view', 'chords');
+	await expect(button).toHaveCount(0);
+});
+
+test('without a tempo mark the pitch button is clear of the letters and the bar number, at every zoom', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace(/\\tempo \S+/, '').replace('\\section "Verse"', '')
+	);
+	await open(page, tab.id);
+	const button = page.locator('.viewport').getByRole('button', { name: 'Pitch 0' });
+	const drawn = notation(page).locator('text');
+	const box = async (what: Locator) => (await what.boundingBox())!;
+	/** From the page's edge to the button, and from it to the topmost of these marks: a text's box has room round it. */
+	const above = async () => (await box(button)).y - (await box(notation(page))).y;
+	const under = async (mark: RegExp) => {
+		const { y, height } = await box(button);
+		const marks = drawn.filter({ hasText: mark });
+		await expect(marks.first()).toBeVisible();
+		const boxes = await Promise.all((await marks.all()).map(box));
+		return Math.min(...boxes.map((at) => at.y + at.height * 0.2)) - y - height;
+	};
+	const menu = await viewMenu(page);
+	for (const shown of ['Tab', 'Sheet', 'Both']) {
+		const choice = menu.getByRole('button', { name: shown, exact: true });
+		if (shown !== 'Tab') await redraw(page, () => choice.click());
+		for (const zoom of ['50', '75', '150', '200', '100']) {
+			await redraw(page, () => menu.getByLabel('Zoom').selectOption(zoom));
+			const places = [];
+			// Changed to while the tab is shown, the horizontal layout has it at the same place.
+			for (const layout of ['page', 'horizontal']) {
+				const select = menu.getByLabel('Layout');
+				if (layout === 'horizontal') await redraw(page, () => select.selectOption(layout));
+				const where = `${shown}, ${layout}, ${zoom}%`;
+				const at = { above: await above(), number: await under(/^1$/) };
+				expect(at.above, where).toBeGreaterThanOrEqual(4);
+				expect(at.number, where).toBeGreaterThan(0);
+				if (shown !== 'Sheet') expect(await under(/^[A-G]$/), where).toBeGreaterThan(0);
+				places.push(at);
+			}
+			expect(places[1].above).toBeCloseTo(places[0].above, 0);
+			expect(places[1].number).toBeCloseTo(places[0].number, 0);
+			await redraw(page, () => menu.getByLabel('Layout').selectOption('page'));
+		}
+	}
+});
+
+test('the dock keeps to one line: a long track name, bars selected, sections, a recording', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+	);
+	const attached = await request.post(`/api/tabs/${tab.id}/audio`, {
+		multipart: {
+			file: { name: 'take.wav', mimeType: 'audio/wav', buffer: silence(16) },
+			label: 'A recording with a long name'
+		}
+	});
+	expect(attached.status()).toBe(201);
+	const { id } = (await attached.json()) as { id: number };
+	for (const source of ['synth', `audio:${id}`]) {
+		const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+			data: { source, loop: { start: 4, end: 5 } }
+		});
+		expect(saved.status()).toBe(200);
+		await open(page, tab.id);
+		await expect(page.getByText('Bars 5–6')).toBeVisible();
+		for (const width of [1280, 1101, 1024, 960, 915, 901, 841, 800, 741, 700, 660, 641]) {
+			await page.setViewportSize({ width, height: 768 });
+			const dock = await page.locator('.dock').evaluate((element) => ({
+				rows: new Set(
+					[...element.querySelectorAll('.group')].map((group) => {
+						const { top, height } = group.getBoundingClientRect();
+						return Math.round(top + height / 2);
+					})
+				).size,
+				right: Math.max(
+					...[...element.querySelectorAll('button')].map(
+						(button) => button.getBoundingClientRect().right
+					)
+				),
+				name: element.querySelector('.track .name')!.getBoundingClientRect().width
+			}));
+			const where = `${source} at ${width}`;
+			expect(dock.rows, where).toBe(1);
+			expect(dock.right, where).toBeLessThanOrEqual(width);
+			expect(dock.name, where).toBeGreaterThan(40);
+		}
+	}
+});
+
+test('the dock stays as high and in one line while the sounds load', async ({ page, request }) => {
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+	);
+	const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { loop: { start: 4, end: 5 } }
+	});
+	expect(saved.status()).toBe(200);
+	const widths = [1366, 1280, 1024, 960, 841, 840, 741, 740, 641];
+	const heights = async () => {
+		const all: number[] = [];
+		for (const width of widths) {
+			await page.setViewportSize({ width, height: 768 });
+			all.push((await page.locator('.dock').boundingBox())!.height);
+		}
+		return all;
+	};
+	await open(page, tab.id);
+	const loaded = await heights();
+
+	// The sounds never come.
+	await page.route('**/sounds/**', () => {});
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	const notice = page.locator('.audio');
+	await expect(notice).toHaveText('Loading sounds… 0%');
+	expect(await heights()).toEqual(loaded);
+	for (const width of widths) {
+		await page.setViewportSize({ width, height: 768 });
+		const { height } = (await notice.boundingBox())!;
+		expect(height, `${width}`).toBeLessThan(20);
+		// The track's button still holds what it shows: it runs into nothing.
+		const spilt = await page
+			.locator('.track button')
+			.first()
+			.evaluate((button) => {
+				const { left, right } = button.getBoundingClientRect();
+				const icons = [...button.querySelectorAll('svg')].map((icon) =>
+					icon.getBoundingClientRect()
+				);
+				return icons.some((icon) => icon.width && (icon.left < left || icon.right > right));
+			});
+		expect(spilt, `${width}`).toBe(false);
+	}
+});
+
 test('switching the track redraws it, drums included', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
@@ -1604,7 +1875,13 @@ test('Alt+L and the Legend button show the drum legend of a drum track', async (
 test('switches between tab, sheet and both', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
+	// It is in the View menu alone, over its other rows.
 	const group = page.getByRole('group', { name: 'Notation' });
+	await expect(group).toHaveCount(0);
+	const menu = await viewMenu(page);
+	const chords = (await menu.getByRole('button', { name: 'Detect chords' }).boundingBox())!;
+	const place = (await group.boundingBox())!;
+	expect(place.y + place.height).toBeLessThanOrEqual(chords.y);
 	await expect(group.getByRole('button', { name: 'Tab' })).toHaveAttribute('aria-pressed', 'true');
 	const tabView = await notation(page).innerHTML();
 
@@ -1681,16 +1958,14 @@ test('the tab view: tuning beside the strings, a rhythm row and the words under 
 	);
 	await expect(words).toHaveText(sung);
 	await expect.poll(stemCount).toBeGreaterThan(0);
-	await redraw(page, () =>
-		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Sheet' }).click()
-	);
+	const sheet = (await notationMenu(page)).getByRole('button', { name: 'Sheet' });
+	await redraw(page, () => sheet.click());
 	await expect(stems).toHaveCount(0);
 	await expect(words).toHaveText(sung);
 
 	// With both staves shown the words stand under the lower one, the tab.
-	await redraw(page, () =>
-		page.getByRole('group', { name: 'Notation' }).getByRole('button', { name: 'Both' }).click()
-	);
+	const both = (await notationMenu(page)).getByRole('button', { name: 'Both' });
+	await redraw(page, () => both.click());
 	await expect(words).toHaveText(sung);
 	const staves = await barBox(page);
 	expect((await words.first().boundingBox())!.y).toBeGreaterThan(staves.y + staves.height);
@@ -1888,6 +2163,9 @@ test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ pa
 	await expect(keys).toBeVisible();
 	await expect(keys.getByText('Zoom in')).toBeVisible();
 	await expect(keys.getByText('Open or close the tab editor')).toBeVisible();
+	// The library's search is the library's: no key and no button for it here.
+	await expect(keys.getByText(/search/i)).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /search/i })).toHaveCount(0);
 	await keys.getByRole('button', { name: 'Close' }).click();
 	await expect(keys).toHaveCount(0);
 	await page.keyboard.press('f');
@@ -1902,56 +2180,6 @@ test('plus and minus zoom, F fills the screen and ? lists the keys', async ({ pa
 	await expect(keys).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(keys).toHaveCount(0);
-});
-
-test('searches the library from the player and opens what is chosen', async ({ page, request }) => {
-	const ode = await upload(request, 'ode-to-joy');
-	const grace = await upload(request, 'amazing-grace');
-	const token = (tab: Uploaded) => tab.title.split(' ').at(-1)!;
-	await open(page, ode.id);
-	const dialog = page.getByRole('dialog', { name: 'Search the library' });
-	const box = dialog.getByRole('searchbox');
-	const results = dialog.getByRole('list', { name: 'Search results' });
-
-	await page.keyboard.press('Slash');
-	await expect(box).toBeFocused();
-	await page.keyboard.type('nothing-is-called-this');
-	await expect(dialog.getByText('No tabs match')).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(dialog).toHaveCount(0);
-	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
-
-	const button = page.getByRole('button', { name: 'Search', exact: true });
-	await button.click();
-	await expect(box).toHaveValue('');
-	// A part of the title is enough, as in the library; the player's keys are off here.
-	await page.keyboard.type(`amaz ${token(grace)}`);
-	await expect(results.getByRole('listitem')).toHaveCount(1);
-	await results.getByRole('link', { name: grace.title }).click();
-	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
-	await expect(page.getByRole('heading', { name: grace.title })).toBeVisible();
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await expect(dialog).toHaveCount(0);
-
-	// The tab already open: the dialog goes, the tab stays.
-	await button.click();
-	await box.fill(grace.title);
-	await results.getByRole('link', { name: grace.title }).click();
-	await expect(dialog).toHaveCount(0);
-	await expect(page).toHaveURL(new RegExp(`/tab/${grace.id}$`));
-
-	// A shared page has no way into the library.
-	const share = await request.post(`/api/tabs/${grace.id}/share`);
-	const { token: shared } = (await share.json()) as { token: string };
-	await page.goto(`/s/${shared}`);
-	await expect(player(page)).toHaveAttribute('data-status', 'ready');
-	await expect(button).toHaveCount(0);
-	await page.keyboard.press('Slash');
-	await page.keyboard.press('Shift+Slash');
-	const keys = page.getByRole('dialog', { name: 'Player keys' });
-	await expect(keys).toBeVisible();
-	await expect(keys.getByText('Search the library')).toHaveCount(0);
-	await expect(dialog).toHaveCount(0);
 });
 
 test('shows the lyrics and chord names in the file', async ({ page, request }) => {
@@ -2012,6 +2240,49 @@ test('Detect chords suggests chord names above the tab and leaves the file alone
 	await redraw(page, () => toggle.click());
 	await expect(suggestions).toHaveCount(0);
 	await expect(player(page)).toHaveAttribute('data-chords', 'off');
+});
+
+test('Detect chords keeps the names apart over the bars a track rests through', async ({
+	page,
+	request
+}) => {
+	const Fmaj7 = '(F3 A3 C4 E4)';
+	const Csm7b5 = '(C#3 G3 B3 E4)';
+	const text = `\\title "Resting ${unique()}" \\tempo 120
+\\track "Lead" { instrument distortionguitar } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+${':1 r | '.repeat(12)} :1 3.3 |
+\\track "Piano" { instrument acousticgrandpiano } \\staff { score }
+${`:2 ${Fmaj7} ${Csm7b5} | `.repeat(13)}`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'resting.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+	const drawnTo = () => notation(page).evaluate((element) => element.clientHeight);
+	const narrow = await drawnTo();
+	const toggle = await chordsMenu(page, 'Detect chords');
+	await redraw(page, () => toggle.click());
+	const names = page.getByRole('list', { name: 'Detected chords' }).getByRole('listitem');
+	await expect(names).toHaveCount(26);
+	const boxes = await names.evaluateAll((items) =>
+		items.map((item) => {
+			const { left, right, top } = item.getBoundingClientRect();
+			return { left, right, top };
+		})
+	);
+	const edge = await notation(page).evaluate((element) => element.getBoundingClientRect().right);
+	boxes.forEach((box, index) => {
+		expect(box.right).toBeLessThanOrEqual(edge);
+		const before = boxes[index - 1];
+		if (before?.top === box.top) expect(box.left).toBeGreaterThan(before.right);
+	});
+	// Off again, the resting bars are as narrow as before.
+	await redraw(page, () => toggle.click());
+	await expect(names).toHaveCount(0);
+	expect(await drawnTo()).toBe(narrow);
 });
 
 test('Detect chords waits while the tab editor is open', async ({ page, request }) => {
@@ -2119,6 +2390,36 @@ test('the chords view lists the chords, re-names them for a capo and prints alon
 	await expect(view).not.toContainText('Detected from the notes');
 });
 
+test('the chords view starts at the capo above which the file writes its chords', async ({
+	page,
+	request
+}) => {
+	const text = `\\title "Above ${unique()}" \\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) \\capo 2
+:1 (0.5 2.4 2.3 1.2 0.1){ch "Am"} | (3.6 2.5 0.4 0.3 0.2 3.1){ch "G"} | (0.4 2.3 3.2 2.1){ch "D"} |`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'capo.alphatex', mimeType: 'text/plain', buffer: Buffer.from(text) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+	await (await chordsMenu(page, 'Chords view')).click();
+	const view = page.getByRole('region', { name: 'Chords view' });
+	const capo = view.getByRole('combobox', { name: 'Capo' });
+	await expect(capo).toHaveValue('2');
+	await expect(view.locator('.chord')).toHaveText(['Am', 'G', 'D']);
+	// As they sound; the choice stays for this tab.
+	await capo.selectOption('0');
+	await expect(view.locator('.chord')).toHaveText(['Bm', 'A', 'E']);
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await (await chordsMenu(page, 'Chords view')).click();
+	await expect(capo).toHaveValue('0');
+});
+
 test('Tab, Sheet, Both and "Back to the tab" leave the chords view', async ({ page, request }) => {
 	const tab = await upload(request, 'saints');
 	await open(page, tab.id);
@@ -2131,16 +2432,16 @@ test('Tab, Sheet, Both and "Back to the tab" leave the chords view', async ({ pa
 	await show();
 	await view.getByRole('button', { name: 'Back to the tab' }).click();
 	await expect(view).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'View', exact: true })).toBeFocused();
 
 	// The notation already chosen, another one, and the key that swaps them.
-	const notations = page.getByRole('group', { name: 'Notation' });
 	for (const [name, notation] of [
 		['Tab', 'tab'],
 		['Sheet', 'score'],
 		['Both', 'both']
 	]) {
 		await show();
-		await notations.getByRole('button', { name }).click();
+		await (await notationMenu(page)).getByRole('button', { name }).click();
 		await expect(view).toHaveCount(0);
 		await expect(player(page)).toHaveAttribute('data-notation', notation);
 	}
@@ -2190,6 +2491,21 @@ test('the chords view keeps the playing bar in view, until it is scrolled by han
 	const bar = await number(page, 'bar');
 	await expect.poll(() => number(page, 'bar'), { timeout: 10_000 }).toBeGreaterThan(bar);
 	expect(await scrollTop()).toBe(0);
+
+	// By its scrollbar too, which headless Chromium does not draw: a press at the
+	// view's right edge, on nothing in it. One on the margins is no scrolling.
+	const press = (x: 'left' | 'right') =>
+		view.evaluate((element, edge) => {
+			const clientX = element.getBoundingClientRect()[edge];
+			element.dispatchEvent(new PointerEvent('pointerdown', { clientX, bubbles: true }));
+		}, x);
+	await page.getByRole('button', { name: 'Pause', exact: true }).click();
+	await page.getByRole('button', { name: 'Play', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await press('left');
+	await expect(player(page)).toHaveAttribute('data-follow', 'on');
+	await press('right');
+	await expect(player(page)).toHaveAttribute('data-follow', 'off');
 	await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });
 
@@ -2255,7 +2571,7 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	const speed = page.getByRole('dialog', { name: 'Playback speed' }).getByRole('slider');
 	await expect(speed).toBeFocused();
 	await page.keyboard.press('ArrowRight');
-	await expect(player(page)).toHaveAttribute('data-speed', '105');
+	await expect(player(page)).toHaveAttribute('data-speed', '101');
 	await page.keyboard.press('c');
 	await page.keyboard.press('l');
 	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'false');
@@ -2319,6 +2635,31 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('p')]);
 	await expect(popup.locator('.at-surface svg').first()).toBeAttached();
 	await popup.close();
+});
+
+test('Space held a moment too long plays, without pressing the button that was clicked', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Loop', exact: true }).click();
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	// Pressed again while down, a key repeats.
+	for (let press = 0; press < 3; press++) await page.keyboard.down('Space');
+	await page.keyboard.up('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await expect(player(page)).toHaveAttribute('data-loop', 'on');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+
+	// Reached with Tab, the button is what Space presses.
+	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.press('Tab');
+	for (let press = 0; press < 3; press++) await page.keyboard.down('Space');
+	await page.keyboard.up('Space');
+	await expect(player(page)).toHaveAttribute('data-loop', 'off');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('Up and Down move the cursor a line of the notation, outside the editor', async ({
@@ -2698,13 +3039,26 @@ test('keeps the cursor among the selected bars, so the loop always comes round',
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
 	await page.getByRole('button', { name: '200%' }).click();
 	await page.keyboard.press('Escape');
+	await player(page).evaluate((element) => {
+		const bars: number[] = [];
+		(window as unknown as { bars: number[] }).bars = bars;
+		new MutationObserver(() => bars.push(Number(element.getAttribute('data-bar')))).observe(
+			element,
+			{ attributes: true, attributeFilter: ['data-bar'] }
+		);
+	});
 	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await expect(player(page)).toHaveAttribute('data-bar', '3');
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await expect(player(page)).toHaveAttribute('data-bar', '3');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Not even for a moment, as the loop comes round, is it said to be in another bar.
+	const bars = await page.evaluate(() => (window as unknown as { bars: number[] }).bars);
+	expect(bars.slice(0, 5)).toEqual([3, 2, 3, 2, 3]);
 
 	// Right past the last selected beat stays in the last bar, and Play wraps from there.
 	await page.keyboard.press('Backspace');

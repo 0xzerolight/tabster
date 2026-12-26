@@ -9,10 +9,12 @@ import { readFileSync } from 'node:fs';
 let counter = 0;
 const unique = () => `ed${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-async function upload(request: APIRequestContext): Promise<number> {
-	const text = readFileSync(
-		new URL('./fixtures/ode-to-joy.alphatex', import.meta.url),
-		'utf8'
+async function upload(
+	request: APIRequestContext,
+	change = (text: string) => text
+): Promise<number> {
+	const text = change(
+		readFileSync(new URL('./fixtures/ode-to-joy.alphatex', import.meta.url), 'utf8')
 	).replace(/\\title "([^"]*)"/, `\\title "$1 ${unique()}"`);
 	const response = await request.post('/api/tabs', {
 		multipart: {
@@ -256,6 +258,137 @@ test('plays what was typed just before Play, from the caret', async ({ page, req
 		return Math.abs(x - (left + width / 2));
 	};
 	await expect.poll(centre).toBeLessThan(8);
+});
+
+/** Sixty bars of one note each, a section on every tenth. */
+async function uploadLong(request: APIRequestContext): Promise<number> {
+	const bars = Array.from({ length: 60 }, (_, bar) =>
+		bar % 10 ? '3.1.1' : `\\section "Part ${bar / 10 + 1}" 3.1.1`
+	);
+	const tex = `\\title "Long ${unique()}" \\tempo 120
+\\track "Guitar" { instrument acousticguitarsteel } \\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+${bars.join(' | ')}`;
+	const response = await request.post('/api/tabs', {
+		multipart: {
+			file: { name: 'long.alphatex', mimeType: 'text/plain', buffer: Buffer.from(tex) }
+		}
+	});
+	expect(response.status()).toBe(201);
+	return ((await response.json()) as { id: number }).id;
+}
+
+test('the page follows the caret where it moves, edits and undoes', async ({ page, request }) => {
+	await page.setViewportSize({ width: 1280, height: 560 });
+	const id = await uploadLong(request);
+	await open(page, id);
+	await enterEditor(page);
+	const viewport = page.locator('.viewport');
+	/** How far the caret reaches out of the notation's view, in pixels. */
+	const outside = async () => {
+		const [caret, view] = [
+			(await page.locator('.caret-beat').boundingBox())!,
+			(await viewport.boundingBox())!
+		];
+		return Math.max(
+			view.y - caret.y,
+			caret.y + caret.height - view.y - view.height,
+			view.x - caret.x,
+			caret.x + caret.width - view.x - view.width
+		);
+	};
+	const scrolled = () => viewport.evaluate((element) => [element.scrollLeft, element.scrollTop]);
+	const start = await scrolled();
+	const walk = async (key: string, presses: number, bar: number) => {
+		for (let press = 0; press < presses; press++) await page.keyboard.press(key);
+		await expect(player(page)).toHaveAttribute('data-caret', `${bar}:1:1`);
+	};
+
+	// Within the first line nothing moves; down the page it keeps up.
+	await walk('ArrowRight', 1, 2);
+	expect(await scrolled()).toEqual(start);
+	await walk('ArrowRight', 48, 50);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	expect((await scrolled())[1]).toBeGreaterThan(0);
+	await walk('ArrowLeft', 10, 40);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+
+	// Scrolled away by hand, the next note and its undo bring the caret back.
+	const away = async () => {
+		await viewport.evaluate((element) => (element.scrollTop = 0));
+		expect(await outside()).toBeGreaterThan(1);
+	};
+	await away();
+	await redraw(page, () => page.keyboard.press('7'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	await away();
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+
+	// One long line: sideways.
+	await page.getByRole('button', { name: 'View', exact: true }).click();
+	const layout = page.getByRole('dialog', { name: 'View' }).getByLabel('Layout');
+	await redraw(page, () => layout.selectOption('horizontal'));
+	await page.keyboard.press('Escape');
+	await walk('ArrowRight', 10, 50);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	expect((await scrolled())[0]).toBeGreaterThan(0);
+	await walk('ArrowLeft', 45, 5);
+	await expect.poll(outside).toBeLessThanOrEqual(1);
+	const back = await request.patch('/api/preferences/player', { data: { layout: 'page' } });
+	expect(back.status()).toBe(200);
+});
+
+test('in the horizontal layout a click finds the string it is on, without a tempo mark too', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request, (text) => text.replace(/\\tempo \S+/, ''));
+	const layout = (name: string) =>
+		request.patch('/api/preferences/player', { data: { layout: name } });
+	expect((await layout('horizontal')).status()).toBe(200);
+	await open(page, id);
+	await enterEditor(page);
+	const note = fret(page, 3).first();
+	await note.click();
+	await expect(player(page)).toHaveAttribute('data-caret', '1:4:1');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '3');
+	// The caret is over the number.
+	const middle = async (what: Locator) => {
+		const { y, height } = (await what.boundingBox())!;
+		return y + height / 2;
+	};
+	const caret = await middle(page.locator('.caret-string'));
+	expect(Math.abs(caret - (await middle(note)))).toBeLessThan(3);
+	expect((await layout('page')).status()).toBe(200);
+});
+
+test('a section chosen from the menu takes the caret along', async ({ page, request }) => {
+	const id = await uploadLong(request);
+	await open(page, id);
+	await enterEditor(page);
+	await page.keyboard.press('ArrowDown');
+	const jump = async (section: string) => {
+		await page.getByRole('button', { name: 'Sections' }).click();
+		const menu = page.getByRole('dialog', { name: 'Sections' });
+		await menu.getByRole('button', { name: new RegExp(`^${section}`) }).click();
+	};
+	await jump('Part 3');
+	await expect(player(page)).toHaveAttribute('data-caret', '21:1:2');
+	await expect(player(page)).toHaveAttribute('data-bar', '20');
+	await redraw(page, () => page.keyboard.press('9'));
+	await expect(player(page)).toHaveAttribute('data-caret', '21:1:2');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '9');
+
+	// While the song plays the caret stays where it is.
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
+	await jump('Part 5');
+	await expect(player(page)).toHaveAttribute('data-bar', '40');
+	await expect(player(page)).toHaveAttribute('data-caret', '21:1:2');
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('undo shows the track it changes', async ({ page, request }) => {
@@ -586,6 +719,38 @@ test('saves the draft as the next revision', async ({ page, request }) => {
 	await expect(page.getByText('This tab has an unsaved draft')).toHaveCount(0);
 	await expect(player(page)).toHaveAttribute('data-revision', '2');
 	await expect(fret(page, 5)).toHaveCount(1);
+});
+
+test('a revision saved from Share is not edited as the one before it', async ({
+	page,
+	request
+}) => {
+	const id = await upload(request);
+	await open(page, id);
+	await enterEditor(page);
+	await editFirstBar(page);
+	await redraw(page, () => page.keyboard.press('e'));
+	await expect(player(page)).toHaveAttribute('data-source', 'revision');
+	await expect(fret(page, 12)).toHaveCount(0);
+
+	// The draft becomes revision 2, whose file does not arrive: revision 1 stays in the player.
+	await page.route('**/file', (route) => route.abort());
+	await page.getByRole('button', { name: 'More', exact: true }).click();
+	await page.getByRole('button', { name: 'Share', exact: true }).click();
+	const dialog = page.getByRole('dialog', { name: 'Share this tab' });
+	await dialog.getByRole('button', { name: 'Save revision' }).click();
+	await expect(dialog.getByRole('status')).toHaveText(/the link shows revision 2/);
+	await dialog.getByRole('button', { name: 'Close' }).click();
+	await expect(page.getByText(/The saved revision could not be loaded/)).toBeVisible();
+
+	await page.keyboard.press('e');
+	await expect(page.getByText(/another version of this tab.*Reload the page/)).toBeVisible();
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	await page.unroute('**/file');
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(fret(page, 12)).toHaveCount(1);
 });
 
 test('names the number the next revision gets after the newest was deleted', async ({
@@ -1182,10 +1347,9 @@ test('adds a track, changes its settings and instrument, deletes tracks, and und
 	await settings.getByRole('spinbutton', { name: 'Capo' }).fill('2');
 	await redraw(page, () => settings.getByRole('button', { name: 'Apply' }).click());
 	await page.getByRole('button', { name: /Track:/ }).click();
-	// The library names a 7-string standard tuning after its E string.
 	await expect(
 		page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Rhythm/ })
-	).toContainText('E Standard, capo 2');
+	).toContainText('Acoustic Guitar (steel), capo 2');
 	await page.keyboard.press('Escape');
 
 	await trackMenu('Instrument change…');
@@ -1356,25 +1520,17 @@ test('starts a new tab with drums', async ({ page }) => {
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
 });
 
-test('a track keeps its mixer channel and its sound while a draft has other tracks than the revision', async ({
+test('a track keeps its mixer channel while a draft has other tracks than the revision', async ({
 	page,
 	request
 }) => {
 	const id = await upload(request);
 	await open(page, id);
-	// The bass muted, the drums on the brush kit.
+	// The bass muted.
 	await page.getByRole('button', { name: 'Mixer' }).click();
 	const mixer = page.getByRole('dialog', { name: 'Mixer' });
 	await mixer.getByRole('button', { name: 'Mute Bass' }).click();
 	await page.keyboard.press('Escape');
-	await page.getByRole('button', { name: /Track:/ }).click();
-	await page
-		.getByRole('dialog', { name: 'Tracks' })
-		.getByRole('combobox', { name: 'Sound of Drums' })
-		.selectOption({ label: 'Brush kit' });
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own brush');
-	await page.keyboard.press('Escape');
-	await expect(player(page)).toHaveAttribute('data-audio', 'ready', { timeout: 15_000 });
 
 	// The draft loses its first track.
 	await enterEditor(page);
@@ -1389,11 +1545,11 @@ test('a track keeps its mixer channel and its sound while a draft has other trac
 			.getByRole('button', { name: 'Delete track' })
 			.click()
 	);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own brush');
+	await expect(player(page)).toHaveAttribute('data-track-count', '2');
 	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
 
 	const asLeft = async () => {
-		await expect(player(page)).toHaveAttribute('data-track-sounds', 'own own brush');
+		await expect(player(page)).toHaveAttribute('data-track-count', '3');
 		await page.getByRole('button', { name: 'Mixer' }).click();
 		await expect(mixer.getByRole('button', { name: 'Mute Lead Guitar' })).toHaveAttribute(
 			'aria-pressed',
@@ -1413,7 +1569,89 @@ test('a track keeps its mixer channel and its sound while a draft has other trac
 	await asLeft();
 	// And in the editor again, the draft's two.
 	await enterEditor(page);
-	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own brush');
+	await expect(player(page)).toHaveAttribute('data-track-count', '2');
+});
+
+test('a deleted track that comes back is mixed as it was', async ({ page, request }) => {
+	const id = await upload(request);
+	await open(page, id);
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	const mute = mixer.getByRole('button', { name: 'Mute Lead Guitar' });
+	const volume = mixer.getByRole('slider', { name: 'Volume: Lead Guitar' });
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await mute.click();
+	await volume.fill('40');
+	await page.keyboard.press('Escape');
+	const asLeft = async () => {
+		await expect(player(page)).toHaveAttribute('data-track-count', '3');
+		await page.getByRole('button', { name: 'Mixer' }).click();
+		await expect(mute).toHaveAttribute('aria-pressed', 'true');
+		await expect(volume).toHaveValue('40');
+		await page.keyboard.press('Escape');
+	};
+	const deleteTrack = async () => {
+		await editorBar(page).getByRole('button', { name: 'Track', exact: true }).click();
+		await page
+			.getByRole('dialog', { name: 'Track' })
+			.getByRole('button', { name: 'Delete track' })
+			.click();
+		const confirm = page.getByRole('dialog', { name: 'Delete track?' });
+		await redraw(page, () => confirm.getByRole('button', { name: 'Delete track' }).click());
+		await expect(player(page)).toHaveAttribute('data-track-count', '2');
+	};
+
+	await enterEditor(page);
+	await deleteTrack();
+	await redraw(page, () => page.keyboard.press('Control+z'));
+	await asLeft();
+
+	await deleteTrack();
+	await expect(player(page)).toHaveAttribute('data-draft', 'saved');
+	// Another track's volume is saved without it.
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await mixer.getByRole('slider', { name: 'Volume: Bass' }).fill('70');
+	await page.keyboard.press('Escape');
+	await editorBar(page).getByRole('button', { name: 'Discard draft' }).click();
+	await redraw(page, () =>
+		page
+			.getByRole('dialog', { name: 'Discard the draft?' })
+			.getByRole('button', { name: 'Discard' })
+			.click()
+	);
+	await asLeft();
+	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await open(page, id);
+	await asLeft();
+});
+
+test('undoing added bars faster than they are drawn breaks nothing', async ({ page, request }) => {
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	const response = await request.post('/api/tabs', {
+		data: {
+			title: `Quick ${unique()}`,
+			track: { name: '', instrument: 25, tuning: [40, 45, 50, 55, 59, 64], capo: 0 },
+			timeSignature: { numerator: 1, denominator: 4 }
+		}
+	});
+	expect(response.status()).toBe(201);
+	const { id } = (await response.json()) as { id: number };
+	await open(page, id);
+	await enterEditor(page);
+	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
+	await expect(player(page)).toHaveAttribute('data-bar-count', '4');
+	// A note a bar, on past the last one.
+	for (let note = 0; note < 30; note++) {
+		await page.keyboard.press('5');
+		await page.keyboard.press('ArrowRight');
+	}
+	await expect(player(page)).toHaveAttribute('data-bar-count', '31');
+	await expect(fret(page, 5)).toHaveCount(30);
+	const undo = page.getByRole('button', { name: 'Undo' });
+	while (await undo.isEnabled()) await page.keyboard.press('Control+z');
+	await expect(player(page)).toHaveAttribute('data-bar-count', '4');
+	await expect(fret(page, 5)).toHaveCount(0);
+	expect(errors).toEqual([]);
 });
 
 test('copies, cuts and pastes bars with the keys', async ({ page, request }) => {

@@ -28,6 +28,9 @@
 		{ action: 'delete', label: 'Delete', icon: 'trash' }
 	];
 
+	// While a change runs its buttons are aria-disabled, not disabled: the closed
+	// dialog gives the focus back to the one that opened it.
+
 	/** The dialog that is open, with the tabs selected when it opened. */
 	let asking = $state.raw<{ action: BulkAction; items: LibraryItem[] } | null>(null);
 	let running = $state.raw<{ task: BulkTask; progress: BulkProgress } | null>(null);
@@ -105,8 +108,10 @@
 					<button
 						type="button"
 						class={{ danger: action === 'delete' }}
-						disabled={running !== null}
-						onclick={() => (asking = { action, items })}
+						aria-disabled={running !== null}
+						onclick={() => {
+							if (!running) asking = { action, items };
+						}}
 					>
 						<Icon name={icon} />
 						{label}
@@ -175,7 +180,7 @@
 	}
 
 	/* A phone: the count over the buttons, two in a row. */
-	@media (max-width: 640px) {
+	@media (max-width: 40em) {
 		section {
 			bottom: 0;
 			padding: 0.375rem 0.75rem 0.625rem;

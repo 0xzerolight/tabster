@@ -144,6 +144,90 @@ ${bars}`)
 		]);
 	});
 
+	it('has the chords of the bars a repeat sign stands for', () => {
+		const song = (bars: string) =>
+			lines(
+				chordSheet(
+					alphaTab.importer.ScoreLoader
+						.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) :1 ${bars}`)
+				)
+			);
+		const C = '(3.5 2.4 0.3 1.2 0.1)';
+		const G = '(3.6 2.5 0.4 0.3 0.2 3.1)';
+		const Am = '(0.5 2.4 2.3 1.2 0.1)';
+		const twoBars = '\\simile firstofdouble r | \\simile secondofdouble r';
+		expect(song(`${C} | ${G} | ${twoBars} | ${Am} | \\simile simple r | ${G} |`)).toEqual([
+			'C | G | C | G',
+			'Am |  | G'
+		]);
+		// Named in the file on the bars played.
+		expect(song(`${C}{ch "Cadd9"} | ${G}{ch "G6"} | ${twoBars} |`)).toEqual([
+			'Cadd9 | G6 | Cadd9 | G6'
+		]);
+	});
+
+	it('spells the detected chords as the file spells its own, without a key signature', () => {
+		const five = { Eb: '(6.5 8.4)', Bb: '(6.6 8.5)', B: '(7.6 9.5)', Gb: '(2.6 4.5)' };
+		const song = (names: string[]) => {
+			const [eb, bb, b, gb] = names.map((name) => (name ? `{ch "${name}"}` : ''));
+			const sheet = chordSheet(
+				alphaTab.importer.ScoreLoader.loadAlphaTex(`\\track "Guitar" { instrument distortionguitar }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) :1 ${five.Eb}${eb} | ${five.Bb}${bb} | ${five.B}${b} |
+${five.Gb}${gb} | ${five.Eb} | ${five.B} | ${five.Gb} |`)
+			);
+			return lines(sheet).join(' | ');
+		};
+		// Six flats would spell the file's own B5 as Cb5; no key has all four.
+		expect(song(['Eb5', 'Bb5', 'B5', 'Gb5'])).toBe('Eb5 | Bb5 | B5 | Gb5 | Eb5 | B5 | Gb5');
+		expect(song(['D#5', 'A#5', 'B5', 'F#5'])).toBe('D#5 | A#5 | B5 | F#5 | D#5 | B5 | F#5');
+		// A name alone in the song does not turn the rest of it round.
+		expect(song(['Eb5', '', '', ''])).toBe('Eb5 | A#5 | B5 | F#5 | D#5 | B5 | F#5');
+		// Without names, the key with the fewest signs that has them all.
+		expect(song(['', '', '', ''])).toBe('D#5 | A#5 | B5 | F#5 | D#5 | B5 | F#5');
+	});
+
+	describe('of a guitar with a capo', () => {
+		const song = (capo: number, bars: string) =>
+			chordSheet(
+				alphaTab.importer.ScoreLoader
+					.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) \\capo ${capo} :1 ${bars}`)
+			);
+		const Am = '(0.5 2.4 2.3 1.2 0.1)';
+		const G = '(3.6 2.5 0.4 0.3 0.2 3.1)';
+		const D = '(0.4 2.3 3.2 2.1)';
+
+		it('takes names written as the shapes above the capo up to what sounds, and starts at it', () => {
+			const sheet = song(7, `${Am}{ch "Am"} | ${G}{ch "G"} | ${D}{ch "D"} | ${G} |`);
+			expect(sheet.capo).toBe(7);
+			expect(lines(sheet)).toEqual(['Em | D | A | D']);
+			expect(lines(sheet, 7)).toEqual(['Am | G | D | G']);
+		});
+
+		it('leaves names written as they sound', () => {
+			const sheet = song(1, `${Am}{ch "A#m"} | ${G}{ch "G#"} | ${D} |`);
+			expect(sheet.capo).toBe(0);
+			expect(lines(sheet)).toEqual(['A#m | G# | D#']);
+		});
+
+		it('leaves names no chord of which is heard', () => {
+			const sheet = song(2, `3.1{ch "Am"} | 3.1{ch "G"} |`);
+			expect(sheet.capo).toBe(0);
+			expect(lines(sheet)).toEqual(['Am | G']);
+		});
+	});
+
+	it('marks a repeat’s first ending where the bar before has the same one', () => {
+		const sheet = chordSheet(
+			alphaTab.importer.ScoreLoader
+				.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+\\ro \\ae 1 \\rc 2 :1 3.1 | \\ro \\ae 1 \\rc 2 :1 3.1 |`)
+		);
+		expect(sheet.lines[0].bars.map((bar) => bar.ending)).toEqual(['1.', '1.']);
+	});
+
 	it('uses the chord names in the file when it has any, four bars a line', () => {
 		const sheet = chordSheet(load('amazing-grace'));
 		expect(sheet).toMatchObject({ named: true, detected: false });

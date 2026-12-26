@@ -173,6 +173,15 @@ describe('/api/tabs/[id]/audio/[audioId]', () => {
 		).toBeUndefined();
 	});
 
+	it('answers 409 with the source when its sync points are no longer those sent as `from`', async () => {
+		const audio = (await (await upload(clickTrack(1))).json()) as AudioSource;
+		const sync = [{ bar: 0, occurrence: 0, time: 250 }];
+		expect((await patch(audio.id, { sync, from: [] })).status).toBe(200);
+		const refused = await patch(audio.id, { sync: [], from: [{ ...sync[0], time: 1 }] });
+		expect(refused.status).toBe(409);
+		expect(await refused.json()).toMatchObject({ id: audio.id, sync });
+	});
+
 	it('answers 400 for bad input and 404 for another tab’s source', async () => {
 		const audio = (await (await upload(clickTrack(1))).json()) as AudioSource;
 		expect((await patch(audio.id, { label: '' })).status).toBe(400);

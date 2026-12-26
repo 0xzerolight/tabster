@@ -86,7 +86,7 @@ function fakeServer() {
 			return Response.json(current, { status: 201 });
 		}
 		if (url.endsWith('/file')) return fileOf(copy ?? current.number);
-		return Response.json({ id: 1, revision: current });
+		return Response.json({ id: 1, revision: current, lastRevisionNumber: last });
 	};
 	vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
 		const method = init?.method ?? 'GET';
@@ -114,6 +114,8 @@ function fakeServer() {
 		},
 		/** Another browser saves its own draft over the one there is. */
 		draftElsewhere: () => (draft = { writer: 'phone', base: current.id, at: ++clock }),
+		/** Another browser drops the draft. */
+		discardElsewhere: () => (draft = null),
 		/** Another browser makes another revision current, and the draft its own way. */
 		reviseElsewhere(source: Revision['source']) {
 			if (source === 'edit') draft = null;
@@ -208,6 +210,30 @@ describe('discarding the draft', () => {
 		expect(session.draftState).toBe('saved');
 	});
 });
+
+describe('a revision that cannot be loaded after its draft was discarded', () => {
+	it('closes the editor, and opening it again loads the revision first', async () => {
+		const session = await openSession();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		server.lose('GET');
+		expect(await session.discardDraft()).toBe(true);
+		const closed = { open: false, hasDraft: false, caret: null };
+		expect(session).toMatchObject(closed);
+		expect(session.error).toMatch(/revision could not be loaded/);
+		// The player still shows what was discarded: that is not to be edited.
+		await session.enter();
+		expect(session).toMatchObject(closed);
+		expect(session.error).toMatch(/revision could not be loaded/);
+		expect(server.draft).toBe(false);
+
+		server.lose(null);
+		await session.enter();
+		expect(session.loaded).toHaveBeenCalledOnce();
+		expect(session).toMatchObject({ open: true, source: 'revision', error: null });
+	});
+});
+
 describe('the error message', () => {
 	it('goes once closing works', async () => {
 		const session = await openSession();
@@ -385,6 +411,49 @@ describe('changes that no save keeps, loaded into the open editor', () => {
 	});
 });
 
+describe('a draft that is gone when the editor opens', () => {
+	const gone = () => {
+		server.draftElsewhere();
+		const draft = server.details();
+		server.discardElsewhere();
+		return draft;
+	};
+
+	it('opens on the revision when it was discarded in another browser', async () => {
+		const onchange = vi.fn();
+		const session = await openSession(onchange, undefined, gone());
+		expect(session).toMatchObject({ open: true, hasDraft: false, source: 'revision', error: null });
+		expect(session).toMatchObject({ draftState: 'none', loading: false });
+		expect(session.loaded).not.toHaveBeenCalled();
+		expect(onchange).toHaveBeenCalled();
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.draftState).toBe('saved');
+		expect(server.stored?.base).toBe(1);
+	});
+
+	it('opens on the revision it was saved as there', async () => {
+		const draft = gone();
+		server.reviseElsewhere('edit');
+		const session = await openSession(undefined, undefined, draft);
+		expect(session).toMatchObject({ open: true, hasDraft: false, source: 'revision', error: null });
+		expect(session.loaded).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'gp');
+		expect(session).toMatchObject({ revision: { number: 2 }, lastRevisionNumber: 2 });
+		session.perform('insertBarAfter');
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(session.conflict).toBeNull();
+		expect(server.stored?.base).toBe(2);
+	});
+
+	it('asks first about changes in the revision that no save keeps', async () => {
+		const draft = gone();
+		server.reviseElsewhere('upload');
+		const session = await openSession(undefined, undefined, draft, FADING);
+		expect(session).toMatchObject({ open: false, hasDraft: false });
+		expect(session.losing).toEqual(['1 volume change inside a track is lost.']);
+	});
+});
+
 describe('leaving', () => {
 	it('sends waiting edits at once, and says whether the server has them', async () => {
 		const session = await openSession();
@@ -434,6 +503,22 @@ describe('a hidden page', () => {
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(session.draftState).toBe('saved');
 		expect(FakeDraftWorker.made.map(({ answered }) => answered)).toEqual([0, 1]);
+	});
+});
+
+describe('the saves of one editor', () => {
+	it('are counted, for the server to tell one overtaken on the way', async () => {
+		const session = await openSession();
+		const send = vi.spyOn(globalThis, 'fetch');
+		for (let edit = 0; edit < 2; edit++) {
+			session.perform('insertBarAfter');
+			await vi.advanceTimersByTimeAsync(1000);
+		}
+		const saves = send.mock.calls.map(([, init]) => {
+			const header = new Headers(init?.headers).get('x-draft-writer')!;
+			return (JSON.parse(header) as DraftWriter).save;
+		});
+		expect(saves).toEqual([1, 2]);
 	});
 });
 

@@ -201,6 +201,9 @@ ${bass} |`);
 		['D', ['D', 'Bb', 'C', 'F#m', 'Bb5', 'A#dim']],
 		['G', ['G', 'Bb', 'Eb', 'F', 'D#m', 'Eb/Bb']],
 		['F', ['F', 'Bb', 'Eb', 'Gm', 'Dbm', 'A7/C#']],
+		// A diminished chord leads up to the next root, in flat keys as well; in the key it is the key's.
+		['F', ['F', 'F#dim', 'Gm', 'C#dim', 'Edim']],
+		['Bb', ['Bb', 'Bdim', 'Cm', 'Adim']],
 		['Ab', ['Ab', 'Db', 'Bbm', 'Gb']],
 		['Gb', ['Gb', 'Cb', 'Ebm']],
 		// No signature: the key the chords themselves fit.
@@ -288,6 +291,22 @@ describe('storedChords and chordChanges', () => {
 	it('reads the chord names written in the file', () => {
 		const score = load(fixtureText('amazing-grace'));
 		expect(named(storedChords(score), score)).toEqual(['2:G', '4:C', '5:D7', '6:G']);
+	});
+
+	it('reads the bars one track names nothing in from the next track that does', () => {
+		const track = (
+			name: string,
+			bars: string
+		) => `\\track "${name}" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2) ${bars}`;
+		const score = load(
+			[
+				track('Lead', ':1 3.1 | 3.1 | 3.1 | 3.1 |'),
+				track('One', ':1 3.1{ch "G"} | 3.1 | 3.1 | 3.1{ch "C"} |'),
+				track('Two', ':1 3.1{ch "Em"} | :2 3.1{ch "Am"} 3.1{ch "D"} | :1 3.1 | 3.1{ch "F"} |')
+			].join('\n')
+		);
+		expect(named(storedChords(score), score)).toEqual(['1:G', '2:Am', '2.5:D', '4:C']);
 	});
 
 	it('keeps where the chord changes', () => {

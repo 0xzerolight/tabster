@@ -3,8 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import { standardTuning } from '#lib/tunings.js';
 import type { Editor } from './editor';
+import { applyNotation } from '#lib/player/notation.js';
 import { editableStaff, type Score } from './model';
-import { describeScore, describeStaff, editorFor, guitarTex, loadTex, reopened } from './testing';
+import {
+	describeScore,
+	describeStaff,
+	editorFor,
+	guitarTex,
+	loadTex,
+	reopened,
+	serialised
+} from './testing';
 import {
 	blankScore,
 	checkTrackSpec,
@@ -157,6 +166,29 @@ describe('a tuning chosen for an instrument that is not a guitar or a bass', () 
 		expect(editor.score.tracks[0].staves[0].tuningName).toBe('Guitar Standard Tuning');
 	});
 
+	it.each(['the track', 'its first bar'])(
+		'keeps a guitar the file shows as a sheet editable when %s changes to another instrument',
+		(what) => {
+			const editor = editorFor(guitarTex(':1 3.1').replace('E2)', 'D2)'));
+			const [guitar] = editor.score.tracks;
+			const [staff] = guitar.staves;
+			staff.showTablature = false;
+			staff.showStandardNotation = true;
+			applyNotation(editor.score, 'tab');
+			if (what === 'the track') editor.editTrack({ ...trackSpecOf(guitar), instrument: 40 });
+			else editor.setInstrumentChange(40);
+			for (const score of [editor.score, reopened(editor.score)]) {
+				expect(editableStaff(score.tracks[0])).not.toBeNull();
+			}
+			expect(reopened(editor.score).tracks[0].playbackInfo.program).toBe(40);
+			editor.undo();
+			// As the file had it again.
+			const back = reopened(editor.score);
+			expect(back.tracks[0].staves[0].showTablature).toBe(false);
+			expect(editableStaff(back.tracks[0])).not.toBeNull();
+		}
+	);
+
 	it('leaves a piano without strings alone, before and after a save', () => {
 		const piano = loadTex(
 			'\\track "Piano" { instrument acousticgrandpiano } \\staff { score } :1 C4'
@@ -164,6 +196,80 @@ describe('a tuning chosen for an instrument that is not a guitar or a bass', () 
 		for (const score of [piano, roundTrip(piano), roundTrip(roundTrip(piano))]) {
 			expect(editableStaff(score.tracks[0])).toBeNull();
 		}
+	});
+});
+
+describe('a track without strings that becomes a guitar', () => {
+	const PIANO = `\\track "Piano" { instrument acousticgrandpiano }
+\\staff { score } :4 C4 (C4 E4 G4) (G3 E4 C5) E4 | :2 D4{tr 64} - | \\ts 3 4 :4 r A3 E2
+\\staff { score } :1 C2 | G1 | C2`;
+	const pitches = (score: Score) =>
+		score.tracks[0].staves.map((staff) =>
+			staff.bars.map((bar) =>
+				bar.voices[0].beats.map((beat) =>
+					beat.notes.map((note) => [note.realValue, note.isTrill ? note.trillValue : null])
+				)
+			)
+		);
+
+	it('has strings at once, as after a save, at the same pitches', () => {
+		const editor = editorFor(PIANO);
+		const [before, played] = [serialised(editor.score), pitches(editor.score)];
+		expect(editor.editable).toBe(false);
+		const spec = { ...trackSpecOf(editor.score.tracks[0]), name: 'Guitar' };
+		// Another piano has none.
+		editor.editTrack({ ...spec, instrument: 4 });
+		expect(editor.editable).toBe(false);
+		editor.undo();
+
+		const change = editor.editTrack({ ...spec, instrument: 25 });
+		expect(editor.editable).toBe(true);
+		expect(change?.caret).toEqual({ track: 0, bar: 0, beat: 0, string: 6 });
+		expect(pitches(editor.score)).toEqual(played);
+		expect(trackSpecOf(editor.score.tracks[0]).tuning).toEqual(standardTuning(6));
+		const back = reopened(editor.score);
+		for (const index of [0, 1]) {
+			const [here, there] = [editor.score, back].map((score) => score.tracks[0].staves[index]);
+			expect(describeStaff(here)).toBe(describeStaff(there));
+			expect([here.tuning, here.tuningName]).toEqual([there.tuning, there.tuningName]);
+		}
+		// It takes frets like any other.
+		editor.typeDigit(7, 0);
+		expect(describeScore(editor.score).split(', ')[0]).toMatch(/7\.1/);
+		const typed = serialised(editor.score);
+
+		editor.undo();
+		editor.undo();
+		expect(editor.editable).toBe(false);
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		editor.redo();
+		expect(serialised(editor.score)).toBe(typed);
+	});
+
+	it('has them at once when its first bar changes to a guitar, not when a later one does', () => {
+		const editor = editorFor(PIANO);
+		const [before, played] = [serialised(editor.score), pitches(editor.score)];
+		at(editor, 0, 1).setInstrumentChange(25);
+		expect(editor.editable).toBe(false);
+		editor.undo();
+		at(editor, 0, 0).setInstrumentChange(4);
+		expect(editor.editable).toBe(false);
+		editor.undo();
+
+		const change = editor.setInstrumentChange(25);
+		expect(editor.editable).toBe(true);
+		expect(change?.caret).toEqual({ track: 0, bar: 0, beat: 0, string: 6 });
+		expect(pitches(editor.score)).toEqual(played);
+		const [track] = editor.score.tracks;
+		expect(trackSpecOf(track)).toMatchObject({ name: 'Piano', instrument: 25 });
+		const [back] = reopened(editor.score).tracks;
+		expect(describeStaff(track.staves[0])).toBe(describeStaff(back.staves[0]));
+		expect(trackSpecOf(track)).toEqual(trackSpecOf(back));
+
+		editor.undo();
+		expect(editor.editable).toBe(false);
+		expect(serialised(editor.score)).toBe(before);
 	});
 });
 
@@ -277,6 +383,38 @@ describe('instrument change', () => {
 		editor.undo();
 		expect(programChanges(editor.score)).toContainEqual([0, 29]);
 		expect(programChanges(editor.score)).not.toContainEqual([0, 25]);
+	});
+
+	it('takes the change on the first beat for the track’s instrument', () => {
+		// Files made in Guitar Pro often name one instrument and start with another.
+		const editor = at(ode(), 0);
+		const lead = editor.score.tracks[0];
+		editor.setInstrumentChange(27);
+		at(editor, 0, 4).setInstrumentChange(30);
+		expect(lead.playbackInfo.program).toBe(29);
+		const spec = trackSpecOf(lead);
+		expect(spec.instrument).toBe(27);
+		expect(editor.editTrack(spec)).toBeNull();
+		editor.editTrack({ ...spec, name: 'Melody' });
+		expect(programChanges(editor.score)).toContainEqual([0, 27]);
+		editor.undo();
+
+		// The one the file names is a choice like any other.
+		for (const instrument of [25, 29]) {
+			const before = serialised(editor.score);
+			editor.editTrack({ ...spec, instrument });
+			for (const score of [editor.score, roundTrip(editor.score)]) {
+				expect(trackSpecOf(score.tracks[0]).instrument).toBe(instrument);
+				expect(score.tracks[0].playbackInfo.program).toBe(instrument);
+				const changes = programChanges(score);
+				expect(changes).toContainEqual([0, instrument]);
+				expect(changes).not.toContainEqual([0, 27]);
+				expect(changes).toContainEqual([4 * 3840, 30]);
+			}
+			editor.undo();
+			expect(serialised(editor.score)).toBe(before);
+			expect(programChanges(editor.score)).toContainEqual([0, 27]);
+		}
 	});
 
 	it('plays another instrument from the caret bar on, and undoes it', () => {

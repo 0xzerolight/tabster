@@ -15,12 +15,17 @@ const env = vi.hoisted((): Record<string, string | undefined> => ({
 	TABSTER_IMPORT_DIR: undefined
 }));
 vi.mock('$app/env/private', () => env);
+/** Whether `vite dev` runs, which has no limit of its own, or the built server. */
+const app = vi.hoisted(() => ({ dev: false }));
+vi.mock('$app/env', () => app);
 
 let dir: string;
 
 beforeEach(() => {
 	dir = mkdtempSync(path.join(tmpdir(), 'tabster-hooks-'));
 	env.TABSTER_DATA_DIR = dir;
+	env.BODY_SIZE_LIMIT = undefined;
+	app.dev = false;
 });
 
 afterEach(() => {
@@ -33,12 +38,19 @@ describe('init', () => {
 	it.each([
 		['200M', 200 * 1024 * 1024],
 		['10M', 10 * 1024 * 1024],
-		[undefined, 50 * 1024 * 1024]
+		// What the Node adapter lets through then.
+		[undefined, 512 * 1024]
 	])('takes files up to BODY_SIZE_LIMIT (%s) and tells the pages', async (limit, bytes) => {
 		env.BODY_SIZE_LIMIT = limit;
 		await init();
 		expect(getLibrary().maxFileBytes).toBe(bytes);
 		expect(load({} as never)).toMatchObject({ maxFileBytes: bytes });
+	});
+
+	it('takes files up to 50 MB under vite dev', async () => {
+		app.dev = true;
+		await init();
+		expect(getLibrary().maxFileBytes).toBe(50 * 1024 * 1024);
 	});
 });
 

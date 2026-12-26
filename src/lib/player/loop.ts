@@ -51,19 +51,16 @@ export interface BarTicks {
 }
 
 /**
- * How far before the end of the last bar the loop ends, as alphaTab's own
- * range selection does, so a note starting exactly at the next bar never sounds.
+ * The tick range alphaTab plays for a selection: to the very end of its last
+ * bar, or a loop comes round early. A note that starts the next bar does not
+ * sound: alphaTab's synthesizer plays nothing from the range's end on.
  */
-export const LOOP_END_MARGIN = 50;
-
-/** The tick range alphaTab plays for a selection. */
 export function rangeTicks(
 	range: BarRange,
 	ticksOf: (bar: number) => BarTicks
 ): { startTick: number; endTick: number } {
 	const startTick = ticksOf(range.start).start;
-	const end = ticksOf(range.end).end;
-	return { startTick, endTick: Math.max(startTick + 1, end - LOOP_END_MARGIN) };
+	return { startTick, endTick: Math.max(startTick + 1, ticksOf(range.end).end) };
 }
 
 /**

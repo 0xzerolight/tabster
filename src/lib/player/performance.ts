@@ -101,11 +101,19 @@ export class Performer {
 	 * one only for a note it outlasts at a slow speed), and not the one
 	 * its string played last.
 	 */
-	take(string: number, tick: number, seconds: number, tails: readonly number[]): number {
+	take(
+		string: number,
+		tick: number,
+		seconds: number,
+		tails: readonly number[],
+		slurred = false
+	): number {
 		const lasting = tails
 			.map((_, take) => take)
 			.filter((take) => tails[take] >= tails[0] || seconds <= tails[take] * SLOW * SHORT_TAKE_USE);
 		const last = this.#last.get(string);
+		// The string goes on sounding: the same recording session's note beside the last.
+		if (slurred && last !== undefined && lasting.includes(last)) return last;
 		const free = lasting.length > 1 ? lasting.filter((take) => take !== last) : lasting;
 		const take = free[Math.floor(chance(this.#track, string, tick) * free.length)];
 		this.#last.set(string, take);

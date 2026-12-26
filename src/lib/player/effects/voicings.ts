@@ -6,14 +6,6 @@ import type { ChorusSettings } from './chorus';
 import type { RotarySettings } from './rotary';
 import { AMPS } from './voicing-data';
 
-/**
- * The controller realism.ts writes on each channel of a track, with the
- * channel the track's sound gathers on. alphaTab plays a track on two channels
- * (bent notes go to the second) and its synthesizer knows nothing of tracks;
- * it ignores controllers it does not know, and this one is free in MIDI.
- */
-export const BUS_CONTROLLER = 102;
-
 export interface Voicing {
 	/** How much of the sound is sent to the room, as a gain. */
 	send: number;

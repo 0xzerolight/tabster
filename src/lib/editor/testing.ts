@@ -17,6 +17,16 @@ export function guitarTex(bars: string, extra = ''): string {
 ${bars}`;
 }
 
+/**
+ * Eight bars whose notes are linked within them and over the bar line: hammer-ons,
+ * slides and ties, and a bend and a dip.
+ */
+export const LINKED = guitarTex(
+	`:4 0.1 r 3.1{h} 5.1 |
+7.2{be bendrelease (0 0 29 4 60 0)} 5.2{sl} 7.2 8.2 |
+${['1', '3', '5'].map((fret) => `${fret}.3{h} 7.3 5.4{sl} 7.4 | -.4 2.3{h} 4.3{tbe dip (0 0 29 -4 60 0)} 5.3`).join(' |\n')}`
+);
+
 export function loadTex(tex: string): Score {
 	return alphaTab.importer.ScoreLoader.loadAlphaTex(tex, new alphaTab.Settings());
 }

@@ -189,6 +189,34 @@ describe('createSaver', () => {
 		});
 	});
 
+	it('hands over what the server has instead when it refuses a change as out of date', async () => {
+		const states: SaveState[] = [];
+		const answers: ((response: Response) => void)[] = [];
+		const fetch = vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve)));
+		const onconflict = vi.fn();
+		const saver = createSaver<{ speed: number }>('/api/x', {
+			delay: 400,
+			fetch,
+			onconflict,
+			onstate: (state) => states.push(state)
+		});
+		saver.save({ speed: 50 });
+		await vi.advanceTimersByTimeAsync(400);
+		// Changed while the refused one is on its way: from what was here, so it goes too.
+		saver.save({ speed: 60 });
+		answers[0](Response.json({ speed: 90 }, { status: 409 }));
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(onconflict).toHaveBeenCalledExactlyOnceWith({ speed: 90 });
+		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(states.at(-1)).toBe('conflict');
+
+		saver.save({ speed: 95 });
+		await vi.advanceTimersByTimeAsync(400);
+		answers[1](new Response(null, { status: 200 }));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(states.at(-1)).toBe('idle');
+	});
+
 	it('sends it with the next change, which wins where both set a field', async () => {
 		const { sent, server, fetch } = fakeFetch(false);
 		const saver = createSaver<{ speed: number; track: number }>('/api/x', { delay: 400, fetch });

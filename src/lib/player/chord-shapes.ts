@@ -4,9 +4,9 @@
 // guitar. In other tunings, and for chords in neither, there is none.
 
 import type * as alphaTab from '@coderline/alphatab';
-import { isFretted } from '#lib/tunings.js';
 import { parseChord } from './chords';
 import { relabel } from './labels';
+import { hasTablature } from './notation';
 
 export interface ChordShape {
 	/** The fret held on each string, the lowest string first; 0 is open, -1 is not played. */
@@ -265,7 +265,11 @@ export function commonShape(name: string): ChordShape | null {
 	return moved.sort((a, b) => place(a) - place(b))[0] ?? null;
 }
 
-/** The diagrams the file itself has, by chord name: those on its beats first. */
+/**
+ * The diagrams the file itself has, by chord name: those on its beats first.
+ * Not those it says to hide: Guitar Pro keeps the same placeholder for every
+ * chord that has only a name.
+ */
 function fileShapes(score: alphaTab.model.Score): Map<string, ChordShape> {
 	const shapes = new Map<string, ChordShape>();
 	const staves = score.tracks.flatMap((track) => track.staves);
@@ -277,7 +281,8 @@ function fileShapes(score: alphaTab.model.Score): Map<string, ChordShape> {
 	const listed = staves.flatMap((staff) => [...(staff.chords?.values() ?? [])]);
 	for (const chord of [...played, ...listed]) {
 		const name = relabel(chord.name.trim());
-		if (shapes.has(name) || !chord.strings.some((fret) => fret >= 0)) continue;
+		if (!chord.showDiagram || shapes.has(name) || !chord.strings.some((fret) => fret >= 0))
+			continue;
 		shapes.set(name, shape([...chord.strings].reverse(), chord.barreFrets, chord.firstFret));
 	}
 	return shapes;
@@ -289,7 +294,7 @@ export function chordShapes(score: alphaTab.model.Score): (name: string) => Chor
 	const standard = score.tracks.some((track) =>
 		track.staves.some(
 			(staff) =>
-				isFretted(staff) &&
+				hasTablature(staff) &&
 				staff.tuning.length === STANDARD.length &&
 				staff.tuning.every((note, string) => note === STANDARD[string])
 		)

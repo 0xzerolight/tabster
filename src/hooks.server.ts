@@ -1,16 +1,21 @@
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { dev } from '$app/env';
 import { BODY_SIZE_LIMIT, ORIGIN, TABSTER_DATA_DIR, TABSTER_IMPORT_DIR } from '$app/env/private';
-import { parseSize } from '#lib/limits.js';
+import { ADAPTER_BODY_SIZE, parseSize } from '#lib/limits.js';
 import { isAllowedHost, isCrossSiteRequest } from '#lib/server/csrf.js';
 import { getLibrary, initLibrary } from '#lib/server/library.js';
 import { getAppearance } from '#lib/server/player-state.js';
+import { rereadTracks } from '#lib/server/revisions.js';
 
-// Opens the database (migrating it) and the blob directory before the first request.
+// Opens the database (migrating it) and the blob directory before the first request;
+// the files a migration wants read again are read after that.
 export const init: ServerInit = () => {
-	initLibrary(TABSTER_DATA_DIR, {
+	const limit = BODY_SIZE_LIMIT ?? (dev ? undefined : ADAPTER_BODY_SIZE);
+	const library = initLibrary(TABSTER_DATA_DIR, {
 		importDir: TABSTER_IMPORT_DIR ?? null,
-		maxFileBytes: BODY_SIZE_LIMIT ? parseSize(BODY_SIZE_LIMIT) : undefined
+		maxFileBytes: limit ? parseSize(limit) : undefined
 	});
+	void rereadTracks(library);
 };
 
 // Refuses host names a DNS-rebinding page could use (see csrf.ts), then

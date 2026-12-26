@@ -236,11 +236,18 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	await page.keyboard.press('Escape');
 	expect(await speed()).toBe(100);
 
-	// Online again, the change goes out by itself.
+	// Online again, the change goes out by itself, and the page shows what the
+	// server has by now, under the same player.
+	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
+	// The browser brings the page back a moment before its service worker, so
+	// the page's first question may still fail; it asks again within 15 s.
 	await context.setOffline(false);
-	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+	await expect(player(page)).toHaveAttribute('data-save', 'idle', { timeout: 20_000 });
 	await expect(unsaved).toHaveCount(0);
 	expect(await speed()).toBe(50);
+	await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
+	await expect(page.locator('html[data-first]')).toHaveCount(1);
+	await expect(player(page)).toHaveAttribute('data-speed', '50');
 
 	// And the page is the server's copy again, where changes are saved.
 	await page.reload();
@@ -269,6 +276,321 @@ test('going offline on an open page says so, and back online it goes', async ({
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
 	await page.getByRole('button', { name: '125%', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
+});
+
+test('what was saved in the player and its editor is there offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const [path, file] = [`/tab/${tab.id}`, `/api/tabs/${tab.id}/file`];
+	await page.goto(path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path, file, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
+	/** The stored copy of the page, whose script holds its data. */
+	const copy = () =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), new URL(path, page.url()).href);
+
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await page.keyboard.press('Escape');
+	await expect.poll(copy).toContain('speed:50');
+	const star = page.getByRole('button', { name: `Favourite ${tab.title}` });
+	await star.click();
+	await expect.poll(copy).toContain('favourite:true');
+
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await page.keyboard.press('7');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+	await page.getByRole('button', { name: 'Save revision' }).click();
+	await page.getByRole('button', { name: 'Save as revision 2' }).click();
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'off');
+	const current = (await request.get(file)).headers().etag;
+	const keptFile = () =>
+		page.evaluate(async (url) => (await caches.match(url))!.headers.get('etag'), file);
+	await expect.poll(keptFile).toBe(current);
+	await expect.poll(copy).toContain('lastRevisionNumber:2');
+
+	await context.setOffline(true);
+	await page.reload();
+	await ready(page);
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(player(page)).toHaveAttribute('data-speed', '50');
+	await expect(star).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.press('e');
+	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	await expect(player(page)).toHaveAttribute('data-caret-fret', '7');
+	await context.setOffline(false);
+});
+
+test('a setting for every tab is in the stored copy of each, not only where it was changed', async ({
+	page,
+	context,
+	request
+}) => {
+	const setMetronome = (metronome: boolean) =>
+		request.patch('/api/preferences/player', { data: { metronome } });
+	await setMetronome(false);
+	const [first, second] = [await upload(request), await upload(request)];
+	const open = async (tab: { id: number }) => {
+		await page.goto(`/tab/${tab.id}`);
+		await ready(page);
+	};
+	for (const tab of [first, second]) {
+		await open(tab);
+		await expect
+			.poll(() => stored(page, [`/tab/${tab.id}`, SOUNDFONT]), { timeout: 20_000 })
+			.toBe(true);
+	}
+	const metronome = page.getByRole('button', { name: 'Metronome', exact: true });
+	await metronome.click();
+	const copy = () =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), `/tab/${first.id}`);
+	await expect.poll(copy).toContain('metronome:true');
+
+	await context.setOffline(true);
+	await open(first);
+	await expect(metronome).toHaveAttribute('aria-pressed', 'true');
+	await context.setOffline(false);
+	await setMetronome(false);
+});
+
+test('the theme, the highlight colour and the tuner’s settings are in the stored pages offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const reset = async () => {
+		await request.patch('/api/preferences/appearance', {
+			data: { theme: 'system', accent: 'blue' }
+		});
+		await request.patch('/api/preferences/tuner', { data: { reference: 440 } });
+	};
+	await reset();
+	await page.goto('/my');
+	await expect.poll(() => stored(page, ['/my']), { timeout: 20_000 }).toBe(true);
+	await page.goto('/tuner');
+	await expect.poll(() => stored(page, ['/tuner'])).toBe(true);
+	const copy = (path: string) =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), path);
+
+	const pitch = page.getByLabel('Reference pitch (A4) in hertz');
+	await pitch.fill('442');
+	await pitch.press('Enter');
+	await expect.poll(() => copy('/tuner')).toContain('reference:442');
+	await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+	const menu = page.getByRole('dialog', { name: 'Appearance' });
+	await menu.getByRole('button', { name: 'Dark', exact: true }).click();
+	await menu.getByRole('button', { name: 'Rust', exact: true }).click();
+	for (const path of ['/my', '/tuner']) {
+		await expect.poll(() => copy(path)).toContain('data-theme="dark" data-accent="rust"');
+	}
+
+	await context.setOffline(true);
+	const html = page.locator('html[data-theme="dark"][data-accent="rust"]');
+	await page.goto('/my');
+	await expect(page.getByRole('heading', { name: 'My tabs' })).toBeVisible();
+	await expect(html).toHaveCount(1);
+	await page.goto('/tuner');
+	await expect(pitch).toHaveValue('442');
+	await expect(html).toHaveCount(1);
+	await context.setOffline(false);
+	await reset();
+});
+
+test('a new title and a favourite mark are in the stored lists offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const playlist = (await (
+		await request.post('/api/playlists', { data: { name: unique() } })
+	).json()) as { id: number };
+	await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: tab.id } });
+	const library = `/?q=${encodeURIComponent(tab.title)}`;
+	const lists = [library, '/my', `/playlists/${playlist.id}`, `/tab/${tab.id}/revisions`];
+	for (const path of lists) {
+		await page.goto(path);
+		await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	}
+	await page.goto(`/tab/${tab.id}`);
+	await ready(page);
+	const star = page.getByRole('button', { name: `Favourite ${tab.title}` });
+	await star.click();
+	const renamed = `${tab.title} renamed`;
+	await page.evaluate(
+		([url, title]) =>
+			fetch(url, {
+				method: 'PATCH',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ title })
+			}),
+		[`/api/tabs/${tab.id}`, renamed]
+	);
+	for (const path of lists) {
+		const copy = () =>
+			page.evaluate(async (url) => {
+				const key = new URL(url, location.href);
+				key.search = new URLSearchParams(key.search).toString();
+				return (await caches.match(key.href))!.text();
+			}, path);
+		await expect.poll(copy, path).toContain(renamed);
+	}
+
+	await context.setOffline(true);
+	for (const path of lists.slice(0, 3)) {
+		await page.goto(path);
+		await expect(page.getByRole('link', { name: renamed }).first()).toBeVisible();
+		await expect(star.first()).toHaveAttribute('aria-pressed', 'true');
+	}
+	await page.goto(lists[3]);
+	await expect(page).toHaveTitle(`Revisions · ${renamed} · Tabster`);
+	await context.setOffline(false);
+});
+
+test('a deleted tab, a new one, a new revision and changes of a playlist are in the stored lists offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const token = unique();
+	const names = ['First', 'Second', 'Third'].map((name) => `${name} ${token}`);
+	const text = (title: string) =>
+		fixture('ode-to-joy').replace(/\\title "[^"]*"/, `\\title "${title}"`);
+	const [first, second] = [await upload(request), await upload(request)];
+	for (const [index, { id }] of [first, second].entries()) {
+		await request.patch(`/api/tabs/${id}`, { data: { title: names[index] } });
+	}
+	const playlist = (await (
+		await request.post('/api/playlists', { data: { name: `Old ${token}` } })
+	).json()) as { id: number };
+	for (const { id } of [first, second]) {
+		await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: id } });
+	}
+	const [library, my, list] = [`/?q=${token}`, '/my', `/playlists/${playlist.id}`];
+	const [opened, revisions] = [
+		`/tab/${first.id}?playlist=${playlist.id}`,
+		`/tab/${first.id}/revisions`
+	];
+	const file = `/api/tabs/${first.id}/file`;
+	for (const path of [library, my, list, revisions, opened]) {
+		await page.goto(path);
+		await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	}
+	await ready(page);
+	await expect.poll(() => stored(page, [file])).toBe(true);
+	const copy = (path: string) =>
+		page.evaluate(async (url) => (await caches.match(url))!.text(), new URL(path, page.url()).href);
+	/** Sends a change through the page, so through the worker; as JSON, or a tab file. */
+	const change = async (method: string, url: string, body?: { json: object } | { file: string }) =>
+		expect(
+			await page.evaluate(
+				async ([method, url, body]) => {
+					const form = new FormData();
+					if (body && 'file' in body) form.append('file', new File([body.file], 'tab.alphatex'));
+					const sent =
+						body && 'json' in body
+							? {
+									headers: { 'content-type': 'application/json' },
+									body: JSON.stringify(body.json)
+								}
+							: { body: body && form };
+					return (await fetch(url, { method, ...sent })).ok;
+				},
+				[method, url, body] as const
+			)
+		).toBe(true);
+
+	// Opening the tab above is in the history.
+	await expect.poll(() => copy(my)).toContain(names[0]);
+
+	await change('PATCH', `/api/playlists/${playlist.id}`, { json: { name: `New ${token}` } });
+	for (const path of [my, list, opened]) {
+		await expect.poll(() => copy(path), path).toContain(`New ${token}`);
+	}
+	// The next tab of the playlist is named on the page of the one before it.
+	names[1] = `Renamed ${token}`;
+	await change('PATCH', `/api/tabs/${second.id}`, { json: { title: names[1] } });
+	await expect.poll(() => copy(opened)).toContain(names[1]);
+	await change('POST', `/api/tabs/${first.id}/revisions`, { file: text(`Again ${token}`) });
+	await expect.poll(() => copy(file)).toContain(`Again ${token}`);
+	await expect.poll(() => copy(revisions)).toContain('lastRevisionNumber:2');
+	await change('POST', '/api/tabs', { file: text(names[2]) });
+	await expect.poll(() => copy(library)).toContain(names[2]);
+	await change('DELETE', `/api/tabs/${second.id}`);
+	for (const path of [library, list, opened]) {
+		await expect.poll(() => copy(path), path).not.toContain(names[1]);
+	}
+
+	await context.setOffline(true);
+	const link = (name: string) => page.getByRole('link', { name }).first();
+	await page.goto(library);
+	await expect(link(names[2])).toBeVisible();
+	await expect(link(names[0])).toBeVisible();
+	await expect(page.getByText(names[1])).toHaveCount(0);
+	await page.goto(my);
+	await expect(link(`New ${token}`)).toBeVisible();
+	await expect(link(names[0])).toBeVisible();
+	await page.goto(opened);
+	await ready(page);
+	await expect(player(page)).toHaveAttribute('data-revision', '2');
+	await expect(page.getByText('1 of 1')).toBeVisible();
+	await context.setOffline(false);
+});
+
+test('what is changed as the window closes is saved, and is there offline', async ({
+	page,
+	context,
+	request
+}) => {
+	const tab = await upload(request);
+	const path = `/tab/${tab.id}`;
+	await page.goto(path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
+	const other = await context.newPage();
+	await other.goto('/tuner');
+
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	await page.getByRole('button', { name: '50%', exact: true }).click();
+	await page.close({ runBeforeUnload: true });
+	const saved = async () =>
+		((await (await request.get(`/api/tabs/${tab.id}/state`)).json()) as { speed: number }).speed;
+	await expect.poll(saved).toBe(50);
+	const copy = () => other.evaluate(async (url) => (await caches.match(url))!.text(), path);
+	await expect.poll(copy).toContain('speed:50');
+});
+
+test('two windows opened from their copies both show what is new once one hears the server', async ({
+	page,
+	context,
+	request,
+	baseURL
+}) => {
+	const tab = await upload(request);
+	const path = `/tab/${tab.id}`;
+	await using proxy = await startProxy(baseURL!);
+	await page.goto(proxy.origin + path);
+	await ready(page);
+	await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
+	proxy.down = true;
+	const title = `${tab.title} renamed`;
+	expect((await request.patch(`/api/tabs/${tab.id}`, { data: { title } })).status()).toBe(200);
+	await page.goto(proxy.origin + path);
+	await ready(page);
+	await expect(offlineNotice(page)).toBeVisible();
+	await expect(page.getByRole('heading', { name: tab.title, exact: true })).toBeVisible();
+
+	proxy.down = false;
+	const other = await context.newPage();
+	await other.goto(proxy.origin);
+	await expect(offlineNotice(page)).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
 });
 
 test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s error', async ({
@@ -324,6 +646,8 @@ test('a page opened from its copy on a slow network loads itself again when the 
 	request,
 	baseURL
 }) => {
+	// The network has its time (`PATIENCE`) three times over.
+	test.setTimeout(60_000);
 	const tab = await upload(request);
 	const path = `/tab/${tab.id}`;
 	await using proxy = await startProxy(baseURL!);
@@ -380,13 +704,17 @@ test('a page opened from its copy on a slow network loads itself again when the 
 	await expect(first).toHaveCount(1);
 
 	// With the editor open the page stays as it is.
-	await rename(`${tab.title} third`);
+	const third = await rename(`${tab.title} third`);
 	await openSlowly(second);
 	await page.keyboard.press('e');
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
 	await answered();
 	await expect(first).toHaveCount(1);
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
+	// Closed, it gives way to the newer page.
+	await page.keyboard.press('e');
+	await expect(heading(third)).toBeVisible();
+	await expect(first).toHaveCount(0);
 });
 
 test('a tab opened within the app from old data loads itself again, so its sync points are the newest', async ({
@@ -528,8 +856,23 @@ test('the header shows what the offline copies take, and clears them', async ({
 	const megabytes = async () =>
 		Number(/([\d.]+) MB/.exec((await row.getByRole('status').textContent()) ?? '')?.[1]);
 	await appearance.click();
-	// The SoundFont alone is about 30 MB.
+	// The SoundFont alone is about 37 MB.
 	await expect.poll(megabytes).toBeGreaterThan(25);
+
+	// In a window a little too low for it the menu ends inside, though the row's
+	// text comes after the menu has opened.
+	const bottom = async () => {
+		const box = (await page.getByRole('dialog', { name: 'Appearance' }).boundingBox())!;
+		return box.y + box.height;
+	};
+	const low = Math.floor(await bottom());
+	await appearance.click();
+	await page.setViewportSize({ width: 1280, height: low });
+	await appearance.click();
+	await expect.poll(megabytes).toBeGreaterThan(25);
+	expect(await bottom()).toBeLessThanOrEqual(low - 8);
+	await page.setViewportSize({ width: 1280, height: 720 });
+
 	// Away from the server they are all there is: nothing would bring them back.
 	const clear = row.getByRole('button', { name: 'Clear' });
 	const hint = row.getByText('Can be cleared once Tabster can be reached again');

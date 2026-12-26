@@ -131,6 +131,24 @@
 		width: 7rem;
 	}
 
+	/* In the phone's sheet the names give way, so that every button is in it. */
+	:global(.panel.inline) table {
+		width: 100%;
+		table-layout: fixed;
+	}
+
+	:global(.panel.inline) td {
+		width: 2.25rem;
+	}
+
+	:global(.panel.inline) td:has(input) {
+		width: clamp(4.5rem, 28vw, 7.5rem);
+	}
+
+	:global(.panel.inline) td input {
+		width: 100%;
+	}
+
 	.toggle {
 		width: 1.75rem;
 		min-height: 1.625rem;

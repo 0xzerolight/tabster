@@ -185,6 +185,11 @@ export interface DraftWriter {
 	base: number | null;
 	/** `updatedAt` of the draft it loaded or was told of; null when it knows none. */
 	draft: string | null;
+	/**
+	 * When it saves its draft: which of its saves this is. Two can be on their way
+	 * at once as a page is left, and the later one stays whichever arrives last.
+	 */
+	save?: number;
 }
 
 /** The 409 answer when a tab changed in another window or browser: what it has now. */

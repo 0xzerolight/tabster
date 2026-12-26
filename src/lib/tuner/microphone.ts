@@ -20,11 +20,13 @@ export interface Listening {
 
 /**
  * Asks for the microphone and calls `onframe` with its latest samples at
- * every animation frame until stopped. Rejects when the microphone is refused
- * or missing (a DOMException whose name says which).
+ * every animation frame until stopped; `onended` when the microphone goes away
+ * by itself (unplugged, or taken back by the browser). Rejects when the
+ * microphone is refused or missing (a DOMException whose name says which).
  */
 export async function listen(
-	onframe: (frame: Float32Array<ArrayBuffer>, sampleRate: number) => void
+	onframe: (frame: Float32Array<ArrayBuffer>, sampleRate: number) => void,
+	onended: () => void
 ): Promise<Listening> {
 	const stream = await navigator.mediaDevices.getUserMedia({
 		// The tuner wants the string as it sounds, not a voice call's processing.
@@ -50,6 +52,8 @@ export async function listen(
 			request = requestAnimationFrame(tick);
 		};
 		request = requestAnimationFrame(tick);
+		// Not fired for a track this page stops itself.
+		stream.getTracks()[0].addEventListener('ended', onended);
 		return {
 			stop() {
 				cancelAnimationFrame(request);
