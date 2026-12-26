@@ -270,6 +270,40 @@ test('a filter, a search and an order chosen before the last one has loaded all 
 	await expect(rows(page)).toHaveCount(1);
 });
 
+test('a tab or a page opened right after typing in the search stays open', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Air', 'Bourree']);
+	await page.clock.install();
+	/** Past the wait between the last letter and its search. */
+	const later = () => page.clock.runFor(300);
+
+	await openLibrary(page, `/?q=${token}`, 2);
+	const release = await holdAnswers(page);
+	await search(page).fill(`air ${token}`);
+	await page.getByRole('link', { name: `Bourree ${token}` }).click();
+	await later();
+	release();
+	await expect(page.getByRole('heading', { name: `Bourree ${token}` })).toBeVisible();
+	await expect(page).toHaveURL(/\/tab\/\d+$/);
+
+	await openLibrary(page, `/?q=${token}`, 2);
+	await search(page).fill(`air ${token}`);
+	await page.getByRole('link', { name: 'My tabs' }).click();
+	await expect(page.getByRole('heading', { name: 'My tabs' })).toBeVisible();
+	await later();
+	await expect(page).toHaveURL(/\/my$/);
+
+	// A filter keeps the page, and with it the words just typed.
+	await openLibrary(page, `/?q=${token}`, 2);
+	await search(page).fill(`air ${token}`);
+	await page.getByRole('combobox', { name: 'Learned' }).selectOption('no');
+	await expect(page).toHaveURL(`/?q=air+${token}&learned=no`);
+	await expect(rows(page)).toHaveCount(1);
+});
+
 test('an artist’s name shows that artist’s tabs; Difficulty and Opened sort the table', async ({
 	page,
 	request
