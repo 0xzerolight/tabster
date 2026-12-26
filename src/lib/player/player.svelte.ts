@@ -761,14 +761,17 @@ export class TabPlayer {
 		if (tick !== undefined) this.#seekTick(tick);
 	}
 
-	/** Left/Right: the cursor to the previous or next beat of the shown track. */
+	/** Left/Right: the cursor to the previous or next beat of the shown track, through repeats as they play. */
 	moveCursor(direction: -1 | 1): void {
 		this.renewMidi();
-		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
-		if (!found) return;
+		const { tickCache, tickPosition } = this.api;
+		const track = trackLookup(this.shown);
+		const found = tickCache?.findBeat(track, tickPosition);
 		const target =
-			direction > 0 ? (found.nextBeat?.beat ?? found.beat.nextBeat) : found.beat.previousBeat;
-		if (target) this.seekToBeat(target);
+			direction > 0
+				? found?.nextBeat
+				: found && found.start > 0 && tickCache?.findBeat(track, found.start - 1);
+		if (target) this.#seekTick(target.start);
 	}
 
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */

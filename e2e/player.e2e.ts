@@ -272,6 +272,26 @@ test('pausing while bars play for the second time stays there', async ({ page, r
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
+test('Left and Right go through a repeat as it plays', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy', repeated);
+	await open(page, tab.id);
+	const at = async (beat: number) => {
+		await expect(player(page)).toHaveAttribute('data-time', String(beat * 500));
+		const bar = Math.floor(beat / 4);
+		await expect(player(page)).toHaveAttribute('data-bar', String(bar < 4 ? bar % 2 : bar - 2));
+	};
+	for (let beat = 1; beat <= 17; beat++) {
+		await page.keyboard.press('ArrowRight');
+		await at(beat);
+	}
+	for (let beat = 16; beat >= 0; beat--) {
+		await page.keyboard.press('ArrowLeft');
+		await at(beat);
+	}
+	await page.keyboard.press('ArrowLeft');
+	await at(0);
+});
+
 test('the last chord’s echo dies away before the song is over, the cursor on its last bar', async ({
 	page,
 	request
