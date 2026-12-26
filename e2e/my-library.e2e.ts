@@ -401,6 +401,39 @@ test('a tab moves through a playlist by keyboard, its button keeping the focus',
 	expect(requests).toBe(3);
 });
 
+test('removing a tab from a playlist leaves the focus on the next row’s button', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const [ode, fair, grace] = [
+		await upload(request, 'ode-to-joy', token),
+		await upload(request, 'scarborough-fair', token),
+		await upload(request, 'amazing-grace', token)
+	];
+	const created = await request.post('/api/playlists', { data: { name: `Keys ${token}` } });
+	const { id } = (await created.json()) as { id: number };
+	for (const tab of [ode, fair, grace]) {
+		await request.post(`/api/playlists/${id}/tabs`, { data: { tabId: tab.id } });
+	}
+	await page.goto(`/playlists/${id}`);
+	const remove = (tab: { title: string }) =>
+		page.getByRole('button', { name: `Remove ${tab.title} from the playlist` });
+
+	// Again until the page answers keys.
+	await expect(async () => {
+		await remove(ode).press('Enter', { timeout: 1000 });
+		await expect(remove(ode)).toHaveCount(0, { timeout: 1000 });
+	}).toPass();
+	await expect(remove(fair)).toBeFocused();
+	await remove(grace).press('Enter');
+	await expect(remove(grace)).toHaveCount(0);
+	await expect(remove(fair)).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('This playlist is empty.')).toBeVisible();
+	await expect(page.locator('main').getByRole('link', { name: 'My tabs' })).toBeFocused();
+});
+
 test('filters by favourites, instrument and tuning, with the search, in the URL', async ({
 	page,
 	request
