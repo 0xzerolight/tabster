@@ -167,6 +167,16 @@ ${bars}`)
 		]);
 	});
 
+	it('marks a repeat’s first ending where the bar before has the same one', () => {
+		const sheet = chordSheet(
+			alphaTab.importer.ScoreLoader
+				.loadAlphaTex(`\\track "Guitar" { instrument acousticguitarsteel }
+\\staff { tabs } \\tuning (E4 B3 G3 D3 A2 E2)
+\\ro \\ae 1 \\rc 2 :1 3.1 | \\ro \\ae 1 \\rc 2 :1 3.1 |`)
+		);
+		expect(sheet.lines[0].bars.map((bar) => bar.ending)).toEqual(['1.', '1.']);
+	});
+
 	it('uses the chord names in the file when it has any, four bars a line', () => {
 		const sheet = chordSheet(load('amazing-grace'));
 		expect(sheet).toMatchObject({ named: true, detected: false });

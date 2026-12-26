@@ -113,7 +113,7 @@ function barMarks(bar: alphaTab.model.MasterBar): BarMarks {
 		repeatStart: bar.isRepeatStart,
 		plays: bar.repeatCount,
 		ending:
-			endings === bar.previousMasterBar?.alternateEndings
+			endings === bar.previousMasterBar?.alternateEndings && !bar.isRepeatStart
 				? ''
 				: passes.map((pass) => `${pass + 1}.`).join(' '),
 		signs: words(SIGNS),
