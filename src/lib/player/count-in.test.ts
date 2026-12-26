@@ -11,6 +11,8 @@ installCountIn(alphaTab);
 // CI runner can take three times as long.
 vi.setConfig({ testTimeout: 30_000 });
 
+const BAR = 3840;
+
 /** A player with bars of rests at each of these tempos, ready to play. */
 function playerOf(...tempos: number[]) {
 	const bars = tempos.map((tempo) => `\\tempo ${tempo} :1 r |`).join(' ');
@@ -39,5 +41,23 @@ describe('the count-in', () => {
 		// The metronome is off all the same.
 		listened(0.2);
 		expect(peak(listened(0.8))).toBeLessThan(0.01);
+	});
+
+	it('turned off gives way to the song at once', () => {
+		const { synth, listened } = playerOf(60, 60);
+		synth.countInVolume = 1;
+		synth.play();
+		listened(1.2);
+		expect(synth.tickPosition).toBeLessThan(BAR / 2);
+		const ticks: number[] = [];
+		synth.positionChanged.on(({ currentTick, isSeek }) => {
+			if (!isSeek) ticks.push(currentTick);
+		});
+		synth.countInVolume = 0;
+		listened(0.5);
+		// Half a second into the song, a beat being one.
+		expect(ticks.at(-1)).toBeGreaterThan(400);
+		expect(ticks.at(-1)).toBeLessThan(560);
+		expect(peak(listened(3))).toBeLessThan(0.01);
 	});
 });

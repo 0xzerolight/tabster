@@ -1,6 +1,7 @@
 // The count-in, inside alphaTab's synthesizer. alphaTab clicks it on the
 // metronome's channel: this keeps it audible whatever the metronome is told
-// meanwhile, and has a new volume reach it at once.
+// meanwhile, and has a new volume reach it at once (none ends it, and the song
+// goes on).
 //
 // It wraps methods of alphaTab's internal player and sequencer, as the effects
 // do (effects/hook.ts), and is put in where they are (vite.config.ts).
@@ -18,16 +19,27 @@ interface Synth {
 
 interface Sequencer {
 	isPlayingCountIn: boolean;
+	/** Back to the song. */
+	resetCountIn: () => void;
 	metronomeChannel: number;
+	currentTime: number;
 }
 
 /** alphaTab's player (its AlphaSynth), as far as this reaches into it. */
 interface Player {
 	synthesizer: Synth;
 	sequencer: Sequencer;
+	/** `PLAYING` or paused. */
+	state: number;
 	metronomeVolume: number;
 	countInVolume: number;
+	/** Set, it seeks: what is made but not played yet is dropped. */
+	timePosition: number;
+	_playInternal: () => void;
 }
+
+/** alphaTab's `PlayerState.Playing`: this imports nothing of alphaTab's but types. */
+const PLAYING = 1;
 
 /** Wraps the setter of a property that an object has or inherits. */
 function wrapSetter<T extends object>(
@@ -67,6 +79,9 @@ export function installCountIn(alphaTab: Core): void {
 	const proto = Object.getPrototypeOf(probe) as Player;
 	if (PATCHED.has(proto)) return;
 	PATCHED.add(proto);
+	if (typeof proto._playInternal !== 'function') {
+		throw new Error("alphaTab's player has no _playInternal: Tabster's count-in needs updating.");
+	}
 
 	wrapSetter(proto, 'metronomeVolume', (player, value, original) => {
 		original(value);
@@ -74,6 +89,14 @@ export function installCountIn(alphaTab: Core): void {
 	});
 	wrapSetter(proto, 'countInVolume', (player, value, original) => {
 		original(value);
-		keepClicks(player);
+		if (value > 0) {
+			keepClicks(player);
+			return;
+		}
+		if (!player.sequencer.isPlayingCountIn) return;
+		// Turned off: the song now, as alphaTab goes on to it after the last click.
+		player.sequencer.resetCountIn();
+		player.timePosition = player.sequencer.currentTime;
+		if (player.state === PLAYING) player._playInternal();
 	});
 }
