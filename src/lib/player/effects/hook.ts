@@ -6,8 +6,8 @@
 // metronome and the count-in stay as alphaTab plays them.
 // It gives each drum track a channel of its own, which alphaTab plays all on
 // one: their volumes, mutes, solos and kits are theirs alone (banks.ts).
-// It also starts the SoundFont's legato sounds past the pick, and a hammered
-// or pulled note as far into its sample as its string has rung (banks.ts).
+// It also starts the SoundFont's legato sounds past the pick, and carries a
+// string's sound on into a note hammered, pulled or tapped on it (slur.ts).
 //
 // An electric guitar's bus goes through an amp (amp.ts). Its voices play into
 // it as the guitar gives them, in mono and at the level of the note alone;
@@ -28,13 +28,14 @@
 
 import type * as AlphaTab from '@coderline/alphatab';
 import {
-	AGE_CONTROLLER,
 	BANKS,
 	DRUM_CHANNEL,
 	DRUM_TRACKS,
-	LEGATO_AGE,
 	LEGATO_SKIP,
-	MAX_TAKES
+	MAX_TAKES,
+	SLUR_CONTROLLERS,
+	SLUR_FROM,
+	type Slur
 } from '../banks';
 import { TRIMS } from '../sound-set';
 import { Amp, type AmpSettings } from './amp';
@@ -42,6 +43,7 @@ import { Chorus } from './chorus';
 import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
+import { highsOf, Join, joinAt, levelAt, PICK, SLURS } from './slur';
 import { Tail } from './tail';
 import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
 
@@ -56,9 +58,11 @@ interface Preset {
 
 /** A sample as a preset plays it: where it starts and ends in its frames, the keys and velocities it answers, its filter. */
 interface Region {
+	samples: Float32Array;
 	offset: number;
 	end: number;
 	sampleRate: number;
+	attenuation: number;
 	loKey: number;
 	hiKey: number;
 	loVel: number;
@@ -70,6 +74,10 @@ interface Region {
 
 interface Voice {
 	playingPreset: number;
+	playingKey: number;
+	pitchInputTimecents: number;
+	pitchOutputFactor: number;
+	ampEnv: { level: number; nextSegment: (segment: number, sampleRate: number) => void };
 	playingChannel: number;
 	/** Which note-on started it, counted by the synthesizer. */
 	playIndex: number;
@@ -81,6 +89,7 @@ interface Voice {
 	panFactorLeft: number;
 	panFactorRight: number;
 	mixVolume: number;
+	kill: () => void;
 	render: (
 		this: Voice,
 		synth: Synth,
@@ -259,8 +268,8 @@ export class Effects {
 	#sounded = false;
 	/** The channel each channel's track gathers on (BUS_CONTROLLER). */
 	readonly #gathers = new Map<number, number>();
-	/** The seconds the string of each channel's next note has rung (AGE_CONTROLLER). */
-	readonly #rung = new Map<number, number>();
+	/** How each channel's next note is slurred, and from how much higher a key (SLUR_CONTROLLERS). */
+	readonly #slurs = new Map<number, { kind: Slur; up: number | null }>();
 	/** The sound of each of the synthesizer's presets: its program, or KIT. */
 	#presets: Preset[] | null = null;
 	#sounds: number[] = [];
@@ -279,16 +288,21 @@ export class Effects {
 		this.#gathers.set(channel, on);
 	}
 
-	/** A channel's next note is hammered or pulled on a string that has rung for so many seconds. */
-	rung(channel: number, seconds: number): void {
-		this.#rung.set(channel, seconds);
+	/** The channel a channel's track gathers on. */
+	trackOf(channel: number): number {
+		return this.#gathers.get(channel) ?? channel;
 	}
 
-	/** The seconds the string of the note a channel now plays has rung: said once, for that note alone. */
-	rungFor(channel: number): number {
-		const seconds = this.#rung.get(channel) ?? 0;
-		this.#rung.delete(channel);
-		return seconds;
+	/** A channel's next note is the fretting hand's. */
+	slur(channel: number, kind: Slur, up: number | null): void {
+		this.#slurs.set(channel, { kind, up });
+	}
+
+	/** How the note a channel now plays is slurred: said once, for that note alone. */
+	slurOf(channel: number): { kind: Slur; up: number | null } | undefined {
+		const slur = this.#slurs.get(channel);
+		this.#slurs.delete(channel);
+		return slur;
 	}
 
 	/**
@@ -456,6 +470,19 @@ export function effectsOf(synthesizer: unknown): Effects {
 }
 
 const PATCHED = new WeakSet<object>();
+/** The kind of slur each of its controllers says. */
+const KINDS = new Map(
+	Object.entries(SLUR_CONTROLLERS).map(([kind, controller]): [number, Slur] => [
+		controller,
+		kind as Slur
+	])
+);
+/** Seconds into its sample a string's age counts at most. */
+const OLDEST = 0.5;
+/** And that of a string that was still: it sounds as dull as one that has rung a while. */
+const STILL = 0.3;
+/** What the voices of slurred notes, and those they take over from, go through. */
+const JOINS = new WeakMap<Voice, Join>();
 /** The program each channel of a synthesizer was last told to play, and whether as a drum kit. */
 const PROGRAMS = new WeakMap<object, Map<number, { program: number; kit: boolean }>>();
 
@@ -511,8 +538,8 @@ function patchSynth(proto: Synth): void {
 	const control = proto.channelMidiControl;
 	proto.channelMidiControl = function (this: Synth, channel, controller, value) {
 		if (controller === BUS_CONTROLLER) effectsOf(this).gather(channel, value);
-		else if (controller === AGE_CONTROLLER) {
-			effectsOf(this).rung(channel, (value / 127) * LEGATO_AGE);
+		else if (KINDS.has(controller)) {
+			effectsOf(this).slur(channel, KINDS.get(controller)!, value === 0 ? null : value - SLUR_FROM);
 		} else control.call(this, channel, controller, value);
 	};
 
@@ -555,11 +582,14 @@ function patchSynth(proto: Synth): void {
 	const noteOn = proto.noteOn;
 	proto.noteOn = function (this: Synth, preset, key, velocity) {
 		noteOn.call(this, preset, key, velocity);
-		const rung = effectsOf(this).rungFor(this._channels?.activeChannel ?? -1);
+		const slur = effectsOf(this).slurOf(this._channels?.activeChannel ?? -1);
 		if (this._voices.length === 0) return;
 		patchVoice(Object.getPrototypeOf(this._voices[0]) as Voice);
+		for (const voice of this._voices) {
+			if (voice.playIndex === this._voicePlayIndex - 1) JOINS.delete(voice);
+		}
 		soften(this, preset, velocity);
-		if (rung > 0 && velocity > 0) older(this, preset, rung);
+		if (slur && velocity > 0) slurred(this, slur.kind, slur.up);
 	};
 }
 
@@ -718,27 +748,64 @@ function coverKeys(regions: readonly Region[]): void {
 }
 
 /**
- * Starts the voices a note-on just started as far into their samples as the
- * note's string has rung (banks.ts `AGE_CONTROLLER`), never past the middle
- * of a sample: a short one still sounds.
+ * Joins the voices a note-on just started to the string's sound they take over
+ * (slur.ts): the note `up` keys above the new one on the same track.
  */
-function older(synth: Synth, presetIndex: number, seconds: number): void {
-	for (const voice of synth._voices) {
+function slurred(synth: Synth, kind: Slur, up: number | null): void {
+	const effects = effectsOf(synth);
+	const settings = SLURS[kind];
+	const played = synth._voicePlayIndex - 1;
+	const fresh = synth._voices.filter((v) => v.playingPreset !== -1 && v.playIndex === played);
+	const key = fresh[0] && fresh[0].playingKey + (up ?? 0);
+	const track = fresh[0] && effects.trackOf(fresh[0].playingChannel);
+	let old: Voice[] = [];
+	if (up !== null) {
+		for (const voice of synth._voices) {
+			if (voice.playingPreset === -1 || voice.playIndex === played || voice.playingKey !== key)
+				continue;
+			if (effects.trackOf(voice.playingChannel) !== track || !voice.region) continue;
+			if (JOINS.get(voice)?.leaving) continue;
+			if (old[0] && voice.playIndex < old[0].playIndex) continue;
+			old = old[0] && voice.playIndex === old[0].playIndex ? [...old, voice] : [voice];
+		}
+	}
+	for (const [i, voice] of fresh.entries()) {
 		const region = voice.region;
-		if (voice.playingPreset !== presetIndex || voice.playIndex !== synth._voicePlayIndex - 1)
-			continue;
 		if (!region) continue;
-		if (typeof voice.sourceSamplePosition !== 'number') {
-			throw new Error(
-				"alphaTab's voices do not say where they are in their sample: Tabster's effects need updating."
+		const from = old[i] ?? old[0];
+		const picked = levelAt(region, PICK * region.sampleRate) + voice.noteGainDb;
+		let level = picked + settings.still;
+		let at = STILL * region.sampleRate;
+		if (from?.region) {
+			const age = from.sourceSamplePosition / from.region.sampleRate;
+			at = Math.max(PICK, Math.min(OLDEST, age)) * region.sampleRate;
+			at = joinAt(from, voice, at, synth.outSampleRate);
+			const now =
+				levelAt(from.region, from.sourceSamplePosition) +
+				from.noteGainDb +
+				20 * Math.log10(from.ampEnv.level + 1e-6);
+			level = Math.max(
+				picked + settings.least,
+				Math.min(picked + settings.most, now + settings.level)
 			);
 		}
-		const skipped = Math.min(
-			Math.round(seconds * region.sampleRate),
-			(region.end - region.offset) >> 1
+		at = Math.min(at, region.end - 1);
+		voice.sourceSamplePosition = at;
+		const own = voice.noteGainDb;
+		voice.noteGainDb = level - levelAt(region, at);
+		voice.ampEnv.nextSegment(2, synth.outSampleRate);
+		const key = voice.pitchInputTimecents / 100;
+		const hertz = 440 * 2 ** ((key - 69) / 12);
+		JOINS.set(
+			voice,
+			new Join(false, synth.outSampleRate, {
+				from: region.offset + settings.attack * region.sampleRate,
+				gain: 10 ** ((own + highsOf(settings, key) - voice.noteGainDb) / 20),
+				hertz: Math.max(600, Math.min(2500, 5 * hertz))
+			})
 		);
-		voice.sourceSamplePosition = region.offset + Math.max(0, skipped);
 	}
+	for (const voice of old) JOINS.set(voice, new Join(true, synth.outSampleRate));
 }
 
 /** The velocity alphaTab plays forte at, the loudest a layer of samples counts as recorded at, */
@@ -801,7 +868,28 @@ function patchVoice(proto: Voice): void {
 		throw new Error("alphaTab's voices have no render: Tabster's effects need updating.");
 	}
 	PATCHED.add(proto);
-	const render = proto.render;
+	const play = proto.render;
+	let block = new Float32Array(0);
+	/** The voice's own render, through its join if it is slurred. */
+	const render = function (
+		this: Voice,
+		synth: Synth,
+		out: Float32Array,
+		offset: number,
+		frames: number,
+		muted: boolean
+	): void {
+		const join = JOINS.get(this);
+		if (!join) {
+			play.call(this, synth, out, offset, frames, muted);
+			return;
+		}
+		if (block.length < 2 * frames) block = new Float32Array(2 * frames);
+		block.fill(0, 0, 2 * frames);
+		play.call(this, synth, block, 0, frames, muted);
+		join.run(this, block, out, offset, frames, muted);
+		if (join.over) this.kill();
+	};
 	proto.render = function (this: Voice, synth, out, offset, frames, muted) {
 		if (!filling || this.playingChannel === synth._metronomeChannel) {
 			render.call(this, synth, out, offset, frames, muted);

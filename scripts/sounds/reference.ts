@@ -14,7 +14,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { LEGATO_AGE, PULL_OFF } from '../../src/lib/player/banks.ts';
+import { SLURS } from '../../src/lib/player/effects/slur.ts';
 import { GLIDE, VIBRATO, VIBRATO_DELAY, VIBRATO_GROWS } from '../../src/lib/player/bends.ts';
 import { attackStart, CACHE } from './build.ts';
 import { directory, files, halved, pitch } from './egipt.ts';
@@ -402,8 +402,7 @@ export async function main(): Promise<void> {
 			spread(
 				found.map((note) => note.age),
 				2
-			),
-			`counts up to ${LEGATO_AGE}`
+			)
 		);
 		line(
 			'dB the string has sunk by then',
@@ -418,7 +417,7 @@ export async function main(): Promise<void> {
 				found.map((note) => note.level),
 				1
 			),
-			technique === 'pull-off' ? `${PULL_OFF} beside a hammer-on` : ''
+			`${SLURS[technique === 'pull-off' ? 'pull' : 'hammer'].level}`
 		);
 		line(
 			'dB more top end than the pick',

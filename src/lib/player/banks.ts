@@ -86,25 +86,13 @@ export const isKit = (sound: TrackSound): sound is Kit => sound in KITS;
 export const LEGATO_SKIP = 0.025;
 
 /**
- * The controller realism.ts sends right before a hammered or pulled note: how
- * long its string has rung since the note before it was struck, from 0 to 127
- * for `LEGATO_AGE` seconds. The synthesizer starts the note that much further
- * into its sample (effects/hook.ts), where its level and its brightness have
- * sunk as the string's have. General MIDI leaves controller 103 undefined.
+ * The controllers realism.ts sends right before a note the fretting hand
+ * sounds on its string: which kind it is, by the controller, and the key of
+ * the note that string sounds until then, as `SLUR_FROM` plus how much higher
+ * it is than the new one (0: the string is still). The synthesizer carries
+ * the string's sound on into the new note (effects/slur.ts). General MIDI
+ * leaves these controllers undefined.
  */
-export const AGE_CONTROLLER = 103;
-
-/** The seconds a string has rung that a hammered or pulled note counts at most: a guitarist's measured ones had rung that long. */
-export const LEGATO_AGE = 0.5;
-
-/**
- * Decibels a hammered note is turned up: the legato sounds are that much
- * softer than a picked note's (the recipe's legato gain), which a note that
- * starts where its string's level has sunk to does not need. It then comes in
- * at about the level of the string before it, as a guitarist's do
- * (scripts/sounds/reference.ts).
- */
-export const HAMMER_ON = 2.4;
-
-/** Decibels a pull-off is softer than a hammer-on (measured likewise): the finger plucks the string as it leaves. */
-export const PULL_OFF = -2.7;
+export const SLUR_CONTROLLERS = { hammer: 103, pull: 104, tap: 105 } as const;
+export type Slur = keyof typeof SLUR_CONTROLLERS;
+export const SLUR_FROM = 64;
