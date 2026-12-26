@@ -16,7 +16,8 @@
 //   pages again, since each belongs to the build that rendered it; one it could
 //   not get stays, with the old build, until it can. A page's data sent anew
 //   (something on it was saved) has its stored copies renewed too. A page opened
-//   from its copy loads itself again when the late answer is another page.
+//   from its copy loads itself again when the late answer is another page, and
+//   its data once the server is back where no answer came.
 // - Attached audio files: the network first; a full copy is stored the first
 //   time one plays (and again when another file took its address), and offline
 //   the browser's Range requests are answered from that copy.

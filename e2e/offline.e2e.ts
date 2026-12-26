@@ -236,11 +236,16 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	await page.keyboard.press('Escape');
 	expect(await speed()).toBe(100);
 
-	// Online again, the change goes out by itself.
+	// Online again, the change goes out by itself, and the page shows what the
+	// server has by now, under the same player.
+	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
 	await context.setOffline(false);
 	await expect(player(page)).toHaveAttribute('data-save', 'idle');
 	await expect(unsaved).toHaveCount(0);
 	expect(await speed()).toBe(50);
+	await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
+	await expect(page.locator('html[data-first]')).toHaveCount(1);
+	await expect(player(page)).toHaveAttribute('data-speed', '50');
 
 	// And the page is the server's copy again, where changes are saved.
 	await page.reload();

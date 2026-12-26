@@ -42,6 +42,7 @@ import {
 	type NetworkFirst,
 	type Removal
 } from '#lib/offline/strategy.js';
+import { unreachable } from '#lib/offline/unreachable.js';
 import type { ServiceWorkerRequest, ServiceWorkerNotice } from '#lib/offline/messages.js';
 import { SOUND_FILES } from '#lib/player/sound-files.js';
 
@@ -87,6 +88,10 @@ self.addEventListener('fetch', (event) => {
 		event.respondWith(remove(request, removal));
 		return;
 	}
+	if (request.method === 'HEAD' && url.origin === self.location.origin) {
+		event.respondWith(ask(request));
+		return;
+	}
 	switch (strategyFor(url, request.method, self.location.origin)) {
 		case 'immutable':
 		case 'static':
@@ -111,9 +116,9 @@ self.addEventListener('message', (event) => {
 	if (message?.type === 'keep') event.waitUntil(keep(message.urls));
 	// A page opened from its stored copy was not there yet when the pages were told.
 	if (message?.type === 'reachable') {
-		event.source?.postMessage(serverNotice());
-		const page = event.source instanceof Client && outdatedPages.get(event.source.id);
-		if (page) event.source.postMessage(outdatedNotice(page));
+		const { source } = event;
+		source?.postMessage(serverNotice());
+		if (source instanceof Client) said.get(source.id)?.forEach((it) => source.postMessage(it));
 	}
 });
 
@@ -283,17 +288,19 @@ async function fromNetwork(event: FetchEvent, url: URL): Promise<Response> {
 		});
 		const { late } = answer;
 		const page = pageOf(url);
+		const client = event.resultingClientId || event.clientId;
 		if (late && page) {
 			const copy = answer.response.clone();
 			event.waitUntil(
 				late.then(async (response) => {
 					if (response && (await outdated(copy, response, await cache.match(key)))) {
-						await tellOutdated(event.resultingClientId || event.clientId, cacheKey(page));
+						await say(client, { type: 'outdated', page: cacheKey(page) });
 					}
 				})
 			);
 		}
 		await heard(event, url, answer);
+		if (late && page) event.waitUntil(say(client, { type: 'copy', page: cacheKey(page) }));
 		if (answer.reachable && answer.response.ok) {
 			event.waitUntil((renewing ??= renewPages().then(dropOlder)));
 			event.waitUntil(renewCopies(url));
@@ -454,6 +461,16 @@ async function renewCopies(data: URL): Promise<void> {
 /** Whether the server answered last. */
 let reachable = true;
 
+/** A page asks whether the server is back (connection.svelte.ts): what it asks for next comes from there. */
+async function ask(request: Request): Promise<Response> {
+	const response = await fetch(request);
+	if (!unreachable(response.status)) {
+		reachable = true;
+		ranOut = -Infinity;
+	}
+	return response;
+}
+
 /**
  * Tells the pages whether the server answered: that it does once, when it does
  * again; that it does not every time, for a page opened since the last time.
@@ -470,12 +487,10 @@ function notify(answered: boolean): void {
 
 const serverNotice = (): ServiceWorkerNotice => ({ type: 'reachable', value: reachable });
 
-/** The pages that show an old copy, by client: one still opening asks for it when it listens. */
-const outdatedPages = new Map<string, string>();
+/** What was said of the page of each client: one still opening asks for it when it listens. */
+const said = new Map<string, ServiceWorkerNotice[]>();
 
-async function tellOutdated(client: string, page: string): Promise<void> {
-	outdatedPages.set(client, page);
-	(await self.clients.get(client))?.postMessage(outdatedNotice(page));
+async function say(client: string, notice: ServiceWorkerNotice): Promise<void> {
+	said.set(client, [...(said.get(client) ?? []), notice]);
+	(await self.clients.get(client))?.postMessage(notice);
 }
-
-const outdatedNotice = (page: string): ServiceWorkerNotice => ({ type: 'outdated', page });

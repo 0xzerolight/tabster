@@ -340,17 +340,15 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		await worker.text('/tab/1');
 		network = down;
 		expect(await worker.text('/tab/1')).toBe('server: /tab/1');
-		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+		const copy = { type: 'copy', page: `${ORIGIN}/tab/1` };
+		expect(notices).toEqual([{ type: 'reachable', value: false }, copy]);
 		// A page opened since then has not heard yet; the proxy's own answer is no sign of life.
 		expect(await worker.text('/tab/2')).toBe('Bad Gateway');
-		expect(notices).toEqual([
-			{ type: 'reachable', value: false },
-			{ type: 'reachable', value: false }
-		]);
+		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: false }]);
 		network = (url) => new Response(`server: ${url.pathname}`);
 		await worker.text('/tab/1');
 		await worker.text('/tab/1');
-		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }]);
+		expect(notices.slice(3)).toEqual([{ type: 'reachable', value: true }]);
 	});
 
 	it('a page that opened from its stored copy hears it on asking', async () => {
@@ -359,7 +357,10 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }]);
 		network = down;
 		await worker.text('/');
-		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: false }]);
+		expect(await worker.reachable()).toEqual([
+			{ type: 'reachable', value: false },
+			{ type: 'copy', page: `${ORIGIN}/` }
+		]);
 	});
 
 	it('an attached recording plays from its stored copy', async () => {
@@ -396,14 +397,15 @@ describe('where the server’s network drops what is sent to it', () => {
 		expect(opened).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(await (await answer).text()).toBe('server: /tab/1');
-		expect(notices).toEqual([{ type: 'reachable', value: false }]);
+		const copy = { type: 'copy', page: `${ORIGIN}/tab/1` };
+		expect(notices).toEqual([{ type: 'reachable', value: false }, copy]);
 
 		answerLate('newer');
 		await done();
 		const outdated = { type: 'outdated', page: `${ORIGIN}/tab/1` };
-		expect(notices.slice(1)).toEqual([{ type: 'reachable', value: true }, outdated]);
+		expect(notices.slice(2)).toEqual([{ type: 'reachable', value: true }, outdated]);
 		// A page that listens only later hears it on asking.
-		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }, outdated]);
+		expect(await worker.reachable()).toEqual([{ type: 'reachable', value: true }, copy, outdated]);
 		network = offline;
 		expect(await worker.text('/tab/1')).toBe('newer');
 	});
@@ -437,6 +439,18 @@ describe('where the server’s network drops what is sent to it', () => {
 		void worker.request('/tab/1').answer.then(opened);
 		await vi.advanceTimersByTimeAsync(3000);
 		expect(opened).toHaveBeenCalledTimes(2);
+	});
+
+	it('the page finding the server again ends that', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		hold();
+		void worker.request('/tab/1');
+		await vi.advanceTimersByTimeAsync(4000);
+		network = () => new Response(null);
+		await worker.text('/tab/1', { method: 'HEAD' });
+		network = () => new Response('newer');
+		expect(await worker.text('/tab/1')).toBe('newer');
 	});
 
 	it('an answer in time says nothing against the server', async () => {
