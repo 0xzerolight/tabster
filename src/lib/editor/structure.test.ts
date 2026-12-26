@@ -228,6 +228,22 @@ describe('insert and delete bars', () => {
 });
 
 describe('time signature', () => {
+	const beamed = (score: Score) => {
+		applyNotation(score, 'both');
+		// As alphaTab's worker draws it: from a copy that finds the groups in force itself.
+		const { JsonConverter } = alphaTab.model;
+		const drawn = JsonConverter.jsObjectToScore(
+			JsonConverter.scoreToJsObject(score),
+			new alphaTab.Settings()
+		);
+		return [drawn, saved(score)].map((each) =>
+			each.masterBars.map((bar) => beamingAt(bar)?.groups.get(8)?.join('+'))
+		);
+	};
+	const both = (groups: unknown[]) => [groups, groups];
+	const eighths = (count: number) => Array(count).fill('0.1.8').join(' ');
+	const [six, seven, eight] = [6, 7, 8].map(eighths);
+
 	it('changes the bars up to the next change, and marks bars that no longer add up', () => {
 		const editor = at(
 			editorFor(
@@ -291,21 +307,6 @@ describe('time signature', () => {
 	});
 
 	it('joins the notes after a deleted bar as that one said, on screen and in the file', () => {
-		const beamed = (score: Score) => {
-			applyNotation(score, 'both');
-			// As alphaTab's worker draws it: from a copy that finds the groups in force itself.
-			const { JsonConverter } = alphaTab.model;
-			const drawn = JsonConverter.jsObjectToScore(
-				JsonConverter.scoreToJsObject(score),
-				new alphaTab.Settings()
-			);
-			return [drawn, saved(score)].map((each) =>
-				each.masterBars.map((bar) => beamingAt(bar)?.groups.get(8)?.join('+'))
-			);
-		};
-		const both = (groups: unknown[]) => [groups, groups];
-		const eighths = (count: number) => Array(count).fill('0.1.8').join(' ');
-		const [six, seven, eight] = [6, 7, 8].map(eighths);
 		const twosThenThrees = `\\ts 6 8 \\beaming (8 2 2 2) ${six} | \\beaming (8 3 3) ${six} | ${six}`;
 		const oddAround34 = `\\ts 7 8 \\beaming (8 2 2 3) ${seven} | \\ts 3 4 ${six} | \\ts 7 8 ${seven}`;
 		const ownNext = `\\ts 4 4 \\beaming (8 4 4) ${eight} | \\beaming (8 2 2 2 2) ${eight}`;
@@ -322,6 +323,31 @@ describe('time signature', () => {
 			expect(beamed(editor.score)).toEqual(both([...before]));
 			editor.redo();
 			expect(beamed(editor.score)).toEqual(both([...after]));
+		}
+	});
+
+	it('joins the notes of an inserted bar as those of the bar it is made from', () => {
+		const odd = `\\ts 7 8 \\beaming (8 2 2 3) ${seven} | ${seven}`;
+		const changes = `\\ts 7 8 ${seven} | \\ts 6 8 \\beaming (8 2 2 2) ${six} | \\ts 7 8 ${seven}`;
+		// Guitar Pro's groups of 4/4, which no bar of 3/4 can follow.
+		const misfit = `\\ts 3 4 \\beaming (8 2 2 2 2) ${six} | ${six}`;
+		for (const [bars, bar, before, after] of [
+			[odd, 0, ['2+2+3', '2+2+3'], ['2+2+3', '2+2+3', '2+2+3']],
+			[changes, 1, [undefined, '2+2+2', '4+3'], [undefined, '2+2+2', '2+2+2', '4+3']],
+			[misfit, 0, ['2+2+2', '2+2+2'], ['2+2+2', '2+2+2', '2+2+2']]
+		] as const) {
+			for (const where of ['before', 'after'] as const) {
+				const editor = at(editorFor(guitarTex(bars)), bar);
+				expect(beamed(editor.score)).toEqual(both([...before]));
+				const original = serialised(editor.score);
+				editor.insertBar(where);
+				expect(beamed(editor.score)).toEqual(both([...after]));
+				editor.undo();
+				expect(beamed(editor.score)).toEqual(both([...before]));
+				expect(serialised(editor.score)).toBe(original);
+				editor.redo();
+				expect(beamed(editor.score)).toEqual(both([...after]));
+			}
 		}
 	});
 

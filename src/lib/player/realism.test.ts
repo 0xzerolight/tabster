@@ -323,6 +323,19 @@ describe('usualSound', () => {
 		expect(usualSound(track('12-string', 30), VOICED)).toBeNull();
 	});
 
+	it('goes by the instrument the track starts with, not the one it names', () => {
+		const starting = (named: number, starts: number) => {
+			const guitar = track('Guitar', named, 'A4 E4 C4 G4');
+			const change = new alphaTab.model.Automation();
+			change.type = alphaTab.model.AutomationType.Instrument;
+			change.value = starts;
+			guitar.staves[0].bars[0].voices[0].beats[0].automations = [change];
+			return guitar;
+		};
+		expect(usualSound(starting(0, 24), VOICED)).toBe('ukulele');
+		expect(usualSound(starting(24, 0), VOICED)).toBeNull();
+	});
+
 	it('tells a brush kit and a jazz kit by a drum track’s name', () => {
 		const drums = (name: string) =>
 			alphaTab.importer.ScoreLoader.loadAlphaTex(
