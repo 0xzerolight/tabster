@@ -3,6 +3,7 @@
 // original file is not here: the server sends it (GET /api/tabs/[id]/file).
 
 import * as alphaTab from '@coderline/alphatab';
+import { DRUM_CHANNEL } from './banks';
 import type { Mp3Request, Mp3Response } from './mp3';
 import { exportGp7 } from './gp7';
 import type { TabPlayer } from './player.svelte';
@@ -60,6 +61,7 @@ export const EXPORTS: Record<ExportFormat, ExportInfo> = {
 				player.api.settings,
 				handler
 			).generate();
+			shareChannels(midi, requireScore(player));
 			return Promise.resolve([new Uint8Array(midi.toBinary())]);
 		}
 	},
@@ -146,6 +148,56 @@ class Mp3Job {
 
 	#post(request: Mp3Request, transfer: Transferable[] = []): void {
 		this.#worker.postMessage(request, transfer);
+	}
+}
+
+/** The channels a MIDI file has beside the drums'. */
+const CHANNELS = Array.from({ length: 16 }, (_, channel) => channel).filter(
+	(channel) => channel !== DRUM_CHANNEL
+);
+
+/**
+ * Gives out a file's sixteen channels. alphaTab takes two for each track, the
+ * second for bent notes, and counts on past the sixteenth: in the file those
+ * are the first ones again, and a track plays with another one's instrument.
+ * Here each track has one of its own and, while there are some left, a second
+ * one if it plays there. Only with more tracks than channels do those of the
+ * same instrument share.
+ */
+function shareChannels(midi: alphaTab.midi.MidiFile, score: alphaTab.model.Score): void {
+	const events = midi.tracks.flatMap((track) => track.events) as (alphaTab.midi.MidiEvent & {
+		channel?: number;
+	})[];
+	const played = new Set<number | undefined>();
+	for (const event of events)
+		if (event instanceof alphaTab.midi.NoteOnEvent) played.add(event.channel);
+
+	const tracks = score.tracks.filter(
+		({ playbackInfo }) => playbackInfo.primaryChannel !== DRUM_CHANNEL
+	);
+	const free = [...CHANNELS];
+	const byProgram = new Map<number, number>();
+	/** By track, as a melodic one's second channel may be the drums' (alphaTex). */
+	const first = new Map<number, number>();
+	const second = new Map<number, number>();
+	tracks.forEach(({ index, playbackInfo: { program } }, place) => {
+		const shared = tracks.length > CHANNELS.length ? byProgram.get(program) : undefined;
+		const channel = shared ?? free.shift() ?? CHANNELS[place % CHANNELS.length];
+		byProgram.set(program, channel);
+		first.set(index, channel);
+	});
+	for (const { index, playbackInfo } of tracks) {
+		const { primaryChannel, secondaryChannel } = playbackInfo;
+		if (secondaryChannel === primaryChannel || secondaryChannel === DRUM_CHANNEL) continue;
+		const channel = played.has(secondaryChannel) ? free.shift() : undefined;
+		if (channel !== undefined) second.set(index, channel);
+	}
+	for (const event of events) {
+		const channel = first.get(event.track);
+		if (event.channel === undefined || channel === undefined) continue;
+		const { primaryChannel } = score.tracks[event.track].playbackInfo;
+		event.channel =
+			event.channel === primaryChannel ? channel : (second.get(event.track) ?? channel);
 	}
 }
 

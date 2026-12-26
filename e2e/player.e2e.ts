@@ -244,6 +244,54 @@ test('draws the tab, plays and pauses it with one button and goes back to the st
 	await expect(player(page)).toHaveAttribute('data-bar', '0');
 });
 
+/** Ode to Joy with its first two bars, four seconds, played twice. */
+const repeated = (text: string) =>
+	text.replace(
+		':4 0.1 0.1 1.1 3.1 | 3.1 1.1 0.1 3.2 |',
+		'\\ro :4 0.1 0.1 1.1 3.1 | \\rc 2 3.1 1.1 0.1 3.2 |'
+	);
+
+test('pausing while bars play for the second time stays there', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy', repeated);
+	await open(page, tab.id);
+	await expect(page.getByLabel('Position')).toContainText('0:00 / 0:20');
+	await page.keyboard.press('Space');
+	await expect.poll(() => number(page, 'time'), { timeout: 10_000 }).toBeGreaterThan(4700);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// At the start of the beat it was in, half a second long.
+	const onBeat = async () => {
+		const time = await number(page, 'time');
+		return time % 500 === 0 ? time : -1;
+	};
+	await expect.poll(onBeat).toBeGreaterThanOrEqual(4500);
+	const paused = await onBeat();
+	expect(await playedFrom(page, () => page.keyboard.press('Space'))).toBe(paused);
+	await expect.poll(() => number(page, 'time')).toBeGreaterThan(paused + 200);
+	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+});
+
+test('Left and Right go through a repeat as it plays', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy', repeated);
+	await open(page, tab.id);
+	const at = async (beat: number) => {
+		await expect(player(page)).toHaveAttribute('data-time', String(beat * 500));
+		const bar = Math.floor(beat / 4);
+		await expect(player(page)).toHaveAttribute('data-bar', String(bar < 4 ? bar % 2 : bar - 2));
+	};
+	for (let beat = 1; beat <= 17; beat++) {
+		await page.keyboard.press('ArrowRight');
+		await at(beat);
+	}
+	for (let beat = 16; beat >= 0; beat--) {
+		await page.keyboard.press('ArrowLeft');
+		await at(beat);
+	}
+	await page.keyboard.press('ArrowLeft');
+	await at(0);
+});
+
 test('the last chord’s echo dies away before the song is over, the cursor on its last bar', async ({
 	page,
 	request
@@ -595,6 +643,35 @@ test('Play while the sounds load starts the tab once they are ready', async ({ p
 	const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
 	expect(said.slice(-2)).toEqual(['Preparing sounds…', '']);
 	expect(said).not.toContain('Loading sounds… 100%');
+});
+
+test('a double-click while the sounds load plays from there once they are ready', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(`**${SOUNDFONT}`, async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(`/tab/${tab.id}`);
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await expect(player(page)).toHaveAttribute('data-audio', 'loading');
+	const first = await barBox(page);
+	const pause = page.getByRole('button', { name: 'Pause', exact: true });
+	// A second one does not take it back, as a second press of Play does.
+	for (let times = 0; times < 2; times++) {
+		await page.mouse.dblclick(first.x + first.width * 2.2, first.y + first.height / 2);
+		await expect(player(page)).toHaveAttribute('data-bar', '2');
+		await expect(pause).toBeEnabled();
+	}
+	await expect(player(page)).toHaveAttribute('data-playback', 'stopped');
+	release();
+	expect(await playedFrom(page, () => expect(pause).toBeEnabled(), 'data-bar')).toBe(2);
+	await pause.click();
+	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
 });
 
 test('fetches sounds that could not be loaded again: on Try again, and when the connection is back', async ({
@@ -2620,13 +2697,26 @@ test('keeps the cursor among the selected bars, so the loop always comes round',
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
 	await page.getByRole('button', { name: '200%' }).click();
 	await page.keyboard.press('Escape');
+	await player(page).evaluate((element) => {
+		const bars: number[] = [];
+		(window as unknown as { bars: number[] }).bars = bars;
+		new MutationObserver(() => bars.push(Number(element.getAttribute('data-bar')))).observe(
+			element,
+			{ attributes: true, attributeFilter: ['data-bar'] }
+		);
+	});
 	await page.keyboard.press('Space');
+	await expect(player(page)).toHaveAttribute('data-bar', '3');
+	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await expect(player(page)).toHaveAttribute('data-bar', '3');
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
 	await expect(player(page)).toHaveAttribute('data-bar', '3');
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-playback', 'paused');
+	// Not even for a moment, as the loop comes round, is it said to be in another bar.
+	const bars = await page.evaluate(() => (window as unknown as { bars: number[] }).bars);
+	expect(bars.slice(0, 5)).toEqual([3, 2, 3, 2, 3]);
 
 	// Right past the last selected beat stays in the last bar, and Play wraps from there.
 	await page.keyboard.press('Backspace');

@@ -186,6 +186,21 @@ export interface Rect {
 	h: number;
 }
 
+/** What the mixer is set to for a track, of the score now or gone from it. */
+interface MixEntry {
+	/** As `keyOf` names it, */
+	key: string;
+	/** and itself, for as long as its score is the one loaded. */
+	track: alphaTab.model.Track | null;
+	/** Where it is among them all. */
+	place: number;
+	mix: TrackMix;
+}
+
+const DEFAULT_MIX: TrackMix = { volume: 100, mute: false, solo: false };
+const isDefault = ({ volume, mute, solo }: TrackMix) =>
+	volume === DEFAULT_MIX.volume && !mute && !solo;
+
 export interface PlayerOptions {
 	/** The element alphaTab draws into. */
 	element: HTMLElement;
@@ -256,6 +271,26 @@ export function parseScore(bytes: Uint8Array, format: ScoreFormat, settings: alp
 	return format === 'alphatex'
 		? alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(bytes), settings)
 		: alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes, settings);
+}
+
+/**
+ * Has alphaTab leave out what it hears of a drawing once a newer one is on its
+ * way. It reads where the bars and beats were put into the score as that is by
+ * then: edited faster than it is drawn, it may have lost some of them. The
+ * newest drawing is always heard of last. This reaches into alphaTab's worker
+ * renderer; one without a worker draws at once.
+ */
+function dropOldDrawings(api: alphaTab.AlphaTabApi): void {
+	interface WorkerRenderer {
+		_lastScoreId: number;
+		_handleWorkerMessage?: (event: MessageEvent<{ scoreId?: number }>) => void;
+	}
+	const { instance } = (api as unknown as { _renderer: { instance: WorkerRenderer } })._renderer;
+	const handle = instance._handleWorkerMessage;
+	if (!handle) return;
+	instance._handleWorkerMessage = (event) => {
+		if ((event.data.scoreId ?? Infinity) >= instance._lastScoreId) handle.call(instance, event);
+	};
 }
 
 export class TabPlayer {
@@ -333,6 +368,12 @@ export class TabPlayer {
 	 * before these were kept, which goes by index.
 	 */
 	#listed: string[] | null = null;
+	/**
+	 * The mixer's settings for tracks that are not in the score now, each with
+	 * its place among all of them: an undo or the saved revision brings a
+	 * deleted track back, a draft the ones added in it.
+	 */
+	#gone: MixEntry[] = [];
 	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
 	#audio: AudioSource[] = [];
 	/** The audio bytes the loaded file carries (Guitar Pro 8), if any. */
@@ -361,6 +402,8 @@ export class TabPlayer {
 	 * reports the first of those bars, or the start.
 	 */
 	#putBackTick: number | null = null;
+	/** Where the song plays, for a pause to stay there (`#stay`). */
+	#playingTick = 0;
 	/** An edited song's MIDI, made once typing pauses (`renewMidi`), */
 	#edited = new Postponed(() => this.#reloadMidi(), MIDI_PAUSE);
 	/** and the beat the cursor goes to then: the one asked for last (the editor's caret). */
@@ -438,6 +481,7 @@ export class TabPlayer {
 			last: settings.display.lastSystemPaddingBottom
 		};
 		this.api = new alphaTab.AlphaTabApi(element, settings);
+		dropOldDrawings(this.api);
 		this.api.customCursorHandler = cursorHandler(() => this.api.settings.display.scale);
 		this.#unsubscribe.push(watchLabels(element));
 		const api = this.api;
@@ -506,8 +550,13 @@ export class TabPlayer {
 			const playing = event.state === alphaTab.synth.PlayerState.Playing;
 			if (playing && this.status.audio === 'ready') this.starting = false;
 			// Play follows the cursor again, wherever the reader had scrolled to.
-			if (playing && this.status.playback !== 'playing') this.#followScroll(true);
+			if (playing && this.status.playback !== 'playing') {
+				this.#followScroll(true);
+				this.#playingTick = api.tickPosition;
+			}
+			const paused = !playing && !event.stopped && this.status.playback === 'playing';
 			this.status.playback = playing ? 'playing' : event.stopped ? 'stopped' : 'paused';
+			if (paused) this.#stay();
 			this.#follow();
 		});
 		onEvent(api.playerFinished, () => {
@@ -521,10 +570,14 @@ export class TabPlayer {
 			const jumps = [0, this.#toldRange?.startTick ?? 0];
 			if (!event.isSeek || !jumps.some((tick) => Math.abs(event.currentTick - tick) <= 1))
 				this.#putBackTick = null;
+			if (api.playerState === alphaTab.synth.PlayerState.Playing)
+				this.#playingTick = event.currentTick;
 			this.status.time = Math.round(event.currentTime);
 			this.status.endTime = Math.round(event.endTime);
-			// At the song's end, where it waits for its echo, the last bar is still the one playing.
-			const tick = Math.min(event.currentTick, event.endTick - 1);
+			// At the song's end, where it waits for its echo, the last bar is still the one
+			// playing; at the end of the selected bars, which a loop overshoots a little, too.
+			const end = Math.min(event.endTick, this.#toldRange?.endTick ?? Infinity);
+			const tick = Math.min(event.currentTick, end - 1);
 			this.status.bar = this.#barAt(tick);
 			this.status.tempo = this.#tempoAt(tick);
 			this.#follow();
@@ -554,6 +607,8 @@ export class TabPlayer {
 		const doubleClick = () => {
 			this.renewMidi();
 			if (this.status.audio === 'ready') this.api.play();
+			// Once the sounds are there, as Play does; asked again it would not.
+			else if (!this.starting) this.playPause();
 		};
 		window.addEventListener('mouseup', release);
 		element.addEventListener('dblclick', doubleClick);
@@ -752,14 +807,17 @@ export class TabPlayer {
 		if (tick !== undefined) this.#seekTick(tick);
 	}
 
-	/** Left/Right: the cursor to the previous or next beat of the shown track. */
+	/** Left/Right: the cursor to the previous or next beat of the shown track, through repeats as they play. */
 	moveCursor(direction: -1 | 1): void {
 		this.renewMidi();
-		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.api.tickPosition);
-		if (!found) return;
+		const { tickCache, tickPosition } = this.api;
+		const track = trackLookup(this.shown);
+		const found = tickCache?.findBeat(track, tickPosition);
 		const target =
-			direction > 0 ? (found.nextBeat?.beat ?? found.beat.nextBeat) : found.beat.previousBeat;
-		if (target) this.seekToBeat(target);
+			direction > 0
+				? found?.nextBeat
+				: found && found.start > 0 && tickCache?.findBeat(track, found.start - 1);
+		if (target) this.#seekTick(target.start);
 	}
 
 	/** Up/Down: the cursor a line of the notation up or down, at the same place across. */
@@ -903,11 +961,24 @@ export class TabPlayer {
 		this.#saveMixer();
 	}
 
+	/** The mixer's settings with the tracks they are for (`keys`), those of tracks that are gone among them. */
+	#mixEntries(keys: readonly string[]): MixEntry[] {
+		const entries = keys.map((key, place): MixEntry => ({
+			key,
+			place,
+			track: this.#mixed[place] ?? null,
+			mix: this.mixer[place] ?? DEFAULT_MIX
+		}));
+		for (const gone of this.#gone) entries.splice(gone.place, 0, gone);
+		return entries;
+	}
+
 	/** Saves the mixer with the tracks it is for: the saved lists are never for different tracks. */
 	#saveMixer(): void {
+		const entries = this.#mixEntries(this.#mixed.map(keyOf));
 		const patch: Partial<TabState> = {
-			tracks: this.#mixed.map(keyOf),
-			mixer: this.mixer.map((mix) => ({ ...mix }))
+			tracks: entries.map(({ key }) => key),
+			mixer: entries.map(({ mix }) => ({ ...mix }))
 		};
 		Object.assign(this.state, patch);
 		this.#options.saveState(patch);
@@ -1396,6 +1467,18 @@ export class TabPlayer {
 		return change?.tempo ?? this.score?.tempo ?? 0;
 	}
 
+	/**
+	 * Paused, alphaTab has just sent the cursor to the start of its beat, but
+	 * where bars that repeat play for the first time, whichever time it was: to
+	 * that beat's start in the time that was playing.
+	 */
+	#stay(): void {
+		// The cursor waits for another source, or for new MIDI.
+		if (this.#resumeTick !== null) return;
+		const found = this.api.tickCache?.findBeat(trackLookup(this.shown), this.#playingTick);
+		if (found && found.start !== this.api.tickPosition) this.api.tickPosition = found.start;
+	}
+
 	/** Moves the cursor; with bars selected it stays among them (see `withinRange`). */
 	#seekTick(tick: number): void {
 		this.#followScroll(true);
@@ -1496,12 +1579,15 @@ export class TabPlayer {
 		// score finds them by its tracks' names and instruments: a draft and its
 		// revision need not have the same tracks.
 		const keys = score.tracks.map(keyOf);
+		const listed = this.#listed ?? keys;
+		const entries = this.#mixEntries(listed);
 		const edited = score.tracks.some((track) => this.#mixed.includes(track));
 		const places = edited
-			? score.tracks.map((track) => this.#mixed.indexOf(track))
-			: this.#listed
-				? trackPlaces(this.#listed, keys)
-				: keys.map((_, index) => index);
+			? score.tracks.map((track) => entries.findIndex((entry) => entry.track === track))
+			: trackPlaces(
+					entries.map(({ key }) => key),
+					keys
+				);
 		this.tracks = score.tracks.map((track) => {
 			const sound = usualSound(track, SOUNDS);
 			return {
@@ -1513,13 +1599,17 @@ export class TabPlayer {
 				sound
 			};
 		});
-		const listed = this.#listed ?? [];
 		const moved =
 			edited &&
 			(keys.length !== listed.length ||
-				keys.some((key, index) => key !== listed[index] || places[index] !== index));
-		const mixer = this.mixer;
-		this.mixer = places.map((place) => mixer[place] ?? { volume: 100, mute: false, solo: false });
+				keys.some(
+					(key, index) => key !== listed[index] || score.tracks[index] !== this.#mixed[index]
+				));
+		this.mixer = places.map((place) => ({ ...(entries[place]?.mix ?? DEFAULT_MIX) }));
+		// Kept while the score is edited; after that, only what was set by hand.
+		this.#gone = entries
+			.map((entry, place) => ({ ...entry, place, track: edited ? entry.track : null }))
+			.filter(({ place, mix }) => !places.includes(place) && (edited || !isDefault(mix)));
 		this.#mixed = [...score.tracks];
 		this.#listed = keys;
 		// Tracks came, went or changed: the mixer is written again.
