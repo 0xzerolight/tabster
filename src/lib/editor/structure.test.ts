@@ -189,6 +189,27 @@ describe('insert and delete bars', () => {
 		expect(noteTicks(editor.score)).toEqual([0, 960, 4800]);
 	});
 
+	it('starts a repeat at the next bar when its first bar is deleted', () => {
+		const order = (score: Score) =>
+			played(midiOfScore(score))
+				.map((note) => note.key - 64)
+				.join(' ');
+		const editor = at(editorFor(guitarTex(':1 0.1 | \\ro 1.1 | 3.1 | \\rc 2 5.1 | 7.1')), 1);
+		const before = serialised(editor.score);
+		expect(order(editor.score)).toBe('0 1 3 5 1 3 5 7');
+		editor.deleteBar();
+		expect(order(editor.score)).toBe('0 3 5 3 5 7');
+		// Two bars become one, repeated by itself; the last one takes the repeat with it.
+		editor.deleteBar();
+		for (const score of [editor.score, roundTrip(editor.score)])
+			expect(order(score)).toBe('0 5 5 7');
+		editor.deleteBar();
+		expect(order(editor.score)).toBe('0 7');
+		expect(barInfo(editor.score, 1).repeatStart).toBe(false);
+		for (let step = 0; step < 3; step++) editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+	});
+
 	it('mixes with note edits in one undo history', () => {
 		const editor = at(ode(), 0, 0);
 		const original = everything(editor.score);

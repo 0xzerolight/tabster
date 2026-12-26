@@ -264,8 +264,8 @@ function handOverPedal(before: Bar | undefined, deleted: Bar, next: Bar): void {
 /**
  * Deletes the caret's bar in every track; false for the only bar. What the bar
  * set for those after it (tempo, instrument, volume, balance, the pedal, the
- * ending or section it started) goes to the bar that takes its place, so the
- * rest of the song plays as before.
+ * repeat, ending or section it started) goes to the bar that takes its place, so
+ * the rest of the song plays as before.
  */
 export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 	if (score.masterBars.length <= 1) return false;
@@ -280,15 +280,17 @@ export function deleteBarStep(score: Score, caret: Caret): ScoreStep | false {
 			undoNext = () => {};
 			if (!next) return;
 			const [column] = removed;
-			const { tempoAutomations, alternateEndings, section } = next;
+			const { tempoAutomations, alternateEndings, section, isRepeatStart } = next;
 			const pedals = staves.map((staff) => staff.bars[at].sustainPedals);
 			undoNext = () => {
-				Object.assign(next, { tempoAutomations, alternateEndings, section });
+				Object.assign(next, { tempoAutomations, alternateEndings, section, isRepeatStart });
 				staves.forEach((staff, index) => (staff.bars[at].sustainPedals = pedals[index]));
 			};
 			handOverTempo(column.master, next);
 			handOverEnding(score.masterBars[at - 1], column.master, next);
 			next.section ??= column.master.section;
+			// A repeat of that bar alone goes with it.
+			if (column.master.isRepeatStart && !column.master.isRepeatEnd) next.isRepeatStart = true;
 			for (const track of score.tracks) {
 				const deleted = column.bars.filter((_, index) => staves[index].track === track);
 				handOverChanges(track, deleted, at);
