@@ -297,11 +297,12 @@
 	}
 
 	.select {
-		width: 2.25rem;
-		padding: 0 0 0 0.5rem;
+		width: 2.375rem;
+		padding: 0 0 0 0.625rem;
 	}
 
-	/* The checkbox and the room around it. */
+	/* The checkbox and the room around it: 0.375rem at its left, which every row
+	   takes off its padding, so that the box is in line with the filters. */
 	.pick {
 		position: relative;
 		display: grid;
@@ -395,7 +396,7 @@
 		display: none;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
+		padding: 0.5rem 1rem;
 		border-top: 1px solid var(--border);
 		color: var(--text-2);
 		font-size: var(--size-s);
@@ -452,7 +453,7 @@
 		}
 
 		.sort {
-			padding-left: 0.25rem;
+			padding-inline: 0.375rem 0.75rem;
 		}
 
 		.sort > .pick {
@@ -471,7 +472,7 @@
 		tr {
 			display: flex;
 			align-items: center;
-			padding: 0.375rem 0.25rem;
+			padding: 0.375rem 0.25rem 0.375rem 0.375rem;
 			border-bottom: 1px solid var(--border);
 		}
 

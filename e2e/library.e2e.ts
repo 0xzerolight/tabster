@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -635,6 +635,27 @@ test('every tick box of the library is of one size', async ({ page, request }) =
 		const box = page.getByRole('checkbox', { name });
 		expect(await box.boundingBox(), name).toMatchObject({ width: 16, height: 16 });
 	}
+});
+
+test('the filters, the sort menu and the tick boxes share one left edge', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	await seed(request, token, ['Riff']);
+	await page.goto(`/?q=${token}`);
+	const left = async (what: Locator) => (await what.boundingBox())!.x;
+	const filters = page.getByRole('group', { name: 'Filters' });
+	const box = page.getByRole('checkbox', { name: `Select Riff ${token}` });
+
+	expect(await left(box)).toBe(await left(filters));
+	await page.setViewportSize({ width: 800, height: 600 });
+	expect(await left(page.locator('.sort label').last())).toBe(await left(filters));
+	expect(await left(box)).toBe(await left(filters));
+	await page.setViewportSize({ width: 390, height: 844 });
+	const fold = await left(page.getByRole('button', { name: 'Filters' }));
+	expect(await left(page.getByRole('checkbox', { name: 'Select all shown' }))).toBe(fold);
+	expect(await left(box)).toBe(fold);
 });
 
 test('a tuning stays on one line beside a long title', async ({ page, request }) => {
