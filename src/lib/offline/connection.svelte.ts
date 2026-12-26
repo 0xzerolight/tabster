@@ -205,6 +205,11 @@ export function keep(urls: string[]): void {
 	tell({ type: 'keep', urls });
 }
 
+/** Tells the service worker that a folder import brought new tabs. */
+export function imported(): void {
+	tell({ type: 'imported' });
+}
+
 function tell(message: ServiceWorkerRequest): void {
 	navigator.serviceWorker?.controller?.postMessage(message);
 }

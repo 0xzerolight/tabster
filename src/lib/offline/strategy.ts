@@ -26,8 +26,8 @@
 //   copies it made stale, and so does Tabster's word that one of them is no
 //   longer there. The stored copies a change shows in are asked for again once
 //   the server has taken it (the player's settings are in every tab's, the
-//   theme in every page, a tab's title in every list), also when the page that
-//   made the change has closed since.
+//   theme in every page, a tab's title in every list, a new tab in the
+//   library), also when the page that made the change has closed since.
 
 import { unreachable } from './unreachable';
 
@@ -404,38 +404,97 @@ const TAB_CHANGE = /^\/api\/tabs\/(\d+)\/(?:state|audio\/\d+)$/;
 /** What of a tab the pages that list it are sent with too: its details and marks. */
 const DETAILS_CHANGE = /^\/api\/tabs\/(\d+)(?:\/favourite|\/learned)?$/;
 
-/** The pages and data that may show any tab's details: the library, My tabs, the playlists and the shared tabs. */
-const LISTS = /^\/(?:(?:my|playlists\/\d+|s\/[^/]+)(?:\/__data\.json)?|__data\.json)?$/;
+/** A new revision of a tab, or one deleted: another file, with other tracks. */
+const REVISION_CHANGE = /^\/api\/tabs\/(\d+)\/revisions(?:\/\d+)?$/;
+
+/** The playlists, one of them, or its tabs. */
+const PLAYLIST_CHANGE = /^\/api\/playlists(?:\/(\d+)(?:\/tabs(?:\/\d+)?)?)?$/;
+
+/** The library, a search of it too, and its data. */
+const LIBRARY = /^\/(?:__data\.json)?$/;
+
+/** My tabs (the marks, the playlists, the history, the edited tabs) and its data. */
+const MY_TABS = /^\/my(?:\/__data\.json)?$/;
+
+/** A playlist's page and its data. */
+const PLAYLIST_PAGE = /^\/playlists\/(\d+)(?:\/__data\.json)?$/;
+
+/** A shared tab's page and its data. */
+const SHARED_PAGE = /^\/s\/[^/]+(?:\/__data\.json)?$/;
+
+/** The pages and data that may show any tab's details. */
+const LISTS = [LIBRARY, MY_TABS, PLAYLIST_PAGE, SHARED_PAGE];
 
 /** A tab's revisions page and its data. */
 const REVISIONS_PAGE = /^\/tab\/(\d+)\/revisions(?:\/__data\.json)?$/;
 
+/** The file of a tab's current revision, for its own page and for a shared tab's. */
+const TAB_FILE = /^\/api\/tabs\/(\d+)\/file$/;
+const SHARED_FILE = /^\/s\/[^/]+\/file$/;
+
+/** The playlists as the dialogs that add a tab to one list them. */
+const PLAYLISTS = '/api/playlists';
+
+/** The playlist a tab's page or data was opened from, which it shows the tab's place in; null for any other. */
+const openedFrom = (stored: URL): string | null =>
+	TAB_PAGE.test(stored.pathname) ? stored.searchParams.get('playlist') : null;
+
 /**
- * The stored pages and data, by their paths, that no longer read as they did
- * once the server has taken a change; null for a request that changes none.
+ * Which of the stored pages, data and files no longer read as they did once
+ * the server has taken a change; null for a request that changes none.
  */
 export function changedBy(
 	url: URL,
 	method: string,
 	origin: string
-): ((path: string) => boolean) | null {
-	if (!['PATCH', 'PUT', 'DELETE'].includes(method) || url.origin !== origin) return null;
+): ((stored: URL) => boolean) | null {
+	if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) || url.origin !== origin) return null;
 	switch (url.pathname) {
 		// Every page is sent with the theme and the highlight colour.
 		case '/api/preferences/appearance':
-			return () => true;
+			return (stored) => pageOf(stored) !== null;
 		// The player's settings are every tab's, and each tab's page is sent with them.
 		case '/api/preferences/player':
-			return (path) => TAB_PAGE.test(path);
+			return ({ pathname }) => TAB_PAGE.test(pathname);
 		case '/api/preferences/tuner':
-			return (path) => TUNER_PAGE.test(path);
+			return ({ pathname }) => TUNER_PAGE.test(pathname);
+		// A tab opened: the library shows that only in its order, where that was chosen.
+		case '/api/history':
+			return ({ pathname, searchParams }) =>
+				MY_TABS.test(pathname) || (LIBRARY.test(pathname) && searchParams.get('sort') === 'opened');
+		// A new tab.
+		case '/api/tabs':
+			return ({ pathname }) => LIBRARY.test(pathname) || MY_TABS.test(pathname);
+	}
+	const list = PLAYLIST_CHANGE.exec(url.pathname);
+	if (list) {
+		const playlist = list[1];
+		return (stored) =>
+			MY_TABS.test(stored.pathname) ||
+			stored.pathname === PLAYLISTS ||
+			(playlist !== undefined &&
+				(PLAYLIST_PAGE.exec(stored.pathname)?.[1] ?? openedFrom(stored)) === playlist);
 	}
 	const own = TAB_CHANGE.exec(url.pathname)?.[1];
-	if (own) return (path) => TAB_PAGE.exec(path)?.[1] === own;
-	const tab = DETAILS_CHANGE.exec(url.pathname)?.[1];
+	if (own) return ({ pathname }) => TAB_PAGE.exec(pathname)?.[1] === own;
+	const revised = REVISION_CHANGE.exec(url.pathname)?.[1];
+	const tab = revised ?? DETAILS_CHANGE.exec(url.pathname)?.[1];
 	if (!tab) return null;
-	return (path) =>
-		LISTS.test(path) || (TAB_PAGE.exec(path) ?? REVISIONS_PAGE.exec(path))?.[1] === tab;
+	const shows = ({ pathname }: URL) =>
+		LISTS.some((pattern) => pattern.test(pathname)) ||
+		(TAB_PAGE.exec(pathname) ?? REVISIONS_PAGE.exec(pathname))?.[1] === tab;
+	if (revised) {
+		return (stored) =>
+			shows(stored) ||
+			TAB_FILE.exec(stored.pathname)?.[1] === tab ||
+			SHARED_FILE.test(stored.pathname);
+	}
+	// A deleted tab: a playlist it was in has one less, and other neighbours in it.
+	if (method === 'DELETE' && url.pathname === `/api/tabs/${tab}`) {
+		return (stored) =>
+			shows(stored) || stored.pathname === PLAYLISTS || openedFrom(stored) !== null;
+	}
+	return shows;
 }
 
 /** What is no longer on the server, which makes stored copies stale. */

@@ -15,6 +15,7 @@
 	import Popover from '#lib/components/Popover.svelte';
 	import SearchBox from '#lib/components/SearchBox.svelte';
 	import UploadList from '#lib/components/UploadList.svelte';
+	import { imported } from '#lib/offline/connection.svelte.js';
 	import { hasFilters, listQueryFromParams, NO_FILTERS, searchString } from '#lib/query.js';
 	import type { LibraryItem } from '#lib/types.js';
 	import {
@@ -66,6 +67,11 @@
 	let nextKey = 0;
 
 	const refresh = () => invalidate('app:library');
+
+	function onimported() {
+		imported();
+		return refresh();
+	}
 
 	/** Null once another page was opened. */
 	let card: HTMLElement | null = null;
@@ -329,7 +335,7 @@
 {/if}
 
 {#if importing}
-	<FolderImportDialog onclose={() => (importing = false)} onfinished={refresh} />
+	<FolderImportDialog onclose={() => (importing = false)} onfinished={onimported} />
 {/if}
 
 {#if creating}
