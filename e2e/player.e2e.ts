@@ -1723,6 +1723,52 @@ test('the dock keeps to one line: a long track name, bars selected, sections, a 
 	}
 });
 
+test('the dock stays as high and in one line while the sounds load', async ({ page, request }) => {
+	const tab = await upload(request, 'saints', (text) =>
+		text.replace('"Lead Guitar"', '"Lead Guitar with a very long name"')
+	);
+	const saved = await request.patch(`/api/tabs/${tab.id}/state`, {
+		data: { loop: { start: 4, end: 5 } }
+	});
+	expect(saved.status()).toBe(200);
+	const widths = [1366, 1280, 1024, 960, 841, 840, 741, 740, 641];
+	const heights = async () => {
+		const all: number[] = [];
+		for (const width of widths) {
+			await page.setViewportSize({ width, height: 768 });
+			all.push((await page.locator('.dock').boundingBox())!.height);
+		}
+		return all;
+	};
+	await open(page, tab.id);
+	const loaded = await heights();
+
+	// The sounds never come.
+	await page.route('**/sounds/**', () => {});
+	await page.reload();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	const notice = page.locator('.audio');
+	await expect(notice).toHaveText('Loading sounds… 0%');
+	expect(await heights()).toEqual(loaded);
+	for (const width of widths) {
+		await page.setViewportSize({ width, height: 768 });
+		const { height } = (await notice.boundingBox())!;
+		expect(height, `${width}`).toBeLessThan(20);
+		// The track's button still holds what it shows: it runs into nothing.
+		const spilt = await page
+			.locator('.track button')
+			.first()
+			.evaluate((button) => {
+				const { left, right } = button.getBoundingClientRect();
+				const icons = [...button.querySelectorAll('svg')].map((icon) =>
+					icon.getBoundingClientRect()
+				);
+				return icons.some((icon) => icon.width && (icon.left < left || icon.right > right));
+			});
+		expect(spilt, `${width}`).toBe(false);
+	}
+});
+
 test('switching the track redraws it, drums included', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
