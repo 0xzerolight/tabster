@@ -123,6 +123,15 @@ describe('chordShapes', () => {
 		expect(shapes('G13')).toBeNull();
 	});
 
+	it('leaves out a diagram the file says not to show', () => {
+		const score = song(
+			`${STANDARD} \\chord ("G" 3 1 2 2 0 x) { showdiagram false } \\chord ("C" 3 5 5 5 3 x)`
+		);
+		const shapes = chordShapes(score);
+		expect(written(shapes('G')?.frets)).toBe('3 2 0 0 0 3');
+		expect(written(shapes('C')?.frets)).toBe('x 3 5 5 5 3');
+	});
+
 	it('has only the file’s own shapes in another tuning, or without a guitar', () => {
 		const dropped = chordShapes(
 			song('\\tuning (E4 B3 G3 D3 A2 D2) \\chord ("D5" x x x 0 0 0)', ':1 (0.6 0.5 0.4){ch "D5"} |')
