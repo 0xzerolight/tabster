@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BANKS, LEGATO_SKIP, MAX_TAKES, SLUR_CONTROLLERS, SLUR_FROM } from '../banks';
+import { BANKS, LEGATO_SKIP, MAX_TAKES, CONTROLLERS, SLUR_FROM } from '../banks';
 import { SOUNDS } from '../sound-set';
 import { ACOUSTIC_DUO, GUITAR, SAMPLE_RATE, exporterOf, rendered, side } from '../testing';
 import { recordedAt } from './hook';
@@ -140,7 +140,7 @@ describe('a hammered or pulled note', () => {
 		synth.channelNoteOn(0, 60, 0.75);
 		const [old] = playing(60);
 		old.sourceSamplePosition = 0.2 * old.region.sampleRate;
-		synth.channelMidiControl(0, SLUR_CONTROLLERS.hammer, SLUR_FROM - 2);
+		synth.channelMidiControl(0, CONTROLLERS.hammer, SLUR_FROM - 2);
 		synth.channelNoteOn(0, 62, 0.75);
 		const [joined] = playing(62);
 		// At the moment of the wave that joins best: within a period of it.

@@ -86,13 +86,32 @@ export const isKit = (sound: TrackSound): sound is Kit => sound in KITS;
 export const LEGATO_SKIP = 0.025;
 
 /**
- * The controllers realism.ts sends right before a note the fretting hand
- * sounds on its string: which kind it is, by the controller, and the key of
- * the note that string sounds until then, as `SLUR_FROM` plus how much higher
- * it is than the new one (0: the string is still). The synthesizer carries
- * the string's sound on into the new note (effects/slur.ts). General MIDI
- * leaves these controllers undefined.
+ * The MIDI controllers of Tabster's own, which realism.ts and bends.ts tell
+ * the synthesizer with what MIDI has no word for. General MIDI leaves these
+ * numbers undefined, and alphaTab ignores what it does not know.
  */
-export const SLUR_CONTROLLERS = { hammer: 103, pull: 104, tap: 105 } as const;
-export type Slur = keyof typeof SLUR_CONTROLLERS;
+export const CONTROLLERS = {
+	/**
+	 * On each channel of a track: the channel the track's sound gathers on.
+	 * alphaTab plays a track on two channels (bent notes go to the second) and
+	 * its synthesizer knows nothing of tracks.
+	 */
+	bus: 102,
+	/**
+	 * Right before a note the fretting hand hammers on to its string or pulls
+	 * off to: the key that string sounds until then, as `SLUR_FROM` plus how
+	 * much higher it is than the new one (0: the string is still). The
+	 * synthesizer carries the string's sound on into the new note
+	 * (effects/slur.ts).
+	 */
+	hammer: 103,
+	pull: 104,
+	/** What a hand does to a sounding note (moves.ts, effects/strings.ts): a slide takes some of its sound, */
+	fade: 106,
+	/** a vibrato shakes it, */
+	shake: 107,
+	/** and a wound string scrapes over a fret. */
+	scrape: 108
+} as const;
+export type Slur = 'hammer' | 'pull';
 export const SLUR_FROM = 64;

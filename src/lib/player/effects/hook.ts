@@ -29,11 +29,11 @@
 import type * as AlphaTab from '@coderline/alphatab';
 import {
 	BANKS,
+	CONTROLLERS,
 	DRUM_CHANNEL,
 	DRUM_TRACKS,
 	LEGATO_SKIP,
 	MAX_TAKES,
-	SLUR_CONTROLLERS,
 	SLUR_FROM,
 	type Slur
 } from '../banks';
@@ -44,8 +44,9 @@ import { Limiter } from './limiter';
 import { HALL, Reverb } from './reverb';
 import { Rotary } from './rotary';
 import { highsOf, Join, joinAt, levelAt, PICK, SLURS } from './slur';
+import { Strings, type StringSynth, type StringVoice } from './strings';
 import { Tail } from './tail';
-import { BUS_CONTROLLER, voicingOf, type Voicing } from './voicings';
+import { voicingOf, type Voicing } from './voicings';
 
 /** The part of alphaTab this needs: its main module or its core one. */
 type Core = Pick<typeof AlphaTab, 'synth'>;
@@ -266,13 +267,15 @@ export class Effects {
 	readonly #buses = new Map<number, Bus>();
 	/** Whether anything has gone through them since they were last cleared. */
 	#sounded = false;
-	/** The channel each channel's track gathers on (BUS_CONTROLLER). */
+	/** The channel each channel's track gathers on (CONTROLLERS.bus). */
 	readonly #gathers = new Map<number, number>();
-	/** How each channel's next note is slurred, and from how much higher a key (SLUR_CONTROLLERS). */
+	/** How each channel's next note is slurred, and from how much higher a key (CONTROLLERS). */
 	readonly #slurs = new Map<number, { kind: Slur; up: number | null }>();
 	/** The sound of each of the synthesizer's presets: its program, or KIT. */
 	#presets: Preset[] | null = null;
 	#sounds: number[] = [];
+	/** What the fretting hands do to the notes. */
+	readonly strings = new Strings();
 	#send = new Float32Array(0);
 	#hallSend = new Float32Array(0);
 	#mono = new Float64Array(0);
@@ -470,13 +473,6 @@ export function effectsOf(synthesizer: unknown): Effects {
 }
 
 const PATCHED = new WeakSet<object>();
-/** The kind of slur each of its controllers says. */
-const KINDS = new Map(
-	Object.entries(SLUR_CONTROLLERS).map(([kind, controller]): [number, Slur] => [
-		controller,
-		kind as Slur
-	])
-);
 /** Seconds into its sample a string's age counts at most. */
 const OLDEST = 0.5;
 /** And that of a string that was still: it sounds as dull as one that has rung a while. */
@@ -537,10 +533,16 @@ function patchSynth(proto: Synth): void {
 
 	const control = proto.channelMidiControl;
 	proto.channelMidiControl = function (this: Synth, channel, controller, value) {
-		if (controller === BUS_CONTROLLER) effectsOf(this).gather(channel, value);
-		else if (KINDS.has(controller)) {
-			effectsOf(this).slur(channel, KINDS.get(controller)!, value === 0 ? null : value - SLUR_FROM);
-		} else control.call(this, channel, controller, value);
+		const synth = this as unknown as StringSynth;
+		const { bus, hammer, pull, scrape, fade, shake } = CONTROLLERS;
+		const up = value === 0 ? null : value - SLUR_FROM;
+		if (controller === bus) effectsOf(this).gather(channel, value);
+		else if (controller === hammer) effectsOf(this).slur(channel, 'hammer', up);
+		else if (controller === pull) effectsOf(this).slur(channel, 'pull', up);
+		else if (controller === scrape) effectsOf(this).strings.grip(synth, channel, value);
+		else if (controller === fade) effectsOf(this).strings.fade(synth, channel, value);
+		else if (controller === shake) effectsOf(this).strings.shake(synth, channel, value);
+		else control.call(this, channel, controller, value);
 	};
 
 	// Going back to the very start makes no silent pass: alphaTab only ends
@@ -896,8 +898,17 @@ function patchVoice(proto: Voice): void {
 			return;
 		}
 		const bus = filling.busOf(synth, this, frames);
+		const { strings } = filling;
+		const played = () =>
+			strings.play(
+				synth as unknown as StringSynth,
+				this as unknown as StringVoice,
+				bus.buffer,
+				frames,
+				(into) => render.call(this, synth, into, 0, frames, muted)
+			);
 		if (!bus.amp) {
-			render.call(this, synth, bus.buffer, 0, frames, muted);
+			played();
 			return;
 		}
 		// Into an amp: the note alone, in the left half. What its channel and the
@@ -910,7 +921,7 @@ function patchVoice(proto: Voice): void {
 		this.mixVolume = 1;
 		bus.muted = muted;
 		try {
-			render.call(this, synth, bus.buffer, 0, frames, muted);
+			played();
 		} finally {
 			this.noteGainDb = noteGainDb;
 			this.panFactorLeft = panFactorLeft;

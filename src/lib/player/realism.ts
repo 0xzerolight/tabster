@@ -40,10 +40,10 @@
 
 import * as alphaTab from '@coderline/alphatab/core';
 import {
+	CONTROLLERS,
 	DRUM_CHANNEL,
 	isKit,
 	KITS,
-	SLUR_CONTROLLERS,
 	SLUR_FROM,
 	STRING_SOUNDS,
 	type Extra,
@@ -54,7 +54,6 @@ import {
 } from './banks';
 import { barOf, bendsOf, chainOf, rewriteBends, type TempoAt } from './bends';
 import { feelDrums } from './drum-feel';
-import { BUS_CONTROLLER } from './effects/voicings';
 import { familyOf, touchOf, touchSensitive, type Family } from './families';
 import { Performer, type Chord } from './performance';
 import { playedBar } from './simile';
@@ -307,7 +306,7 @@ function busEvents(score: alphaTab.model.Score): MidiEvent[] {
 					track.index,
 					0,
 					channel,
-					BUS_CONTROLLER as alphaTab.midi.ControllerType,
+					CONTROLLERS.bus as alphaTab.midi.ControllerType,
 					primaryChannel
 				)
 		);
@@ -457,7 +456,7 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 					const up = rings ? before.noteKey - event.noteKey : null;
 					const origin = note.isTrill ? undefined : note.hammerPullOrigin;
 					const falls = origin ? note.realValue < origin.realValue : (up ?? 0) > 0;
-					slur = { kind: beat.tap ? 'tap' : falls && up !== null ? 'pull' : 'hammer', up };
+					slur = { kind: beat.tap ? 'hammer' : falls && up !== null ? 'pull' : 'hammer', up };
 					slurs.set(index, slur);
 				}
 			}
@@ -526,7 +525,7 @@ function rewriteEvents(events: readonly MidiEvent[], context: Context): MidiEven
 					on.track,
 					on.tick,
 					on.channel,
-					SLUR_CONTROLLERS[slur.kind] as alphaTab.midi.ControllerType,
+					CONTROLLERS[slur.kind] as alphaTab.midi.ControllerType,
 					slur.up === null ? 0 : Math.max(1, Math.min(127, SLUR_FROM + slur.up))
 				)
 			);

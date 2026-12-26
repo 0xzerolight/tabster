@@ -7,7 +7,7 @@
 
 import * as alphaTab from '@coderline/alphatab';
 import { readFileSync } from 'node:fs';
-import { DRUM_CHANNEL, DRUM_TRACKS, type TrackSound } from './banks';
+import { CONTROLLERS, DRUM_CHANNEL, DRUM_TRACKS, type TrackSound } from './banks';
 import { BEND_CENTRE, SEMITONE, WHEEL_CENTRE, WHEEL_SEMITONE } from './bends';
 import { silentOutput } from './effects/hook';
 import { lyricLines, lyricStaff } from './lyrics';
@@ -15,6 +15,7 @@ import { readOverlay, roomUnder, showsRhythmRow, type Overlay } from './overlay'
 import { applyLettering, HIDDEN_ELEMENTS } from './paper';
 import { rewriteMidi, type SoundTable, type TrackSounds } from './realism';
 import { SOUNDFONT, SOUNDS as TABSTER_SOUNDS } from './sound-set';
+import { ALL_KEYS, readShake, Shaking, type Shake } from './moves';
 import { songExporter, type SongExporter } from './synth-export';
 
 const TECHNIQUES = { palmMute: [101], dead: [102], harmonic: [103], legato: [104] };
@@ -188,6 +189,11 @@ export function pitchesAt(midi: alphaTab.midi.MidiFile, tick: number): number[] 
 	const lane = (channel: number, key: number) => `${channel}:${key}`;
 	const wheels = new Map<string, number>();
 	const channels = new Map<number, number>();
+	/** Each vibrato still shaking (moves.ts), with the tick it started at. */
+	const shakes = new Map<string, { shake: Shake; from: number }>();
+	const { beatsPerMinute } = midi.events.find(
+		(event) => event instanceof alphaTab.midi.TempoChangeEvent
+	) as alphaTab.midi.TempoChangeEvent;
 	const sounding: { channel: number; key: number }[] = [];
 	for (const event of midi.events) {
 		if (event.tick - midi.tickShift > tick) break;
@@ -195,6 +201,12 @@ export function pitchesAt(midi: alphaTab.midi.MidiFile, tick: number): number[] 
 			wheels.set(lane(event.channel, event.noteKey), event.value);
 		} else if (event instanceof alphaTab.midi.PitchBendEvent) {
 			channels.set(event.channel, event.value);
+		} else if (event instanceof alphaTab.midi.ControlChangeEvent) {
+			if ((event.controller as number) !== CONTROLLERS.shake) continue;
+			const shake = readShake(event.value);
+			const mine = lane(event.channel, shake.key);
+			if (shake.hertz > 0) shakes.set(mine, { shake, from: event.tick - midi.tickShift });
+			else shakes.delete(mine);
 		} else if (event instanceof alphaTab.midi.NoteOnEvent && event.noteVelocity > 0) {
 			sounding.push({ channel: event.channel, key: event.noteKey });
 		} else if (event instanceof alphaTab.midi.NoteEvent) {
@@ -210,7 +222,12 @@ export function pitchesAt(midi: alphaTab.midi.MidiFile, tick: number): number[] 
 			const wheel = wheels.get(lane(note.channel, note.key)) ?? BEND_CENTRE;
 			const own = (wheel - BEND_CENTRE) / SEMITONE;
 			const whole = ((channels.get(note.channel) ?? WHEEL_CENTRE) - WHEEL_CENTRE) / WHEEL_SEMITONE;
-			return Math.round((note.key + own + whole) * 100) / 100;
+			const shaking =
+				shakes.get(lane(note.channel, note.key)) ?? shakes.get(lane(note.channel, ALL_KEYS));
+			const shaken = shaking
+				? new Shaking(shaking.shake).move(((tick - shaking.from) / Q) * (60 / beatsPerMinute)) / 100
+				: 0;
+			return Math.round((note.key + own + whole + shaken) * 100) / 100;
 		})
 		.sort((a, b) => a - b);
 }

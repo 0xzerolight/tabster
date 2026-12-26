@@ -1,7 +1,6 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
-import { SLUR_CONTROLLERS, SLUR_FROM } from './banks';
-import { BUS_CONTROLLER } from './effects/voicings';
+import { CONTROLLERS, SLUR_FROM } from './banks';
 import { soundsOf, usualSound, type TrackSounds } from './realism';
 import {
 	drumTab,
@@ -465,7 +464,7 @@ describe('rewriteMidi: tracks', () => {
 		const markers = midi.events.filter(
 			(event): event is alphaTab.midi.ControlChangeEvent =>
 				event instanceof alphaTab.midi.ControlChangeEvent &&
-				(event.controller as number) === BUS_CONTROLLER
+				(event.controller as number) === CONTROLLERS.bus
 		);
 		// The bent note plays on the track's second channel.
 		expect(new Set(played(midi).map((note) => note.channel))).toEqual(new Set([0, 1]));
@@ -506,9 +505,9 @@ describe('rewriteMidi: legato', () => {
 function slurs(midi: alphaTab.midi.MidiFile) {
 	return midi.events.flatMap((event, i) => {
 		if (!(event instanceof alphaTab.midi.ControlChangeEvent)) return [];
-		const kind = Object.entries(SLUR_CONTROLLERS).find(
-			([, controller]) => controller === (event.controller as number)
-		)?.[0];
+		const kind = (['hammer', 'pull'] as const).find(
+			(slur) => CONTROLLERS[slur] === (event.controller as number)
+		);
 		if (!kind) return [];
 		const next = midi.events[i + 1];
 		if (!(next instanceof alphaTab.midi.NoteOnEvent)) throw new Error('A slur without its note');
@@ -536,7 +535,7 @@ describe('rewriteMidi: slurs', () => {
 			['hammer', -2, 62]
 		]);
 		expect(slurs(rewrittenMidi(30, ':8 5.3 12.3{tt h} 5.3 r :2 r |'))).toEqual([
-			['tap', -7, 67],
+			['hammer', -7, 67],
 			['pull', 7, 60]
 		]);
 	});
@@ -544,7 +543,7 @@ describe('rewriteMidi: slurs', () => {
 	it('knows a string that was still, whatever the others do', () => {
 		expect(slurs(rewrittenMidi(30, ':8 5.3 7.4{lht} r 9.3{tt} :2 r |'))).toEqual([
 			['hammer', null, 57],
-			['tap', null, 64]
+			['hammer', null, 64]
 		]);
 	});
 

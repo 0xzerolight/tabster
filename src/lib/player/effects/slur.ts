@@ -1,4 +1,4 @@
-// A hammer-on, a pull-off or a tap, inside the synthesizer: the string does
+// A hammer-on (or a tap, which is one) or a pull-off, inside the synthesizer: the string does
 // not start anew, it goes on sounding at another length. Measured on a
 // guitarist's (scripts/sounds/reference.ts): the old pitch gives way to the
 // new one within a millisecond, with no gap and no jump of the wave; a
@@ -9,6 +9,8 @@
 // into itself as the string has rung, at the moment of its wave that joins
 // the old note's best, at the old note's level, and the old note is out of
 // the way in a few milliseconds.
+
+import type { Slur } from '../banks';
 
 /** The note's own sample, as far as this reads it. */
 export interface SlurRegion {
@@ -49,7 +51,7 @@ export interface SlurKind {
 	attack: number;
 }
 
-export const SLURS: Record<'hammer' | 'pull' | 'tap', SlurKind> = {
+export const SLURS: Record<Slur, SlurKind> = {
 	hammer: {
 		level: -1.3,
 		highs: { low: -6, perKey: -0.3, least: -12, most: -6 },
@@ -65,14 +67,6 @@ export const SLURS: Record<'hammer' | 'pull' | 'tap', SlurKind> = {
 		most: -3,
 		still: -6,
 		attack: 0.014
-	},
-	tap: {
-		level: 0,
-		highs: { low: -5, perKey: -0.2, least: -10, most: -5 },
-		least: -6,
-		most: -1.5,
-		still: -4,
-		attack: 0.004
 	}
 };
 
