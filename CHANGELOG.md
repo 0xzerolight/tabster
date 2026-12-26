@@ -6,8 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **A finger is heard on the strings.** Sliding along the thick, wound strings of a steel or electric guitar makes the faint scrape a real finger makes.
+
 ### Changed
 
+- **Palm mutes are recordings of real ones.** Guitars, the muted guitar and the finger and pick basses play notes a player really muted with the hand, in place of an ordinary note cut short. They ring as long as a real palm mute does, and a repeated one is not the same recording twice. A nylon guitar plays a steel guitar's mutes in its own tone. The sound file every song loads is 6 MB larger.
+- **Hammer-ons, pull-offs, taps and trills flow.** The string's sound goes on into the new note, at its own loudness, instead of being struck again.
+- **Slides cross the frets one by one,** as on a real neck, and the note fades a little on the way.
+- **Bends and vibrato move at a hand's pace.** A bend takes the time a finger needs, and vibrato keeps its natural speed when you slow the song down.
+- **The whammy bar moves every ringing string,** not only the note it is written on.
 - **The track selector is at the bottom of the player.** It stands beside the play button and the time, and its list opens upwards; on a phone too.
 - **Tracks show their instrument.** The track button and its list say what plays, such as Overdriven Guitar, in place of the tuning; a capo still shows after it. On a phone the button has only the track's name.
 - **Pitch shift is a small button over the tuning letters.** It stands at the start of the first line, scrolls with the notation and shows the shift when there is one, such as +2.
@@ -20,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Fixed
 
+- **Fast palm mutes on a distorted guitar ran together.** The distortion is turned down, so each hit dies away before the next. Long single notes fade a little sooner.
 - **The Horizontal layout opens at the very start.** It used to open slightly scrolled to the right, which cut off the tuning letters.
 - **Pausing in a repeat jumped back to its first time through.** A pause while bars played for the second time put the cursor, and a recording, back to the first time, and Play went through the repeat again; now the song stops and goes on where it is.
 - **The count-in was often silent.** Played as soon as a tab was ready, as the next song of a playlist, or with Click volume moved meanwhile, it waited a bar without a click; now it always clicks, at the volume set.
