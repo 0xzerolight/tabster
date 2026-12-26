@@ -44,16 +44,16 @@ describe('a hammered or pulled note', () => {
 		const run = ':8 5.3{h} 7.3{h} 9.3{h} 7.3{h} 5.3{h} 7.3{h} 9.3{h} 7.3 |';
 		const audio = sound(run);
 		const notes = Array.from({ length: 8 }, (_, i) => level(audio, i / 4 + 0.03, i / 4 + 0.23));
-		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 22);
+		for (const note of notes.slice(1)) expect(note).toBeGreaterThan(notes[0] - 16);
 		// It has sunk by the fifth note as far as it does.
 		expect(Math.min(...notes.slice(6))).toBeGreaterThan(Math.min(...notes.slice(4, 6)) - 2);
 	});
 
-	it('lets a trill sink as its string does, and no further than a slur can', () => {
+	it('lets a trill sink as its string does, and no further than a guitarist’s', () => {
 		const audio = sound(':1 5.3{tr 7 16} |');
 		const eighths = Array.from({ length: 8 }, (_, i) => level(audio, i / 4, (i + 1) / 4));
 		expect(eighths[7]).toBeLessThan(eighths[0] - 3);
-		expect(eighths[7]).toBeGreaterThan(eighths[0] - 22);
+		expect(eighths[7]).toBeGreaterThan(eighths[0] - 12);
 		expect(Math.abs(eighths[7] - eighths[5])).toBeLessThan(2);
 	});
 

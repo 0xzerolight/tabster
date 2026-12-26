@@ -796,8 +796,9 @@ function slurred(synth: Synth, kind: Slur, up: number | null): void {
 			const gain = from.noteGainDb + 20 * Math.log10(from.ampEnv.level + 1e-6) - lost;
 			const now = levelAt(from.region, from.sourceSamplePosition) + gain;
 			const muted = isMuted(synth.presets?.[from.playingPreset]);
-			const least = (muted ? settings.leastMuted : settings.least) - lost;
-			level = Math.max(picked + least, Math.min(picked + settings.most, now + settings.level));
+			const { least, leastInRun, leastMuted, most } = settings;
+			const lowest = muted ? leastMuted : JOINS.has(from) ? leastInRun : least;
+			level = Math.max(picked + lowest - lost, Math.min(picked + most, now + settings.level));
 			if (!muted) highest = TopEnd.level(from, from.sourceSamplePosition, rate) + gain + RISES;
 		}
 		at = soundingAt(region, at);

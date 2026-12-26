@@ -488,6 +488,38 @@ export async function main([candidate]: string[] = []): Promise<void> {
 			most <= 2,
 			'at most 2 dB up'
 		);
+		// A trill in sixteenths, and a run up and down in eighths: once it has sunk
+		// as far as it does, each beat of it beside the picked note's loudest 20 ms.
+		// Of 151 trills on EG-IPT's electric guitar, the middle one is 13 dB under
+		// its pick after half a second and 15 to 17 from then on; those on the
+		// wound strings 9 to 15, on the plain ones 16 to 28.
+		const run = (string: number) => {
+			const notes = [5, 7, 9, 7, 5, 7, 9, 7].map((fret) => `${fret}.${string}{h}`).join(' ');
+			return `:8 ${notes} | ${notes} |`;
+		};
+		for (const [what, tab, seconds, beat] of [
+			['a trill', (string: number) => `:1 5.${string}{tr 7 16} |`, 2, 0.25],
+			['a run of slurs', run, 4, 0.25]
+		] as const) {
+			const audio = play(guitar(program, OPEN.map((_, i) => tab(i + 1)).join(' ')));
+			const beats = Array.from({ length: (seconds - 1) / beat }, (_, k) =>
+				middleOf(
+					OPEN.map((_, i) => {
+						const at = seconds * i + 1 + k * beat;
+						return decibels(
+							loudest(audio, at, at + 0.06) / loudest(audio, seconds * i, seconds * i + 0.06)
+						);
+					})
+				)
+			);
+			const [low, high] = [Math.min(...beats), Math.max(...beats)];
+			fact(
+				`${name}: ${what} beside its pick`,
+				`${low.toFixed(1)} to ${high.toFixed(1)} dB`,
+				low >= -20 && high <= -10,
+				'-20 to -10 dB after the first second'
+			);
+		}
 	}
 	console.log();
 

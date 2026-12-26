@@ -42,8 +42,10 @@ export interface SlurKind {
 	 * 45), how much it changes for each key above, and the least of it.
 	 */
 	highs: { low: number; perKey: number; least: number };
-	/** The least it stands beside a picked note, in decibels: from a string that rings, */
+	/** The least it stands beside a picked note, in decibels: from a string that was picked, */
 	least: number;
+	/** from one it sounded itself, as in a trill, */
+	leastInRun: number;
 	/** and from one muted by the palm or stopped dead, which it strikes nearly anew. */
 	leastMuted: number;
 	/** The most it stands beside a picked note. */
@@ -59,6 +61,7 @@ export const SLURS: Record<Slur, SlurKind> = {
 		level: -1.3,
 		highs: { low: -6, perKey: -0.3, least: -12 },
 		least: -18,
+		leastInRun: -12,
 		leastMuted: -9,
 		most: -1.5,
 		still: -5,
@@ -68,6 +71,7 @@ export const SLURS: Record<Slur, SlurKind> = {
 		level: -3.3,
 		highs: { low: -5, perKey: 0, least: -5 },
 		least: -20,
+		leastInRun: -14,
 		leastMuted: -10,
 		most: -3,
 		still: -6,
