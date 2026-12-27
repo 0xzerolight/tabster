@@ -1461,9 +1461,34 @@
 	{/if}
 {/snippet}
 
-<!-- Practice with the synth: count-in, metronome. -->
+<!-- Practice with the synth: the shown track solo or mute, count-in, metronome. -->
 {#snippet practiceControls(current: TabPlayer)}
 	{@const synthOnly = current.onSynth ? '' : ' (synth only)'}
+	{@const mix = current.mixer[current.shown]}
+	<button
+		type="button"
+		class="ghost"
+		aria-label="Solo"
+		aria-pressed={mix?.solo ?? false}
+		title={`Solo the shown track (${keyLabel('solo')})${synthOnly}`}
+		disabled={!current.onSynth}
+		onclick={() => run('solo', current)}
+	>
+		<Icon name="solo" />
+		<span class="dock-label" aria-hidden="true">Solo</span>
+	</button>
+	<button
+		type="button"
+		class="ghost"
+		aria-label="Mute"
+		aria-pressed={mix?.mute ?? false}
+		title={`Mute the shown track (${keyLabel('mute')})${synthOnly}`}
+		disabled={!current.onSynth}
+		onclick={() => run('mute', current)}
+	>
+		<Icon name="mute" />
+		<span class="dock-label" aria-hidden="true">Mute</span>
+	</button>
 	<button
 		type="button"
 		class="ghost"
@@ -2148,14 +2173,14 @@
 	}
 
 	/* A narrower window: the buttons keep their icons and lose their words. */
-	@media (max-width: 78.75em) {
+	@media (max-width: 88em) {
 		.dock :global(.dock-label) {
 			display: none;
 		}
 	}
 
 	/* A recording's name, volume and sync need the words' room sooner. */
-	@media (max-width: 90em) {
+	@media (max-width: 104em) {
 		.dock.recording :global(.dock-label) {
 			display: none;
 		}
@@ -2166,7 +2191,7 @@
 		max-width: clamp(5rem, 80vw - 40rem, 10rem);
 	}
 
-	@media (max-width: 68.75em) {
+	@media (max-width: 75em) {
 		.dock {
 			gap: 0.25rem 0.5rem;
 			padding-inline: 0.75rem;
@@ -2189,23 +2214,36 @@
 	}
 
 	/* What only works on the synth goes while a recording plays. */
-	@media (max-width: 52.5em) {
+	@media (max-width: 65em) {
 		.dock.recording .group.centre > button:disabled,
 		.dock.recording .group.right :global(button:disabled) {
 			display: none;
 		}
+	}
 
-		/* The track's button has less to give. */
+	/* The track's button has less to give. */
+	@media (max-width: 60em) {
 		.player:not(.compact) .audio .what {
 			display: none;
 		}
 	}
 
-	/* The last widths before `compact`: one row still, of what cannot be told without. */
-	@media (max-width: 46.25em) {
+	/* One row still, of what cannot be told without. */
+	@media (max-width: 52.5em) {
 		.player:not(.compact) .more,
 		.dock :global(.current) {
 			display: none;
+		}
+	}
+
+	/* The last widths before `compact`: the buttons stand closer. */
+	@media (max-width: 46.25em) {
+		.player:not(.compact) .group {
+			gap: 0.125rem;
+		}
+
+		.player:not(.compact) .dock :global(button.ghost) {
+			padding-inline: 0.25rem;
 		}
 
 		.dock .volume input {

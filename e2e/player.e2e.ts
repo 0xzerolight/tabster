@@ -1463,6 +1463,39 @@ test('the Sections menu jumps to a section and loops one', async ({ page, reques
 	await expect(player(page)).toHaveAttribute('data-bar', '4');
 });
 
+test('Solo and Mute in the dock are the shown track’s, as in the mixer', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	for (const action of ['Solo', 'Mute']) {
+		const button = page.locator('.dock').getByRole('button', { name: action, exact: true });
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await button.click();
+		await expect(button).toHaveAttribute('aria-pressed', 'true');
+
+		await page.getByRole('button', { name: 'Mixer' }).click();
+		const inMixer = mixer.getByRole('button', { name: `${action} Lead Guitar` });
+		await expect(inMixer).toHaveAttribute('aria-pressed', 'true');
+		await inMixer.click();
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await mixer.getByRole('button', { name: `${action} Bass` }).click();
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await page.keyboard.press('Escape');
+	}
+
+	// Another track shown: its own state.
+	await page.getByRole('button', { name: 'Track: Lead Guitar' }).click();
+	await page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click();
+	for (const action of ['Solo', 'Mute']) {
+		await expect(
+			page.locator('.dock').getByRole('button', { name: action, exact: true })
+		).toHaveAttribute('aria-pressed', 'true');
+	}
+});
+
 test('the mixer mutes and solos tracks and sets volumes', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

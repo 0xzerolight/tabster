@@ -173,13 +173,22 @@ for (const { name, viewport } of sizes) {
 			await expect(player(page)).toHaveAttribute('data-speed', '75');
 			await page.getByRole('button', { name: 'Speed 75%' }).tap();
 			await expect(page.getByRole('dialog', { name: 'Playback speed' })).toHaveCount(0);
-			for (const hidden of ['Mixer', 'Count-in', 'Download', 'Edit']) {
+			for (const hidden of ['Mixer', 'Solo', 'Mute', 'Count-in', 'Download', 'Edit']) {
 				await expect(page.getByRole('button', { name: hidden, exact: true })).toHaveCount(0);
 			}
 			await page.getByRole('button', { name: 'More', exact: true }).tap();
 			const sheet = page.getByRole('dialog', { name: 'Player controls' });
 			await expect(sheet).toBeVisible();
-			for (const control of ['Mixer', 'Count-in', 'Metronome', 'Edit', 'Print', 'Download']) {
+			for (const control of [
+				'Mixer',
+				'Solo',
+				'Mute',
+				'Count-in',
+				'Metronome',
+				'Edit',
+				'Print',
+				'Download'
+			]) {
 				await expect(sheet.getByRole('button', { name: control, exact: true })).toBeVisible();
 			}
 			await sheet.getByRole('button', { name: 'Mixer', exact: true }).tap();

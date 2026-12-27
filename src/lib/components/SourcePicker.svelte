@@ -66,7 +66,7 @@
 	{#if player.synthOnly}
 		<p class="note">The editor plays the synth.</p>
 	{:else if !player.onSynth}
-		<p class="note">Pitch, count-in, metronome and mixer: synth only</p>
+		<p class="note">Pitch, solo, mute, count-in, metronome and mixer: synth only</p>
 	{/if}
 	{#if onmanage}
 		<hr class="menu-rule" />

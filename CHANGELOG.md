@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Solo and Mute buttons in the player.** They stand beside Speed at the bottom and act on the track shown, as Alt+M and M do; on a phone they are in the player controls. The Mixer still has every track's.
+
 ### Changed
 
 - **Room at the sides of the tab.** The notation no longer fills the window from edge to edge: it keeps about the margins Songsterr does, less on a narrow window and none extra on a phone.
