@@ -601,10 +601,14 @@ for (const { name, viewport } of sizes) {
 				await request.post('/api/playlists', { data: { name: `Phone ${unique()}` } })
 			).json()) as { id: number };
 			await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: tab.id } });
+			// The playlist after another page: only its address loaded anew opens it.
 			const pages: [string, () => ReturnType<Page['getByRole']>][] = [
 				['/my', () => page.getByRole('heading', { name: 'My tabs', level: 1 })],
-				[`/playlists/${playlist.id}`, () => page.getByRole('link', { name: 'Open the first tab' })],
 				[`/tab/${tab.id}/revisions`, () => page.getByRole('link', { name: 'Download' })],
+				[
+					`/my#playlist-${playlist.id}`,
+					() => page.getByRole('link', { name: 'Open the first tab' })
+				],
 				['/tuner', () => page.getByRole('button', { name: 'Start tuner' })]
 			];
 			for (const [path, main] of pages) {

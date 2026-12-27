@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- **Playlists open in place in My tabs.** A click on a playlist shows its tabs under its name, with everything its own page had; that page is gone, and its old address no longer works.
+
+### Removed
+
+- **History in My tabs.** The library still shows when a tab was last opened and sorts by it.
+
 ## [1.2.0] - 2026-12-26
 
 Palm mutes, slurs, slides, bends and vibrato sound like a hand on the strings: the palm mutes are recordings, and the rest is timed and levelled after measured playing. The track selector moves to the bottom of the player and names each track's instrument; the Sound choice and the library search leave the player. A second full audit of the app is behind most of the fixes.

@@ -703,17 +703,16 @@ describe('what another browser removed', () => {
 		expect(await kept(worker, everything)).toEqual(['/']);
 	});
 
-	it('a removed audio, a revoked share and a deleted playlist go', async () => {
-		const [shared, playlist] = [['/s/tok', '/s/tok/file', '/s/tok/audio/5'], '/playlists/3'];
-		const worker = await opened([...everything, ...shared, playlist, `${playlist}/__data.json`]);
+	it('a removed audio and a revoked share go', async () => {
+		const shared = ['/s/tok', '/s/tok/file', '/s/tok/audio/5'];
+		const worker = await opened([...everything, ...shared]);
 		network = missing({ 'content-type': 'application/json' });
 		await worker.text(audio);
 		network = page;
 		await worker.text('/s/tok');
-		await worker.text(playlist);
-		expect(
-			await kept(worker, [...everything, ...shared, playlist, `${playlist}/__data.json`])
-		).toEqual(everything.filter((path) => path !== audio));
+		expect(await kept(worker, [...everything, ...shared])).toEqual(
+			everything.filter((path) => path !== audio)
+		);
 	});
 
 	it('nothing goes on the word of a proxy whose Tabster is stopped', async () => {

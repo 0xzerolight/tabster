@@ -413,7 +413,7 @@ test('a new title and a favourite mark are in the stored lists offline', async (
 	).json()) as { id: number };
 	await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: tab.id } });
 	const library = `/?q=${encodeURIComponent(tab.title)}`;
-	const lists = [library, '/my', `/playlists/${playlist.id}`, `/tab/${tab.id}/revisions`];
+	const lists = [library, '/my', `/tab/${tab.id}/revisions`];
 	for (const path of lists) {
 		await page.goto(path);
 		await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
@@ -443,12 +443,12 @@ test('a new title and a favourite mark are in the stored lists offline', async (
 	}
 
 	await context.setOffline(true);
-	for (const path of lists.slice(0, 3)) {
+	for (const path of lists.slice(0, 2)) {
 		await page.goto(path);
 		await expect(page.getByRole('link', { name: renamed }).first()).toBeVisible();
 		await expect(star.first()).toHaveAttribute('aria-pressed', 'true');
 	}
-	await page.goto(lists[3]);
+	await page.goto(lists[2]);
 	await expect(page).toHaveTitle(`Revisions · ${renamed} · Tabster`);
 	await context.setOffline(false);
 });
@@ -472,13 +472,13 @@ test('a deleted tab, a new one, a new revision and changes of a playlist are in 
 	for (const { id } of [first, second]) {
 		await request.post(`/api/playlists/${playlist.id}/tabs`, { data: { tabId: id } });
 	}
-	const [library, my, list] = [`/?q=${token}`, '/my', `/playlists/${playlist.id}`];
+	const [library, my] = [`/?q=${token}`, '/my'];
 	const [opened, revisions] = [
 		`/tab/${first.id}?playlist=${playlist.id}`,
 		`/tab/${first.id}/revisions`
 	];
 	const file = `/api/tabs/${first.id}/file`;
-	for (const path of [library, my, list, revisions, opened]) {
+	for (const path of [library, my, revisions, opened]) {
 		await page.goto(path);
 		await expect.poll(() => stored(page, [path]), { timeout: 20_000 }).toBe(true);
 	}
@@ -506,11 +506,8 @@ test('a deleted tab, a new one, a new revision and changes of a playlist are in 
 			)
 		).toBe(true);
 
-	// Opening the tab above is in the history.
-	await expect.poll(() => copy(my)).toContain(names[0]);
-
 	await change('PATCH', `/api/playlists/${playlist.id}`, { json: { name: `New ${token}` } });
-	for (const path of [my, list, opened]) {
+	for (const path of [my, opened]) {
 		await expect.poll(() => copy(path), path).toContain(`New ${token}`);
 	}
 	// The next tab of the playlist is named on the page of the one before it.
@@ -523,7 +520,7 @@ test('a deleted tab, a new one, a new revision and changes of a playlist are in 
 	await change('POST', '/api/tabs', { file: text(names[2]) });
 	await expect.poll(() => copy(library)).toContain(names[2]);
 	await change('DELETE', `/api/tabs/${second.id}`);
-	for (const path of [library, list, opened]) {
+	for (const path of [library, my, opened]) {
 		await expect.poll(() => copy(path), path).not.toContain(names[1]);
 	}
 
@@ -534,7 +531,7 @@ test('a deleted tab, a new one, a new revision and changes of a playlist are in 
 	await expect(link(names[0])).toBeVisible();
 	await expect(page.getByText(names[1])).toHaveCount(0);
 	await page.goto(my);
-	await expect(link(`New ${token}`)).toBeVisible();
+	await page.getByRole('button', { name: `New ${token}` }).click();
 	await expect(link(names[0])).toBeVisible();
 	await page.goto(opened);
 	await ready(page);

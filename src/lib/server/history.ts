@@ -1,10 +1,8 @@
-// History: the tabs whose player was opened, newest first, one entry per tab.
-// Only the most recent HISTORY_LIMIT are kept.
+// History: when each tab's player was last opened, for the library's Opened
+// column and sort. Only the most recent HISTORY_LIMIT are kept.
 
-import type { HistoryItem } from '#lib/types.js';
 import type { Library } from './library';
 import { now } from './revisions';
-import { itemsByIds } from './tabs';
 
 export const HISTORY_LIMIT = 100;
 
@@ -26,21 +24,4 @@ export function recordOpened(library: Library, tabId: number): boolean {
 		).run(HISTORY_LIMIT);
 		return true;
 	})();
-}
-
-/** The history, most recently opened first. */
-export function listHistory(library: Library): HistoryItem[] {
-	const rows = library.db
-		.prepare('SELECT tab_id, opened_at FROM history ORDER BY seq DESC')
-		.all() as { tab_id: number; opened_at: string }[];
-	const openedAt = new Map(rows.map((row) => [row.tab_id, row.opened_at]));
-	return itemsByIds(
-		library,
-		rows.map((row) => row.tab_id)
-	).map((item) => ({ ...item, openedAt: openedAt.get(item.id)! }));
-}
-
-/** Forgets every entry. */
-export function clearHistory(library: Library): void {
-	library.db.prepare('DELETE FROM history').run();
 }

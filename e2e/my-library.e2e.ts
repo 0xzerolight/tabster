@@ -2,7 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { expect, test, type APIRequestContext, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
-// Favourites, learned marks, difficulty, history, playlists and filters
+// Favourites, learned marks, difficulty, playlists and filters
 // against the production build. The library is shared with every other
 // browser test, so each test uploads its own tabs, tagged with a token that
 // also makes them searchable.
@@ -46,7 +46,7 @@ async function library(page: Page, token: string, params = '') {
 	await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
 }
 
-/** Opens a tab's player and waits until it is drawn and the opening is in the history. */
+/** Opens a tab's player and waits until it is drawn and the opening is recorded. */
 async function openTab(page: Page, id: number) {
 	const recorded = page.waitForResponse(
 		(response) => response.url().endsWith('/api/history') && response.request().method() === 'POST'
@@ -54,6 +54,15 @@ async function openTab(page: Page, id: number) {
 	await page.goto(`/tab/${id}`);
 	await expect(player(page)).toHaveAttribute('data-status', 'ready');
 	expect((await recorded).status()).toBe(204);
+}
+
+/** Opens a playlist in My tabs, again until the page answers clicks. */
+async function openPlaylist(page: Page, name: string) {
+	const toggle = page.getByRole('button', { name });
+	await expect(async () => {
+		if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
+	}).toPass();
 }
 
 /** Runs `action` and waits until the server has answered its mark request and the page has drawn the result. */
@@ -208,43 +217,6 @@ test('sets a difficulty from the edit dialog and from the player', async ({ page
 	await expect(page).toHaveURL(new RegExp(`\\?q=${token}$`));
 });
 
-test('history lists opened tabs, newest first, once each, and clears', async ({
-	page,
-	request
-}) => {
-	const token = unique();
-	const ode = await upload(request, 'ode-to-joy', token);
-	const fair = await upload(request, 'scarborough-fair', token);
-	await openTab(page, ode.id);
-	await openTab(page, fair.id);
-	await openTab(page, ode.id);
-
-	// The player has no app header: back to the library, then My tabs.
-	await page.getByRole('link', { name: 'Library' }).click();
-	await page
-		.getByRole('navigation', { name: 'Main' })
-		.getByRole('link', { name: 'My tabs' })
-		.click();
-	const history = page.getByRole('list', { name: 'History' }).getByRole('listitem');
-	await expect(history.nth(0)).toContainText(ode.title);
-	await expect(history.nth(1)).toContainText(fair.title);
-	await expect(history.filter({ hasText: ode.title })).toHaveCount(1);
-
-	// Clearing asks first; Cancel keeps every entry.
-	const clear = page.getByRole('button', { name: 'Clear history' });
-	const question = page.getByRole('dialog', { name: 'Clear history?' });
-	await clear.click();
-	await question.getByRole('button', { name: 'Cancel' }).click();
-	await expect(question).toHaveCount(0);
-	await expect(history.nth(0)).toContainText(ode.title);
-	await clear.click();
-	await question.getByRole('button', { name: 'Clear', exact: true }).click();
-	await expect(question).toHaveCount(0);
-	await expect(page.getByText('Tabs you open appear here')).toBeVisible();
-	await page.reload();
-	await expect(page.getByRole('list', { name: 'History' })).toBeHidden();
-});
-
 test('a link opens a tab at a bar; in a playlist the next song starts when one ends', async ({
 	page,
 	request
@@ -321,10 +293,17 @@ test('a playlist: add two tabs, reorder, open one and move to the next', async (
 	await expect(dialog.getByRole('listitem').filter({ hasText: name })).toContainText('2');
 	await dialog.getByRole('button', { name: 'Done' }).click();
 
+	// It opens in My tabs, under its name, and closes there.
 	await page.goto('/my');
-	await page.getByRole('list', { name: 'Playlists' }).getByRole('link', { name }).click();
-	await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+	const toggle = page.getByRole('button', { name });
 	const entries = page.getByRole('list', { name: `Tabs in ${name}` }).getByRole('listitem');
+	await expect(entries).toHaveCount(0);
+	await openPlaylist(page, name);
+	await expect(page).toHaveURL(/\/my$/);
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	await expect(entries).toHaveCount(0);
+	await toggle.click();
 	await expect(entries).toHaveCount(2);
 	await expect(entries.nth(0)).toContainText(ode.title);
 	await page.getByRole('button', { name: `Move ${grace.title} up` }).click();
@@ -350,6 +329,88 @@ test('a playlist: add two tabs, reorder, open one and move to the next', async (
 	await expect(steps).toContainText('2 of 2');
 	await expect(steps.getByRole('link', { name: `Previous: ${grace.title}` })).toBeVisible();
 	await expect(steps.getByRole('link', { name: /^Next/ })).toHaveCount(0);
+
+	// Its name leads to My tabs, where it is open.
+	await steps.getByRole('link', { name, exact: true }).click();
+	await expect(page).toHaveURL(/\/my#playlist-\d+$/);
+	await expect(entries).toHaveCount(2);
+	await expect(toggle).toBeInViewport();
+});
+
+test('My tabs makes, renames and deletes a playlist, and is as it was on the way back from a tab', async ({
+	page,
+	request
+}) => {
+	// High enough a page to scroll.
+	await page.setViewportSize({ width: 1000, height: 400 });
+	const token = unique();
+	const tab = await upload(request, 'ode-to-joy', token);
+	const other = await request.post('/api/playlists', { data: { name: `Other ${token}` } });
+	expect(other.status()).toBe(201);
+	await page.goto('/my');
+	await openPlaylist(page, `Other ${token}`);
+
+	// A new one is open at once, beside those that are, and has the focus.
+	await page.getByLabel('New playlist').fill(`New ${token}`);
+	await page.getByRole('button', { name: 'New playlist' }).click();
+	const made = page.getByRole('button', { name: `New ${token}` });
+	await expect(made).toHaveAttribute('aria-expanded', 'true');
+	await expect(made).toBeFocused();
+	await expect(page.getByText('This playlist is empty.')).toHaveCount(2);
+
+	const entry = page.getByRole('listitem').filter({ has: made });
+	await entry.getByRole('button', { name: 'Rename' }).click();
+	const renaming = page.getByRole('dialog', { name: 'Rename playlist' });
+	await renaming.getByLabel('Name').fill(`Set ${token}`);
+	await renaming.getByRole('button', { name: 'Save' }).click();
+	const renamed = page.getByRole('button', { name: `Set ${token}` });
+	await expect(renamed).toHaveAttribute('aria-expanded', 'true');
+
+	// To a tab and back: the same playlists are open, at the same place in the page.
+	const id = (await page.getByRole('listitem').filter({ has: renamed }).getAttribute('id'))!;
+	await request.post(`/api/playlists/${id.replace('playlist-', '')}/tabs`, {
+		data: { tabId: tab.id }
+	});
+	await page.reload();
+	await expect(renamed).toHaveAttribute('aria-expanded', 'true');
+	const first = page.getByRole('list', { name: `Tabs in Set ${token}` }).getByRole('link');
+	await first.scrollIntoViewIfNeeded();
+	const view = page.locator('.page');
+	const settled = async () => {
+		let last = -1;
+		await expect(async () => {
+			const top = await view.evaluate((element) => element.scrollTop);
+			const still = top === last;
+			last = top;
+			expect(still).toBe(true);
+		}).toPass();
+		return last;
+	};
+	const top = await settled();
+	expect(top).toBeGreaterThan(0);
+	await first.click();
+	await expect(player(page)).toHaveAttribute('data-status', 'ready');
+	await page.goBack();
+	await expect(renamed).toHaveAttribute('aria-expanded', 'true');
+	await expect(page.getByRole('button', { name: `Other ${token}` })).toHaveAttribute(
+		'aria-expanded',
+		'true'
+	);
+	expect(await settled()).toBe(top);
+
+	// Deleted: the focus goes to another playlist, and the tab stays.
+	await page
+		.getByRole('listitem')
+		.filter({ has: renamed })
+		.getByRole('button', { name: 'Delete' })
+		.click();
+	await page
+		.getByRole('dialog', { name: 'Delete playlist?' })
+		.getByRole('button', { name: 'Delete' })
+		.click();
+	await expect(renamed).toHaveCount(0);
+	await expect(page.locator('.toggle:focus')).toHaveCount(1);
+	expect((await request.get(`/api/tabs/${tab.id}`)).ok()).toBe(true);
 });
 
 test('a tab moves through a playlist by keyboard, its button keeping the focus', async ({
@@ -367,7 +428,7 @@ test('a tab moves through a playlist by keyboard, its button keeping the focus',
 	for (const tab of tabs) {
 		await request.post(`/api/playlists/${id}/tabs`, { data: { tabId: tab.id } });
 	}
-	await page.goto(`/playlists/${id}`);
+	await page.goto(`/my#playlist-${id}`);
 	const entries = page.getByRole('list', { name: `Tabs in Keys ${token}` }).getByRole('listitem');
 	const last = tabs[2].title;
 	const up = page.getByRole('button', { name: `Move ${last} up` });
@@ -423,7 +484,7 @@ test('removing a tab from a playlist leaves the focus on the next row’s button
 	for (const tab of [ode, fair, grace]) {
 		await request.post(`/api/playlists/${id}/tabs`, { data: { tabId: tab.id } });
 	}
-	await page.goto(`/playlists/${id}`);
+	await page.goto(`/my#playlist-${id}`);
 	const remove = (tab: { title: string }) =>
 		page.getByRole('button', { name: `Remove ${tab.title} from the playlist` });
 
@@ -438,7 +499,7 @@ test('removing a tab from a playlist leaves the focus on the next row’s button
 	await expect(remove(fair)).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(page.getByText('This playlist is empty.')).toBeVisible();
-	await expect(page.locator('main').getByRole('link', { name: 'My tabs' })).toBeFocused();
+	await expect(page.getByRole('button', { name: `Keys ${token}` })).toBeFocused();
 });
 
 test('filters by favourites, instrument and tuning, with the search, in the URL', async ({

@@ -63,7 +63,7 @@
 	/** Which header link is the current section: the library includes the players. */
 	let section = $derived.by(() => {
 		const route = page.route.id ?? '';
-		if (route.startsWith('/my') || route.startsWith('/playlists')) return 'my';
+		if (route.startsWith('/my')) return 'my';
 		if (route.startsWith('/tuner')) return 'tuner';
 		return 'library';
 	});

@@ -14,8 +14,8 @@
 
 	let { data }: PageProps = $props();
 
-	// Opening a tab puts it at the top of the history (here, not in `load`, which
-	// also runs when a link is merely hovered).
+	// The library shows and sorts by when a tab was opened. Recorded here, not in
+	// `load`, which also runs when a link is merely hovered.
 	let tabId = $derived(data.tab.id);
 	$effect(() => {
 		void fetch(resolve('/api/history'), {
@@ -133,7 +133,7 @@
 					{@const { playlist, position, count, previous, next } = data.playlist}
 					<nav class="playlist" aria-label="Playlist">
 						<Icon name="playlist" />
-						<a class="name" href={resolve('/playlists/[id]', { id: String(playlist.id) })}>
+						<a class="name" href={resolve(`/my#playlist-${playlist.id}`)}>
 							{playlist.name}
 						</a>
 						<span class="count" data-position="{position}/{count}">{position} of {count}</span>

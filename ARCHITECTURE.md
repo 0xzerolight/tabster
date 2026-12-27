@@ -48,7 +48,7 @@ A **tab** has **revisions**; a revision is one file, stored once under its conte
 | Tabs, revisions, metadata, marks (favourite, learned, difficulty)                | `server/tabs.ts`, `revisions.ts`, `marks.ts`     |
 | One editor draft per tab (a GP7 file), with the editor session that wrote it     | `server/drafts.ts`                               |
 | Audio attached to a tab: a file (a blob) or a YouTube link, with its sync points | `server/audio.ts`                                |
-| History, playlists, share links                                                  | `server/history.ts`, `playlists.ts`, `shares.ts` |
+| When tabs were last opened, playlists, share links                               | `server/history.ts`, `playlists.ts`, `shares.ts` |
 | Per-tab player state and the preferences (player, tuner, appearance)             | `server/player-state.ts`, JSON documents         |
 | Files by hash                                                                    | `server/blobs.ts`                                |
 

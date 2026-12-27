@@ -184,12 +184,6 @@ test('dates are in the browser’s time zone, not in the server’s UTC', async 
 		);
 		await page.goto(`/?q=${encodeURIComponent(title)}`);
 		await expect(page.locator('tbody tr time').first()).toHaveText(format({}));
-		await page.goto('/my');
-		const opened = page
-			.getByRole('list', { name: 'History' })
-			.getByRole('listitem')
-			.filter({ hasText: title });
-		await expect(opened.locator('time')).toHaveText(format({}));
 		await context.close();
 	}
 
