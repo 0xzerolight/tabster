@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Removed
 
 - **History in My tabs.** The library still shows when a tab was last opened and sorts by it.
+- **Created or edited here in My tabs.** Those tabs are in the library with the rest.
 
 ## [1.2.0] - 2026-12-26
 
