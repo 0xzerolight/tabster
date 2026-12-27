@@ -3191,8 +3191,14 @@ test('keeps the cursor among the selected bars, so the loop always comes round',
 	expect(bars.slice(0, 5)).toEqual([3, 2, 3, 2, 3]);
 
 	// Right past the last selected beat stays in the last bar, and Play wraps from there.
+	// (The beats at twice the speed: four quarters, then a dotted quarter, an eighth and a half.)
 	await page.keyboard.press('Backspace');
-	for (let beat = 0; beat < 9; beat++) await page.keyboard.press('ArrowRight');
+	await expect(player(page)).toHaveAttribute('data-time', '2000');
+	for (const time of [2250, 2500, 2750, 3000, 3375, 3500]) {
+		await page.keyboard.press('ArrowRight');
+		await expect(player(page)).toHaveAttribute('data-time', String(time));
+	}
+	for (let past = 0; past < 2; past++) await page.keyboard.press('ArrowRight');
 	await expect(player(page)).toHaveAttribute('data-bar', '3');
 	await page.keyboard.press('Space');
 	await expect(player(page)).toHaveAttribute('data-bar', '2');
