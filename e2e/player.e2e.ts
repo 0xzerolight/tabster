@@ -2670,7 +2670,7 @@ test("Songsterr's keyboard shortcuts", async ({ page, request }) => {
 	const speed = page.getByRole('dialog', { name: 'Playback speed' }).getByRole('slider');
 	await expect(speed).toBeFocused();
 	await page.keyboard.press('ArrowRight');
-	await expect(player(page)).toHaveAttribute('data-speed', '101');
+	await expect(player(page)).toHaveAttribute('data-speed', '125');
 	await page.keyboard.press('c');
 	await page.keyboard.press('l');
 	await expect(pressed('Count-in')).toHaveAttribute('aria-pressed', 'false');
