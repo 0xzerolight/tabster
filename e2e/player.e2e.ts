@@ -2136,7 +2136,7 @@ test('the cursor tints its bar over the staff lines and rings the beat; a loop c
 	await page.mouse.move(bar.x + bar.width * 0.3, middle);
 	await page.mouse.down();
 	await page.mouse.move(bar.x + bar.width * 0.9, middle, { steps: 4 });
-	await page.mouse.move(bar.x + bar.width * 1.5, middle, { steps: 4 });
+	await page.mouse.move(bar.x + bar.width * 1.2, middle, { steps: 4 });
 	await page.mouse.up();
 	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
 	const band = (await page.locator('.selection > div').first().boundingBox())!;
