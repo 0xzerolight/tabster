@@ -1463,6 +1463,39 @@ test('the Sections menu jumps to a section and loops one', async ({ page, reques
 	await expect(player(page)).toHaveAttribute('data-bar', '4');
 });
 
+test('Solo and Mute in the dock are the shown track’s, as in the mixer', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	for (const action of ['Solo', 'Mute']) {
+		const button = page.locator('.dock').getByRole('button', { name: action, exact: true });
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await button.click();
+		await expect(button).toHaveAttribute('aria-pressed', 'true');
+
+		await page.getByRole('button', { name: 'Mixer' }).click();
+		const inMixer = mixer.getByRole('button', { name: `${action} Lead Guitar` });
+		await expect(inMixer).toHaveAttribute('aria-pressed', 'true');
+		await inMixer.click();
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await mixer.getByRole('button', { name: `${action} Bass` }).click();
+		await expect(button).toHaveAttribute('aria-pressed', 'false');
+		await page.keyboard.press('Escape');
+	}
+
+	// Another track shown: its own state.
+	await page.getByRole('button', { name: 'Track: Lead Guitar' }).click();
+	await page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click();
+	for (const action of ['Solo', 'Mute']) {
+		await expect(
+			page.locator('.dock').getByRole('button', { name: action, exact: true })
+		).toHaveAttribute('aria-pressed', 'true');
+	}
+});
+
 test('the mixer mutes and solos tracks and sets volumes', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
@@ -2103,7 +2136,7 @@ test('the cursor tints its bar over the staff lines and rings the beat; a loop c
 	await page.mouse.move(bar.x + bar.width * 0.3, middle);
 	await page.mouse.down();
 	await page.mouse.move(bar.x + bar.width * 0.9, middle, { steps: 4 });
-	await page.mouse.move(bar.x + bar.width * 1.5, middle, { steps: 4 });
+	await page.mouse.move(bar.x + bar.width * 1.2, middle, { steps: 4 });
 	await page.mouse.up();
 	await expect(player(page)).toHaveAttribute('data-selection', '1-2');
 	const band = (await page.locator('.selection > div').first().boundingBox())!;
@@ -2114,6 +2147,36 @@ test('the cursor tints its bar over the staff lines and rings the beat; a loop c
 	await redraw(page, () => page.keyboard.press('e'));
 	await expect(player(page)).toHaveAttribute('data-editor', 'on');
 	await expect(pill).toBeHidden();
+});
+
+test('the tab keeps room at its sides, in step with the window', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	/** From the window's sides to the notation, whose own 20px come on top. */
+	const sides = async () => {
+		const [view, sheet] = await Promise.all(
+			['.viewport', '.alphatab'].map(async (part) => (await page.locator(part).boundingBox())!)
+		);
+		return [sheet.x - view.x, view.x + view.width - sheet.x - sheet.width];
+	};
+	for (const [width, side] of [
+		[1280, 36],
+		[2048, 70],
+		[420, 0]
+	]) {
+		await page.setViewportSize({ width, height: 720 });
+		await expect.poll(async () => Math.abs((await sides())[0] - side)).toBeLessThan(2);
+		// A scrollbar may take some of the right.
+		const right = (await sides())[1] - side;
+		expect(right).toBeGreaterThan(-2);
+		expect(right).toBeLessThan(20);
+	}
+
+	// One endless line starts at the edge.
+	await page.setViewportSize({ width: 1280, height: 720 });
+	const view = await viewMenu(page);
+	await redraw(page, () => view.getByLabel('Layout').selectOption('horizontal'));
+	expect((await sides())[0]).toBeCloseTo(0, 0);
 });
 
 test('changes layout and zoom', async ({ page, request }) => {
@@ -2779,8 +2842,12 @@ test('auto-switch: M, Alt+M, Left and Right act on the track shown', async ({ pa
 	await expect
 		.poll(async () => {
 			const time = await number(page, 'time');
-			if (time > 3000) await page.keyboard.press('ArrowLeft');
-			return time;
+			if (time > 3000) {
+				await page.keyboard.press('ArrowLeft');
+				// The page tells the new time a moment later: a second press would go too far.
+				await expect.poll(() => number(page, 'time')).toBeLessThan(time);
+			}
+			return number(page, 'time');
 		})
 		.toBe(3000);
 	await page.keyboard.press('ArrowRight');

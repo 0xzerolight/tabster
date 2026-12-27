@@ -161,11 +161,13 @@ test('attaches an audio file, plays the tab against it and back on the synth', a
 	await expect(page.getByRole('button', { name: 'Audio source: Original' })).toBeVisible();
 
 	// The synthesizer's tools stay in view, off, and the source picker says why.
-	for (const name of ['Pitch 0', 'Count-in', 'Metronome', 'Mixer']) {
+	for (const name of ['Pitch 0', 'Solo', 'Mute', 'Count-in', 'Metronome', 'Mixer']) {
 		await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
 	}
 	await page.getByRole('button', { name: 'Audio source: Original' }).click();
-	await expect(page.getByText('Pitch, count-in, metronome and mixer: synth only')).toBeVisible();
+	await expect(
+		page.getByText('Pitch, solo, mute, count-in, metronome and mixer: synth only')
+	).toBeVisible();
 	await page.keyboard.press('Escape');
 	// The audio downloads are made with the synth.
 	await page.getByRole('button', { name: 'More', exact: true }).click();
