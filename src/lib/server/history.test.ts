@@ -3,9 +3,8 @@ import type { Tab } from '#lib/types.js';
 import { HISTORY_LIMIT, recordOpened } from './history';
 import type { Library } from './library';
 import { listMarked, setMark } from './marks';
-import { addRevision } from './revisions';
-import { createBlankTab, importFile, listEdited } from './tabs';
-import { createTestLibrary, fixtureBytes, fixtureGp7, variant, type TestLibrary } from './testing';
+import { importFile } from './tabs';
+import { createTestLibrary, variant, type TestLibrary } from './testing';
 
 let test: TestLibrary;
 let library: Library;
@@ -59,23 +58,5 @@ describe('listMarked', () => {
 			.run('2026-01-01T00:00:00.000Z', b.id);
 		expect(titles(listMarked(library, 'favourite'))).toEqual(['A', 'B']);
 		expect(titles(listMarked(library, 'learned'))).toEqual(['C']);
-	});
-});
-
-describe('listEdited', () => {
-	it('lists tabs made or changed in the editor, most recently edited first', async () => {
-		const uploaded = await imported('Uploaded');
-		const edited = await imported('Edited');
-		const blank = await createBlankTab(library, {
-			title: 'Sketch',
-			artist: '',
-			track: { name: 'Lead', instrument: 29, tuning: [40, 45, 50, 55, 59, 64], capo: 0 },
-			tempo: 120,
-			timeSignature: { numerator: 4, denominator: 4 }
-		});
-		expect(titles(listEdited(library))).toEqual(['Sketch']);
-		await addRevision(library, edited.id, fixtureGp7('greensleeves'), { source: 'edit' });
-		await addRevision(library, uploaded.id, fixtureBytes('ode-to-joy'), { source: 'restore' });
-		expect(listEdited(library).map((item) => item.id)).toEqual([edited.id, blank.id]);
 	});
 });

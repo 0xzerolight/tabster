@@ -3,6 +3,8 @@ import {
 	clampWhole,
 	DEFAULT_PREFERENCES,
 	DEFAULT_TAB_STATE,
+	nearestSpeedStep,
+	nextSpeedStep,
 	PREFERENCE_RULES,
 	readState,
 	speedForTempo,
@@ -279,6 +281,23 @@ describe('the speed trainer’s numbers', () => {
 			step: 5,
 			every: 2
 		});
+	});
+});
+
+describe('the speed slider’s steps', () => {
+	it('snaps to the nearest', () => {
+		expect([15, 20, 54, 55, 60, 97, 112, 113, 200].map(nearestSpeedStep)).toEqual([
+			15, 18, 50, 58, 58, 100, 100, 125, 200
+		]);
+	});
+
+	it('goes a step up or down, also from between two, and stops at the ends', () => {
+		expect([15, 50, 77, 100, 200].map((speed) => nextSpeedStep(speed, 1))).toEqual([
+			18, 58, 83, 125, 200
+		]);
+		expect([15, 50, 77, 100, 200].map((speed) => nextSpeedStep(speed, -1))).toEqual([
+			15, 42, 75, 92, 175
+		]);
 	});
 });
 

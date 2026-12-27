@@ -104,7 +104,7 @@ It listens on port 3000 (`PORT`) and keeps the library in `./data` (`TABSTER_DAT
 ## Screens
 
 - **Library** - every tab, with search, sorting and filters by instrument, tuning, difficulty, favourites and learned. Upload files or a folder, drop them on the page, import a folder on the server, or start a blank tab.
-- **My tabs** - favourites, playlists, learned tabs, and tabs created or edited in Tabster.
+- **My tabs** - favourites, playlists and learned tabs.
 - **Player** - tab, sheet music or both, every track, a mixer and the practice tools below.
 - **Editor** - edit guitar, bass and drum tracks in place: notes, durations, techniques, bars, time signatures, tempo, repeats and endings, section and chord names, lyrics and tracks. Drafts save as you go; saving makes a new revision.
 - **Revisions** - every upload and save, compared bar by bar; restore, download or delete any of them.

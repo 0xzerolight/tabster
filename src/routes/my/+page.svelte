@@ -97,7 +97,6 @@
 				<a class="button ghost" href="#favourites">Favourites</a>
 				<a class="button ghost" href="#playlists">Playlists</a>
 				<a class="button ghost" href="#learned">Learned</a>
-				<a class="button ghost" href="#edited">Created or edited</a>
 			</nav>
 		</header>
 
@@ -166,21 +165,6 @@
 				<TabList items={data.learned} label="Learned" onmarked={refresh} />
 			{:else}
 				<p class="card-row muted">Mark a tab as learned with its tick button.</p>
-			{/if}
-		</section>
-
-		<section class="card" id="edited" aria-labelledby="edited-heading">
-			<header class="card-head">
-				<Icon name="edit" />
-				<h2 id="edited-heading">Created or edited here</h2>
-				<span class="muted">{count(data.edited.length)}</span>
-			</header>
-			{#if data.edited.length}
-				<TabList items={data.edited} label="Created or edited here" onmarked={refresh} />
-			{:else}
-				<p class="card-row muted">
-					Tabs you start with New blank tab or change in the editor appear here.
-				</p>
 			{/if}
 		</section>
 	</div>

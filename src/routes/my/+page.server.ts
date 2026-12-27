@@ -1,7 +1,6 @@
 import { getLibrary } from '#lib/server/library.js';
 import { listMarked } from '#lib/server/marks.js';
 import { listPlaylists, playlistItems } from '#lib/server/playlists.js';
-import { listEdited } from '#lib/server/tabs.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ depends }) => {
@@ -14,7 +13,6 @@ export const load: PageServerLoad = ({ depends }) => {
 			...playlist,
 			items: playlistItems(library, playlist.id)
 		})),
-		learned: listMarked(library, 'learned'),
-		edited: listEdited(library)
+		learned: listMarked(library, 'learned')
 	};
 };
