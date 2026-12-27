@@ -2842,8 +2842,12 @@ test('auto-switch: M, Alt+M, Left and Right act on the track shown', async ({ pa
 	await expect
 		.poll(async () => {
 			const time = await number(page, 'time');
-			if (time > 3000) await page.keyboard.press('ArrowLeft');
-			return time;
+			if (time > 3000) {
+				await page.keyboard.press('ArrowLeft');
+				// The page tells the new time a moment later: a second press would go too far.
+				await expect.poll(() => number(page, 'time')).toBeLessThan(time);
+			}
+			return number(page, 'time');
 		})
 		.toBe(3000);
 	await page.keyboard.press('ArrowRight');
