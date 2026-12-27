@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Changed
 
 - **Room at the sides of the tab.** The notation no longer fills the window from edge to edge: it keeps about the margins Songsterr does, less on a narrow window and none extra on a phone.
+- **Playlists open in place in My tabs.** A click on a playlist shows its tabs under its name, with everything its own page had; that page is gone, and its old address no longer works.
+
+### Removed
+
+- **History in My tabs.** The library still shows when a tab was last opened and sorts by it.
 
 ## [1.2.0] - 2026-12-26
 

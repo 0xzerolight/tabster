@@ -1,17 +1,27 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { goto, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import Dialog from '#lib/components/Dialog.svelte';
-	import Icon from '#lib/components/Icon.svelte';
-	import TabList from '#lib/components/TabList.svelte';
-	import type { ApiError, LibraryItem } from '#lib/types.js';
-	import type { PageProps } from './$types';
+	import type { ApiError, LibraryItem, PlaylistDetail } from '#lib/types.js';
+	import Dialog from './Dialog.svelte';
+	import Icon from './Icon.svelte';
+	import TabList from './TabList.svelte';
 
-	let { data }: PageProps = $props();
-	let playlist = $derived(data.playlist);
+	// A playlist in My tabs: its name, which opens and closes it, and when open
+	// its tabs in order, with everything that changes the playlist.
 
-	const refresh = () => invalidate('app:playlist');
+	interface Props {
+		playlist: PlaylistDetail;
+		open: boolean;
+		ontoggle: () => void;
+		/** Loads the playlists again, after a change or a mark. */
+		onchanged: () => Promise<unknown>;
+		/** Loads them again without this one, once it is deleted. */
+		ondeleted: () => Promise<unknown>;
+	}
+
+	let { playlist, open, ontoggle, onchanged, ondeleted }: Props = $props();
+
+	const items = $derived(playlist.items);
 
 	let busy = $state(false);
 	let problem = $state('');
@@ -22,8 +32,8 @@
 	const inPlaylist = (item: LibraryItem) =>
 		resolve(`/tab/[id]?playlist=${playlist.id}`, { id: String(item.id) });
 
-	/** Runs a request; on success refreshes the page (or runs `then`), otherwise says why. */
-	async function send(url: string, init: RequestInit, then: () => unknown = refresh) {
+	/** Runs a request, then `then`; when it fails, says why. */
+	async function send(url: string, init: RequestInit, then = onchanged) {
 		busy = true;
 		problem = '';
 		try {
@@ -49,6 +59,8 @@
 		body: JSON.stringify(body)
 	});
 
+	const playlistUrl = () => resolve('/api/playlists/[id]', { id: String(playlist.id) });
+
 	const entryUrl = (item: LibraryItem) =>
 		resolve('/api/playlists/[id]/tabs/[tabId]', {
 			id: String(playlist.id),
@@ -61,57 +73,53 @@
 	 * pressed: that button gets it back, for the next step.
 	 */
 	async function move(button: HTMLButtonElement, item: LibraryItem, position: number) {
-		if (busy || position < 1 || position > data.items.length) return;
+		if (busy || position < 1 || position > items.length) return;
 		await send(entryUrl(item), json('PATCH', { position }));
 		await tick();
 		if (document.activeElement === document.body) button.focus();
 	}
 
 	/** Null once another page was opened. */
-	let card: HTMLElement | null = null;
-	let back: HTMLAnchorElement;
+	let entry: HTMLElement | null = null;
 
-	/** Removes a tab. Its row goes, and the focus to the button of the next one, or the last, or the way back. */
+	/** Removes a tab. Its row goes, and the focus to the button of the next one, or the last, or the playlist's name. */
 	async function remove(item: LibraryItem, index: number) {
 		if (busy) return;
 		await send(entryUrl(item), { method: 'DELETE' });
 		await tick();
-		if (!card || document.activeElement !== document.body) return;
-		const buttons = card.querySelectorAll<HTMLElement>('.remove');
-		(buttons[Math.min(index, buttons.length - 1)] ?? back).focus({ preventScroll: true });
+		if (!entry || document.activeElement !== document.body) return;
+		const buttons = entry.querySelectorAll<HTMLElement>('.remove');
+		(
+			buttons[Math.min(index, buttons.length - 1)] ?? entry.querySelector<HTMLElement>('.toggle')
+		)?.focus({ preventScroll: true });
 	}
 
 	async function rename(event: SubmitEvent) {
 		event.preventDefault();
 		const name = new FormData(event.currentTarget as HTMLFormElement).get('name');
-		const url = resolve('/api/playlists/[id]', { id: String(playlist.id) });
-		if (await send(url, json('PATCH', { name }))) renaming = false;
+		if (await send(playlistUrl(), json('PATCH', { name }))) renaming = false;
 	}
-
-	async function destroy() {
-		const url = resolve('/api/playlists/[id]', { id: String(playlist.id) });
-		await send(url, { method: 'DELETE' }, () => goto(resolve('/my')));
-	}
-
-	const count = (n: number) => (n === 1 ? '1 tab' : `${n} tabs`);
 </script>
 
-<svelte:head>
-	<title>{playlist.name} · Tabster</title>
-</svelte:head>
-
-<div class="page">
-	<div class="narrow">
-		<a class="button ghost back" href={resolve('/my')} bind:this={back}>
-			<Icon name="arrow-left" />
-			My tabs
-		</a>
-		<header class="page-head">
-			<h1>{playlist.name}</h1>
-			<span class="muted">Playlist · {count(data.items.length)}</span>
+<li id="playlist-{playlist.id}" bind:this={entry}>
+	<h3>
+		<button
+			type="button"
+			class="toggle"
+			aria-expanded={open}
+			aria-controls="playlist-{playlist.id}-tabs"
+			onclick={ontoggle}
+		>
+			<Icon name={open ? 'chevron-down' : 'chevron-right'} />
+			<span class="name">{playlist.name}</span>
+			<span class="muted count">{items.length === 1 ? '1 tab' : `${items.length} tabs`}</span>
+		</button>
+	</h3>
+	<div class="opened" id="playlist-{playlist.id}-tabs" hidden={!open}>
+		{#if open}
 			<div class="tools">
-				{#if data.items.length}
-					<a class="button primary" href={inPlaylist(data.items[0])}>
+				{#if items.length}
+					<a class="button primary" href={inPlaylist(items[0])}>
 						<Icon name="play" size={14} />
 						Open the first tab
 					</a>
@@ -136,18 +144,11 @@
 					Delete
 				</button>
 			</div>
-		</header>
 
-		{#if problem && !renaming && !deleting}<p class="problem" role="alert">{problem}</p>{/if}
+			{#if problem && !renaming && !deleting}<p class="problem" role="alert">{problem}</p>{/if}
 
-		<section class="card" bind:this={card}>
-			{#if data.items.length}
-				<TabList
-					items={data.items}
-					label="Tabs in {playlist.name}"
-					href={inPlaylist}
-					onmarked={refresh}
-				>
+			{#if items.length}
+				<TabList {items} label="Tabs in {playlist.name}" href={inPlaylist} onmarked={onchanged}>
 					{#snippet actions(item: LibraryItem, index: number)}
 						<button
 							type="button"
@@ -164,7 +165,7 @@
 							class="ghost icon"
 							aria-label="Move {item.title} down"
 							title="Move down"
-							aria-disabled={busy || index === data.items.length - 1}
+							aria-disabled={busy || index === items.length - 1}
 							onclick={(event) => move(event.currentTarget, item, index + 2)}
 						>
 							<Icon name="arrow-down" />
@@ -187,9 +188,9 @@
 					<a href={resolve('/')}>library</a>, or with More, Add to playlist on a tab’s page.
 				</p>
 			{/if}
-		</section>
+		{/if}
 	</div>
-</div>
+</li>
 
 {#if renaming}
 	<Dialog title="Rename playlist" onclose={() => (renaming = false)}>
@@ -213,37 +214,86 @@
 		{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 		<div class="buttons">
 			<button type="button" onclick={() => (deleting = false)}>Cancel</button>
-			<button type="button" class="danger" disabled={busy} onclick={destroy}>Delete</button>
+			<button
+				type="button"
+				class="danger"
+				disabled={busy}
+				onclick={() => send(playlistUrl(), { method: 'DELETE' }, ondeleted)}
+			>
+				Delete
+			</button>
 		</div>
 	</Dialog>
 {/if}
 
 <style>
+	li {
+		border-top: 1px solid var(--border);
+		scroll-margin-top: 1rem;
+	}
+
+	h3 {
+		margin: 0;
+	}
+
+	.toggle {
+		justify-content: flex-start;
+		width: 100%;
+		min-height: 2.5rem;
+		padding: 0.25rem 1rem;
+		border: 0;
+		border-radius: 0;
+		background: none;
+		text-align: start;
+		white-space: normal;
+	}
+
+	.toggle:focus-visible {
+		outline-offset: -2px;
+	}
+
+	.toggle > :global(.icon) {
+		flex: none;
+		color: var(--text-3);
+	}
+
+	.name {
+		min-width: 0;
+		overflow-wrap: anywhere;
+		font-weight: 600;
+	}
+
+	.count {
+		margin-left: auto;
+		font-size: var(--size-s);
+		font-weight: 400;
+		white-space: nowrap;
+	}
+
+	/* Set in under the name, so an open playlist's end is seen. */
+	.opened {
+		padding: 0 0 0.5rem 1.75rem;
+	}
+
 	.tools {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
 		gap: 0.5rem;
-		margin-left: auto;
+		padding: 0.25rem 1rem 0.625rem 0.5rem;
 	}
 
-	.problem {
-		margin-bottom: 1rem;
-	}
-
-	/* The first row of the list needs no line over it. */
-	.card :global(li:first-child) {
-		border-top: 0;
-	}
-
+	.problem,
 	.empty {
-		padding: 1rem;
+		padding: 0 1rem 0.5rem 0.5rem;
 	}
 
 	@media (max-width: 40em) {
-		.tools {
-			flex-basis: 100%;
-			margin-left: 0;
+		.toggle {
+			padding-inline: 0.75rem;
+		}
+
+		.opened {
+			padding-left: 0.25rem;
 		}
 	}
 </style>

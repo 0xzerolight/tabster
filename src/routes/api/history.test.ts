@@ -2,10 +2,9 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useLibrary, type Library } from '#lib/server/library.js';
-import { importFile } from '#lib/server/tabs.js';
+import { importFile, listTabs } from '#lib/server/tabs.js';
 import { createTestLibrary, variant, type TestLibrary } from '#lib/server/testing.js';
-import type { HistoryItem } from '#lib/types.js';
-import { DELETE, GET, POST } from './history/+server';
+import { POST } from './history/+server';
 
 let test: TestLibrary;
 let library: Library;
@@ -42,19 +41,11 @@ const post = (body: string, type = 'application/json') =>
 		)
 	);
 
-const list = async () =>
-	(await (
-		await GET(event<Parameters<typeof GET>[0]>(new Request(HISTORY_URL)))
-	).json()) as HistoryItem[];
-
 describe('/api/history', () => {
-	it('records opened tabs with 204 and lists them newest first', async () => {
-		const a = await newTab('A');
-		const b = await newTab('B');
-		expect((await post(JSON.stringify({ tabId: a }))).status).toBe(204);
-		expect((await post(JSON.stringify({ tabId: b }))).status).toBe(204);
-		expect((await post(JSON.stringify({ tabId: a }))).status).toBe(204);
-		expect((await list()).map((item) => item.id)).toEqual([a, b]);
+	it('records an opened tab with 204', async () => {
+		const id = await newTab('A');
+		expect((await post(JSON.stringify({ tabId: id }))).status).toBe(204);
+		expect(listTabs(library).items[0].openedAt).not.toBeNull();
 	});
 
 	it('answers 400, 404 and 415 for bad requests', async () => {
@@ -63,14 +54,5 @@ describe('/api/history', () => {
 		expect((await post('{')).status).toBe(400);
 		expect((await post(JSON.stringify({ tabId: 9999 }))).status).toBe(404);
 		expect((await post('tabId=1', 'application/x-www-form-urlencoded')).status).toBe(415);
-	});
-
-	it('clears with 204', async () => {
-		await post(JSON.stringify({ tabId: await newTab('A') }));
-		const response = await DELETE(
-			event<Parameters<typeof DELETE>[0]>(new Request(HISTORY_URL, { method: 'DELETE' }))
-		);
-		expect(response.status).toBe(204);
-		expect(await list()).toEqual([]);
 	});
 });

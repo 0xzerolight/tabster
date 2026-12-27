@@ -1,38 +1,57 @@
 <script lang="ts">
-	import { goto, invalidate } from '$app/navigation';
+	import { tick } from 'svelte';
+	import { afterNavigate, invalidate, snapshot } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import Dialog from '#lib/components/Dialog.svelte';
+	import { page } from '$app/state';
 	import Icon from '#lib/components/Icon.svelte';
-	import LocalTime from '#lib/components/LocalTime.svelte';
+	import PlaylistEntry from '#lib/components/PlaylistEntry.svelte';
 	import TabList from '#lib/components/TabList.svelte';
-	import type { ApiError, HistoryItem, Playlist } from '#lib/types.js';
+	import type { ApiError, Playlist } from '#lib/types.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
 	const refresh = () => invalidate('app:my');
 
-	/** The question before the history is cleared. */
-	let asking = $state(false);
-	let clearing = $state(false);
-	let problem = $state('');
+	const count = (n: number) => (n === 1 ? '1 tab' : `${n} tabs`);
 
-	async function clearHistory() {
-		clearing = true;
-		problem = '';
-		try {
-			const response = await fetch(resolve('/api/history'), { method: 'DELETE' });
-			if (!response.ok) throw new Error(String(response.status));
-			await refresh();
-			asking = false;
-		} catch {
-			problem = 'The history could not be cleared; try again.';
-		} finally {
-			clearing = false;
+	/** The ids of the playlists that are open. */
+	let open = $state.raw<number[]>([]);
+	/** Null once another page was opened. */
+	let view: HTMLElement | null = null;
+
+	const show = (id: number) => (open = [...open.filter((other) => other !== id), id]);
+
+	// The way back from a tab leads to the page as it was left: `.page` scrolls,
+	// not the window, and is only as long as before once its playlists are open.
+	snapshot({
+		id: 'my-tabs',
+		capture: () => ({ open, top: view?.scrollTop ?? 0 }),
+		restore: (left) => {
+			open = left.open;
+			void tick().then(() => view?.scrollTo({ top: left.top, behavior: 'instant' }));
 		}
+	});
+
+	// The player's link to its playlist: /my#playlist-<id>.
+	afterNavigate(({ type }) => {
+		const id = /^#playlist-(\d+)$/.exec(page.url.hash)?.[1];
+		if (id && type !== 'popstate') show(Number(id));
+	});
+
+	/** Gives the focus to a playlist's name, or to the new playlist's when there is none. */
+	async function focusPlaylist(id: number | undefined) {
+		await tick();
+		view
+			?.querySelector<HTMLElement>(id === undefined ? '#new-playlist' : `#playlist-${id} .toggle`)
+			?.focus();
 	}
 
-	const count = (n: number) => (n === 1 ? '1 tab' : `${n} tabs`);
+	/** After a playlist was deleted: the focus goes to the one now in its place, or the last. */
+	async function deleted(index: number) {
+		await refresh();
+		await focusPlaylist(data.playlists[Math.min(index, data.playlists.length - 1)]?.id);
+	}
 
 	let playlistName = $state('');
 	let creating = $state(false);
@@ -53,9 +72,11 @@
 				playlistProblem = body?.message ?? `The server answered ${response.status}.`;
 				return;
 			}
-			const playlist = (await response.json()) as Playlist;
+			const { id } = (await response.json()) as Playlist;
 			playlistName = '';
-			await goto(resolve('/playlists/[id]', { id: String(playlist.id) }));
+			await refresh();
+			show(id);
+			await focusPlaylist(id);
 		} catch {
 			playlistProblem = 'The server could not be reached.';
 		} finally {
@@ -68,14 +89,13 @@
 	<title>My tabs · Tabster</title>
 </svelte:head>
 
-<div class="page">
+<div class="page" bind:this={view}>
 	<div class="narrow">
 		<header class="page-head">
 			<h1>My tabs</h1>
 			<nav aria-label="Sections">
 				<a class="button ghost" href="#favourites">Favourites</a>
 				<a class="button ghost" href="#playlists">Playlists</a>
-				<a class="button ghost" href="#history">History</a>
 				<a class="button ghost" href="#learned">Learned</a>
 				<a class="button ghost" href="#edited">Created or edited</a>
 			</nav>
@@ -104,11 +124,17 @@
 			</header>
 			{#if data.playlists.length}
 				<ul class="playlists" aria-label="Playlists">
-					{#each data.playlists as playlist (playlist.id)}
-						<li>
-							<a href={resolve('/playlists/[id]', { id: String(playlist.id) })}>{playlist.name}</a>
-							<span class="muted">{count(playlist.tabCount)}</span>
-						</li>
+					{#each data.playlists as playlist, index (playlist.id)}
+						<PlaylistEntry
+							{playlist}
+							open={open.includes(playlist.id)}
+							ontoggle={() =>
+								open.includes(playlist.id)
+									? (open = open.filter((id) => id !== playlist.id))
+									: show(playlist.id)}
+							onchanged={refresh}
+							ondeleted={() => deleted(index)}
+						/>
 					{/each}
 				</ul>
 			{/if}
@@ -128,35 +154,6 @@
 				</button>
 			</form>
 			{#if playlistProblem}<p class="card-row problem" role="alert">{playlistProblem}</p>{/if}
-		</section>
-
-		<section class="card" id="history" aria-labelledby="history-heading">
-			<header class="card-head">
-				<Icon name="history" />
-				<h2 id="history-heading">History</h2>
-				<span class="muted">{count(data.history.length)}</span>
-				{#if data.history.length}
-					<button
-						type="button"
-						class="ghost end"
-						onclick={() => {
-							problem = '';
-							asking = true;
-						}}
-					>
-						Clear history
-					</button>
-				{/if}
-			</header>
-			{#if data.history.length}
-				<TabList items={data.history} label="History" onmarked={refresh}>
-					{#snippet actions(item: HistoryItem)}
-						<span class="muted opened"><LocalTime value={item.openedAt} /></span>
-					{/snippet}
-				</TabList>
-			{:else}
-				<p class="card-row muted">Tabs you open appear here, the most recent first.</p>
-			{/if}
 		</section>
 
 		<section class="card" id="learned" aria-labelledby="learned-heading">
@@ -189,17 +186,6 @@
 	</div>
 </div>
 
-{#if asking}
-	<Dialog title="Clear history?" onclose={() => (asking = false)}>
-		<p>The list of tabs you opened will be emptied. The tabs stay in the library.</p>
-		{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-		<div class="buttons">
-			<button type="button" onclick={() => (asking = false)}>Cancel</button>
-			<button type="button" class="danger" disabled={clearing} onclick={clearHistory}>Clear</button>
-		</div>
-	</Dialog>
-{/if}
-
 <style>
 	nav {
 		display: flex;
@@ -216,45 +202,10 @@
 		color: var(--text-3);
 	}
 
-	.card-head .end {
-		margin-left: auto;
-	}
-
 	.playlists {
 		margin: 0;
 		padding: 0;
 		list-style: none;
-	}
-
-	.playlists li {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--gap);
-		min-height: 2.5rem;
-		padding: 0.25rem 1rem;
-		border-top: 1px solid var(--border);
-	}
-
-	.playlists a {
-		overflow-wrap: anywhere;
-		color: var(--text);
-		font-weight: 600;
-	}
-
-	.playlists a:hover {
-		color: var(--accent);
-		text-decoration: none;
-	}
-
-	.playlists span,
-	.opened {
-		font-size: var(--size-s);
-		white-space: nowrap;
-	}
-
-	.opened {
-		padding-right: 0.5rem;
 	}
 
 	.new-playlist {
@@ -271,10 +222,6 @@
 	@media (max-width: 40em) {
 		nav {
 			margin-left: -0.625rem;
-		}
-
-		.playlists li {
-			padding-inline: 0.75rem;
 		}
 	}
 </style>

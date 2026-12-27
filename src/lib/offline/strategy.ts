@@ -413,17 +413,14 @@ const PLAYLIST_CHANGE = /^\/api\/playlists(?:\/(\d+)(?:\/tabs(?:\/\d+)?)?)?$/;
 /** The library, a search of it too, and its data. */
 const LIBRARY = /^\/(?:__data\.json)?$/;
 
-/** My tabs (the marks, the playlists, the history, the edited tabs) and its data. */
+/** My tabs (the marks, the playlists, the edited tabs) and its data. */
 const MY_TABS = /^\/my(?:\/__data\.json)?$/;
-
-/** A playlist's page and its data. */
-const PLAYLIST_PAGE = /^\/playlists\/(\d+)(?:\/__data\.json)?$/;
 
 /** A shared tab's page and its data. */
 const SHARED_PAGE = /^\/s\/[^/]+(?:\/__data\.json)?$/;
 
 /** The pages and data that may show any tab's details. */
-const LISTS = [LIBRARY, MY_TABS, PLAYLIST_PAGE, SHARED_PAGE];
+const LISTS = [LIBRARY, MY_TABS, SHARED_PAGE];
 
 /** A tab's revisions page and its data. */
 const REVISIONS_PAGE = /^\/tab\/(\d+)\/revisions(?:\/__data\.json)?$/;
@@ -461,7 +458,7 @@ export function changedBy(
 		// A tab opened: the library shows that only in its order, where that was chosen.
 		case '/api/history':
 			return ({ pathname, searchParams }) =>
-				MY_TABS.test(pathname) || (LIBRARY.test(pathname) && searchParams.get('sort') === 'opened');
+				LIBRARY.test(pathname) && searchParams.get('sort') === 'opened';
 		// A new tab.
 		case '/api/tabs':
 			return ({ pathname }) => LIBRARY.test(pathname) || MY_TABS.test(pathname);
@@ -472,8 +469,7 @@ export function changedBy(
 		return (stored) =>
 			MY_TABS.test(stored.pathname) ||
 			stored.pathname === PLAYLISTS ||
-			(playlist !== undefined &&
-				(PLAYLIST_PAGE.exec(stored.pathname)?.[1] ?? openedFrom(stored)) === playlist);
+			(playlist !== undefined && openedFrom(stored) === playlist);
 	}
 	const own = TAB_CHANGE.exec(url.pathname)?.[1];
 	if (own) return ({ pathname }) => TAB_PAGE.exec(pathname)?.[1] === own;

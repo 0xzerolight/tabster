@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Tab } from '#lib/types.js';
-import { clearHistory, HISTORY_LIMIT, listHistory, recordOpened } from './history';
+import { HISTORY_LIMIT, recordOpened } from './history';
 import type { Library } from './library';
 import { listMarked, setMark } from './marks';
 import { addRevision } from './revisions';
-import { createBlankTab, deleteTab, importFile, listEdited } from './tabs';
+import { createBlankTab, importFile, listEdited } from './tabs';
 import { createTestLibrary, fixtureBytes, fixtureGp7, variant, type TestLibrary } from './testing';
 
 let test: TestLibrary;
@@ -26,20 +26,13 @@ async function imported(tag: string): Promise<Tab> {
 const titles = (items: { title: string }[]) => items.map((item) => item.title);
 
 describe('history', () => {
-	it('lists opened tabs newest first, once each', async () => {
-		const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(imported));
-		for (const tab of [a, b, c, a]) expect(recordOpened(library, tab.id)).toBe(true);
-		expect(titles(listHistory(library))).toEqual(['A', 'C', 'B']);
-		expect(listHistory(library)[0]).toMatchObject({
-			id: a.id,
-			artist: 'Folk',
-			openedAt: expect.any(String) as unknown
-		});
-	});
+	/** The ids of the opened tabs, most recently opened first. */
+	const opened = () =>
+		library.db.prepare('SELECT tab_id FROM history ORDER BY seq DESC').pluck().all();
 
 	it('ignores a tab that does not exist', () => {
 		expect(recordOpened(library, 9999)).toBe(false);
-		expect(listHistory(library)).toEqual([]);
+		expect(opened()).toEqual([]);
 	});
 
 	it('keeps only the most recent entries', async () => {
@@ -47,20 +40,10 @@ describe('history', () => {
 			Array.from({ length: HISTORY_LIMIT + 2 }, (_, index) => imported(`T${index}`))
 		);
 		for (const tab of tabs) recordOpened(library, tab.id);
-		const history = listHistory(library);
+		const history = opened();
 		expect(history).toHaveLength(HISTORY_LIMIT);
-		expect(history[0].id).toBe(tabs.at(-1)!.id);
-		expect(history.at(-1)!.id).toBe(tabs[2].id);
-	});
-
-	it('forgets a deleted tab and clears', async () => {
-		const [a, b] = await Promise.all(['A', 'B'].map(imported));
-		recordOpened(library, a.id);
-		recordOpened(library, b.id);
-		deleteTab(library, b.id);
-		expect(titles(listHistory(library))).toEqual(['A']);
-		clearHistory(library);
-		expect(listHistory(library)).toEqual([]);
+		expect(history[0]).toBe(tabs.at(-1)!.id);
+		expect(history.at(-1)).toBe(tabs[2].id);
 	});
 });
 

@@ -89,12 +89,6 @@ export interface LibraryItem extends TabMarks {
 	openedAt: string | null;
 }
 
-/** A tab in the history (`GET /api/history`). */
-export interface HistoryItem extends LibraryItem {
-	/** When its player was last opened; ISO 8601, UTC. */
-	openedAt: string;
-}
-
 /** A playlist without its tabs (`GET /api/playlists`). */
 export interface Playlist {
 	id: number;
