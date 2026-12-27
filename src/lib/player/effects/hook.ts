@@ -3,7 +3,7 @@
 // voices on a bus of its own first, so a track can go through its own chain
 // (voicings.ts: a chorus, an organ's rotating speaker), sends the buses to
 // one room and one hall (reverb.ts) and limits the sum (limiter.ts). The
-// metronome and the count-in stay as alphaTab plays them.
+// metronome's and the count-in's clicks (clicks.ts) go past all of it.
 // It gives each drum track a channel of its own, which alphaTab plays all on
 // one: their volumes, mutes, solos and kits are theirs alone (banks.ts).
 // It also carries a string's sound on into a note hammered, pulled or tapped

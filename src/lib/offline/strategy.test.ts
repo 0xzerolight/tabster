@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
+import { CLICKS, PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 import {
 	cacheKey,
 	changedBy,
@@ -42,9 +42,9 @@ describe('strategyFor', () => {
 		expect(SOUNDFONT).toMatch(/^\/sounds\/tabster-[0-9a-f]{8}\.sf3$/);
 		expect(strategy(SOUNDFONT)).toBe('sounds');
 		expect(PACKS.length).toBeGreaterThan(0);
-		for (const pack of PACKS) {
-			expect(pack.file).toMatch(/^\/sounds\/[a-z]+-[0-9a-f]{8}\.sf3$/);
-			expect(strategy(pack.file)).toBe('sounds');
+		for (const file of [CLICKS, ...PACKS.map((pack) => pack.file)]) {
+			expect(file).toMatch(/^\/sounds\/[a-z]+-[0-9a-f]{8}\.sf3$/);
+			expect(strategy(file)).toBe('sounds');
 		}
 		expect(strategy(SOUNDFONT.replace(/[0-9a-f]{8}/, '00000000'))).toBe('sounds');
 		expect(strategy('/sounds/CREDITS.txt')).toBe('pass');

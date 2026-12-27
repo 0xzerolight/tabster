@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Changed
 
+- **The metronome and the count-in click with a real wood block.** A recording takes the place of a drum machine's blip, and beat 1 of each bar is higher and a little stronger. Click volume works as before.
 - **Room at the sides of the tab.** The notation no longer fills the window from edge to edge: it keeps about the margins Songsterr does, less on a narrow window and none extra on a phone.
 - **Playlists open in place in My tabs.** A click on a playlist shows its tabs under its name, with everything its own page had; that page is gone, and its old address no longer works.
 

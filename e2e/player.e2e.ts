@@ -8,7 +8,7 @@ import {
 } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { KITS } from '../src/lib/player/banks.ts';
-import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
+import { CLICKS, PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 // The player page against the production build. Each test uploads its own
 // copy of a fixture (its title tagged with a token) and starts from the
@@ -835,12 +835,12 @@ test('fetches a pack of sounds only for a tab that plays its instruments, on a p
 	const piano = await upload(request, 'frere-jacques');
 	const asked = soundRequests(page);
 	await open(page, guitars.id);
-	expect(asked).toEqual([SOUNDFONT]);
+	expect([...asked].sort()).toEqual([CLICKS, SOUNDFONT].sort());
 
 	for (const origin of ['', `http://tabster.test:${new URL(baseURL!).port}`]) {
 		asked.length = 0;
 		await open(page, piano.id, origin);
-		expect([...asked].sort()).toEqual([KEYS, SOUNDFONT].sort());
+		expect([...asked].sort()).toEqual([CLICKS, KEYS, SOUNDFONT].sort());
 		await page.getByRole('button', { name: 'Play', exact: true }).click();
 		await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 		await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
@@ -1032,7 +1032,7 @@ test('a drum track named after a kit plays it, from a file fetched for it', asyn
 	const asked = soundRequests(page);
 	await open(page, id);
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'own');
-	expect(asked).toEqual([SOUNDFONT]);
+	expect([...asked].sort()).toEqual([CLICKS, SOUNDFONT].sort());
 	await openDownloads(page);
 	const standard = (await downloaded(page, 'WAV audio (.wav)')).bytes;
 	await page.keyboard.press('Escape');
@@ -1040,7 +1040,7 @@ test('a drum track named after a kit plays it, from a file fetched for it', asyn
 	asked.length = 0;
 	await open(page, await uploaded('Drums (brushes)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'brush');
-	expect([...asked].sort()).toEqual([brush, SOUNDFONT].sort());
+	expect([...asked].sort()).toEqual([brush, CLICKS, SOUNDFONT].sort());
 	await page.getByRole('button', { name: 'Play', exact: true }).click();
 	await expect(player(page)).toHaveAttribute('data-playback', 'playing');
 	await expect.poll(() => number(page, 'time')).toBeGreaterThan(500);
@@ -1053,7 +1053,7 @@ test('a drum track named after a kit plays it, from a file fetched for it', asyn
 	asked.length = 0;
 	await open(page, await uploaded('Drums (jazz kit)'));
 	await expect(player(page)).toHaveAttribute('data-track-sounds', 'jazz');
-	expect([...asked].sort()).toEqual([jazz, SOUNDFONT].sort());
+	expect([...asked].sort()).toEqual([CLICKS, jazz, SOUNDFONT].sort());
 });
 
 test('changes the playback speed', async ({ page, request }) => {

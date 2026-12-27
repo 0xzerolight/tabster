@@ -94,6 +94,8 @@ export interface RenderOptions {
 	amps?: Readonly<Record<number, AmpSettings>>;
 	/** The tracks told to play another sound than their program's (realism.ts). */
 	trackSounds?: TrackSounds;
+	/** Has the metronome click, for measuring its sound. */
+	metronome?: boolean;
 }
 
 /**
@@ -106,13 +108,13 @@ export function songExporter(
 	soundFonts: Uint8Array[],
 	mix: SynthMix,
 	sounds: SoundTable | null,
-	{ dry = false, trims, amps, trackSounds }: RenderOptions = {}
+	{ dry = false, trims, amps, trackSounds, metronome = false }: RenderOptions = {}
 ): SongExporter {
 	const { midi, generator } = songMidi(score, settings, sounds, trackSounds);
 	const options = new alphaTab.synth.AudioExportOptions();
 	options.sampleRate = mix.sampleRate;
 	options.masterVolume = mix.masterVolume;
-	options.metronomeVolume = 0;
+	options.metronomeVolume = metronome ? 1 : 0;
 	options.soundFonts = soundFonts;
 	// The synthesizer mixes by channel, as in alphaTab's exportAudio.
 	for (const track of score.tracks) {

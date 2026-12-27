@@ -345,11 +345,11 @@ test('a tab with a pack of sounds plays on the synth after real audio, and in th
 	await expect(player(page)).toHaveAttribute('data-audio-source', `audio:${audio.id}`);
 	expect(sounds).toEqual([]);
 
-	// A synthesizer made later gets the SoundFont and the pack.
+	// A synthesizer made later gets the SoundFont, the clicks and the pack.
 	await choose(page, 'Synth');
 	await expect(player(page)).toHaveAttribute('data-audio-source', 'synth');
 	await plays();
-	expect(new Set(sounds).size).toBe(2);
+	expect(new Set(sounds).size).toBe(3);
 
 	// Back on the recording, the editor makes another synthesizer.
 	await choose(page, 'Backing track');

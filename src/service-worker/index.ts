@@ -51,7 +51,7 @@ import type {
 	ServiceWorkerNotice,
 	ServiceWorkerRequest
 } from '#lib/offline/messages.js';
-import { SOUND_FILES } from '#lib/player/sound-files.js';
+import { EVERY_SONG, SOUND_FILES } from '#lib/player/sound-files.js';
 
 const BUILD = `build-${version}`;
 const PAGES = `pages-${version}`;
@@ -160,14 +160,15 @@ const renewal: Renewal = {
 
 /**
  * Brings this version's files of sounds where tabs played with older ones,
- * which go with their version. A first visit does not wait for their tens of
- * megabytes: the first tab that needs one stores it.
+ * which go with their version, and one every song has come to need since. A
+ * first visit does not wait for their tens of megabytes: the first tab that
+ * needs one stores it.
  */
 async function renewSounds(): Promise<void> {
 	const sounds = await caches.open(SOUNDS);
 	const stored = (await sounds.keys()).map(({ url }) => new URL(url).pathname);
 	for (const file of SOUND_FILES) {
-		const anyVersion = file.slice(0, file.lastIndexOf('-') + 1);
+		const anyVersion = EVERY_SONG.includes(file) ? '' : file.slice(0, file.lastIndexOf('-') + 1);
 		if (stored.includes(file) || !stored.some((path) => path.startsWith(anyVersion))) continue;
 		await sounds.add(file).catch(() => {});
 	}
