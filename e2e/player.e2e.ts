@@ -1532,6 +1532,33 @@ test('Solo and Mute in the dock are the shown track’s, as in the mixer', async
 	}
 });
 
+test('showing another track clears the solo of the others, not their mute', async ({
+	page,
+	request
+}) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	const mixer = page.getByRole('dialog', { name: 'Mixer' });
+	const inMixer = (name: string) => mixer.getByRole('button', { name, exact: true });
+	const solo = page.locator('.dock').getByRole('button', { name: 'Solo', exact: true });
+	await solo.click();
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await inMixer('Solo Drums').click();
+	await inMixer('Mute Drums').click();
+	await page.keyboard.press('Escape');
+
+	await page.getByRole('button', { name: 'Track: Lead Guitar' }).click();
+	await page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click();
+	await expect(solo).toHaveAttribute('aria-pressed', 'false');
+	await solo.click();
+
+	await page.getByRole('button', { name: 'Mixer' }).click();
+	await expect(inMixer('Solo Bass')).toHaveAttribute('aria-pressed', 'true');
+	await expect(inMixer('Solo Lead Guitar')).toHaveAttribute('aria-pressed', 'false');
+	await expect(inMixer('Solo Drums')).toHaveAttribute('aria-pressed', 'false');
+	await expect(inMixer('Mute Drums')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the mixer mutes and solos tracks and sets volumes', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
