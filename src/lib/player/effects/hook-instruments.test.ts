@@ -156,7 +156,7 @@ describe('the instruments beyond guitars', () => {
 		range.endTick = 2 * 3840;
 		synth.playbackRange = range;
 		const files = soundFilesFor(new Set([0]), new Set());
-		expect(files.length).toBe(2);
+		expect(files.length).toBe(3);
 		for (const [index, file] of files.entries()) {
 			synth.loadSoundFont(everySound[SOUND_FILES.indexOf(file)], index > 0);
 		}

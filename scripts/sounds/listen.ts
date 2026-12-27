@@ -43,7 +43,7 @@ import { encodeWav } from '../../src/lib/player/wav.ts';
 
 const run = promisify(execFile);
 const ROOT = path.resolve(import.meta.dirname, '../..');
-const SAMPLE_RATE = 44100;
+export const SAMPLE_RATE = 44100;
 
 /** What a rendering cost and how loud it came out. */
 export interface Rendering {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
+import { CLICKS, PACKS, SOUNDFONT } from '#lib/player/sound-set.js';
 
 // The worker itself, run in Node against a stand-in for the browser's Cache
 // API and a network the tests switch. Its rules have their own tests in
@@ -795,6 +795,14 @@ describe('a new version of the app', () => {
 		network = offline;
 		expect(await worker.text(stored)).toBe(`${stored} of 2`);
 		await expect(worker.request(never).answer).rejects.toThrow('Failed to fetch');
+	});
+
+	it('brings the clicks where an older version stored sounds without them', async () => {
+		await (await first()).text(SOUNDFONT);
+		network = server('2');
+		const worker = await running('2');
+		network = offline;
+		expect(await worker.text(CLICKS)).toBe(`${CLICKS} of 2`);
 	});
 
 	it('opens an old copy of a tab from elsewhere too, and renews one under an older address', async () => {

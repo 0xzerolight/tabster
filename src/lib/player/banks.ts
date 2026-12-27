@@ -107,6 +107,12 @@ export type Kit = keyof typeof KITS;
 export const KIT_SOUNDS = Object.keys(KITS) as Kit[];
 
 /**
+ * The program of the kit the metronome and the count-in click with
+ * (clicks.ts): past those MIDI can say, so no file's drum track plays it.
+ */
+export const CLICK_KIT = 128;
+
+/**
  * A sound a string track is told to play in place of its program's own, which
  * no file says: its strings in pairs as a twelve-string guitar's are (the two
  * highest in unison, the others an octave apart), all of them in unison (a

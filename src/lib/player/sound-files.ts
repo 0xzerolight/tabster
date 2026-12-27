@@ -1,13 +1,14 @@
 // Which files of Tabster's sounds a song needs. The SoundFont is built as one
 // file every song loads (guitars, basses, the standard drum kit and what no
-// pack holds) and packs, each holding some programs with all their sounds or
-// another drum kit (scripts/sounds/build.ts): a pack is fetched only for a
-// song that plays one of its programs or its kit, so the others cost neither
-// the download nor the memory.
+// pack holds), a small one of the clicks, which every song loads too, and
+// packs, each holding some programs with all their sounds or another drum kit
+// (scripts/sounds/build.ts): a pack is fetched only for a song that plays one
+// of its programs or its kit, so the others cost neither the download nor the
+// memory.
 //
 // No alphaTab here: the service worker imports this too.
 
-import { PACKS, SOUNDFONT } from './sound-set';
+import { CLICKS, PACKS, SOUNDFONT } from './sound-set';
 
 /** A file beside the SoundFont every song loads (sound-set.ts `PACKS`). */
 export interface SoundPack {
@@ -19,11 +20,14 @@ export interface SoundPack {
 	readonly kits?: readonly number[];
 }
 
-/** Every file of Tabster's sounds: the one every song loads, then the packs. */
-export const SOUND_FILES: readonly string[] = [SOUNDFONT, ...PACKS.map((pack) => pack.file)];
+/** The files every song loads, in the order the synthesizer takes them. */
+export const EVERY_SONG: readonly string[] = [SOUNDFONT, CLICKS];
+
+/** Every file of Tabster's sounds: those every song loads, then the packs. */
+export const SOUND_FILES: readonly string[] = [...EVERY_SONG, ...PACKS.map((pack) => pack.file)];
 
 /**
- * The files a song needs, the one every song loads first: a pack for each of
+ * The files a song needs, those every song loads first: a pack for each of
  * the programs its MIDI changes to (realism.ts `programsOf`) and for each of
  * the kits its drum channel does (`kitsOf`).
  */
@@ -33,7 +37,7 @@ export function soundFilesFor(
 	packs: readonly SoundPack[] = PACKS
 ): string[] {
 	return [
-		SOUNDFONT,
+		...EVERY_SONG,
 		...packs
 			.filter(
 				(pack) =>

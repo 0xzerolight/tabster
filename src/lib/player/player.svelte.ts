@@ -64,9 +64,9 @@ import { kitsOf, programsOf, rewriteMidi, soundsOf, usualSound, type TrackSounds
 import { Postponed } from './postponed';
 import { NotationScroll } from './scroll';
 import { sectionsOf, type Section } from './sections';
-import { soundFilesFor } from './sound-files';
+import { EVERY_SONG, soundFilesFor } from './sound-files';
 import { fetchBytes, SoundLoader } from './sound-loader';
-import { SOUNDFONT, SOUNDS } from './sound-set';
+import { SOUNDS } from './sound-set';
 import { TouchGestures, type Point } from './touch';
 import {
 	audioKey,
@@ -394,8 +394,8 @@ export class TabPlayer {
 	#playerReady = false;
 	/** Hands the synthesizer the files of the sounds the song needs. */
 	#sounds: SoundLoader;
-	/** Those files, the one every song loads first. */
-	#soundFiles: string[] = [SOUNDFONT];
+	/** Those files, the ones every song loads first. */
+	#soundFiles: string[] = [...EVERY_SONG];
 	#ticker: ReturnType<typeof setInterval> | null = null;
 	/** Set while alphaTab must leave the playing media alone (new sync points mid-play). */
 	#holdMedia = false;
@@ -673,7 +673,7 @@ export class TabPlayer {
 		return this.api.score;
 	}
 
-	/** The files of the sounds the loaded score needs (sound-files.ts), the one every song loads first. */
+	/** The files of the sounds the loaded score needs (sound-files.ts), those every song loads first. */
 	get soundFiles(): string[] {
 		return this.#soundFiles;
 	}

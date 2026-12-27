@@ -8,10 +8,10 @@ import { alphaTab } from '@coderline/alphatab-vite';
 import about from './package.json' with { type: 'json' };
 
 /**
- * Puts Tabster's effects (src/lib/player/effects/hook.ts) and its count-in
- * (src/lib/player/count-in.ts) into the worker
- * alphaTab's player runs its synthesizer in: the worker's entry file is
- * alphaTab's own, loaded by alphaTab's own code, so the install is written at
+ * Puts Tabster's effects (src/lib/player/effects/hook.ts), its count-in
+ * (src/lib/player/count-in.ts) and its clicks (src/lib/player/clicks.ts) into
+ * the worker alphaTab's player runs its synthesizer in: the worker's entry
+ * file is alphaTab's own, loaded by alphaTab's own code, so the install is written at
  * its top. It imports alphaTab's core as that file does, so both get the same
  * copy. alphaTab's documented way in, `Environment.initializeMain`, would
  * replace its audio worklet loader too, which it does not export.
@@ -19,6 +19,7 @@ import about from './package.json' with { type: 'json' };
 function synthEffects(): Plugin {
 	const hook = path.resolve(import.meta.dirname, 'src/lib/player/effects/hook.ts');
 	const countIn = path.resolve(import.meta.dirname, 'src/lib/player/count-in.ts');
+	const clicks = path.resolve(import.meta.dirname, 'src/lib/player/clicks.ts');
 	const entry = /[\\/]alphaTab\.worker\.mjs(\?|$)/;
 	/** Whether a browser build took alphaTab in, and whether its worker entry came by. */
 	let player = false;
@@ -35,7 +36,7 @@ function synthEffects(): Plugin {
 			}
 			installed = true;
 			return {
-				code: `import * as tabsterAlphaTab from './alphaTab.core.mjs';\nimport { installEffects as tabsterInstallEffects } from ${JSON.stringify(hook)};\nimport { installCountIn as tabsterInstallCountIn } from ${JSON.stringify(countIn)};\ntabsterInstallEffects(tabsterAlphaTab);\ntabsterInstallCountIn(tabsterAlphaTab);\n${code}`,
+				code: `import * as tabsterAlphaTab from './alphaTab.core.mjs';\nimport { installEffects as tabsterInstallEffects } from ${JSON.stringify(hook)};\nimport { installCountIn as tabsterInstallCountIn } from ${JSON.stringify(countIn)};\nimport { installClicks as tabsterInstallClicks } from ${JSON.stringify(clicks)};\ntabsterInstallEffects(tabsterAlphaTab);\ntabsterInstallCountIn(tabsterAlphaTab);\ntabsterInstallClicks(tabsterAlphaTab);\n${code}`,
 				map: null
 			};
 		},

@@ -1,10 +1,10 @@
 import * as alphaTab from '@coderline/alphatab';
 import { closeSync, openSync, readdirSync, readSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { KITS } from './banks';
+import { CLICK_KIT, KITS } from './banks';
 import { kitsOf, programsOf, type ProgramSounds } from './realism';
-import { SOUND_FILES, soundFilesFor, type SoundPack } from './sound-files';
-import { PACKS, SOUNDFONT, SOUNDS } from './sound-set';
+import { EVERY_SONG, SOUND_FILES, soundFilesFor, type SoundPack } from './sound-files';
+import { CLICKS, PACKS, SOUNDFONT, SOUNDS } from './sound-set';
 import { songMidi } from './synth-export';
 
 const packs: SoundPack[] = [
@@ -21,13 +21,13 @@ function programs(alphaTex: string): Set<number> {
 }
 
 describe('soundFilesFor', () => {
-	it('needs the first file alone for programs no pack holds', () => {
-		expect(soundFilesFor(new Set([27, 33]), new Set([0]), packs)).toEqual([SOUNDFONT]);
+	it('needs the SoundFont and the clicks alone for programs no pack holds', () => {
+		expect(soundFilesFor(new Set([27, 33]), new Set([0]), packs)).toEqual([SOUNDFONT, CLICKS]);
 	});
 
-	it('adds the pack of each program played, the first file first', () => {
+	it('adds the pack of each program played, after those', () => {
 		expect(soundFilesFor(new Set([56, 30, 4]), none, packs)).toEqual([
-			SOUNDFONT,
+			...EVERY_SONG,
 			'/sounds/keys.sf3',
 			'/sounds/orchestra.sf3'
 		]);
@@ -35,14 +35,14 @@ describe('soundFilesFor', () => {
 
 	it('adds the pack of a kit the drum channel changes to, not of a program of that number', () => {
 		expect(soundFilesFor(new Set([27]), new Set([0, 40]), packs)).toEqual([
-			SOUNDFONT,
+			...EVERY_SONG,
 			'/sounds/brush.sf3'
 		]);
-		expect(soundFilesFor(new Set([40]), new Set([0]), packs)).toEqual([SOUNDFONT]);
+		expect(soundFilesFor(new Set([40]), new Set([0]), packs)).toEqual(EVERY_SONG);
 	});
 
 	it('lists every file the app serves', () => {
-		expect(SOUND_FILES).toEqual([SOUNDFONT, ...PACKS.map((pack) => pack.file)]);
+		expect(SOUND_FILES).toEqual([SOUNDFONT, CLICKS, ...PACKS.map((pack) => pack.file)]);
 		expect(new Set(PACKS.flatMap((pack) => pack.programs)).size).toBe(
 			PACKS.flatMap((pack) => pack.programs).length
 		);
@@ -121,6 +121,7 @@ describe('the sound files', () => {
 			Array.from({ length: 128 }, (_, program) => program).filter((program) => !packed.has(program))
 		);
 		expect(own(SOUNDFONT, PERCUSSION_BANK)).toContain(KITS.standard);
+		expect(held.get(CLICKS)).toEqual([`${PERCUSSION_BANK}/${CLICK_KIT}`]);
 	});
 
 	it('hold every bank sound-set.ts lists for a program, and none it does not: a missing one is silent', () => {

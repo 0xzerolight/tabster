@@ -7,7 +7,7 @@ import {
 	type ServerResponse
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
+import { CLICKS, PACKS, SOUNDFONT } from '../src/lib/player/sound-set.ts';
 
 // Offline use against the production build, with the service worker the
 // other browser tests block. A tab opened once opens and plays without a
@@ -176,6 +176,7 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 					`/tab/${tab.id}`,
 					`/api/tabs/${tab.id}/file`,
 					'/font/Bravura.woff2',
+					CLICKS,
 					SOUNDFONT
 				]),
 			{ timeout: 20_000 }
@@ -287,7 +288,9 @@ test('what was saved in the player and its editor is there offline', async ({
 	const [path, file] = [`/tab/${tab.id}`, `/api/tabs/${tab.id}/file`];
 	await page.goto(path);
 	await ready(page);
-	await expect.poll(() => stored(page, [path, file, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
+	await expect
+		.poll(() => stored(page, [path, file, CLICKS, SOUNDFONT]), { timeout: 20_000 })
+		.toBe(true);
 	/** The stored copy of the page, whose script holds its data. */
 	const copy = () =>
 		page.evaluate(async (url) => (await caches.match(url))!.text(), new URL(path, page.url()).href);
@@ -343,7 +346,7 @@ test('a setting for every tab is in the stored copy of each, not only where it w
 	for (const tab of [first, second]) {
 		await open(tab);
 		await expect
-			.poll(() => stored(page, [`/tab/${tab.id}`, SOUNDFONT]), { timeout: 20_000 })
+			.poll(() => stored(page, [`/tab/${tab.id}`, CLICKS, SOUNDFONT]), { timeout: 20_000 })
 			.toBe(true);
 	}
 	const metronome = page.getByRole('button', { name: 'Metronome', exact: true });
@@ -549,7 +552,7 @@ test('what is changed as the window closes is saved, and is there offline', asyn
 	const path = `/tab/${tab.id}`;
 	await page.goto(path);
 	await ready(page);
-	await expect.poll(() => stored(page, [path, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
+	await expect.poll(() => stored(page, [path, CLICKS, SOUNDFONT]), { timeout: 20_000 }).toBe(true);
 	const other = await context.newPage();
 	await other.goto('/tuner');
 
@@ -601,7 +604,7 @@ test('behind a proxy, a stopped server leaves the stored copy, not the proxy’s
 	await page.goto(address);
 	await ready(page);
 	await expect
-		.poll(() => stored(page, [`/tab/${tab.id}`, `/api/tabs/${tab.id}/file`, SOUNDFONT]), {
+		.poll(() => stored(page, [`/tab/${tab.id}`, `/api/tabs/${tab.id}/file`, CLICKS, SOUNDFONT]), {
 			timeout: 20_000
 		})
 		.toBe(true);
@@ -843,7 +846,7 @@ test('the header shows what the offline copies take, and clears them', async ({
 	await page.goto(`/tab/${tab.id}`);
 	await ready(page);
 	await expect
-		.poll(() => stored(page, [...copies.slice(0, 2), SOUNDFONT]), { timeout: 20_000 })
+		.poll(() => stored(page, [...copies.slice(0, 2), CLICKS, SOUNDFONT]), { timeout: 20_000 })
 		.toBe(true);
 	await page.goto('/');
 	await expect.poll(() => stored(page, copies)).toBe(true);
@@ -883,7 +886,7 @@ test('the header shows what the offline copies take, and clears them', async ({
 
 	// The app and its sounds stay, and what is opened from now on is kept.
 	for (const copy of copies) expect(await stored(page, [copy]), copy).toBe(false);
-	expect(await stored(page, [SOUNDFONT, '/font/Bravura.woff2'])).toBe(true);
+	expect(await stored(page, [CLICKS, SOUNDFONT, '/font/Bravura.woff2'])).toBe(true);
 	await page.goto(`/tab/${tab.id}`);
 	await ready(page);
 	await context.setOffline(true);
@@ -966,7 +969,7 @@ test('a pack of sounds a tab needed is kept, and the tab plays offline', async (
 	await ready(page);
 	// Fetched before the worker took the page over, and handed to it.
 	await expect
-		.poll(() => stored(page, [`/tab/${tab.id}`, SOUNDFONT, pack]), { timeout: 20_000 })
+		.poll(() => stored(page, [`/tab/${tab.id}`, CLICKS, SOUNDFONT, pack]), { timeout: 20_000 })
 		.toBe(true);
 
 	await context.setOffline(true);

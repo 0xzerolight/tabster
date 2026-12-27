@@ -20,6 +20,7 @@
 // tab costs in memory is the samples of its programs; trimming here (few
 // velocity layers, mono, short tails) is what keeps that small.
 
+import * as alphaTab from '@coderline/alphatab/core';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,6 +30,7 @@ import { promisify } from 'node:util';
 import { format, resolveConfig } from 'prettier';
 import {
 	BANKS,
+	CLICK_KIT,
 	EXTRAS,
 	EXTRA_TAKES,
 	KITS,
@@ -38,8 +40,9 @@ import {
 	type Kit
 } from '../../src/lib/player/banks.ts';
 import { SOFT_LAYER, voicingOf } from '../../src/lib/player/effects/voicings.ts';
+import { installClicks } from '../../src/lib/player/clicks.ts';
 import type { RenderOptions } from '../../src/lib/player/synth-export.ts';
-import { renderAudio } from './listen.ts';
+import { loudness, renderAudio, SAMPLE_RATE } from './listen.ts';
 import { familyOf, touchOf } from '../../src/lib/player/families.ts';
 import { loadFiles, loadSfz, type Files, type Sfz } from './sfz.ts';
 import {
@@ -62,6 +65,8 @@ import {
 } from 'spessasynth_core';
 
 const run = promisify(execFile);
+// Into the copy of alphaTab that renders (synth-export.ts), to measure them.
+installClicks(alphaTab);
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 export const CACHE = path.join(ROOT, '.sounds-cache');
@@ -260,6 +265,24 @@ export interface KitPart {
 }
 
 /**
+ * The clicks of the metronome and the count-in (banks.ts `CLICK_KIT`), in a
+ * file of their own every song loads: one hit of a source's, tuned twice.
+ */
+export interface ClickPart {
+	source: string;
+	/** The source's sample. */
+	sample: string;
+	/** Seconds of it that play, the last `fade` of them fading out. */
+	tail: number;
+	fade: number;
+	/** Semitones up from the recorded pitch: the first beat of a bar, and the others. */
+	first: number;
+	others: number;
+	/** Decibels the first beat is louder than the others. */
+	accent: number;
+}
+
+/**
  * A playing technique's sound: the program's own samples, the pick's attack
  * bright, then muffled and dying away fast. (A zone's own lower cutoff stays.)
  */
@@ -335,6 +358,7 @@ export interface Recipe {
 	percussion?: DrumPart;
 	/** The other kits a drum track may be told to play: each in a pack, and all of banks.ts `KITS`. */
 	kits?: KitPart[];
+	clicks?: ClickPart;
 	/** Vorbis quality (ffmpeg's -q:a, 0 to 10). */
 	quality: number;
 	/** The loudness, in LUFS, every program and the standard kit are levelled to (see `level`). */
@@ -1845,8 +1869,10 @@ export async function build(recipe: Recipe): Promise<{
 			);
 	}
 	const packed = Object.entries(recipe.packs ?? {}).flatMap(([name, pack]) => {
-		if (!/^[a-z]+$/.test(name) || name === CORE)
-			throw new Error(`"${name}" cannot name a pack: lower-case letters, and not "${CORE}"`);
+		if (!/^[a-z]+$/.test(name) || name === CORE || name === CLICKS)
+			throw new Error(
+				`"${name}" cannot name a pack: lower-case letters, and not "${CORE}" or "${CLICKS}"`
+			);
 		return pack.programs;
 	});
 	const twice = packed.find((program, i) => packed.indexOf(program) !== i);
@@ -1926,8 +1952,9 @@ export async function build(recipe: Recipe): Promise<{
 		base: baseHits.find((hit) => hit.key === key)!.base
 	}));
 	const kit = bank.presets.find((preset) => preset.isGMGSDrum && preset.program === 0);
-	// alphaTab's metronome and count-in click on key 33 of the standard kit.
-	if (!kit || !plays(kit, 33)) throw new Error('the standard kit has no key 33 for the metronome');
+	// The clicks are as loud as this one.
+	if (!kit || !plays(kit, CLICK_KEY))
+		throw new Error(`the standard kit has no key ${CLICK_KEY} for the metronome`);
 	const kits: BuiltKit[] = [];
 	for (const part of recipe.kits ?? []) {
 		console.log(`${part.name} kit from ${part.drums.source}`);
@@ -1992,10 +2019,74 @@ export async function build(recipe: Recipe): Promise<{
 	return { bank, sounds, trims };
 }
 
-/** The name of the file every song loads, where a pack has its own. */
+/** The name of the file every song loads, where a pack has its own, and of its clicks'. */
 const CORE = 'tabster';
+const CLICKS = 'clicks';
 
-/** One of the files a built SoundFont is written as: a pack, or (null) the one every song loads. */
+/** The key alphaTab's metronome and count-in play, and how hard. */
+const CLICK_KEY = 33;
+const CLICK_VELOCITY = 95;
+
+/** How loud the metronome clicks on a beat (from 0) of a 4/4 bar with a SoundFont, in LUFS. */
+function clickLoudness(soundFont: Uint8Array, beat: number): number {
+	// No drum track plays that key: alphaTab has the side stick play such a note.
+	const { chunks } = renderAudio(
+		'\\tempo 60\n\\track "Rests" { instrument 27 }\n\\staff { tabs }\n:1 r |',
+		[soundFont],
+		null,
+		{ dry: true, metronome: true }
+	);
+	const beats = chunks.flatMap((chunk) => [...chunk]);
+	const second = 2 * SAMPLE_RATE;
+	const click = Float32Array.from(beats.slice(beat * second, (beat + 1) * second));
+	return loudness([click], SAMPLE_RATE);
+}
+
+/**
+ * The file of the clicks: a kit of one key, which plays the bar's first beat
+ * when it is struck harder than alphaTab does (src/lib/player/clicks.ts). The
+ * other beats are as loud as the click of the standard kit in `core`, which
+ * alphaTab would play.
+ */
+export async function clicksFile(
+	part: ClickPart,
+	quality: number,
+	core: Uint8Array
+): Promise<Uint8Array> {
+	const source = (await readSource(part.source)).samples.find(({ name }) => name === part.sample);
+	if (!source) throw new Error(`${part.source} has no sample "${part.sample}"`);
+	const bank = new BasicSoundBank();
+	const sample = new SampleMaker(bank).make(source, part.tail, { fade: part.fade });
+	const instrument = new BasicInstrument();
+	instrument.name = 'Clicks';
+	const zone = (min: number, max: number, tune: number) => {
+		const made = instrument.createZone(sample);
+		made.velRange = { min, max };
+		made.setGenerator(G.overridingRootKey, CLICK_KEY);
+		made.setGenerator(G.coarseTune, tune);
+		return made;
+	};
+	const others = zone(0, CLICK_VELOCITY, part.others);
+	const first = zone(CLICK_VELOCITY + 1, 127, part.first);
+	bank.addInstruments(instrument);
+	const preset = new BasicPreset(bank);
+	preset.name = 'Clicks';
+	preset.program = CLICK_KIT;
+	preset.isGMGSDrum = true;
+	preset.createZone(instrument).keyRange = { min: CLICK_KEY, max: CLICK_KEY };
+	bank.addPresets(preset);
+	await compress(bank, quality);
+
+	const usual = clickLoudness(core, 1);
+	const now = new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
+	attenuate(preset, [first], clickLoudness(now, 0) - usual - part.accent);
+	attenuate(preset, [others], clickLoudness(now, 1) - usual);
+	bank.soundBankInfo.name = 'Tabster';
+	bank.soundBankInfo.creationDate = new Date(0);
+	return new Uint8Array(bank.writeSF3({ software: 'Tabster', writeExtendedLimits: false }));
+}
+
+/** One of the files a built SoundFont is written as: a pack, the clicks, or (null) the one every song loads. */
 interface SoundFile {
 	pack: string | null;
 	bytes: Uint8Array;
@@ -2404,6 +2495,7 @@ function usedSources(recipe: Recipe): string[] {
 	const ids = [recipe.base, ...recipe.melodic.map((part) => part.source)];
 	for (const part of [recipe.drums, recipe.percussion]) if (part) ids.push(part.source);
 	for (const kit of recipe.kits ?? []) ids.push(kit.drums.source);
+	if (recipe.clicks) ids.push(recipe.clicks.source);
 	return [...new Set(ids)];
 }
 
@@ -2432,6 +2524,10 @@ function credits(recipe: Recipe, names: string[]): string {
 			`the ${name.toLowerCase()} kit's keys ${keys.join(', ')}`
 		]);
 	}
+	if (recipe.clicks) {
+		const { source } = recipe.clicks;
+		plays.set(source, [...(plays.get(source) ?? []), "the metronome's and the count-in's clicks"]);
+	}
 	const entries = usedSources(recipe).map((id) => {
 		const source = SOURCES[id];
 		const lines = [
@@ -2445,12 +2541,13 @@ function credits(recipe: Recipe, names: string[]): string {
 		];
 		return lines.join('\n');
 	});
-	const [core, ...packs] = names;
+	const everySong = names.slice(0, recipe.clicks ? 2 : 1);
+	const packs = names.slice(everySong.length);
 	const files =
-		packs.length === 0
-			? `${core} is Tabster's SoundFont.`
-			: `Tabster's sounds are the SoundFont files here: ${core}, which every song loads, and ${packs.join(', ')}, each loaded for the songs that play its instruments.`;
-	const changes = `scripts/sounds/build.ts builds ${packs.length === 0 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording, and the sharpest peaks of the hits of the kits beside the standard one are rounded off. The palm mutes of the guitars, of the finger and pick basses and of the muted guitar are recordings (the banks below that play a palm mute or the muted guitar) that were equalised to the tone of Tabster's own guitars and basses, damped, faded out, brought to a lower sample rate and stretched to neighbouring keys; the nylon guitar plays a steel guitar's. Sounds the banks do not have are made from their samples: the other instruments' muted notes, the dead notes that have no recording and the harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
+		names.length === 1
+			? `${names[0]} is Tabster's SoundFont.`
+			: `Tabster's sounds are the SoundFont files here: ${everySong.join(' and ')}, which every song loads, and ${packs.join(', ')}, each loaded for the songs that play its instruments.`;
+	const changes = `scripts/sounds/build.ts builds ${names.length === 1 ? 'it' : 'them'} from the sound banks below, following scripts/sounds/tabster.json. Every sample is re-encoded as Ogg Vorbis, and every instrument's level is changed. The first bank's samples are otherwise as published${recipe.clicks ? ", but for the clicks', cut short and tuned higher" : ''}; what its modulators do to a forte note is written into its filter and envelope settings. The other banks' samples are cut shorter, brought down to one channel (one side of a stereo recording, or both mixed) and moved so that every note starts at the same point, and their filter and envelope settings are changed. Where the recipe says so they are also tuned to the nearest note, brought to one level, faded out, or given a loop made by crossfading a held stretch of the recording, and the sharpest peaks of the hits of the kits beside the standard one are rounded off. The palm mutes of the guitars, of the finger and pick basses and of the muted guitar are recordings (the banks below that play a palm mute or the muted guitar) that were equalised to the tone of Tabster's own guitars and basses, damped, faded out, brought to a lower sample rate and stretched to neighbouring keys; the nylon guitar plays a steel guitar's. Sounds the banks do not have are made from their samples: the other instruments' muted notes, the dead notes that have no recording and the harmonics by filtering, and a guitar's strings in pairs (a twelve-string guitar, a mandolin) by playing two takes together, one a little sharp or an octave up.`;
 	return `Tabster's sounds
 ================
 
@@ -2503,8 +2600,10 @@ async function install(
 				bytes: readFileSync(await sourceFile(id, licence))
 			});
 	}
+	const clicks = named.find(({ pack }) => pack === CLICKS);
+	if (!clicks) throw new Error("the app's recipe has no clicks");
 	const packs = named.flatMap(({ pack, name }) =>
-		pack === null ? [] : [{ file: `/sounds/${name}`, ...recipe.packs![pack] }]
+		pack === null || pack === CLICKS ? [] : [{ file: `/sounds/${name}`, ...recipe.packs![pack] }]
 	);
 	const source = `// Written by scripts/sounds/build.ts: do not edit.
 
@@ -2513,6 +2612,9 @@ import type { SoundPack } from './sound-files';
 
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
 export const SOUNDFONT = '/sounds/${named[0].name}';
+
+/** The clicks of the metronome and the count-in (clicks.ts), which every song loads too. */
+export const CLICKS = '/sounds/${clicks.name}';
 
 /** The files of its other sounds, each loaded only for a song that plays one of its programs (sound-files.ts). */
 export const PACKS: readonly SoundPack[] = ${JSON.stringify(packs)};
@@ -2575,6 +2677,10 @@ export async function main(args: string[]): Promise<void> {
 	) as Recipe;
 	const { bank, sounds, trims } = await build(recipe);
 	const files = filesOf(bank, recipe);
+	if (recipe.clicks) {
+		const bytes = await clicksFile(recipe.clicks, recipe.quality, files[0].bytes);
+		files.splice(1, 0, { pack: CLICKS, bytes });
+	}
 	for (const { pack, bytes } of files) console.log(`${pack ?? CORE}: ${records(bytes)}`);
 	if (!out) return install(recipe, files, sounds, trims);
 	for (const { pack, bytes } of files) {

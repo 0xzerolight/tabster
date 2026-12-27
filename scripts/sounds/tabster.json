@@ -1784,6 +1784,15 @@
 			}
 		}
 	],
+	"clicks": {
+		"source": "generaluser",
+		"sample": "Wood Block Hard",
+		"tail": 0.12,
+		"fade": 0.08,
+		"first": 10,
+		"others": 5,
+		"accent": 2.5
+	},
 	"quality": 5,
 	"loudness": -20,
 	"loudFrom": 72,

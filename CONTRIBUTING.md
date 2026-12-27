@@ -70,7 +70,7 @@ npx playwright test e2e/smoke.e2e.ts     # one browser test (run `npm run build`
 
 ## Sounds
 
-Tabster plays tabs with its own SoundFont, built from free sound banks by the scripts in `scripts/sounds/`. It is split into files in `static/sounds/`: `tabster-<hash>.sf3`, which every tab needs, and packs (`keys`, `orchestra`, `synths`, `jazz` and `brush`, each `<pack>-<hash>.sf3`), which the player loads only for a tab that uses their sounds. They are committed; rebuild them only when you change the recipe (`scripts/sounds/tabster.json`) or its sources (`sources.json`).
+Tabster plays tabs with its own SoundFont, built from free sound banks by the scripts in `scripts/sounds/`. It is split into files in `static/sounds/`: `tabster-<hash>.sf3` and `clicks-<hash>.sf3`, which every tab needs, and packs (`keys`, `orchestra`, `synths`, `jazz` and `brush`, each `<pack>-<hash>.sf3`), which the player loads only for a tab that uses their sounds. They are committed; rebuild them only when you change the recipe (`scripts/sounds/tabster.json`) or its sources (`sources.json`).
 
 ```bash
 # Once, before the first build: the sources kept as folders on GitHub.

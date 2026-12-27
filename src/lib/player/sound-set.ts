@@ -6,6 +6,9 @@ import type { SoundPack } from './sound-files';
 /** Tabster's SoundFont (static/sounds/). Its name changes with its content, so a stored copy never goes stale. */
 export const SOUNDFONT = '/sounds/tabster-613ac1da.sf3';
 
+/** The clicks of the metronome and the count-in (clicks.ts), which every song loads too. */
+export const CLICKS = '/sounds/clicks-7d82666e.sf3';
+
 /** The files of its other sounds, each loaded only for a song that plays one of its programs (sound-files.ts). */
 export const PACKS: readonly SoundPack[] = [
 	{
