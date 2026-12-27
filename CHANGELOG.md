@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **History in My tabs.** The library still shows when a tab was last opened and sorts by it.
 - **Created or edited here in My tabs.** Those tabs are in the library with the rest.
 
+### Fixed
+
+- **Switching tracks clears Solo on the others.** Solo on the new track now plays that track alone, not the one soloed before as well.
+
 ## [1.2.0] - 2026-12-26
 
 Palm mutes, slurs, slides, bends and vibrato sound like a hand on the strings: the palm mutes are recordings, and the rest is timed and levelled after measured playing. The track selector moves to the bottom of the player and names each track's instrument; the Sound choice and the library search leave the player. A second full audit of the app is behind most of the fixes.

@@ -928,10 +928,13 @@ export class TabPlayer {
 
 	// Tracks and mixer
 
-	/** Shows one track; the others keep playing. */
+	/** Shows one track; the others keep playing, none of them solo any more. */
 	showTrack(index: number): void {
 		const score = this.score;
 		if (!score || !score.tracks[index]) return;
+		for (const [other, mix] of this.mixer.entries()) {
+			if (other !== index && mix.solo) this.setSolo(other, false);
+		}
 		if (index === this.state.track) {
 			// Picking the chosen track while another stands in for it draws it again.
 			if (index !== this.shown) this.#draw(index);
