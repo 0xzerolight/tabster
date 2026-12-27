@@ -21,6 +21,13 @@ export const NOTATIONS: readonly Notation[] = ['tab', 'score', 'both'];
 export const LAYOUTS: readonly Layout[] = ['page', 'horizontal'];
 
 export const SPEED_LIMITS = { min: 15, max: 200 } as const;
+/**
+ * Where the speed slider stops. Songsterr's old slider: twelfths of full speed,
+ * with two more between 15% and 25%; above full speed, quarters.
+ */
+export const SPEED_STEPS: readonly number[] = [
+	15, 18, 22, 25, 33, 42, 50, 58, 67, 75, 83, 92, 100, 125, 150, 175, 200
+];
 export const PITCH_LIMITS = { min: -12, max: 12 } as const;
 export const ZOOM_LIMITS = { min: 50, max: 200 } as const;
 export const VOLUME_LIMITS = { min: 0, max: 100 } as const;
@@ -307,6 +314,22 @@ export function readState<T extends object>(rules: Rules<T>, defaults: T, stored
 /** A number clamped to whole values within the limits. */
 export function clampWhole(value: number, limits: { min: number; max: number }): number {
 	return Math.min(limits.max, Math.max(limits.min, Math.round(value)));
+}
+
+/** The slider's step nearest to a speed. */
+export function nearestSpeedStep(speed: number): number {
+	return SPEED_STEPS.reduce((best, step) =>
+		Math.abs(step - speed) < Math.abs(best - speed) ? step : best
+	);
+}
+
+/** The slider's next step up (1) or down (-1) from a speed, which may lie between two. */
+export function nextSpeedStep(speed: number, direction: 1 | -1): number {
+	const next =
+		direction > 0
+			? SPEED_STEPS.find((step) => step > speed)
+			: SPEED_STEPS.findLast((step) => step < speed);
+	return next ?? speed;
 }
 
 /**

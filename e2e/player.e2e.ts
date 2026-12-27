@@ -1096,6 +1096,42 @@ test('changes the playback speed', async ({ page, request }) => {
 	await expect(tempo).toHaveValue('240');
 });
 
+test('the speed slider moves in steps, from any speed', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	await page.getByRole('button', { name: 'Speed 100%' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Playback speed' });
+	const slider = dialog.getByRole('slider', { name: 'Speed' });
+	await expect(slider).toBeFocused();
+	for (const [key, speed] of [
+		['ArrowLeft', '92'],
+		['ArrowDown', '83'],
+		['ArrowRight', '92'],
+		['ArrowUp', '100'],
+		['ArrowRight', '125'],
+		['Home', '15'],
+		['ArrowRight', '18'],
+		['End', '200']
+	]) {
+		await page.keyboard.press(key);
+		await expect(player(page)).toHaveAttribute('data-speed', speed);
+		await expect(slider).toHaveValue(speed);
+	}
+
+	// Dragged past a step and not as far as the next, the knob stays at the step.
+	for (const wish of ['60', '61']) {
+		await slider.fill(wish);
+		await expect(player(page)).toHaveAttribute('data-speed', '58');
+		await expect(slider).toHaveValue('58');
+	}
+
+	// From a speed between two steps, the next one.
+	await dialog.getByRole('button', { name: '1% faster' }).click();
+	await expect(slider).toHaveValue('59');
+	await slider.press('ArrowLeft');
+	await expect(player(page)).toHaveAttribute('data-speed', '58');
+});
+
 test('sets the speed by the percent, by the tempo and down to 15%', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);

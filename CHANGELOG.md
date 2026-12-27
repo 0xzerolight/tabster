@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 - **Room at the sides of the tab.** The notation no longer fills the window from edge to edge: it keeps about the margins Songsterr does, less on a narrow window and none extra on a phone.
 - **Playlists open in place in My tabs.** A click on a playlist shows its tabs under its name, with everything its own page had; that page is gone, and its old address no longer works.
+- **The speed slider moves in Songsterr's old steps.** 50, 58, 67, 75, 83, 92, 100% and so on, then by 25% above full speed, by dragging or with the arrow keys. The 1% buttons and the tempo still set any speed.
 
 ### Removed
 

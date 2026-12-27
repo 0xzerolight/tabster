@@ -4,6 +4,8 @@
 	import { keyLabel } from '#lib/player/keys.js';
 	import type { TabPlayer } from '#lib/player/player.svelte.js';
 	import {
+		nearestSpeedStep,
+		nextSpeedStep,
 		SPEED_LIMITS,
 		speedForTempo,
 		TRAINER_LIMITS,
@@ -11,9 +13,10 @@
 	} from '#lib/player/state.js';
 
 	// Playback speed, 15% to 200%, pitch kept: by the percent, or as the tempo it
-	// makes. A YouTube video plays only its own rates, so its speeds replace the
-	// presets and the slider snaps to them. Below, the speed trainer: "Speed up
-	// while looping".
+	// makes. The slider moves in steps (`SPEED_STEPS`), but stands at any speed set
+	// another way. A YouTube video plays only its own rates, so its speeds replace
+	// the presets and the slider snaps to them. Below, the speed trainer: "Speed
+	// up while looping".
 
 	interface Props {
 		player: TabPlayer;
@@ -59,6 +62,27 @@
 	function setTrainer(field: HTMLInputElement, name: keyof TrainerSettings) {
 		if (field.value.trim() !== '') player.setTrainer({ [name]: field.valueAsNumber });
 		field.value = String(player.preferences.trainer[name]);
+	}
+
+	const SLIDER_KEYS: Record<string, 1 | -1> = {
+		ArrowRight: 1,
+		ArrowUp: 1,
+		ArrowLeft: -1,
+		ArrowDown: -1
+	};
+
+	function slide(slider: HTMLInputElement) {
+		player.setSpeed(snapped ? slider.valueAsNumber : nearestSpeedStep(slider.valueAsNumber));
+		// Dragged within a step, the speed is the same and the knob must go back to it.
+		slider.value = String(player.state.speed);
+	}
+
+	/** An arrow key moves the slider by 1%, which would snap back: it goes a step instead. */
+	function stepByKey(event: KeyboardEvent) {
+		const direction = SLIDER_KEYS[event.key];
+		if (snapped || !direction || event.ctrlKey || event.metaKey || event.altKey) return;
+		event.preventDefault();
+		player.setSpeed(nextSpeedStep(player.state.speed, direction));
 	}
 
 	/** The tempo typed, as the speed that makes it; the field then says what it became. */
@@ -146,7 +170,8 @@
 		max={snapped ? presets[presets.length - 1] : SPEED_LIMITS.max}
 		step={snapped ? 25 : 1}
 		value={player.state.speed}
-		oninput={(event) => player.setSpeed(Number(event.currentTarget.value))}
+		oninput={(event) => slide(event.currentTarget)}
+		onkeydown={stepByKey}
 		use:focus
 	/>
 	<div class="presets" role="group" aria-label="Preset speeds">
