@@ -1800,12 +1800,26 @@
 	}
 
 	.sheet {
+		/*
+		 * Songsterr's room at the sides, a share of the window, less the 20px alphaTab leaves itself:
+		 * on a phone that is all there is.
+		 */
+		--side: max(0px, 4.4% - 20px);
 		position: relative;
+		margin-inline: var(--side);
 		/* Drags select bars; they must not select text. */
 		user-select: none;
 		/* A long press selects bars (touch.ts): no callout; double taps are the player's, not zoom. */
 		-webkit-touch-callout: none;
 		touch-action: manipulation;
+	}
+
+	/*
+	 * One endless line runs from edge to edge. It is moved there, not widened: alphaTab draws again
+	 * when its width changes.
+	 */
+	.player[data-layout='horizontal'] .sheet {
+		left: calc(-1 * var(--side));
 	}
 
 	.selection > div {

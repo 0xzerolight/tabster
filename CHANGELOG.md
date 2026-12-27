@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- **Room at the sides of the tab.** The notation no longer fills the window from edge to edge: it keeps about the margins Songsterr does, less on a narrow window and none extra on a phone.
+
 ## [1.2.0] - 2026-12-26
 
 Palm mutes, slurs, slides, bends and vibrato sound like a hand on the strings: the palm mutes are recordings, and the rest is timed and levelled after measured playing. The track selector moves to the bottom of the player and names each track's instrument; the Sound choice and the library search leave the player. A second full audit of the app is behind most of the fixes.

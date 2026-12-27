@@ -2116,6 +2116,36 @@ test('the cursor tints its bar over the staff lines and rings the beat; a loop c
 	await expect(pill).toBeHidden();
 });
 
+test('the tab keeps room at its sides, in step with the window', async ({ page, request }) => {
+	const tab = await upload(request, 'ode-to-joy');
+	await open(page, tab.id);
+	/** From the window's sides to the notation, whose own 20px come on top. */
+	const sides = async () => {
+		const [view, sheet] = await Promise.all(
+			['.viewport', '.alphatab'].map(async (part) => (await page.locator(part).boundingBox())!)
+		);
+		return [sheet.x - view.x, view.x + view.width - sheet.x - sheet.width];
+	};
+	for (const [width, side] of [
+		[1280, 36],
+		[2048, 70],
+		[420, 0]
+	]) {
+		await page.setViewportSize({ width, height: 720 });
+		await expect.poll(async () => Math.abs((await sides())[0] - side)).toBeLessThan(2);
+		// A scrollbar may take some of the right.
+		const right = (await sides())[1] - side;
+		expect(right).toBeGreaterThan(-2);
+		expect(right).toBeLessThan(20);
+	}
+
+	// One endless line starts at the edge.
+	await page.setViewportSize({ width: 1280, height: 720 });
+	const view = await viewMenu(page);
+	await redraw(page, () => view.getByLabel('Layout').selectOption('horizontal'));
+	expect((await sides())[0]).toBeCloseTo(0, 0);
+});
+
 test('changes layout and zoom', async ({ page, request }) => {
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
