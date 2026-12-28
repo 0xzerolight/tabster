@@ -78,6 +78,9 @@
 		sliders:
 			'<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>',
 		learned: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/>',
+		// Drawn here, not one of Lucide's: a disc with the tick cut out.
+		'learned-on':
+			'<path d="M12 1.125a10.875 10.875 0 1 0 0 21.75 10.875 10.875 0 0 0 0-21.75ZM8.28 11.32l2.42 2.42 5.02-5.02 1.76 1.76-6.78 6.79-4.18-4.19Z" fill="currentColor" fill-rule="evenodd" stroke="none"/>',
 		source:
 			'<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
 		sync: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',

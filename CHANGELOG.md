@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- **A learned tab's tick stands out.** It is a filled circle in the highlight colour, as a favourite's star is filled.
+
 ## [1.3.0] - 2026-12-27
 
 The player gets Solo and Mute buttons for the track shown, a wood block for its clicks, room at the sides of the tab and a speed slider with Songsterr's old steps. My tabs is down to favourites, learned tabs and playlists, which now open in place.

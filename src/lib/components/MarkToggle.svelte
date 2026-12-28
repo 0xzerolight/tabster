@@ -5,7 +5,7 @@
 
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import Icon from '#lib/components/Icon.svelte';
+	import Icon, { type IconName } from '#lib/components/Icon.svelte';
 	import type { Mark } from '#lib/marks.js';
 	import SaveProblem from './SaveProblem.svelte';
 
@@ -39,6 +39,11 @@
 		learned: { label: 'Learned', hint: ['Mark as learned', 'Mark as not learned'] }
 	};
 
+	const ICONS: Record<Mark, [IconName, IconName]> = {
+		favourite: ['star', 'star-on'],
+		learned: ['learned', 'learned-on']
+	};
+
 	async function toggle() {
 		const next = !pressed;
 		pressed = next;
@@ -66,7 +71,7 @@
 	title={WORDS[mark].hint[pressed ? 1 : 0]}
 	onclick={toggle}
 >
-	<Icon name={mark === 'learned' ? 'learned' : pressed ? 'star-on' : 'star'} />
+	<Icon name={ICONS[mark][pressed ? 1 : 0]} />
 	{#if labelled}<span aria-hidden="true">{WORDS[mark].label}</span>{/if}
 </button>
 {#if failed}
