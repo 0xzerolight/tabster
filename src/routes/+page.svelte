@@ -16,7 +16,15 @@
 	import SearchBox from '#lib/components/SearchBox.svelte';
 	import UploadList from '#lib/components/UploadList.svelte';
 	import { imported } from '#lib/offline/connection.svelte.js';
-	import { hasFilters, listQueryFromParams, NO_FILTERS, searchString } from '#lib/query.js';
+	import {
+		DEFAULT_SAVED_FILTERS,
+		filterString,
+		hasFilters,
+		libraryQuery,
+		NO_FILTERS,
+		searchString,
+		type SavedFilters
+	} from '#lib/query.js';
 	import type { LibraryItem } from '#lib/types.js';
 	import {
 		ACCEPTED_FILES,
@@ -32,6 +40,19 @@
 
 	let { data }: PageProps = $props();
 
+	/** The filters the library opens with, those chosen since the page's data came included. */
+	let savedFilters = $derived(data.savedFilters);
+
+	/** Saves a choice of filters; one the server does not take still filters this listing. */
+	function saveFilters(change: Partial<SavedFilters>) {
+		savedFilters = { ...savedFilters, ...change };
+		fetch(resolve('/api/preferences/library'), {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(change)
+		}).catch(() => {});
+	}
+
 	/**
 	 * The listing asked for last: the one that is loading, otherwise the one shown.
 	 * A filter, a search, an order or a page is added to this one, so that a choice made
@@ -39,7 +60,7 @@
 	 */
 	let wanted = $derived(
 		navigating.to?.route.id === '/'
-			? listQueryFromParams(navigating.to.url.searchParams)
+			? libraryQuery(navigating.to.url.searchParams, savedFilters)
 			: data.query
 	);
 
@@ -271,7 +292,7 @@
 
 		{#if !data.libraryEmpty}
 			<div class="band">
-				<LibraryFilters query={wanted} options={data.filters} />
+				<LibraryFilters query={wanted} options={data.filters} onsave={saveFilters} />
 			</div>
 		{/if}
 
@@ -297,7 +318,10 @@
 					<p>
 						No tabs match {data.query.q.trim() ? `“${data.query.q}” and ` : ''}these filters.
 					</p>
-					<a href={resolve(`/${searchString({ ...wanted, ...NO_FILTERS, page: 1 })}`)}>
+					<a
+						href={resolve(`/${filterString({ ...wanted, ...NO_FILTERS, page: 1 })}`)}
+						onclick={() => saveFilters(DEFAULT_SAVED_FILTERS)}
+					>
 						Clear the filters
 					</a>
 				{:else}

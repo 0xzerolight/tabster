@@ -160,7 +160,10 @@ export const listOf = (rule: Rule, most: number): Rule => ({
 	describe: `a list of at most ${most}, each ${rule.describe}`
 });
 
-const flag: Rule = { check: (value) => typeof value === 'boolean', describe: 'true or false' };
+export const flag: Rule = {
+	check: (value) => typeof value === 'boolean',
+	describe: 'true or false'
+};
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);

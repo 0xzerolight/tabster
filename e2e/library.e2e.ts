@@ -82,6 +82,12 @@ async function holdAnswers(page: Page) {
 	return release;
 }
 
+// The library opens with the filters last chosen, for every test after this one too.
+test.afterEach(async ({ request }) => {
+	const none = { instrument: '', tuning: '', difficulty: '', favourites: false, learned: '' };
+	expect((await request.patch('/api/preferences/library', { data: none })).ok()).toBe(true);
+});
+
 test('uploads files through the page, lists them and searches them', async ({ page }) => {
 	const token = unique();
 	await page.goto('/');

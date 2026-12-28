@@ -40,6 +40,12 @@ const rows = (page: Page) => page.locator('tbody tr');
 const row = (page: Page, title: string) => rows(page).filter({ hasText: title });
 const player = (page: Page) => page.locator('.player');
 
+// The library opens with the filters last chosen, for every test after this one too.
+test.afterEach(async ({ request }) => {
+	const none = { instrument: '', tuning: '', difficulty: '', favourites: false, learned: '' };
+	expect((await request.patch('/api/preferences/library', { data: none })).ok()).toBe(true);
+});
+
 /** The library, searched for the token. */
 async function library(page: Page, token: string, params = '') {
 	await page.goto(`/?q=${token}${params}`);
@@ -711,4 +717,50 @@ test('a share link opens a read-only player that plays, until it is revoked', as
 	await expect(after.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
 	expect((await after.request.get(`${url}/file`)).status()).toBe(404);
 	await visitor.close();
+});
+
+test('the library opens with the filters last chosen, until they are cleared', async ({
+	page,
+	request
+}) => {
+	const token = unique();
+	const ode = await upload(request, 'ode-to-joy', token);
+	const fair = await upload(request, 'scarborough-fair', token);
+	expect((await request.put(`/api/tabs/${ode.id}/learned`)).status()).toBe(204);
+	const learned = page.getByRole('group', { name: 'Filters' }).getByLabel('Learned');
+	/** Runs `action` and waits until its choice is on the server. */
+	const chosen = async (action: () => Promise<unknown>) => {
+		const answered = page.waitForResponse('**/api/preferences/library');
+		await action();
+		expect((await answered).ok()).toBe(true);
+	};
+
+	await page.goto('/');
+	await expect(row(page, ode.title)).toBeVisible();
+	await chosen(() => learned.selectOption('no'));
+	await expect(row(page, ode.title)).toHaveCount(0);
+
+	// A new visit, and the way back from another page.
+	await page.goto('/');
+	await expect(learned).toHaveValue('no');
+	await expect(row(page, fair.title)).toBeVisible();
+	await expect(row(page, ode.title)).toHaveCount(0);
+	await page.getByRole('link', { name: 'My tabs' }).click();
+	await expect(page.getByRole('heading', { name: 'My tabs' })).toBeVisible();
+	await page.getByRole('link', { name: 'Library' }).click();
+	await expect(learned).toHaveValue('no');
+	await expect(row(page, ode.title)).toHaveCount(0);
+
+	// A search from there keeps the filter.
+	await page.getByRole('searchbox', { name: 'Search the library' }).fill(token);
+	await expect(page).toHaveURL(`/?q=${token}&learned=no`);
+	await expect(rows(page)).toHaveCount(1);
+
+	await page.goto('/');
+	await chosen(() => page.getByRole('link', { name: 'Clear filters' }).click());
+	await expect(row(page, ode.title)).toBeVisible();
+	await expect(learned).toHaveValue('');
+	await page.goto('/');
+	await expect(learned).toHaveValue('');
+	await expect(row(page, ode.title)).toBeVisible();
 });

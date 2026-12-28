@@ -49,7 +49,7 @@ A **tab** has **revisions**; a revision is one file, stored once under its conte
 | One editor draft per tab (a GP7 file), with the editor session that wrote it     | `server/drafts.ts`                               |
 | Audio attached to a tab: a file (a blob) or a YouTube link, with its sync points | `server/audio.ts`                                |
 | When tabs were last opened, playlists, share links                               | `server/history.ts`, `playlists.ts`, `shares.ts` |
-| Per-tab player state and the preferences (player, tuner, appearance)             | `server/player-state.ts`, JSON documents         |
+| Per-tab player state and the preferences (player, tuner, appearance, library)    | `server/player-state.ts`, JSON documents         |
 | Files by hash                                                                    | `server/blobs.ts`                                |
 
 - **Uploads are untrusted.** A file is stored only after alphaTab has parsed it; `server/score.ts` reads title, artist, tracks and tunings from the result. The parsing runs in one worker thread with a memory and a time limit (`server/score-thread.ts`), so a file built to exhaust either is refused and the server goes on. A write that needs something the thread has not worked out yet rolls back, waits for it and runs again (`server/file-facts.ts`), so every check happens inside the writing transaction. Names on disk are hashes, never the uploaded name.

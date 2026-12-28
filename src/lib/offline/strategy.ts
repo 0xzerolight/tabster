@@ -455,6 +455,9 @@ export function changedBy(
 			return ({ pathname }) => TAB_PAGE.test(pathname);
 		case '/api/preferences/tuner':
 			return ({ pathname }) => TUNER_PAGE.test(pathname);
+		// The library's own address opens with the saved filters; any other says its own.
+		case '/api/preferences/library':
+			return ({ pathname, search }) => LIBRARY.test(pathname) && search === '';
 		// A tab opened: the library shows that only in its order, where that was chosen.
 		case '/api/history':
 			return ({ pathname, searchParams }) =>

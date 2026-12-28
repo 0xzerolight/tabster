@@ -3,11 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_APPEARANCE } from '#lib/appearance.js';
 import { DEFAULT_PREFERENCES, DEFAULT_TAB_STATE } from '#lib/player/state.js';
+import { DEFAULT_SAVED_FILTERS } from '#lib/query.js';
 import { useLibrary, type Library } from '#lib/server/library.js';
 import { importFile } from '#lib/server/tabs.js';
 import { createTestLibrary, fixtureBytes, type TestLibrary } from '#lib/server/testing.js';
 import { DEFAULT_TUNER } from '#lib/tuner/settings.js';
 import * as appearance from './preferences/appearance/+server';
+import * as filters from './preferences/library/+server';
 import * as preferences from './preferences/player/+server';
 import * as tuner from './preferences/tuner/+server';
 import * as state from './tabs/[id]/state/+server';
@@ -70,6 +72,15 @@ function tunerSettings(init?: RequestInit) {
 		init?.method === 'PATCH'
 			? tuner.PATCH(event<Parameters<typeof tuner.PATCH>[0]>(request))
 			: tuner.GET(event<Parameters<typeof tuner.GET>[0]>(request))
+	);
+}
+
+function savedFilters(init?: RequestInit) {
+	const request = new Request('http://localhost/api/preferences/library', init);
+	return Promise.resolve(
+		init?.method === 'PATCH'
+			? filters.PATCH(event<Parameters<typeof filters.PATCH>[0]>(request))
+			: filters.GET(event<Parameters<typeof filters.GET>[0]>(request))
 	);
 }
 
@@ -189,5 +200,37 @@ describe('GET/PATCH /api/preferences/appearance', () => {
 		}
 		expect((await appearanceSettings(patch('{}', 'text/plain'))).status).toBe(415);
 		expect(await (await appearanceSettings()).json()).toEqual(DEFAULT_APPEARANCE);
+	});
+});
+
+describe('GET/PATCH /api/preferences/library', () => {
+	it('answers no filters, then what was saved, one filter apart from another', async () => {
+		expect(await (await savedFilters()).json()).toEqual(DEFAULT_SAVED_FILTERS);
+		await savedFilters(patch({ learned: 'no' }));
+		const saved = await savedFilters(patch({ instrument: 'bass', favourites: true }));
+		expect(saved.status).toBe(200);
+		expect(await saved.json()).toEqual({
+			...DEFAULT_SAVED_FILTERS,
+			learned: 'no',
+			instrument: 'bass',
+			favourites: true
+		});
+		await savedFilters(patch(DEFAULT_SAVED_FILTERS));
+		expect(await (await savedFilters()).json()).toEqual(DEFAULT_SAVED_FILTERS);
+	});
+
+	it('refuses an unknown value or field, and a body that is not JSON', async () => {
+		for (const body of [
+			{ learned: 'maybe' },
+			{ instrument: 'kazoo' },
+			{ tuning: 'x'.repeat(61) },
+			{ difficulty: 'hard' },
+			{ favourites: 'yes' },
+			{ artist: 'Traditional' },
+			'nope'
+		]) {
+			expect((await savedFilters(patch(body))).status, JSON.stringify(body)).toBe(400);
+		}
+		expect((await savedFilters(patch('{}', 'text/plain'))).status).toBe(415);
 	});
 });

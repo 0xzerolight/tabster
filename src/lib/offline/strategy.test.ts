@@ -659,6 +659,12 @@ describe('changedBy', () => {
 		expect(stored.filter(changed)).toEqual(['/tuner', '/tuner/__data.json']);
 	});
 
+	it('is the library as it opens and its data for the saved filters', () => {
+		const changed = changes('/api/preferences/library', 'PATCH')!;
+		const stored = ['/', '/__data.json', '/?learned=no', '/tab/1', '/my'];
+		expect(stored.filter(changed)).toEqual(['/', '/__data.json']);
+	});
+
 	it('is the tab’s page and data for its player state and its audio’s sync', () => {
 		const stored = ['/tab/1', '/tab/12', '/tab/12/__data.json', '/tab/12/revisions', '/', '/my'];
 		for (const path of ['/api/tabs/12/state', '/api/tabs/12/audio/3']) {

@@ -4,33 +4,39 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import { DIFFICULTIES, DIFFICULTY_LABELS } from '#lib/marks.js';
 	import {
+		DEFAULT_SAVED_FILTERS,
+		filterString,
 		hasFilters,
 		NO_FILTERS,
 		searchString,
 		type DifficultyFilter,
 		type LearnedFilter,
-		type ListFilters,
-		type ListQuery
+		type ListQuery,
+		type SavedFilters
 	} from '#lib/query.js';
 	import type { FilterOptions } from '#lib/types.js';
 
 	// The library's filters. Each change goes into the URL (page 1, the search
-	// and sort kept), so the filtered view can be bookmarked and shared.
+	// and sort kept), so the filtered view can be bookmarked and shared,
+	// and is saved, so the library opens with it.
 
 	interface Props {
 		query: ListQuery;
 		options: FilterOptions;
+		/** Saves the filters just chosen. */
+		onsave: (change: Partial<SavedFilters>) => void;
 	}
 
-	let { query, options }: Props = $props();
+	let { query, options, onsave }: Props = $props();
 
-	function apply(change: Partial<ListFilters>) {
-		void goto(resolve(`/${searchString({ ...query, ...change, page: 1 })}`), { reset: false });
+	function apply(change: Partial<SavedFilters>) {
+		onsave(change);
+		void goto(resolve(`/${filterString({ ...query, ...change, page: 1 })}`), { reset: false });
 	}
 
 	const value = (event: Event) => (event.currentTarget as HTMLSelectElement).value;
 
-	let clearHref = $derived(resolve(`/${searchString({ ...query, ...NO_FILTERS, page: 1 })}`));
+	let clearHref = $derived(resolve(`/${filterString({ ...query, ...NO_FILTERS, page: 1 })}`));
 
 	// On a phone the filters fold away behind a button that counts those on.
 	const id = $props.id();
@@ -118,7 +124,12 @@
 		Favourites only
 	</label>
 	{#if hasFilters(query)}
-		<a class="button ghost" href={clearHref} data-sveltekit-reset="false">
+		<a
+			class="button ghost"
+			href={clearHref}
+			data-sveltekit-reset="false"
+			onclick={() => onsave(DEFAULT_SAVED_FILTERS)}
+		>
 			<Icon name="x" size={14} />
 			Clear filters
 		</a>

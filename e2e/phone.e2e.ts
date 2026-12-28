@@ -30,6 +30,12 @@ async function upload(request: APIRequestContext, name: Fixture, change = (text:
 	return (await response.json()) as { id: number; title: string };
 }
 
+// The library opens with the filters last chosen, for every test after this one too.
+test.afterEach(async ({ request }) => {
+	const none = { instrument: '', tuning: '', difficulty: '', favourites: false, learned: '' };
+	expect((await request.patch('/api/preferences/library', { data: none })).ok()).toBe(true);
+});
+
 const player = (page: Page) => page.locator('.player');
 const number = async (page: Page, name: string) =>
 	Number((await player(page).getAttribute(`data-${name}`)) ?? '');

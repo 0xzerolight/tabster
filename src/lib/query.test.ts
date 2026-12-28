@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_QUERY, hasFilters, listQueryFromParams, searchString } from './query';
+import {
+	DEFAULT_QUERY,
+	DEFAULT_SAVED_FILTERS,
+	filterString,
+	hasFilters,
+	libraryQuery,
+	listQueryFromParams,
+	searchString
+} from './query';
 
 const parse = (search: string) => listQueryFromParams(new URLSearchParams(search));
 
@@ -86,5 +94,25 @@ describe('filters', () => {
 		expect(hasFilters(DEFAULT_QUERY)).toBe(false);
 		expect(hasFilters({ ...DEFAULT_QUERY, favourites: true })).toBe(true);
 		expect(hasFilters({ ...DEFAULT_QUERY, tuning: 'DADGAD' })).toBe(true);
+	});
+});
+
+describe('libraryQuery', () => {
+	const saved = { ...DEFAULT_SAVED_FILTERS, learned: 'no' as const };
+	const open = (search: string) => libraryQuery(new URLSearchParams(search), saved);
+
+	it('opens the bare address with the saved filters', () => {
+		expect(open('')).toEqual({ ...DEFAULT_QUERY, learned: 'no' });
+	});
+
+	it('leaves an address that says what it lists as it is', () => {
+		expect(open('q=ode').learned).toBe('');
+		expect(open('learned=yes').learned).toBe('yes');
+		expect(open('artist=Traditional').learned).toBe('');
+	});
+
+	it('shows everything once the filters are cleared', () => {
+		expect(open(filterString(DEFAULT_QUERY).slice(1))).toEqual(DEFAULT_QUERY);
+		expect(filterString({ ...DEFAULT_QUERY, learned: 'no' })).toBe('?learned=no');
 	});
 });

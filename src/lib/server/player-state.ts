@@ -1,7 +1,8 @@
 // What the player remembers: per-tab state and the global player preferences,
-// stored as JSON documents (see #lib/player/state.ts for the fields); and two
-// more preferences documents: the tuner's settings (#lib/tuner/settings.ts)
-// and the app's appearance (#lib/appearance.ts).
+// stored as JSON documents (see #lib/player/state.ts for the fields); and three
+// more preferences documents: the tuner's settings (#lib/tuner/settings.ts),
+// the app's appearance (#lib/appearance.ts) and the library's filters
+// (#lib/query.ts).
 
 import { APPEARANCE_RULES, DEFAULT_APPEARANCE, type Appearance } from '#lib/appearance.js';
 import {
@@ -14,6 +15,7 @@ import {
 	type Rules,
 	type TabState
 } from '#lib/player/state.js';
+import { DEFAULT_SAVED_FILTERS, SAVED_FILTER_RULES, type SavedFilters } from '#lib/query.js';
 import { DEFAULT_TUNER, TUNER_RULES, type TunerSettings } from '#lib/tuner/settings.js';
 import type { Library } from './library';
 import { now } from './revisions';
@@ -100,6 +102,7 @@ function writePreferences<T extends object>(
 const PLAYER = 'player';
 const TUNER = 'tuner';
 const APPEARANCE = 'appearance';
+const LIBRARY = 'library';
 
 /** The global player preferences (the defaults until something is saved). */
 export function getPlayerPreferences(library: Library): PlayerPreferences {
@@ -132,4 +135,14 @@ export function getAppearance(library: Library): Appearance {
 /** Applies a validated patch and returns the whole appearance. */
 export function saveAppearance(library: Library, patch: Partial<Appearance>): Appearance {
 	return writePreferences(library, APPEARANCE, APPEARANCE_RULES, DEFAULT_APPEARANCE, patch);
+}
+
+/** The filters the library opens with (none until some are saved). */
+export function getSavedFilters(library: Library): SavedFilters {
+	return readPreferences(library, LIBRARY, SAVED_FILTER_RULES, DEFAULT_SAVED_FILTERS);
+}
+
+/** Applies a validated patch and returns all the saved filters. */
+export function saveFilters(library: Library, patch: Partial<SavedFilters>): SavedFilters {
+	return writePreferences(library, LIBRARY, SAVED_FILTER_RULES, DEFAULT_SAVED_FILTERS, patch);
 }

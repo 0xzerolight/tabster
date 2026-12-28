@@ -1,8 +1,11 @@
 // The library listing's URL parameters (`?q=&sort=&dir=&page=` and the
-// filters), read on the server and written by the page's links.
+// filters), read on the server and written by the page's links; and the filters
+// saved on the server (`GET/PATCH /api/preferences/library`), which the library
+// opens with.
 
-import { isDifficulty } from '#lib/marks.js';
+import { DIFFICULTIES, isDifficulty } from '#lib/marks.js';
 import { familyBySlug } from '#lib/music.js';
+import { flag, oneOf, type Rules } from '#lib/player/state.js';
 import type { Difficulty, LibrarySort, SortDirection } from '#lib/types.js';
 
 export const PAGE_SIZE = 50;
@@ -25,6 +28,9 @@ export interface ListFilters {
 	artist: string;
 }
 
+/** The filters that are saved; an artist is only looked up. */
+export type SavedFilters = Omit<ListFilters, 'artist'>;
+
 export interface ListQuery extends ListFilters {
 	/** Free text; every word must be found in the title, artist or album. */
 	q: string;
@@ -45,14 +51,15 @@ const DEFAULT_DIRECTION: Record<LibrarySort, SortDirection> = {
 	difficulty: 'asc'
 };
 
-export const NO_FILTERS: ListFilters = {
+export const DEFAULT_SAVED_FILTERS: SavedFilters = {
 	instrument: '',
 	tuning: '',
 	difficulty: '',
 	favourites: false,
-	learned: '',
-	artist: ''
+	learned: ''
 };
+
+export const NO_FILTERS: ListFilters = { ...DEFAULT_SAVED_FILTERS, artist: '' };
 
 export const DEFAULT_QUERY: ListQuery = {
 	q: '',
@@ -66,6 +73,20 @@ export const DEFAULT_QUERY: ListQuery = {
 /** Longest tuning name a filter takes. */
 const TUNING_MAX_LENGTH = 60;
 const ARTIST_MAX_LENGTH = 200;
+
+export const SAVED_FILTER_RULES: Rules<SavedFilters> = {
+	instrument: {
+		check: (value) => value === '' || (typeof value === 'string' && familyBySlug(value) !== null),
+		describe: 'an instrument family or empty'
+	},
+	tuning: {
+		check: (value) => typeof value === 'string' && value.length <= TUNING_MAX_LENGTH,
+		describe: `text of at most ${TUNING_MAX_LENGTH} characters`
+	},
+	difficulty: oneOf(['', ...DIFFICULTIES, 'unrated']),
+	favourites: flag,
+	learned: oneOf(['', 'yes', 'no'])
+};
 
 /** The direction a column sorts in when first chosen: names A-Z, newest first, easiest first. */
 export function defaultDirection(sort: LibrarySort): SortDirection {
@@ -109,6 +130,24 @@ export function listQueryFromParams(params: URLSearchParams): ListQuery {
 		learned: learned === 'yes' || learned === 'no' ? learned : '',
 		artist: artist.length <= ARTIST_MAX_LENGTH ? artist : ''
 	};
+}
+
+/** The library with every filter off, where its bare address stands for the saved ones. */
+const UNFILTERED = { name: 'filters', value: 'none' } as const;
+
+/** The listing an address asks for: the library's bare one, all of it with the saved filters. */
+export function libraryQuery(params: URLSearchParams, saved: SavedFilters): ListQuery {
+	const query = listQueryFromParams(params);
+	const bare = searchString(query) === '' && params.get(UNFILTERED.name) !== UNFILTERED.value;
+	return bare ? { ...query, ...saved } : query;
+}
+
+/**
+ * `searchString` for a choice of filters. With nothing left to say it says so:
+ * the bare address could still bring back the filters saved before the choice.
+ */
+export function filterString(query: ListQuery): `?${string}` {
+	return searchString(query) || `?${UNFILTERED.name}=${UNFILTERED.value}`;
 }
 
 /**
