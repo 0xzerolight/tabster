@@ -2,6 +2,8 @@
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
+	import Icon from '#lib/components/Icon.svelte';
+	import TunerDial from '#lib/components/TunerDial.svelte';
 	import { createSaver, type Saver } from '#lib/player/persist.js';
 	import { createAnnouncer } from '#lib/tuner/announcer.js';
 	import { listen, microphoneProblem, type Listening } from '#lib/tuner/microphone.js';
@@ -17,6 +19,7 @@
 		tuneText
 	} from '#lib/tuner/notes.js';
 	import { noteName, tuningNoteName } from '#lib/music.js';
+	import { steadyCents } from '#lib/tuner/needle.js';
 	import { detectPitch } from '#lib/tuner/pitch.js';
 	import {
 		initialTuning,
@@ -32,7 +35,23 @@
 	// The tuner: the microphone's pitch as a note and cents off it, against a
 	// tuning's strings or the chromatic scale. Opened from a tab, its track's
 	// tuning is listed first and chosen. A click on a string holds it as the
-	// target and plays its note, which needs no microphone.
+	// target and plays its note, which needs no microphone. The reading is on a
+	// dial, where the last one stays for a moment, dimmed, after its sound.
+
+	/** How long the last reading stays on the dial once nothing is heard, in milliseconds. */
+	const LINGER = 1500;
+
+	/** What the dial shows. */
+	interface Shown {
+		/** The string or note the reading is measured against. */
+		midi: number;
+		/** Its string's index in the tuning, if it is one. */
+		string: number | null;
+		/** Cents off it; null without a reading. */
+		cents: number | null;
+		/** The note and the frequency heard. */
+		heard?: { midi: number; frequency: number };
+	}
 
 	let { data }: PageProps = $props();
 
@@ -88,20 +107,74 @@
 	/** Cents off the target: the held or nearest string, or in chromatic mode the nearest note. */
 	let cents = $derived(string ? string.cents : (note?.cents ?? null));
 	let inTune = $derived(cents !== null && Math.abs(cents) <= IN_TUNE_CENTS);
+	/** The whole cents last put in words. */
+	let said: number | null = null;
+	/** The whole cents to say: they keep still while the reading wavers between two. */
+	let whole = $derived.by(() => (said = cents === null ? null : steadyCents(said, cents)));
 	let advice = $derived(
 		sounding
 			? 'Listen'
 			: cents !== null
-				? tuneText(cents)
+				? tuneText(cents, whole ?? undefined)
 				: phase === 'listening'
 					? 'Play a string'
 					: ''
+	);
+	/** What stands in the advice's place before there is any to give. */
+	let prompt = $derived(
+		phase === 'idle'
+			? 'Start the tuner, then play a string'
+			: phase === 'starting'
+				? 'Waiting for the microphone…'
+				: ''
 	);
 	/** The reading in words, and what a screen reader has been told of it. */
 	let reading = $derived.by(() => {
 		if (cents === null || !note) return advice;
 		if (!string) return `${nameOf(note.midi)}, ${advice}`;
 		return `${nameOf(string.midi)}, string ${stringNumber(string.index, tuning.notes.length)}, ${advice}`;
+	});
+	/** The reading of this moment, as the dial shows it. */
+	let heard = $derived<Shown | null>(
+		cents === null || frequency === null || !note
+			? null
+			: {
+					midi: string?.midi ?? note.midi,
+					string: string?.index ?? null,
+					cents,
+					heard: { midi: note.midi, frequency }
+				}
+	);
+	/** The last reading, which stays on the dial for a moment after its sound has gone. */
+	let last = $state.raw<Shown | null>(null);
+	let fading: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		if (heard) {
+			clearTimeout(fading);
+			fading = undefined;
+			last = heard;
+		} else if (fading === undefined && untrack(() => last)) {
+			fading = setTimeout(forget, LINGER);
+		}
+	});
+	/** The reading, else the last one, else a held string without one. */
+	let shown = $derived<Shown | null>(
+		heard ?? last ?? (target ? { midi: target.midi, string: target.index, cents: null } : null)
+	);
+	/** Under the advice: the string, and the frequency heard, with its note when that is another. */
+	let detail = $derived.by(() => {
+		if (!shown) return '';
+		const parts: string[] = [];
+		if (shown.string !== null) {
+			parts.push(`String ${stringNumber(shown.string, tuning.notes.length)}`);
+		}
+		if (shown.heard) {
+			const hertz = `${shown.heard.frequency.toFixed(1)} Hz`;
+			parts.push(
+				shown.heard.midi === shown.midi ? hertz : `Hearing ${nameOf(shown.heard.midi)}, ${hertz}`
+			);
+		}
+		return parts.join(' · ');
 	});
 	let announced = $state('');
 	const announcer = createAnnouncer((text) => (announced = text));
@@ -122,10 +195,18 @@
 			flush();
 			left = true;
 			stop();
+			forget();
 			announcer.stop();
 			tone.close();
 		};
 	});
+
+	/** Takes the last reading off the dial: it was of another string, mode or tuning. */
+	function forget() {
+		clearTimeout(fading);
+		fading = undefined;
+		last = null;
+	}
 
 	function change(patch: Partial<TunerSettings>) {
 		Object.assign(settings, patch);
@@ -138,6 +219,7 @@
 			release();
 			return;
 		}
+		forget();
 		held = index;
 		sounding = true;
 		frequency = null;
@@ -145,6 +227,7 @@
 	}
 
 	function release() {
+		forget();
 		held = null;
 		tone.stop();
 	}
@@ -210,6 +293,7 @@
 		listening?.stop();
 		listening = null;
 		frequency = null;
+		forget();
 		if (phase !== 'error') phase = 'idle';
 	}
 
@@ -231,154 +315,134 @@
 		data-note={note ? nameOf(note.midi) : ''}
 		data-cents={cents === null ? '' : Math.round(cents)}
 		data-string={target ? stringNumber(target.index, tuning.notes.length) : ''}
+		data-dial={shown ? nameOf(shown.midi) : ''}
 		data-frequency={frequency === null ? '' : frequency.toFixed(2)}
 	>
 		<h1>Tuner</h1>
 
-		{#if problem === 'insecure'}
-			<div class="note" role="note">
-				<p>
-					The tuner listens through the microphone, and browsers allow the microphone only on a
-					secure connection: open Tabster over HTTPS, or on this computer at localhost.
-				</p>
-				<p class="muted">This page was opened over plain http at {page.url.host}.</p>
-			</div>
-		{:else if problem === 'unsupported'}
-			<p class="note" role="note">This browser cannot record from a microphone.</p>
-		{/if}
-
-		<div class="settings">
-			{#if !problem}
-				<div class="segmented" role="group" aria-label="Mode">
-					{#each MODES as choice (choice.mode)}
-						<button
-							type="button"
-							aria-pressed={mode === choice.mode}
-							onclick={() => setMode(choice.mode)}
-						>
-							{choice.label}
-						</button>
-					{/each}
-				</div>
-			{/if}
-			{#if mode === 'strings'}
-				<select
-					aria-label="Tuning"
-					value={selected}
-					onchange={(event) => choose(event.currentTarget.value)}
-				>
-					{#each groups as group (group)}
-						<optgroup label={group}>
-							{#each options.filter((option) => option.group === group) as option (option.key)}
-								<option value={option.key}>{option.label}</option>
-							{/each}
-						</optgroup>
-					{/each}
-				</select>
-			{/if}
-			<label class="reference">
-				A4 =
-				<input
-					type="number"
-					aria-label="Reference pitch (A4) in hertz"
-					min={REFERENCE.min}
-					max={REFERENCE.max}
-					step="1"
-					value={settings.reference}
-					onchange={(event) => setReference(event.currentTarget)}
-				/>
-				Hz
-			</label>
-		</div>
-
-		{#if !problem}
-			<div class="display" class:quiet={frequency === null} class:in-tune={inTune}>
-				<p class="target">
-					{#if target}
-						<span class="name">{nameOf(target.midi)}</span>
-						<span class="detail">String {stringNumber(target.index, tuning.notes.length)}</span>
-					{:else if note}
-						<span class="name">{nameOf(note.midi)}</span>
+		<div class="card instrument">
+			{#if problem}
+				<div class="notice" role="note">
+					<Icon name="info" />
+					{#if problem === 'insecure'}
+						<div>
+							<p>
+								The tuner listens through the microphone, and browsers allow the microphone only on
+								a secure connection: open Tabster over HTTPS, or on this computer at localhost.
+							</p>
+							<p class="muted">This page was opened over plain http at {page.url.host}.</p>
+						</div>
 					{:else}
-						<span class="name">–</span>
-					{/if}
-				</p>
-				<div
-					class="meter"
-					role="meter"
-					aria-label="Cents off"
-					aria-valuemin={-50}
-					aria-valuemax={50}
-					aria-valuenow={cents === null ? 0 : Math.max(-50, Math.min(50, Math.round(cents)))}
-				>
-					<span class="scale" aria-hidden="true">
-						<span>−50</span><span>0</span><span>+50</span>
-					</span>
-					<span class="zone" aria-hidden="true"></span>
-					{#if cents !== null}
-						<span
-							class="needle"
-							aria-hidden="true"
-							style:left="{50 + Math.max(-50, Math.min(50, cents))}%"
-						></span>
+						<p>This browser cannot record from a microphone.</p>
 					{/if}
 				</div>
-				<p class="advice">{advice}</p>
-				<p class="visually-hidden" role="status">{announced}</p>
-				<p class="heard muted">
-					{#if frequency !== null && note}
-						Hearing {nameOf(note.midi)}, {frequency.toFixed(1)} Hz
-					{:else}
-						&nbsp;
-					{/if}
-				</p>
-			</div>
-		{/if}
+			{:else}
+				<div class="reading">
+					<TunerDial
+						cents={shown?.cents ?? null}
+						name={shown ? nameOf(shown.midi) : '–'}
+						faded={!heard}
+						{inTune}
+					/>
+					<p class="advice" class:prompt={!advice} class:in-tune={inTune}>{advice || prompt}</p>
+					<p class="detail">{detail}</p>
+					<p class="visually-hidden" role="status">{announced}</p>
+				</div>
+			{/if}
 
-		{#if mode === 'strings'}
-			<ol class="strings" aria-label="Strings">
-				{#each tuning.notes as midi, index (index)}
-					{@const number = stringNumber(index, tuning.notes.length)}
-					<li aria-current={string?.index === index ? 'true' : undefined}>
-						<button
-							type="button"
-							aria-label="String {number}, {nameOf(midi)}"
-							aria-pressed={held === index}
-							onclick={() => toggleString(index)}
-						>
-							<span class="number">{number}</span>
-							{nameOf(midi)}
-						</button>
-					</li>
-				{/each}
-			</ol>
-			<p class="hint">
-				{#if problem}
-					Click a string to hear its note.
-				{:else}
-					Click a string to hear its note and tune only that string. Click it again to go back to
-					the nearest string.
-				{/if}
-			</p>
-		{/if}
-
-		{#if !problem}
-			<div class="actions">
-				{#if phase === 'listening'}
-					<button type="button" onclick={stop}>Stop</button>
-				{:else}
-					<button
-						type="button"
-						class="primary"
-						disabled={problem === undefined || phase === 'starting'}
-						onclick={start}
+			<div class="controls">
+				{#if mode === 'strings'}
+					<ol
+						class="strings"
+						class:many={tuning.notes.length > 8}
+						aria-label="Strings"
+						style:--count={tuning.notes.length}
 					>
-						{phase === 'starting' ? 'Starting…' : 'Start tuner'}
-					</button>
+						{#each tuning.notes as midi, index (index)}
+							{@const number = stringNumber(index, tuning.notes.length)}
+							<li aria-current={string?.index === index ? 'true' : undefined}>
+								<button
+									type="button"
+									aria-label="String {number}, {nameOf(midi)}"
+									aria-pressed={held === index}
+									onclick={() => toggleString(index)}
+								>
+									<span class="number">{number}</span>
+									{nameOf(midi)}
+								</button>
+							</li>
+						{/each}
+					</ol>
+					<p class="hint">
+						{#if problem}
+							Click a string to hear its note.
+						{:else}
+							Click a string to hear it and tune only that one. Click it again to let it go.
+						{/if}
+					</p>
+				{/if}
+
+				{#if !problem}
+					{#if phase === 'listening'}
+						<button type="button" class="power" onclick={stop}>Stop</button>
+					{:else}
+						<button
+							type="button"
+							class="power primary"
+							disabled={problem === undefined || phase === 'starting'}
+							onclick={start}
+						>
+							{phase === 'starting' ? 'Starting…' : 'Start tuner'}
+						</button>
+					{/if}
+					{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 				{/if}
 			</div>
-			{#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-		{/if}
+
+			<div class="card-row settings">
+				{#if !problem}
+					<div class="segmented" role="group" aria-label="Mode">
+						{#each MODES as choice (choice.mode)}
+							<button
+								type="button"
+								aria-pressed={mode === choice.mode}
+								onclick={() => setMode(choice.mode)}
+							>
+								{choice.label}
+							</button>
+						{/each}
+					</div>
+				{/if}
+				{#if mode === 'strings'}
+					<select
+						aria-label="Tuning"
+						value={selected}
+						onchange={(event) => choose(event.currentTarget.value)}
+					>
+						{#each groups as group (group)}
+							<optgroup label={group}>
+								{#each options.filter((option) => option.group === group) as option (option.key)}
+									<option value={option.key}>{option.label}</option>
+								{/each}
+							</optgroup>
+						{/each}
+					</select>
+				{/if}
+				<label class="reference">
+					A4 =
+					<input
+						type="number"
+						aria-label="Reference pitch (A4) in hertz"
+						min={REFERENCE.min}
+						max={REFERENCE.max}
+						step="1"
+						value={settings.reference}
+						onchange={(event) => setReference(event.currentTarget)}
+					/>
+					Hz
+				</label>
+			</div>
+		</div>
 	</section>
 </div>
 
@@ -390,13 +454,142 @@
 		max-width: 34rem;
 	}
 
-	.note {
+	/* One instrument: the dial, the strings and the button, and its settings along the foot. */
+	.instrument {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.reading {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding: 1.5rem 1.25rem 0;
+	}
+
+	.reading :global(.dial) {
+		max-width: 23rem;
+	}
+
+	/* Both lines keep their height with nothing to say, so that nothing under them moves. */
+	.advice {
+		display: flex;
+		align-items: center;
+		min-height: 1.75rem;
+		margin-top: 0.75rem;
+		font-size: var(--size-xl);
+		font-weight: 650;
+		text-align: center;
+	}
+
+	.advice.prompt {
+		color: var(--text-2);
+		font-size: var(--size-l);
+		font-weight: 500;
+	}
+
+	.advice.in-tune {
+		color: var(--ok);
+	}
+
+	.detail {
+		min-height: 1.45em;
+		color: var(--text-2);
+		font-size: var(--size-s);
+		text-align: center;
+	}
+
+	.notice {
+		display: flex;
+		gap: 0.625rem;
+		padding: 1rem 1.25rem;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.notice :global(svg) {
+		flex: none;
+		margin-top: 0.0625rem;
+		color: var(--text-3);
+	}
+
+	.notice div {
 		display: grid;
 		gap: 0.375rem;
-		padding: 0.75rem 1rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-l);
+	}
+
+	.controls {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 1rem 1.25rem 1.25rem;
+	}
+
+	/* The strings in one row, however many. */
+	.strings {
+		display: grid;
+		grid-template-columns: repeat(var(--count), minmax(0, 3.75rem));
+		justify-content: center;
+		gap: 0.375rem;
+		width: 100%;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	/* The card's colour behind each string: a held one's tint lets it through. */
+	.strings li {
+		display: flex;
+		border-radius: var(--radius);
 		background: var(--surface);
+	}
+
+	.strings button {
+		flex: 1;
+		flex-direction: column;
+		gap: 0.125rem;
+		min-width: 0;
+		min-height: 3.25rem;
+		padding: 0.375rem 0.125rem;
+		font-size: var(--size-l);
+		font-weight: 650;
+	}
+
+	/* The string being read is ringed; a held one is filled as well (app.css). */
+	.strings [aria-current='true'] button {
+		border-color: var(--accent);
+		box-shadow: inset 0 0 0 1px var(--accent);
+		color: var(--accent);
+	}
+
+	.strings button[aria-pressed='true'] {
+		border-color: var(--accent);
+		color: var(--accent-hover);
+	}
+
+	.number {
+		color: var(--text-3);
+		font-size: var(--size-xs);
+		font-weight: 500;
+	}
+
+	.strings button[aria-pressed='true'] .number {
+		color: var(--text-2);
+	}
+
+	.hint {
+		text-align: center;
+	}
+
+	.power {
+		min-width: 11rem;
+		min-height: 2.5rem;
+		font-size: var(--size-l);
+	}
+
+	.failure {
+		color: var(--danger);
+		text-align: center;
 	}
 
 	.settings {
@@ -404,6 +597,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.5rem var(--gap);
+		padding-block: 0.75rem;
 	}
 
 	.settings select {
@@ -419,202 +613,76 @@
 		white-space: nowrap;
 	}
 
+	/* At the row's end, after the mode or the tuning. */
+	.settings > * + .reference {
+		margin-left: auto;
+	}
+
 	.reference input {
 		width: 4.5rem;
 		color: var(--text);
 	}
 
-	.display {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 1.5rem 1.25rem 1rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-l);
-		background: var(--surface);
-	}
-
-	.target {
-		display: flex;
-		align-items: baseline;
-		gap: 0.625rem;
-	}
-
-	.name {
-		font-size: var(--size-3xl);
-		font-weight: 700;
-		line-height: 1;
-		letter-spacing: -0.02em;
-	}
-
-	.detail {
-		color: var(--text-2);
-	}
-
-	.quiet .name {
-		color: var(--text-3);
-	}
-
-	.in-tune .name,
-	.in-tune .advice {
-		color: var(--ok);
-	}
-
-	.meter {
-		position: relative;
-		width: 100%;
-		height: 3.25rem;
-		border-bottom: 2px solid var(--border-strong);
-		/* A tick every ten cents. */
-		background: repeating-linear-gradient(to right, var(--border-strong) 0 1px, transparent 1px 10%)
-			bottom left / calc(100% + 1px) 0.5rem no-repeat;
-	}
-
-	.scale {
-		position: absolute;
-		inset: 0 0 auto;
-		display: flex;
-		justify-content: space-between;
-		color: var(--text-3);
-		font-size: var(--size-xs);
-	}
-
-	/* The in-tune zone, ±5 cents around the middle. */
-	.zone {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		left: 45%;
-		width: 10%;
-		border-radius: var(--radius-s) var(--radius-s) 0 0;
-		background: color-mix(in srgb, var(--ok) 16%, transparent);
-	}
-
-	.needle {
-		position: absolute;
-		top: 0;
-		bottom: 0;
-		width: 3px;
-		margin-left: -1.5px;
-		border-radius: 2px;
-		background: var(--accent);
-		transition: left 80ms linear;
-	}
-
-	.in-tune .needle {
-		background: var(--ok);
-	}
-
-	.advice {
-		min-height: 1.45em;
-		font-size: var(--size-l);
-		font-weight: 600;
-	}
-
-	.heard {
-		font-size: var(--size-s);
-	}
-
-	.strings {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 0.375rem;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	/* A card's colour behind each string: a held one's tint lets it through. */
-	.strings li {
-		display: flex;
-		border-radius: var(--radius);
-		background: var(--surface);
-	}
-
-	.strings button {
-		flex-direction: column;
-		gap: 0;
-		min-width: 3rem;
-		padding: 0.375rem 0.5rem;
-		line-height: inherit;
-		font-weight: 600;
-	}
-
-	/* The string being read is outlined; a held one is filled as well (app.css). */
-	.strings [aria-current='true'] button {
-		border-color: var(--accent);
-		color: var(--accent);
-	}
-
-	.strings button[aria-pressed='true'] {
-		border-color: var(--accent);
-		color: var(--accent-hover);
-	}
-
-	.hint {
-		text-align: center;
-	}
-
-	.number {
-		color: var(--text-3);
-		font-size: var(--size-xs);
-		font-weight: 500;
-	}
-
-	.strings button[aria-pressed='true'] .number {
-		color: var(--text-2);
-	}
-
-	.actions {
-		display: flex;
-		justify-content: center;
-	}
-
-	.actions button {
-		min-width: 10rem;
-		min-height: 2.5rem;
-	}
-
-	.failure {
-		color: var(--danger);
-		text-align: center;
-	}
-
 	/* On a phone the tuning has a row of its own, under the mode and A4, and reads whole. */
 	@media (max-width: 40em) {
+		.reading {
+			padding: 1.25rem 0.75rem 0;
+		}
+
+		.controls {
+			padding-inline: 0.75rem;
+		}
+
 		.settings select {
 			order: 1;
 			flex-basis: 100%;
 		}
+
+		/* More strings than a row holds legibly: two rows. */
+		.strings.many {
+			grid-template-columns: repeat(5, minmax(0, 3.75rem));
+		}
 	}
 
-	/* A phone on its side: the reading (if there is a microphone) beside the settings, strings and button. */
+	/* A phone on its side: the dial (if there is a microphone) beside the strings, the button and the settings. */
 	@media (max-height: 31.25em) and (min-width: 40.0625em) {
-		.tuner:has(.display) {
-			display: grid;
-			grid-template-columns: 1fr 1fr;
-			align-items: start;
-			gap: 0.75rem 1rem;
+		.tuner {
 			max-width: 56rem;
 		}
 
-		.tuner > :global(*) {
-			grid-column: 2;
-		}
-
+		/* The page's name is in the bar above; here it would cost the dial its room. */
 		.tuner > h1 {
-			grid-column: 1 / -1;
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
 		}
 
-		.display {
-			grid-column: 1;
-			grid-row: 2 / span 4;
+		.instrument:has(.reading) {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+			grid-template-rows: 1fr auto;
 		}
 
-		.name {
-			font-size: 2.75rem;
+		.reading {
+			grid-row: 1 / span 2;
+			justify-content: center;
+			padding: 0.75rem 1rem;
+			border-right: 1px solid var(--border);
+		}
+
+		.reading :global(.dial) {
+			max-width: 17rem;
+		}
+
+		.advice {
+			margin-top: 0.375rem;
+		}
+
+		.controls {
+			justify-content: center;
+			padding: 0.75rem 1rem;
 		}
 	}
 </style>

@@ -205,6 +205,37 @@ test('tells a screen reader the reading at most about once a second', async ({ p
 	}
 });
 
+test('the dial keeps the last reading for a moment after its sound has gone', async ({ page }) => {
+	// A microphone that can fall silent.
+	await page.addInitScript(() => {
+		navigator.mediaDevices.getUserMedia = () => {
+			const context = new AudioContext();
+			const oscillator = new OscillatorNode(context, { frequency: 197 });
+			const level = new GainNode(context);
+			const out = context.createMediaStreamDestination();
+			oscillator.connect(level).connect(out);
+			oscillator.start();
+			Object.assign(window, { hush: () => (level.gain.value = 0) });
+			return Promise.resolve(out.stream);
+		};
+	});
+	await page.goto('/tuner');
+	await expect(tuner(page)).toHaveAttribute('data-dial', '');
+	await page.getByRole('button', { name: 'Start tuner' }).click();
+	await expect(tuner(page)).toHaveAttribute('data-note', 'G3', { timeout: 10_000 });
+	const meter = tuner(page).getByRole('meter', { name: 'Cents off' });
+	const shown = async () => Number(await meter.getAttribute('aria-valuenow'));
+	await expect.poll(shown).toBeGreaterThanOrEqual(expected(440) - 2);
+	expect(await shown()).toBeLessThanOrEqual(expected(440) + 2);
+
+	// Nothing is read any more; the dial still names the note, then lets it go.
+	await page.evaluate(() => (window as unknown as { hush: () => void }).hush());
+	await expect(tuner(page)).toHaveAttribute('data-note', '');
+	await expect(tuner(page)).toHaveAttribute('data-dial', 'G3');
+	await expect(meter).toHaveAttribute('aria-valuenow', '0');
+	await expect(tuner(page)).toHaveAttribute('data-dial', '');
+});
+
 test('lets the microphone go when the page is left while the browser asks for it', async ({
 	page
 }) => {

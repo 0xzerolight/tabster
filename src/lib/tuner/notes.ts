@@ -72,9 +72,11 @@ export function nearestString(
 	return best;
 }
 
-/** What to do about the reading, in words: "In tune", "12 cents flat", "1 cent sharp". */
-export function tuneText(cents: number): string {
-	const rounded = Math.round(cents);
+/**
+ * What to do about the reading, in words: "In tune", "12 cents flat", "1 cent
+ * sharp". `rounded` is the whole cents to say, when they are not the nearest.
+ */
+export function tuneText(cents: number, rounded: number = Math.round(cents)): string {
 	if (Math.abs(cents) <= IN_TUNE_CENTS) return 'In tune';
 	const size = Math.abs(rounded);
 	return `${size} ${size === 1 ? 'cent' : 'cents'} ${rounded < 0 ? 'flat' : 'sharp'}`;

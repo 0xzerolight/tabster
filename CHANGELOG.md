@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Changed
 
 - **The library remembers its filters.** It opens with the instrument, tuning, difficulty, learned and favourites filters you last chose, in every browser, until you change or clear them.
+- **The tuner is a dial.** A needle swings left for flat and right for sharp around the note's name, glides instead of jumping, and turns green with the note when the string is in tune. The last reading stays for a moment, dimmed, after the sound has gone, and the cents no longer flicker between two numbers. The strings, the Start button and the settings sit in one card with it.
 - **A learned tab's tick stands out.** It is a filled circle in the highlight colour, as a favourite's star is filled.
 
 ## [1.3.0] - 2026-12-27

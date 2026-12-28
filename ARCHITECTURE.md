@@ -117,7 +117,7 @@ The editor edits the loaded score in place; `player.refresh()` then redraws from
 
 ## Tuner
 
-`tuner/pitch.ts` detects the pitch of microphone frames (YIN). `notes.ts` finds the nearest note or string and smooths the reading, `tone.ts` plays a string's note, and `settings.ts` holds the modes and tunings, saved as the tuner preferences.
+`tuner/pitch.ts` detects the pitch of microphone frames (YIN). `notes.ts` finds the nearest note or string and smooths the reading, `tone.ts` plays a string's note, and `settings.ts` holds the modes and tunings, saved as the tuner preferences. `needle.ts` is how the dial (`components/TunerDial.svelte`) moves: the needle's glide and the cents that keep still.
 
 ## Tests
 

@@ -79,6 +79,9 @@ describe('notes and cents', () => {
 		expect(tuneText(-12.4)).toBe('12 cents flat');
 		expect(tuneText(31.6)).toBe('32 cents sharp');
 		expect(tuneText(-200)).toBe('200 cents flat');
+		// The cents said a moment ago, kept while the reading wavers.
+		expect(tuneText(26.9, 26)).toBe('26 cents sharp');
+		expect(tuneText(4.9, 6)).toBe('In tune');
 	});
 });
 

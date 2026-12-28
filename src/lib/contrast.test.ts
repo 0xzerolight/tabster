@@ -81,7 +81,7 @@ describe.each(['light', 'dark'] as const)('the %s theme', (theme) => {
 	});
 
 	it.each(['blue', 'green', 'rust'])(
-		'a held string of the tuner, which lies on the page itself, is readable in %s',
+		'a held string of the tuner, which lies on the tuner’s card, is readable in %s',
 		(name) => {
 			/** The colour of a token, `accent` being the highlight colour. */
 			const colour = (token: string) => colours[token.replace('accent', name)];
