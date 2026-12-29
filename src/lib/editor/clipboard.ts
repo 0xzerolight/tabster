@@ -211,33 +211,36 @@ function takeChanges(beat: Beat, from: Beat[]): void {
 
 /**
  * Pastes copied beats in place of the selected ones, all where the first of
- * those was; without a selection before the caret's beat, or in place of it when
- * it is a rest or the placeholder of an empty bar. No other beat changes its bar,
- * so a bar may become too long, or empty. The caret goes to the beat after them.
- * False when the clip does not fit the staff.
+ * those was; without a selection before the caret's beat (with `behind`, after
+ * it), or in place of it when it is a rest or the placeholder of an empty bar. No
+ * other beat changes its bar, so a bar may become too long, or empty. The caret
+ * goes to the beat after them; `atEnd` when there is none, and it stays on the
+ * last of them. False when the clip does not fit the staff.
  */
 export function pasteBeatsStep(
 	staff: Staff,
 	caret: Caret,
 	clip: BeatsClip,
-	selected: Beat[]
-): ScoreStep | false {
+	selected: Beat[],
+	behind = false
+): (ScoreStep & { atEnd: boolean }) | false {
 	if (!fits(clip, staff)) return false;
 	const under = beatAt(staff, caret);
-	const over = selected.length > 0 ? selected : under.notes.length === 0 ? [under] : [];
+	const instead = under.notes.length === 0 && !behind;
+	const over = selected.length > 0 ? selected : instead ? [under] : [];
 	// By their places: undo and redo put other copies of the beats there.
 	const replaced = over.map((beat): Place => ({ bar: beat.voice.bar.index, beat: beat.index }));
-	const first = replaced[0] ?? caret;
+	const first = replaced[0] ?? { bar: caret.bar, beat: caret.beat + (behind ? 1 : 0) };
 	const chordsBefore = staff.chords;
 	const after = first.beat + clip.beats.length;
 	const left =
 		staff.bars[first.bar].voices[0].beats.length -
 		replaced.filter(({ bar }) => bar === first.bar).length;
 	let next: Place = { bar: first.bar, beat: after };
-	if (after >= left + clip.beats.length) {
-		const last = first.bar === staff.bars.length - 1;
-		next = last ? { bar: first.bar, beat: after - 1 } : { bar: first.bar + 1, beat: 0 };
-	}
+	const barEnds = after >= left + clip.beats.length;
+	const atEnd = barEnds && first.bar === staff.bars.length - 1;
+	if (atEnd) next = { bar: first.bar, beat: after - 1 };
+	else if (barEnds) next = { bar: first.bar + 1, beat: 0 };
 	return {
 		apply() {
 			const chords = new Map(chordsBefore);
@@ -265,6 +268,7 @@ export function pasteBeatsStep(
 		},
 		touches: { staves: [staff], first: first.bar, last: (replaced.at(-1) ?? first).bar },
 		firstBar: first.bar,
-		caret: { ...caret, ...next }
+		caret: { ...caret, ...next },
+		atEnd
 	};
 }

@@ -221,6 +221,8 @@ export class Editor {
 	#settings: Settings | null;
 	#digit: FretEntry | null = null;
 	#digitEdit: HistoryEntry | null = null;
+	/** The last change was a paste at the end of the song: the next one goes after the caret's beat. */
+	#pastedAtEnd = false;
 
 	constructor(score: Score, settings: Settings | null, track: number) {
 		this.score = score;
@@ -280,7 +282,7 @@ export class Editor {
 
 	/** Selects every beat of the caret's track, the caret on the last. */
 	selectAll(): EditorChange | null {
-		this.#forgetDigit();
+		this.#forget();
 		const staff = this.staff;
 		if (!staff) return null;
 		this.#anchor = { ...this.caret, bar: 0, beat: 0 };
@@ -297,7 +299,7 @@ export class Editor {
 
 	/** Puts the caret on another track, at the same bar where it can. */
 	setTrack(track: number): void {
-		this.#forgetDigit();
+		this.#forget();
 		this.clearSelection();
 		const staff = editableStaff(this.score.tracks[track]);
 		if (!staff) {
@@ -330,7 +332,7 @@ export class Editor {
 		name: N,
 		...args: CommandArg<N> extends undefined ? [] : [CommandArg<N>]
 	): Change | null {
-		this.#forgetDigit();
+		this.#forget();
 		return this.#run(name, args[0] as CommandArg<N>, false);
 	}
 
@@ -340,6 +342,7 @@ export class Editor {
 	 */
 	typeDigit(digit: number, time: number): Change | null {
 		this.clearSelection();
+		this.#pastedAtEnd = false;
 		const place = `${this.caret.track}:${this.caret.bar}:${this.caret.beat}:${this.caret.string}`;
 		const result = typeDigit(this.#digit, digit, place, time);
 		const note = this.target()?.note;
@@ -359,7 +362,7 @@ export class Editor {
 	 * instead, over the beats there are; without, the selection goes.
 	 */
 	move(direction: Direction, extend = false): EditorChange | null {
-		this.#forgetDigit();
+		this.#forget();
 		const staff = this.staff;
 		if (!staff) return null;
 		if (extend && direction !== 'up' && direction !== 'down') {
@@ -416,7 +419,7 @@ export class Editor {
 	 * the selection) was up to there is selected; without, nothing is any more.
 	 */
 	place(beat: Beat, on?: number | string, extend = false): EditorChange | null {
-		this.#forgetDigit();
+		this.#forget();
 		const staff = this.staff;
 		if (!staff || beat.voice.bar.staff !== staff) return null;
 		const bar = staff.bars[beat.voice.bar.index];
@@ -441,7 +444,7 @@ export class Editor {
 	 * error thrown: the score stays as it was.
 	 */
 	change(step: ScoreStep | false | null): Change | null {
-		this.#forgetDigit();
+		this.#forget();
 		if (!step) return null;
 		const caretBefore = this.caret;
 		const before = captureTouched(step);
@@ -528,7 +531,7 @@ export class Editor {
 	copyBars(range: BarRange | null): boolean {
 		const staff = this.staff;
 		if (!staff) return false;
-		this.#forgetDigit();
+		this.#forget();
 		const [first, last] = this.#barRange(range);
 		this.clipboard = copyBars(staff, first, last);
 		return true;
@@ -554,7 +557,7 @@ export class Editor {
 		const { staff } = this;
 		const clip = staff && copyBeats(staff, this.selectedBeats);
 		if (!clip) return false;
-		this.#forgetDigit();
+		this.#forget();
 		this.clipboard = clip;
 		return true;
 	}
@@ -564,11 +567,15 @@ export class Editor {
 		return this.copyBeats() ? this.run('rest') : null;
 	}
 
-	/** Pastes the copied beats over the selected ones, or at the caret. */
+	/** Pastes the copied beats over the selected ones, or at the caret; again and again, one after the other. */
 	pasteBeats(): Change | null {
 		const { staff } = this;
 		if (!staff || !this.clipboard?.beats) return null;
-		return this.change(pasteBeatsStep(staff, this.caret, this.clipboard, this.selectedBeats));
+		const { caret, clipboard, selectedBeats } = this;
+		const step = pasteBeatsStep(staff, caret, clipboard, selectedBeats, this.#pastedAtEnd);
+		const change = this.change(step);
+		this.#pastedAtEnd = step && step.atEnd;
+		return change;
 	}
 
 	/** Adds a fretted or a drum track after the others, the caret on it. */
@@ -592,12 +599,12 @@ export class Editor {
 	}
 
 	undo(): Change | null {
-		this.#forgetDigit();
+		this.#forget();
 		return this.#apply(this.history.undo());
 	}
 
 	redo(): Change | null {
-		this.#forgetDigit();
+		this.#forget();
 		return this.#apply(this.history.redo());
 	}
 
@@ -617,9 +624,11 @@ export class Editor {
 		return { ...caret, track, bar };
 	}
 
-	#forgetDigit(): void {
+	/** Whatever is done next does not go on from the last digit or paste. */
+	#forget(): void {
 		this.#digit = null;
 		this.#digitEdit = null;
+		this.#pastedAtEnd = false;
 	}
 
 	/** The targets of a command, in the order of the score (see `Command.each`). */

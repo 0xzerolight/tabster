@@ -2,7 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
 import { programAt } from '#lib/player/program.js';
-import { performAction } from './actions';
+import { performAction, type EditorAction } from './actions';
 import type { Editor } from './editor';
 import { emptyBeat, newNote, type Score } from './model';
 import { chordName } from './names';
@@ -290,6 +290,59 @@ describe('copy and paste selected beats', () => {
 		// With nothing after it, the caret stays on the last pasted beat.
 		select(editor, [2, 0]).run('rest');
 		expect(paste(editor)?.caret).toMatchObject({ bar: 2, beat: 2 });
+	});
+
+	/** The only bar with its two notes and, after them, a copy of both. */
+	function pastedAtEnd(tex = ':8 1.1 2.1'): Editor {
+		const editor = select(editorFor(guitarTex(tex)), [0, 0], [0, 1]);
+		copy(editor);
+		select(editor, [0, 1]);
+		performAction(editor, 'right');
+		paste(editor);
+		return editor;
+	}
+
+	it('goes in after the last paste at the end of the song, each one undo', () => {
+		const editor = pastedAtEnd();
+		const twice = '8:1.1, 8:2.1, 8:1.1, 8:2.1';
+		expect(describeScore(editor.score)).toBe(twice);
+		expect(paste(editor)?.caret).toMatchObject({ bar: 0, beat: 5 });
+		expect(paste(editor)?.caret).toMatchObject({ bar: 0, beat: 7 });
+		expect(describeScore(editor.score)).toBe(`${twice}, ${twice}`);
+		editor.undo();
+		expect(describeScore(editor.score)).toBe(`${twice}, 8:1.1, 8:2.1`);
+		editor.undo();
+		expect(describeScore(editor.score)).toBe(twice);
+		editor.redo();
+		editor.redo();
+		expect(describeScore(editor.score)).toBe(`${twice}, ${twice}`);
+		// A copy that ends with a rest keeps it.
+		const rests = pastedAtEnd(':8 1.1 r');
+		paste(rests);
+		expect(describeScore(rests.score)).toBe('8:1.1, 8:r, 8:1.1, 8:r, 8:1.1, 8:r');
+	});
+
+	it('goes in before the last beat again once anything else is done', () => {
+		const before = '8:1.1, 8:2.1, 8:1.1, 8:1.1, 8:2.1, ';
+		const pasted = (...doing: ((editor: Editor) => unknown)[]) => {
+			const editor = pastedAtEnd();
+			for (const each of doing) each(editor);
+			paste(editor);
+			return describeScore(editor.score);
+		};
+		const key = (action: EditorAction, value?: number) => (editor: Editor) =>
+			performAction(editor, action, { value, time: 0 });
+		expect(pasted(key('left'), key('right'))).toBe(`${before}8:2.1`);
+		expect(pasted(key('down'))).toBe(`${before}8:2.1`);
+		expect(pasted(key('fret', 5))).toBe(`${before}8:5.1`);
+		expect(pasted(key('duration', 4))).toBe(`${before}4:2.1`);
+		expect(pasted(key('dot'), key('undo'))).toBe(`${before}8:2.1`);
+		// A paste before a last beat that was there already leaves nothing to go on from.
+		const editor = select(editorFor(TWO), [0, 0], [0, 1]);
+		copy(editor);
+		paste(select(editor, [1, 3]));
+		paste(editor);
+		expect(bars(editor.score)[1]).toBe('4:7.1, 4:8.2 9.3, 4:r, 4:0.1, 4:1.1, 4:0.1, 4:1.1, 4:10.1');
 	});
 
 	it('goes over what is selected, more or fewer beats, over a bar line too', () => {
