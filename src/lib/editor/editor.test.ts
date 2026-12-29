@@ -78,6 +78,30 @@ describe('two-digit frets', () => {
 		expect(editor.target()?.note?.fret).toBe(1);
 	});
 
+	it('takes an open string off with a second 0, and puts it back with a third', () => {
+		const editor = at(twoBars(), 0, 0, 2);
+		editor.typeDigit(0, 0);
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1 0\.2,/);
+		editor.typeDigit(0, 100);
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1,/);
+		at(editor, 0, 0).typeDigit(0, 200);
+		expect(describeScore(editor.score)).toMatch(/^4:r,/);
+		editor.undo();
+		expect(describeScore(editor.score)).toMatch(/^4:0\.1,/);
+		// The second digit of a 10 is no open string, and a 0 on another fret sets it.
+		editor.typeDigit(1, 1000);
+		editor.typeDigit(0, 1100);
+		expect(editor.target()?.note?.fret).toBe(10);
+		editor.typeDigit(0, 9000);
+		expect(editor.target()?.note?.fret).toBe(0);
+	});
+
+	it('unties a tied open string with a 0', () => {
+		const editor = at(editorFor(guitarTex(':4 0.1 -.1 r r')), 0, 1);
+		editor.typeDigit(0, 0);
+		expect(describeScore(editor.score)).toBe('4:0.1, 4:0.1, 4:r, 4:r');
+	});
+
 	it('does not join digits typed on different notes', () => {
 		const editor = at(twoBars(), 0, 0);
 		editor.typeDigit(1, 0);

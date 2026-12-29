@@ -69,10 +69,11 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: 'z', ctrl: true, repeat: true, action: 'undo', label: 'Ctrl+Z' },
 	{ key: 'z', ctrl: true, shift: true, repeat: true, action: 'redo', label: 'Ctrl+Shift+Z' },
 	{ key: 'y', ctrl: true, repeat: true, action: 'redo', label: 'Ctrl+Y' },
-	{ key: 'ArrowLeft', repeat: true, action: 'left', label: '←' },
-	{ key: 'ArrowRight', repeat: true, action: 'right', label: '→' },
+	{ key: 'ArrowLeft', shift: 'any', repeat: true, action: 'left', label: '← (Shift selects)' },
+	{ key: 'ArrowRight', shift: 'any', repeat: true, action: 'right', label: '→ (Shift selects)' },
 	{ key: 'ArrowUp', repeat: true, action: 'up', label: '↑' },
-	{ key: 'ArrowDown', repeat: true, action: 'down', label: '↓' }
+	{ key: 'ArrowDown', repeat: true, action: 'down', label: '↓' },
+	{ key: 'a', ctrl: true, action: 'selectAll', label: 'Ctrl+A' }
 ];
 
 /**

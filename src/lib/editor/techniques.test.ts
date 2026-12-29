@@ -2,7 +2,7 @@ import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import type { Editor } from './editor';
 import { barFill, type Note, type Score } from './model';
-import { bendOf, naturalHarmonicValue, techniquesOf } from './techniques';
+import { bendOf, naturalHarmonicValue, techniquesAt, techniquesOf } from './techniques';
 import { editorFor, guitarTex, reopened, serialised } from './testing';
 import { midiOfScore, played, Q } from '#lib/player/testing.js';
 import { trackSpecOf } from './tracks';
@@ -70,6 +70,16 @@ describe('techniques', () => {
 		const editor = at(melody(), 0, 2, 2);
 		expect(editor.run('hammer')).toBeNull();
 		expect(editor.history.canUndo).toBe(false);
+	});
+
+	it('links a note to the first beat of the next bar, but no further', () => {
+		const editor = at(editorFor(guitarTex(':4 5.1 7.2 5.3 r | 5.1 7.2 r r')), 0, 0);
+		checkToggle(editor, () => editor.run('hammer'), ['hammer']);
+		const undone = editor.history.top;
+		at(editor, 0, 1, 2);
+		expect(editor.run('hammer')).toBeNull();
+		expect(editor.run('slide', 'legato')).toBeNull();
+		expect(editor.history.top).toBe(undone);
 	});
 
 	it('slides: shift and legato to the next note, in and out on their own', () => {
@@ -143,6 +153,26 @@ describe('techniques', () => {
 			editor.run(name);
 		}
 		expect(caretTechniques(editor)).toEqual([]);
+	});
+
+	it('palm mutes and rings every note of the beat, from any string', () => {
+		const editor = at(editorFor(guitarTex(':4 (3.1 3.2 5.3) 7.1 r r')), 0, 0, 2);
+		const names = () => editor.target()!.beat.notes.map((note) => techniquesOf(note.beat, note));
+		editor.run('letRing');
+		expect(names()).toEqual([['letRing'], ['letRing'], ['letRing']]);
+		// A chord that has it on some notes gets it on all, then loses it.
+		noteAt(editor.score, 0, 0, 1).isLetRing = false;
+		at(editor, 0, 0, 6);
+		expect(techniquesAt(editor.target()!.beat, null)).toEqual([]);
+		editor.run('letRing');
+		expect(names()).toEqual([['letRing'], ['letRing'], ['letRing']]);
+		expect(techniquesAt(editor.target()!.beat, null)).toEqual(['letRing']);
+		editor.run('letRing');
+		editor.run('palmMute');
+		expect(names()).toEqual([['palmMute'], ['palmMute'], ['palmMute']]);
+		editor.undo();
+		expect(names()).toEqual([[], [], []]);
+		expect(at(editor, 0, 2).run('letRing')).toBeNull();
 	});
 
 	it('makes natural and artificial harmonics', () => {
@@ -281,7 +311,7 @@ describe('techniques', () => {
 	it('does nothing to a string without a note', () => {
 		const editor = at(melody(), 0, 0, 4);
 		for (const run of [
-			() => editor.run('palmMute'),
+			() => editor.run('deadNote'),
 			() => editor.run('bend', undefined),
 			() => editor.run('vibrato', 'slight'),
 			() => editor.run('harmonic', 'natural'),

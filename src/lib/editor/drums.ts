@@ -29,7 +29,7 @@ export const ON_DRUMS: ReadonlySet<CommandName | EditorAction> = new Set<
 	...(['timeSignature', 'tempo', 'repeatStart', 'repeatEnd'] as const),
 	...(['endings', 'tripletFeel', 'section'] as const),
 	...(['addTrack', 'editTrack', 'deleteTrack', 'undo', 'redo'] as const),
-	...(['left', 'right', 'up', 'down'] as const)
+	...(['left', 'right', 'up', 'down', 'selectAll'] as const)
 ]);
 
 /** What some actions are called on a drum track. */

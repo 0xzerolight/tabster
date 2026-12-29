@@ -4,13 +4,14 @@
 // picking, pick strokes, strums). Each command is a toggle, as in
 // Guitar Pro: applying what the note already has takes it off. Commands that
 // take a variant (a slide kind, a bend preset...) replace another variant.
+// Palm mute and let ring go on every note of the beat.
 //
 // alphaTab derives what links notes (a hammer-on's or a slide's destination)
 // when the staff is finished, and drops the effect when there is no following
 // note on the string; those commands do nothing on a note without one.
 
 import * as alphaTab from '@coderline/alphatab';
-import type { Command, Outcome, Target } from './commands';
+import type { Command, Target } from './commands';
 import { Duration, plainRhythm, type Beat, type Note, type Staff } from './model';
 
 const {
@@ -253,223 +254,231 @@ export function keepTrillFrets(staff: Staff, retune: () => void): void {
 export type VibratoKind = 'slight' | 'wide';
 export type AccentKind = 'normal' | 'heavy';
 
-/** The note commands work on: the caret's; without one there is nothing to do. */
-function onNote(change: (note: Note, target: Target) => boolean) {
-	return (target: Target): Outcome => {
-		if (!target.note) return false;
-		return change(target.note, target) ? {} : false;
-	};
+const VIBRATOS: Record<VibratoKind, alphaTab.model.VibratoType> = {
+	slight: VibratoType.Slight,
+	wide: VibratoType.Wide
+};
+
+const ACCENTS: Record<AccentKind, alphaTab.model.AccentuationType> = {
+	normal: AccentuationType.Normal,
+	heavy: AccentuationType.Heavy
+};
+
+/** Something a note or a beat (`T`) is given, or loses when it has it. */
+interface Toggle<T, A> {
+	has(on: T, arg: A): boolean;
+	/** Whether one without it can be given it (default: yes). */
+	can?(on: T, arg: A): boolean;
+	/** `give` is false to take it off. */
+	set(on: T, give: boolean, arg: A, target: Target): void;
 }
 
-/** A command that switches a boolean of the note at the caret. */
-function noteToggle(field: 'isPalmMute' | 'isLetRing' | 'isDead' | 'isGhost' | 'isStaccato') {
+/** Gives it to a note or beat, or takes it off; whether that changed anything. */
+function toggle<T, A>(what: Toggle<T, A>, on: T, arg: A, target: Target): boolean {
+	const give = !what.has(on, arg);
+	if (give && what.can && !what.can(on, arg)) return false;
+	what.set(on, give, arg, target);
+	return true;
+}
+
+/** A command on a note; without one there is nothing to do. */
+function onNote<A = undefined>(what: Toggle<Note, A>, each: 'note' | 'chord' = 'note'): Command<A> {
 	return {
-		run: onNote((note) => {
-			note[field] = !note[field];
-			return true;
-		})
+		each,
+		has: ({ note }, arg) => note !== null && what.has(note, arg),
+		run: (target, arg) =>
+			target.note !== null && toggle(what, target.note, arg, target) ? {} : false
 	};
 }
 
-/** A command on the caret's beat; a beat without notes has nothing to play that way. */
-function onBeat(change: (beat: Beat, target: Target) => void) {
-	return (target: Target): Outcome => {
-		if (target.beat.isEmpty || target.beat.notes.length === 0) return false;
-		change(target.beat, target);
-		return {};
+/** A command on a beat; one without notes has nothing to play that way. */
+function onBeat<A = undefined>(what: Toggle<Beat, A>): Command<A> {
+	return {
+		each: 'beat',
+		has: ({ beat }, arg) => what.has(beat, arg),
+		run: (target, arg) =>
+			target.beat.notes.length > 0 && toggle(what, target.beat, arg, target) ? {} : false
 	};
 }
 
-/** Whether the note has a following note on its string for a link (alphaTab looks 3 bars ahead). */
-function hasNextOnString(note: Note): boolean {
-	return alphaTab.model.Note.nextNoteOnSameLine(note) !== null;
+/** A command that switches a boolean of the note. */
+function noteToggle(
+	field: 'isPalmMute' | 'isLetRing' | 'isDead' | 'isGhost' | 'isStaccato',
+	each?: 'chord'
+) {
+	return onNote(
+		{
+			has: (note) => note[field],
+			set: (note, give) => {
+				note[field] = give;
+			}
+		},
+		each
+	);
 }
+
+/**
+ * Whether a link from a note to a later one stays: alphaTab searches three bars
+ * for it, but while it finishes a bar the next one is known by its first beat only.
+ */
+const inReach = ({ beat }: Note, to: Note | null) =>
+	to !== null &&
+	(to.beat.voice === beat.voice ||
+		(to.beat.index === 0 && to.beat.voice.bar.index === beat.voice.bar.index + 1));
+
+/** Whether the note has a following note on its string for a slide. */
+const hasNextOnString = (note: Note) => inReach(note, alphaTab.model.Note.nextNoteOnSameLine(note));
+
+const canHammer = (note: Note) =>
+	inReach(note, alphaTab.model.Note.findHammerPullDestination(note));
+
+/** Whether the slide goes to the next note on the string. */
+const linksNotes = (kind: SlideKind) => kind === 'shift' || kind === 'legato';
+
+/** One string struck is no strum. */
+const canStrum = (beat: Beat) => beat.notes.length > 1;
 
 export const TECHNIQUE_COMMANDS = {
 	/** Hammer-on or pull-off to the next note on the string. */
-	hammer: {
-		run: onNote((note) => {
-			if (note.isHammerPullOrigin) {
-				note.isHammerPullOrigin = false;
-				return true;
-			}
-			if (!alphaTab.model.Note.findHammerPullDestination(note)) return false;
-			note.isHammerPullOrigin = true;
-			return true;
-		})
-	} satisfies Command,
+	hammer: onNote({
+		has: (note) => note.isHammerPullOrigin,
+		can: canHammer,
+		set: (note, give) => {
+			note.isHammerPullOrigin = give;
+		}
+	}),
 
 	/**
 	 * A slide: shift and legato slides go to the next note on the string;
 	 * slides out of and into the note stand alone. A note can slide in and out.
 	 */
-	slide: {
-		run(target: Target, kind: SlideKind) {
-			return onNote((note) => {
-				const into = SLIDE_IN[kind];
-				if (into !== undefined) {
-					note.slideInType = note.slideInType === into ? SlideInType.None : into;
-					return true;
-				}
-				const out = SLIDE_OUT[kind];
-				if (out === undefined) return false;
-				if (note.slideOutType === out) {
-					note.slideOutType = SlideOutType.None;
-					return true;
-				}
-				if ((kind === 'shift' || kind === 'legato') && !hasNextOnString(note)) return false;
-				note.slideOutType = out;
-				return true;
-			})(target);
+	slide: onNote<SlideKind>({
+		has: (note, kind) =>
+			note.slideInType === SLIDE_IN[kind] || note.slideOutType === SLIDE_OUT[kind],
+		can: (note, kind) => !linksNotes(kind) || hasNextOnString(note),
+		set: (note, give, kind) => {
+			const into = SLIDE_IN[kind];
+			const out = SLIDE_OUT[kind];
+			if (into !== undefined) note.slideInType = give ? into : SlideInType.None;
+			if (out !== undefined) note.slideOutType = give ? out : SlideOutType.None;
 		}
-	} satisfies Command<SlideKind>,
+	}),
 
 	/**
 	 * A bend from the presets. Without a preset: a full bend, or none when the
 	 * note is bent. A preset the note already has takes the bend off; null always does.
 	 */
-	bend: {
-		run(target: Target, spec: BendSpec | null | undefined) {
-			return onNote((note) => {
-				const current = note.hasBend;
-				if (spec === null) {
-					if (!current) return false;
-					setBend(note, null);
-					return true;
-				}
-				if (spec === undefined) {
-					setBend(note, current ? null : DEFAULT_BEND);
-					return true;
-				}
-				const same = bendOf(note);
-				setBend(
-					note,
-					same && same.shape === spec.shape && same.amount === spec.amount ? null : spec
-				);
-				return true;
-			})(target);
-		}
-	} satisfies Command<BendSpec | null | undefined>,
+	bend: onNote<BendSpec | null | undefined>({
+		has: (note, spec) => {
+			if (!spec) return spec === undefined && note.hasBend;
+			const own = bendOf(note);
+			return own?.shape === spec.shape && own.amount === spec.amount;
+		},
+		can: (note, spec) => spec !== null || note.hasBend,
+		set: (note, give, spec = DEFAULT_BEND) => setBend(note, give ? spec : null)
+	}),
 
-	vibrato: {
-		run(target: Target, kind: VibratoKind) {
-			return onNote((note) => {
-				const type = kind === 'wide' ? VibratoType.Wide : VibratoType.Slight;
-				note.vibrato = note.vibrato === type ? VibratoType.None : type;
-				return true;
-			})(target);
+	vibrato: onNote<VibratoKind>({
+		has: (note, kind) => note.vibrato === VIBRATOS[kind],
+		set: (note, give, kind) => {
+			note.vibrato = give ? VIBRATOS[kind] : VibratoType.None;
 		}
-	} satisfies Command<VibratoKind>,
+	}),
 
-	palmMute: noteToggle('isPalmMute'),
-	letRing: noteToggle('isLetRing'),
+	palmMute: noteToggle('isPalmMute', 'chord'),
+	letRing: noteToggle('isLetRing', 'chord'),
 	deadNote: noteToggle('isDead'),
 	ghostNote: noteToggle('isGhost'),
 
-	harmonic: {
-		run(target: Target, kind: HarmonicKind) {
-			return onNote((note) => {
-				const type = HARMONIC_TYPES[kind];
-				if (type === undefined) return false;
-				if (note.harmonicType === type) {
-					note.harmonicType = HarmonicType.None;
-					note.harmonicValue = 0;
-					return true;
-				}
-				note.harmonicType = type;
-				note.harmonicValue =
-					kind === 'natural' ? naturalHarmonicValue(note.fret) : ARTIFICIAL_HARMONIC_OFFSET;
-				return true;
-			})(target);
+	harmonic: onNote<HarmonicKind>({
+		has: (note, kind) => note.harmonicType === HARMONIC_TYPES[kind],
+		set: (note, give, kind) => {
+			note.harmonicType = give ? HARMONIC_TYPES[kind] : HarmonicType.None;
+			if (!give) note.harmonicValue = 0;
+			else if (kind === 'natural') note.harmonicValue = naturalHarmonicValue(note.fret);
+			else note.harmonicValue = ARTIFICIAL_HARMONIC_OFFSET;
 		}
-	} satisfies Command<HarmonicKind>,
+	}),
 
-	accent: {
-		run(target: Target, kind: AccentKind) {
-			return onNote((note) => {
-				const type = kind === 'heavy' ? AccentuationType.Heavy : AccentuationType.Normal;
-				note.accentuated = note.accentuated === type ? AccentuationType.None : type;
-				return true;
-			})(target);
+	accent: onNote<AccentKind>({
+		has: (note, kind) => note.accentuated === ACCENTS[kind],
+		set: (note, give, kind) => {
+			note.accentuated = give ? ACCENTS[kind] : AccentuationType.None;
 		}
-	} satisfies Command<AccentKind>,
+	}),
 
 	/** Tapping (right hand): alphaTab keeps it on the beat. */
-	tap: {
-		run: onBeat((beat) => {
-			beat.tap = !beat.tap;
-		})
-	} satisfies Command,
+	tap: onBeat({
+		has: (beat) => beat.tap,
+		set: (beat, give) => {
+			beat.tap = give;
+		}
+	}),
 
 	/**
 	 * A grace note: the beat takes no time of its own and is played quickly
 	 * just before the next one. alphaTab sets its length; made a plain beat
 	 * again, it gets the rhythm in use.
 	 */
-	graceNote: {
-		run: onBeat((beat, { rhythm }) => {
-			const grace = beat.graceType === GraceType.None;
-			beat.graceType = grace ? GraceType.BeforeBeat : GraceType.None;
-			Object.assign(beat, grace ? plainRhythm(Duration.Eighth) : rhythm);
-		})
-	} satisfies Command,
+	graceNote: onBeat({
+		has: (beat) => beat.graceType !== GraceType.None,
+		set: (beat, give, _, { rhythm }) => {
+			beat.graceType = give ? GraceType.BeforeBeat : GraceType.None;
+			Object.assign(beat, give ? plainRhythm(Duration.Eighth) : rhythm);
+		}
+	}),
 
 	/** Tremolo picking: the beat's notes struck over and over, in the given notes. */
-	tremolo: {
-		run(target: Target, speed: TremoloSpeed) {
-			return onBeat((beat) => {
-				const marks = TREMOLOS.indexOf(speed) + 1;
-				const same = beat.tremoloPicking?.marks === marks;
-				beat.tremoloPicking = undefined;
-				if (same) return;
-				beat.tremoloPicking = new alphaTab.model.TremoloPickingEffect();
-				beat.tremoloPicking.marks = marks;
-			})(target);
+	tremolo: onBeat<TremoloSpeed>({
+		has: (beat, speed) => beat.tremoloPicking?.marks === TREMOLOS.indexOf(speed) + 1,
+		set: (beat, give, speed) => {
+			beat.tremoloPicking = undefined;
+			if (!give) return;
+			beat.tremoloPicking = new alphaTab.model.TremoloPickingEffect();
+			beat.tremoloPicking.marks = TREMOLOS.indexOf(speed) + 1;
 		}
-	} satisfies Command<TremoloSpeed>,
+	}),
 
 	/** Which way the pick strikes the beat. */
-	pickStroke: {
-		run(target: Target, direction: StrokeDirection) {
-			return onBeat((beat) => {
-				const stroke = PICK_STROKES[direction];
-				beat.pickStroke = beat.pickStroke === stroke ? PickStroke.None : stroke;
-			})(target);
+	pickStroke: onBeat<StrokeDirection>({
+		has: (beat, direction) => beat.pickStroke === PICK_STROKES[direction],
+		set: (beat, give, direction) => {
+			beat.pickStroke = give ? PICK_STROKES[direction] : PickStroke.None;
 		}
-	} satisfies Command<StrokeDirection>,
+	}),
 
 	/** A chord struck string after string: down from the lowest, up from the highest. */
-	strum: {
-		run(target: Target, direction: StrokeDirection) {
-			if (target.beat.notes.length < 2) return false;
-			return onBeat((beat) => {
-				const same = beat.brushType === STRUMS[direction];
-				beat.brushType = same ? BrushType.None : STRUMS[direction];
-				beat.brushDuration = same ? 0 : STRUM_TICKS;
-			})(target);
+	strum: onBeat<StrokeDirection>({
+		has: (beat, direction) => beat.brushType === STRUMS[direction],
+		can: canStrum,
+		set: (beat, give, direction) => {
+			beat.brushType = give ? STRUMS[direction] : BrushType.None;
+			beat.brushDuration = give ? STRUM_TICKS : 0;
 		}
-	} satisfies Command<StrokeDirection>,
+	}),
 
 	/** Played short. */
 	staccato: noteToggle('isStaccato'),
 
 	/** A trill: the note and the one some frets above it, turn about. */
-	trill: {
-		run(target: Target, frets: number) {
-			return onNote((note) => {
-				if (note.isTrill && trillFrets(note) === frets) note.trillValue = -1;
-				else setTrill(note, frets);
-				return true;
-			})(target);
+	trill: onNote<number>({
+		has: (note, frets) => note.isTrill && trillFrets(note) === frets,
+		set: (note, give, frets) => {
+			if (give) setTrill(note, frets);
+			else note.trillValue = -1;
 		}
-	} satisfies Command<number>
+	})
 };
 
 /**
- * What the caret's note and beat carry, as names the toolbar and the browser
- * tests read: "hammer", "slide:shift", "bend:bend:4", "vibrato:wide"...
+ * What a note and its beat carry, as names the toolbar and the browser tests
+ * read: "hammer", "slide:shift", "bend:bend:4", "vibrato:wide"...
  */
 export function techniquesOf(beat: Beat, note: Note | null): string[] {
+	return [...beatTechniques(beat), ...(note ? noteTechniques(note) : [])];
+}
+
+function beatTechniques(beat: Beat): string[] {
 	const found: string[] = [];
 	if (beat.tap) found.push('tap');
 	if (beat.graceType !== GraceType.None) found.push('grace');
@@ -479,7 +488,11 @@ export function techniquesOf(beat: Beat, note: Note | null): string[] {
 		if (beat.pickStroke === PICK_STROKES[direction]) found.push(`stroke:${direction}`);
 		if (beat.brushType === STRUMS[direction]) found.push(`strum:${direction}`);
 	}
-	if (!note) return found;
+	return found;
+}
+
+function noteTechniques(note: Note): string[] {
+	const found: string[] = [];
 	if (note.isHammerPullOrigin) found.push('hammer');
 	for (const { kind } of SLIDES) {
 		if (SLIDE_OUT[kind] === note.slideOutType || SLIDE_IN[kind] === note.slideInType) {
@@ -503,4 +516,47 @@ export function techniquesOf(beat: Beat, note: Note | null): string[] {
 	if (note.accentuated === AccentuationType.Normal) found.push('accent:normal');
 	if (note.accentuated === AccentuationType.Heavy) found.push('accent:heavy');
 	return found;
+}
+
+/** What goes on every note of a beat at once (see TECHNIQUE_COMMANDS). */
+const ON_CHORDS = ['palmMute', 'letRing'];
+
+/** What the caret's note and beat carry; what goes on whole chords, when every note of the beat has it. */
+export function techniquesAt(beat: Beat, note: Note | null): string[] {
+	const notes = beat.notes.map(noteTechniques);
+	const whole = ON_CHORDS.filter(
+		(name) => notes.length > 0 && notes.every((names) => names.includes(name))
+	);
+	const own = techniquesOf(beat, note).filter(
+		(name) => !ON_CHORDS.includes(name) || whole.includes(name)
+	);
+	return [...new Set([...own, ...whole])];
+}
+
+/** The techniques that all of them have, but for those that cannot take one. */
+function shared<T>(
+	all: T[],
+	techniques: (on: T) => string[],
+	takes: (on: T, name: string) => boolean
+): string[] {
+	const found = all.map((on) => ({ on, names: techniques(on) }));
+	return [...new Set(found.flatMap(({ names }) => names))].filter((name) =>
+		found.every(({ on, names }) => names.includes(name) || !takes(on, name))
+	);
+}
+
+/** What the notes of all these beats carry: those a command would take off. */
+export function sharedTechniques(beats: Beat[]): string[] {
+	const played = beats.filter((beat) => beat.notes.length > 0);
+	return [
+		...shared(played, beatTechniques, (beat, name) => !name.startsWith('strum:') || canStrum(beat)),
+		...shared(
+			played.flatMap((beat) => beat.notes),
+			noteTechniques,
+			(note, name) => {
+				if (name === 'hammer') return canHammer(note);
+				return !['slide:shift', 'slide:legato'].includes(name) || hasNextOnString(note);
+			}
+		)
+	];
 }

@@ -37,6 +37,14 @@ const NAMES = [
 	...(['copy', 'paste', 'paste', 'deleteBar', 'hammer', 'slide', 'hit', 'hit', 'hit'] as const)
 ];
 
+/** Those that work on everything selected. */
+const ON_SELECTION = [
+	...(['deleteNote', 'duration', 'shorter', 'longer', 'dot', 'rest', 'tie', 'triplet'] as const),
+	...(['tuplet', 'deleteBeat', 'hammer', 'slide', 'legatoSlide', 'bend', 'vibrato'] as const),
+	...(['palmMute', 'letRing', 'harmonic', 'tap', 'deadNote', 'ghostNote', 'accent'] as const),
+	...(['staccato', 'graceNote', 'tremolo', 'pickStroke', 'strum', 'trill'] as const)
+] satisfies EditorAction[];
+
 const STRINGED = [25, 30, 33, 40, 105];
 
 class Player {
@@ -145,7 +153,7 @@ class Player {
 		}
 	}
 
-	/** One action, now and then on another track or bar; whether it changed the score. */
+	/** One action, now and then on another track or bar or on a selection; whether it changed the score. */
 	act(): boolean {
 		const { editor } = this;
 		if (this.#below(6) === 0) editor.setTrack(this.#below(editor.score.tracks.length));
@@ -157,13 +165,19 @@ class Player {
 				: 1 + this.#below(staff.tuning.length);
 			editor.place(this.#pick(beats), line);
 		}
-		const name = this.#pick(NAMES);
+		const selects = staff !== null && this.#below(5) === 0;
+		if (selects && this.#below(4) === 0) editor.selectAll();
+		else if (selects) {
+			const near = Math.min(staff.bars.length - 1, editor.caret.bar + this.#below(3));
+			editor.place(this.#pick(staff.bars[near].voices[0].beats), undefined, true);
+		}
+		const name = this.#pick(selects ? ON_SELECTION : NAMES);
 		const { track, bar, beat, string, piece } = editor.caret;
 		// Half the digits come soon enough after the last to make a two-digit fret.
 		const time = this.done.length * this.#pick([100, 5000]);
 		const input = this.#input(name);
 		this.done.push(
-			`${name} ${JSON.stringify(input)} at ${track}:${bar}:${beat}:${piece ?? string}`
+			`${name} ${JSON.stringify(input)} at ${track}:${bar}:${beat}:${piece ?? string}, selected: ${editor.selectedBeats.length}`
 		);
 		const change = performAction(editor, name, { ...input, time });
 		return change !== null && change.firstBar !== null;

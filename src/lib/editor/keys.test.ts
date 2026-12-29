@@ -65,8 +65,11 @@ describe('editor keys', () => {
 			'Ctrl+KeyY': 'redo',
 			ArrowLeft: 'left',
 			ArrowRight: 'right',
+			'Shift+ArrowLeft': 'left',
+			'Shift+ArrowRight': 'right',
 			ArrowUp: 'up',
-			ArrowDown: 'down'
+			ArrowDown: 'down',
+			'Ctrl+KeyA': 'selectAll'
 		});
 	});
 

@@ -189,7 +189,7 @@ const INPUTS: Partial<Record<EditorAction, ActionInput>> = {
 };
 
 /** Actions of the list that change nothing by themselves. */
-const STILL = ['copy', 'undo', 'redo', 'left', 'right', 'up', 'down'];
+const STILL = ['copy', 'undo', 'redo', 'left', 'right', 'up', 'down', 'selectAll'];
 
 describe('what works on a drum track', () => {
 	const second = `\n\\track "Other" { instrument percussion } \\staff { score } :1 36 | 36 | 36`;

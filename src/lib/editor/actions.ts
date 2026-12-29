@@ -26,6 +26,8 @@ export interface ActionInput {
 	time?: number;
 	/** A toolbar menu's choice: a slide kind, a bend preset... (the key's default otherwise); the bars to copy or cut. */
 	variant?: unknown;
+	/** Whether Shift was held with an arrow: the caret takes the selection with it. */
+	extend?: boolean;
 }
 
 export interface EditorActionInfo {
@@ -169,13 +171,14 @@ export const EDITOR_ACTIONS = {
 	},
 	undo: { label: 'Undo', run: (editor) => editor.undo() },
 	redo: { label: 'Redo', run: (editor) => editor.redo() },
-	left: { label: 'Previous beat', run: (editor) => editor.move('left') },
+	left: { label: 'Previous beat', run: (editor, { extend }) => editor.move('left', extend) },
 	right: {
 		label: 'Next beat (adds a rest in a bar with time left, and a bar at the end)',
-		run: (editor) => editor.move('right')
+		run: (editor, { extend }) => editor.move('right', extend)
 	},
 	up: { label: 'String above', run: (editor) => editor.move('up') },
-	down: { label: 'String below', run: (editor) => editor.move('down') }
+	down: { label: 'String below', run: (editor) => editor.move('down') },
+	selectAll: { label: 'Select the whole track', run: (editor) => editor.selectAll() }
 } satisfies Record<string, EditorActionInfo>;
 
 export type EditorAction = keyof typeof EDITOR_ACTIONS;
@@ -186,5 +189,5 @@ export function performAction(
 	input: ActionInput = {}
 ): EditorChange | null {
 	if (editor.staff?.isPercussion && !ON_DRUMS.has(action)) return null;
-	return (EDITOR_ACTIONS[action] as EditorActionInfo).run(editor, input);
+	return EDITOR_ACTIONS[action].run(editor, input);
 }
