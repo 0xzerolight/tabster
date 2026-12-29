@@ -1,9 +1,21 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
+import { performAction } from './actions';
 import type { Editor } from './editor';
 import { emptyBeat, newNote, type Score } from './model';
-import { describeBeat, describeScore, describeStaff, editorFor, guitarTex } from './testing';
+import { chordName } from './names';
+import { techniquesOf } from './techniques';
+import {
+	describeBeat,
+	describeScore,
+	describeStaff,
+	drumTex,
+	editorFor,
+	guitarTex,
+	saved,
+	serialised
+} from './testing';
 
 const ode = () => editorFor(fixtureText('ode-to-joy'));
 
@@ -214,5 +226,192 @@ describe('paste from a track with more voices', () => {
 		editor.undo();
 		expect(voiceCounts(editor.score, 1)).toEqual([1, 1, 1]);
 		expect(editor.score.masterBars).toHaveLength(3);
+	});
+});
+
+describe('copy and paste selected beats', () => {
+	const beatOf = (editor: Editor, bar: number, beat: number) =>
+		editor.staff!.bars[bar].voices[0].beats[beat];
+
+	/** Puts the caret on a beat (bar and beat from 0), and selects from there to another. */
+	function select(editor: Editor, from: [number, number], to?: [number, number]): Editor {
+		editor.place(beatOf(editor, ...from), 6);
+		if (to) editor.place(beatOf(editor, ...to), undefined, true);
+		return editor;
+	}
+
+	const copy = (editor: Editor) => performAction(editor, 'copy', { variant: null });
+	const cut = (editor: Editor) => performAction(editor, 'cut', { variant: null });
+	const paste = (editor: Editor) => performAction(editor, 'paste');
+	/** The frets of each copied beat, with its duration. */
+	const copied = (editor: Editor) =>
+		editor.clipboard?.beats?.map(
+			(beat) => `${beat.duration}:${beat.notes.map((note) => note.fret).join(' ')}`
+		);
+
+	const TWO = guitarTex(':4 0.1 1.1 :8 3.1 5.1 :4 r | :4 7.1 (8.2 9.3) r 10.1');
+
+	it('goes in before the caret, again and again, and undoes', () => {
+		const editor = select(editorFor(TWO), [0, 1], [0, 2]);
+		const before = serialised(editor.score);
+		expect(copy(editor)).toBeNull();
+		expect(editor.clipboard?.beats).toHaveLength(2);
+		expect(serialised(editor.score)).toBe(before);
+		// The copy stays as it was when the notes it was made of change.
+		editor.run('setDuration', 16);
+		editor.undo();
+
+		expect(paste(select(editor, [1, 1]))).toMatchObject({ caret: { bar: 1, beat: 3 } });
+		expect(paste(editor)).toMatchObject({ caret: { bar: 1, beat: 5 } });
+		expect(bars(editor.score)[1]).toBe('4:7.1, 4:1.1, 8:3.1, 4:1.1, 8:3.1, 4:8.2 9.3, 4:r, 4:10.1');
+		const after = serialised(editor.score);
+		editor.undo();
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		editor.redo();
+		editor.redo();
+		expect(serialised(editor.score)).toBe(after);
+		expect(describeScore(saved(editor.score))).toBe(describeScore(editor.score));
+	});
+
+	it('goes in place of a rest or an empty bar, and the caret on to the next bar', () => {
+		const editor = select(editorFor(guitarTex(':4 0.1 1.1 3.1 r | :1 r | 7.1')), [1, 0]);
+		editor.run('deleteBeat');
+		copy(select(editor, [0, 0], [0, 2]));
+		select(editor, [0, 3]);
+		expect(paste(editor)?.caret).toMatchObject({ bar: 1, beat: 0 });
+		expect(paste(editor)?.caret).toMatchObject({ bar: 2, beat: 0 });
+		expect(describeScore(editor.score)).toBe(
+			'4:0.1, 4:1.1, 4:3.1, 4:0.1, 4:1.1, 4:3.1 | 4:0.1, 4:1.1, 4:3.1 | 1:7.1'
+		);
+		// With nothing after it, the caret stays on the last pasted beat.
+		select(editor, [2, 0]).run('rest');
+		expect(paste(editor)?.caret).toMatchObject({ bar: 2, beat: 2 });
+	});
+
+	it('goes over what is selected, more or fewer beats, over a bar line too', () => {
+		const editor = select(editorFor(TWO), [0, 2], [0, 3]);
+		copy(editor);
+		select(editor, [1, 0], [1, 2]);
+		expect(paste(editor)?.caret).toMatchObject({ bar: 1, beat: 2 });
+		expect(editor.selection).toBeNull();
+		expect(bars(editor.score)[1]).toBe('8:3.1, 8:5.1, 4:10.1');
+		editor.undo();
+		const before = serialised(editor.score);
+		paste(select(editor, [0, 4], [1, 3]));
+		expect(describeScore(editor.score)).toBe('4:0.1, 4:1.1, 8:3.1, 8:5.1, 8:3.1, 8:5.1 | 1:e');
+		expect(editor.caret).toMatchObject({ bar: 1, beat: 0 });
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+	});
+
+	it('leaves empty bars out, and with nothing else keeps the last copy', () => {
+		const editor = editorFor(guitarTex(':4 0.1 1.1 3.1 5.1 | :1 r | :1 r | :2 7.1 8.1'));
+		for (const bar of [1, 2]) select(editor, [bar, 0]).run('deleteBeat');
+		copy(select(editor, [0, 3], [3, 0]));
+		expect(copied(editor)).toEqual(['4:5', '2:7']);
+		select(editor, [1, 0], [2, 0]);
+		copy(editor);
+		expect(cut(editor)).toBeNull();
+		expect(editor.clipboard?.beats).toHaveLength(2);
+		paste(editor);
+		expect(describeScore(editor.score)).toBe(
+			'4:0.1, 4:1.1, 4:3.1, 4:5.1 | 4:5.1, 2:7.1 | 1:e | 2:7.1, 2:8.1'
+		);
+	});
+
+	it('leaves rests when cut, still selected to paste over, as one step', () => {
+		const editor = select(editorFor(TWO), [0, 1], [1, 0]);
+		const before = serialised(editor.score);
+		cut(editor);
+		expect(describeScore(editor.score)).toBe(
+			'4:0.1, 4:r, 8:r, 8:r, 4:r | 4:r, 4:8.2 9.3, 4:r, 4:10.1'
+		);
+		expect(editor.selectedBeats).toHaveLength(5);
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		expect(copied(editor)).toEqual(['4:1', '8:3', '8:5', '4:', '4:7']);
+	});
+
+	it('is of bars without a selection, one clipboard for both', () => {
+		const editor = select(editorFor(TWO), [0, 0], [0, 1]);
+		copy(editor);
+		copy(select(editor, [0, 0]));
+		expect(editor.clipboard?.bars).toHaveLength(1);
+		expect(editor.clipboard?.beats).toBeUndefined();
+		paste(select(editor, [1, 0]));
+		expect(bars(editor.score)[1]).toBe(bars(editor.score)[0]);
+	});
+
+	/** The instruments a bar's beats change to ('' for none). */
+	const programs = (editor: Editor, bar: number) =>
+		editor.staff!.bars[bar].voices[0].beats.map((beat) =>
+			beat.automations.map((each) => each.value).join()
+		);
+
+	it('keeps the instrument changes of the beats it goes over or before', () => {
+		const tex = guitarTex(
+			':4 0.1 1.1 3.1 5.1 | 7.1 8.1{instrument 30} 7.1 8.1 | 9.1{instrument 40} r r r'
+		);
+		const editor = select(editorFor(tex), [0, 0], [0, 1]);
+		const before = serialised(editor.score);
+		copy(editor);
+		const undone = () => {
+			editor.undo();
+			expect(serialised(editor.score)).toBe(before);
+		};
+		paste(select(editor, [1, 1], [1, 2]));
+		expect(programs(editor, 1)).toEqual(['', '30', '', '']);
+		undone();
+		// The last one counts, whichever bar it was in and wherever there.
+		paste(select(editor, [1, 0], [2, 0]));
+		expect(programs(editor, 1)).toEqual(['40', '']);
+		expect(programs(editor, 2)).toEqual(['', '', '']);
+		undone();
+		paste(select(editor, [2, 0]));
+		expect(programs(editor, 2)).toEqual(['40', '', '', '', '', '']);
+		undone();
+		paste(select(editor, [1, 1]));
+		expect(programs(editor, 1)).toEqual(['', '', '', '30', '', '']);
+		undone();
+		// The copy brings none of its own.
+		copy(select(editor, [2, 0], [2, 1]));
+		paste(select(editor, [0, 2]));
+		expect(programs(editor, 0)).toEqual(['25', '', '', '', '', '']);
+		undone();
+		// In an empty bar the change was on its placeholder.
+		select(editor, [2, 0], [2, 3]).run('deleteBeat');
+		expect(programs(editor, 2)).toEqual(['40']);
+		paste(editor);
+		expect(programs(editor, 2)).toEqual(['40', '']);
+	});
+
+	it('takes techniques and chords into a track with other strings', () => {
+		const editor = editorFor(guitarTex(':4 0.1{v} 2.2 3.5 5.6'));
+		editor.setChord('Am7');
+		copy(select(editor, [0, 0], [0, 2]));
+		editor.addTrack({ name: 'Bass', instrument: 33, tuning: [28, 33, 38, 43], capo: 0 });
+		at(editor, 0, 1);
+		const before = serialised(editor.score);
+		paste(editor);
+		expect(bars(editor.score, 1)).toEqual(['4:0.1, 4:2.2, 4:r']);
+		const beat = beatOf(editor, 0, 0);
+		expect(techniquesOf(beat, beat.notes[0])).toEqual(['vibrato:slight']);
+		expect(chordName(beat)).toBe('Am7');
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+	});
+
+	it('takes hits to the same pieces of another drum track, and into no guitar', () => {
+		const editor = editorFor(`${drumTex(':4 38 (42 63) 36 38')}
+\\track "Other" { instrument percussion } \\staff { score } :4 36 36 36 36
+\\track "Guitar" { instrument acousticguitarsteel } \\staff { tabs } :4 0.1 0.1 0.1 0.1`);
+		const before = serialised(editor.score);
+		copy(select(editor, [0, 0], [0, 1]));
+		paste(at(editor, 0, 1));
+		expect(bars(editor.score, 1)).toEqual(['4:38, 4:42 63, 4:36, 4:36, 4:36, 4:36']);
+		editor.undo();
+		expect(serialised(editor.score)).toBe(before);
+		expect(paste(at(editor, 0, 2))).toBeNull();
 	});
 });

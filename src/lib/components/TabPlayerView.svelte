@@ -767,7 +767,9 @@
 	data-bar-count={player?.status.barCount ?? 0}
 	data-track-count={player?.tracks.length ?? 0}
 	data-caret-instrument={session?.track?.instrumentChange ?? ''}
-	data-clipboard={session?.clipboardBars ?? 0}
+	data-clipboard={session?.clipboardBeats
+		? `beats:${session.clipboardBeats}`
+		: (session?.clipboardBars ?? 0)}
 	data-draft={session?.draftState ?? (owner?.draft ? 'saved' : 'none')}
 	data-source={session?.source ?? 'revision'}
 	data-revision={session?.revision.number ?? tab.revision.number}

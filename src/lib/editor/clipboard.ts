@@ -1,17 +1,27 @@
-// Copy, cut and paste of whole bars of one track, as Guitar Pro does with a
-// bar selection: copying keeps detached copies of the bars' beats (every
-// voice); pasting replaces the bars from the caret's on, adding bars at the
-// end of the score (in every track) when the copy runs past it; cutting copies
-// and leaves the bars empty. Pasted notes keep their string counted from the
-// top, so a copy from a six-string track fits a seven-string one; notes on
-// strings the target does not have are left out. Drum bars go into drum tracks
-// only, as hits of the same pieces.
+// Copy, cut and paste of whole bars or of selected beats of one track, as Guitar
+// Pro does. Copying bars keeps detached copies of their beats (every voice);
+// pasting them replaces the bars from the caret's on, adding bars at the end of
+// the score (in every track) when the copy runs past it; cutting copies and
+// leaves the bars empty. Copied beats go in at the caret, or over the selected
+// ones, and nothing else moves to another bar. Pasted notes keep their string
+// counted from the top, so a copy from a six-string track fits a seven-string
+// one; notes on strings the target does not have are left out. Drum bars and
+// beats go into drum tracks only, as hits of the same pieces.
 
 import * as alphaTab from '@coderline/alphatab';
 import { moveHits } from './drums';
 import { adoptChord } from './names';
 import { captureBars, cloneBeat, type BarsSnapshot } from './snapshot';
-import { emptyBeat, lastChanges, type Bar, type Beat, type Score, type Staff } from './model';
+import {
+	emptyBeat,
+	insertBeat,
+	lastChanges,
+	removeBeat,
+	type Bar,
+	type Beat,
+	type Score,
+	type Staff
+} from './model';
 import {
 	blankColumn,
 	insertColumns,
@@ -20,11 +30,11 @@ import {
 	type ScoreStep
 } from './structure';
 import { shiftStrings } from './tracks';
-import type { Caret } from './caret';
+import { beatAt, type Caret } from './caret';
+import type { Place } from './selection';
 
-/** Copied bars: per bar, per voice, detached beats; and the open strings and chords of the staff they came from. */
-export interface BarsClip {
-	bars: Beat[][][];
+/** The staff a copy came from: its open strings, chords and pieces. */
+interface ClipSource {
 	open: number[];
 	/** The chords by the id the beats have. */
 	chords: ReadonlyMap<string, alphaTab.model.Chord>;
@@ -32,22 +42,43 @@ export interface BarsClip {
 	articulations: BarsSnapshot['articulations'] | null;
 }
 
+/** Copied bars: per bar, per voice, detached beats. */
+export interface BarsClip extends ClipSource {
+	bars: Beat[][][];
+	beats?: undefined;
+}
+
+/** Copied beats of the first voice, detached, one run whichever bars they were in. */
+export interface BeatsClip extends ClipSource {
+	beats: Beat[];
+	bars?: undefined;
+}
+
+export type Clip = BarsClip | BeatsClip;
+
 /** The pitch of each open string, the highest first, with the capo on. */
 const openStrings = (staff: Staff) => staff.tuning.map((pitch) => pitch + staff.capo);
 
-/** Whether copied bars can go into a staff: hits into drums, notes on strings into strings. */
-export const fits = (clip: BarsClip, staff: Staff) =>
+/** Whether a copy can go into a staff: hits into drums, notes on strings into strings. */
+export const fits = (clip: ClipSource, staff: Staff) =>
 	(clip.articulations !== null) === staff.isPercussion;
 
+const sourceOf = (staff: Staff): ClipSource => ({
+	open: openStrings(staff),
+	chords: new Map(staff.chords),
+	articulations: staff.isPercussion ? [...staff.track.percussionArticulations] : null
+});
+
 /** Copies bars `first` to `last` (inclusive) of the staff. */
-export function copyBars(staff: Staff, first: number, last: number): BarsClip {
-	const { bars, articulations } = captureBars(staff, first, last);
-	return {
-		bars,
-		open: openStrings(staff),
-		chords: new Map(staff.chords),
-		articulations: staff.isPercussion ? articulations : null
-	};
+export const copyBars = (staff: Staff, first: number, last: number): BarsClip => ({
+	bars: captureBars(staff, first, last).bars,
+	...sourceOf(staff)
+});
+
+/** Copies beats of the staff but for the placeholders of empty bars; null when there is nothing else. */
+export function copyBeats(staff: Staff, selected: Beat[]): BeatsClip | null {
+	const beats = selected.filter((beat) => !beat.isEmpty).map(cloneBeat);
+	return beats.length > 0 ? { beats, ...sourceOf(staff) } : null;
 }
 
 /**
@@ -87,7 +118,7 @@ export function clearBarsStep(staff: Staff, first: number, last: number): ScoreS
  * the top (a trill keeps its frets), or its hits on the same pieces, without
  * instrument, volume and balance changes.
  */
-function fitBeat(beat: Beat, clip: BarsClip, staff: Staff): Beat {
+function fitBeat(beat: Beat, clip: ClipSource, staff: Staff): Beat {
 	const copy = cloneBeat(beat);
 	copy.automations = [];
 	if (clip.articulations) {
@@ -104,6 +135,15 @@ function fitBeat(beat: Beat, clip: BarsClip, staff: Staff): Beat {
 	}
 	return copy;
 }
+
+/** `fitBeat` for each beat, their chords put among `chords`, which are to become the staff's. */
+const fitWithChords =
+	(clip: ClipSource, staff: Staff, chords: Map<string, alphaTab.model.Chord>) => (beat: Beat) => {
+		const copy = fitBeat(beat, clip, staff);
+		const chord = clip.chords.get(copy.chordId ?? '');
+		copy.chordId = chord ? adoptChord(staff, chords, chord) : null;
+		return copy;
+	};
 
 /** A voice holding the single empty beat. */
 function emptyVoice(): alphaTab.model.Voice {
@@ -142,12 +182,7 @@ export function pasteStep(
 				while (bar.voices.length < voices) bar.addVoice(emptyVoice());
 			}
 			const chords = new Map(chordsBefore);
-			const fit = (beat: Beat) => {
-				const copy = fitBeat(beat, clip, staff);
-				const chord = clip.chords.get(copy.chordId ?? '');
-				copy.chordId = chord ? adoptChord(staff, chords, chord) : null;
-				return copy;
-			};
+			const fit = fitWithChords(clip, staff, chords);
 			clip.bars.forEach((voices, offset) => {
 				const beats = voices.map((voice) => voice.map(fit));
 				replaceBeats(staff.bars[first + offset], beats);
@@ -162,5 +197,67 @@ export function pasteStep(
 		touches: { staves: [staff], first, last: first + existing - 1 },
 		firstBar: first,
 		caret: { ...caret, bar: first, beat: 0 }
+	};
+}
+
+/**
+ * Pastes copied beats in place of the selected ones, all where the first of
+ * those was; without a selection before the caret's beat, or in place of it when
+ * it is a rest or the placeholder of an empty bar. No other beat changes its bar,
+ * so a bar may become too long, or empty. The caret goes to the beat after them.
+ * False when the clip does not fit the staff.
+ */
+export function pasteBeatsStep(
+	staff: Staff,
+	caret: Caret,
+	clip: BeatsClip,
+	selected: Beat[]
+): ScoreStep | false {
+	if (!fits(clip, staff)) return false;
+	const under = beatAt(staff, caret);
+	const over = selected.length > 0 ? selected : under.notes.length === 0 ? [under] : [];
+	// By their places: undo and redo put other copies of the beats there.
+	const replaced = over.map((beat): Place => ({ bar: beat.voice.bar.index, beat: beat.index }));
+	const first = replaced[0] ?? caret;
+	const chordsBefore = staff.chords;
+	const after = first.beat + clip.beats.length;
+	const left =
+		staff.bars[first.bar].voices[0].beats.length -
+		replaced.filter(({ bar }) => bar === first.bar).length;
+	let next: Place = { bar: first.bar, beat: after };
+	if (after >= left + clip.beats.length) {
+		const last = first.bar === staff.bars.length - 1;
+		next = last ? { bar: first.bar, beat: after - 1 } : { bar: first.bar + 1, beat: 0 };
+	}
+	return {
+		apply() {
+			const chords = new Map(chordsBefore);
+			const beats = clip.beats.map(fitWithChords(clip, staff, chords));
+			if (chords.size) staff.chords = chords;
+			const voice = staff.bars[first.bar].voices[0];
+			const old = replaced.map(({ bar, beat }) => staff.bars[bar].voices[0].beats[beat]);
+			// Changes go on until the next one, so they are the bar's, not its notes' (see
+			// replaceBeats): those of the old beats stay, and what changes at the start of
+			// the bar still does. Of each kind the last counts.
+			const giving = old.length > 0 ? old : first.beat === 0 ? [voice.beats[0]] : [];
+			const changes = giving.flatMap((beat) => beat.automations);
+			for (const beat of giving) beat.automations = [];
+			// alphaTab works a position of 0 out again from the beat.
+			for (const change of changes) change.ratioPosition = 0;
+			beats[0].automations = [...new Map(changes.map((each) => [each.type, each])).values()];
+
+			beats.forEach((beat, index) => insertBeat(voice, first.beat + index, beat));
+			for (const beat of old) {
+				const from = beat.voice;
+				removeBeat(from, beat);
+				if (from.beats.length === 0) from.addBeat(emptyBeat());
+			}
+		},
+		revert() {
+			staff.chords = chordsBefore;
+		},
+		touches: { staves: [staff], first: first.bar, last: (replaced.at(-1) ?? first).bar },
+		firstBar: first.bar,
+		caret: { ...caret, ...next }
 	};
 }

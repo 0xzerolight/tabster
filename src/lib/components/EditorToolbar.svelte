@@ -293,13 +293,24 @@
 	);
 
 	let caret = $derived(session.caret);
-	/** What copy and cut take: the selected bars, or the caret's bar. */
-	let barsText = $derived(
-		session.selection
-			? session.selection.start === session.selection.end
-				? `bar ${session.selection.start + 1}`
-				: `bars ${session.selection.start + 1}–${session.selection.end + 1}`
-			: `bar ${caret?.bar ?? ''}`
+	const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+	/** What copy and cut take: the selected beats, the selected bars, or the caret's bar. */
+	let copyText = $derived(
+		caret?.selected
+			? counted(caret.selected, 'beat')
+			: session.selection
+				? session.selection.start === session.selection.end
+					? `bar ${session.selection.start + 1}`
+					: `bars ${session.selection.start + 1}–${session.selection.end + 1}`
+				: `bar ${caret?.bar ?? ''}`
+	);
+	/** What paste puts in; '' when nothing copied goes into this track. */
+	let pasteText = $derived(
+		session.clipboardBeats
+			? counted(session.clipboardBeats, 'beat')
+			: session.clipboardBars
+				? counted(session.clipboardBars, 'bar')
+				: ''
 	);
 	let fillText = $derived(
 		caret?.fill === 'short' ? 'Bar not full' : caret?.fill === 'long' ? 'Bar too full' : ''
@@ -388,20 +399,18 @@
 					</button>
 					<hr class="menu-rule" />
 					<button type="button" title={hint('copy')} onclick={() => choose('copy', undefined)}>
-						Copy {barsText}
+						Copy {copyText}
 					</button>
 					<button type="button" title={hint('cut')} onclick={() => choose('cut', undefined)}>
-						Cut {barsText}
+						Cut {copyText}
 					</button>
 					<button
 						type="button"
 						title={hint('paste')}
-						disabled={session.clipboardBars === 0}
+						disabled={!pasteText}
 						onclick={() => choose('paste', undefined)}
 					>
-						Paste{session.clipboardBars
-							? ` ${session.clipboardBars} ${session.clipboardBars === 1 ? 'bar' : 'bars'}`
-							: ''}
+						Paste {pasteText}
 					</button>
 					<hr class="menu-rule" />
 					<button type="button" onclick={() => openBarDialog('time')}>Time signature…</button>

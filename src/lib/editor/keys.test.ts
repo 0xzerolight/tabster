@@ -159,7 +159,7 @@ describe('editor keys', () => {
 		expect(editor.target()?.note?.hasBend).toBe(false);
 	});
 
-	it('copies, cuts and pastes bars with Ctrl+C, Ctrl+X and Ctrl+V', () => {
+	it('copies, cuts and pastes bars or selected beats with Ctrl+C, Ctrl+X and Ctrl+V', () => {
 		expect(action('c', { ctrl: true })).toBe('copy');
 		expect(action('x', { ctrl: true })).toBe('cut');
 		expect(action('v', { ctrl: true })).toBe('paste');
@@ -175,6 +175,15 @@ describe('editor keys', () => {
 		);
 		expect(performAction(editor, 'cut')?.firstBar).toBe(0);
 		expect(describeScore(editor.score)).toBe('4:0.1, 4:1.1, 4:3.1, 4:5.2 | 1:e');
+
+		// A selection of beats goes before the bars.
+		performAction(editor, 'left', { extend: true });
+		performAction(editor, 'left', { extend: true });
+		performAction(editor, 'cut', { variant: { start: 0, end: 1 } });
+		expect(describeScore(editor.score)).toBe('4:0.1, 4:1.1, 4:r, 4:r | 1:e');
+		editor.clearSelection();
+		performAction(editor, 'paste');
+		expect(describeScore(editor.score)).toBe('4:0.1, 4:1.1, 4:3.1, 4:5.2, 4:r | 1:e');
 	});
 
 	it('leaves other combinations to the player and the browser', () => {

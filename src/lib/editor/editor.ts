@@ -43,7 +43,14 @@ import {
 	type Staff
 } from './model';
 import type { BarRange } from '#lib/player/loop.js';
-import { clearBarsStep, copyBars, pasteStep, type BarsClip } from './clipboard';
+import {
+	clearBarsStep,
+	copyBars,
+	copyBeats,
+	pasteBeatsStep,
+	pasteStep,
+	type Clip
+} from './clipboard';
 import { chordStep, lyricsStep, sectionStep, type LyricsText } from './names';
 import { selectedBeats, selectionEnds, type Place } from './selection';
 import { captureBars, putBars, redrawFrom, restoreBars, type BarsSnapshot } from './snapshot';
@@ -201,8 +208,8 @@ export interface EditorChange {
 export class Editor {
 	readonly score: Score;
 	readonly history = new History();
-	/** Bars copied or cut, for pasting. */
-	clipboard: BarsClip | null = null;
+	/** The bars or beats copied or cut last, for pasting. */
+	clipboard: Clip | null = null;
 	#caret: Caret;
 	/** The other end of the selection; null without one. */
 	#anchor: Caret | null = null;
@@ -532,8 +539,30 @@ export class Editor {
 	/** Pastes the copied bars over the caret's bar and those after it. */
 	pasteBars(): Change | null {
 		const staff = this.staff;
-		if (!staff || !this.clipboard) return null;
+		if (!staff || !this.clipboard?.bars) return null;
 		return this.change(pasteStep(this.score, staff, this.caret, this.clipboard));
+	}
+
+	/** Copies the selected beats; false, the clipboard as it was, when there are none but of empty bars. */
+	copyBeats(): boolean {
+		const { staff } = this;
+		const clip = staff && copyBeats(staff, this.selectedBeats);
+		if (!clip) return false;
+		this.#forgetDigit();
+		this.clipboard = clip;
+		return true;
+	}
+
+	/** Copies the selected beats, then makes them rests. */
+	cutBeats(): Change | null {
+		return this.copyBeats() ? this.run('rest') : null;
+	}
+
+	/** Pastes the copied beats over the selected ones, or at the caret. */
+	pasteBeats(): Change | null {
+		const { staff } = this;
+		if (!staff || !this.clipboard?.beats) return null;
+		return this.change(pasteBeatsStep(staff, this.caret, this.clipboard, this.selectedBeats));
 	}
 
 	/** Adds a fretted or a drum track after the others, the caret on it. */
