@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **Select notes in the editor.** Shift+click, or Shift with the left and right arrow keys, selects the beats from the caret on, over bar lines too, and Ctrl+A the whole track. Every duration, technique and Delete then works on everything selected, and one Undo takes it back. Escape or a plain click ends the selection.
+- **Hear notes as you type.** A fret or a drum hit put in with the keys sounds at once in the editor, and so does a note you click, with the track's own sound, volume and mute. Nothing sounds over a song that is playing.
 
 ### Changed
 

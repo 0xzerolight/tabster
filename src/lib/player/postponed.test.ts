@@ -31,6 +31,21 @@ describe('Postponed', () => {
 		expect(work).toHaveBeenCalledOnce();
 	});
 
+	it('waits longer when asked to', () => {
+		const work = vi.fn();
+		const postponed = new Postponed(work, 300);
+		postponed.ask(1000);
+		vi.advanceTimersByTime(999);
+		expect(work).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(work).toHaveBeenCalledOnce();
+		postponed.ask(100);
+		vi.advanceTimersByTime(299);
+		expect(work).toHaveBeenCalledOnce();
+		vi.advanceTimersByTime(1);
+		expect(work).toHaveBeenCalledTimes(2);
+	});
+
 	it('waits no more while the work runs', () => {
 		const postponed: Postponed = new Postponed(() => expect(postponed.now()).toBe(false), 300);
 		postponed.ask();

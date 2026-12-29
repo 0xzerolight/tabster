@@ -50,6 +50,7 @@ import {
 	type BarFill,
 	type Beat,
 	type Duration,
+	type Note,
 	type Staff
 } from './model';
 import { DRUM_KEYS, EDITOR_KEYS } from './keys';
@@ -141,6 +142,9 @@ export type EditorPanel = (typeof EDITOR_PANELS)[number];
 export function isEditorPanel(panel: string | null): panel is EditorPanel {
 	return (EDITOR_PANELS as readonly string[]).includes(panel ?? '');
 }
+
+/** The actions that may write a note at the caret, which sounds then: when it is new or has another fret. */
+const WRITES_NOTE: ReadonlySet<EditorAction> = new Set<EditorAction>(['fret', 'hit', 'deadNote']);
 
 export interface EditorSessionOptions {
 	player: TabPlayer;
@@ -306,9 +310,11 @@ export class EditorSession {
 				this.#measure();
 			}),
 			api.beatMouseDown.on((beat) => this.#click(beat, undefined, this.shift)),
-			api.noteMouseDown.on((note) =>
-				this.#click(note.beat, pieceOf(note) ?? note.string, this.shift)
-			)
+			api.noteMouseDown.on((note) => {
+				this.#click(note.beat, pieceOf(note) ?? note.string, this.shift);
+				const mine = this.open && note.beat.voice.bar.staff === this.#editor?.staff;
+				if (mine && !this.shift) this.#player.previewOnClick(note);
+			})
 		);
 	}
 
@@ -517,6 +523,7 @@ export class EditorSession {
 		if (!editor || !this.open || this.busy || this.loading) return;
 		const variant =
 			action === 'copy' || action === 'cut' ? (input.variant ?? this.selection) : input.variant;
+		const before = this.#caretNote()?.fret;
 		let change: EditorChange | null;
 		try {
 			change = performAction(editor, action, {
@@ -531,6 +538,17 @@ export class EditorSession {
 		}
 		if (change && change.firstBar !== null) this.error = null;
 		this.#apply(change);
+		const note = this.#caretNote();
+		if (!change || !WRITES_NOTE.has(action) || this.caret?.selected) return;
+		if (note && note.fret !== before) this.#player.preview(note);
+	}
+
+	/** The note or the hit at the caret. */
+	#caretNote(): Note | null {
+		const { staff, caret } = this.#editor ?? {};
+		if (!staff || !caret) return null;
+		const beat = beatAt(staff, caret);
+		return (staff.isPercussion ? hitOn(beat, caret.piece) : noteOn(beat, caret.string)) ?? null;
 	}
 
 	// What the dialogs for names and words start with.
