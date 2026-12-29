@@ -132,6 +132,10 @@ test('a typed or clicked note sounds once, and nothing else does', async ({ page
 	expect(await sounded(page, () => press(page, '0'))).toBe(0);
 	expect(await sounded(page, () => press(page, '0'))).toBe(1);
 	expect(await sounded(page, () => press(page, 'x'))).toBe(0);
+	// On the empty string below, X writes a note; there again it only changes it.
+	await page.keyboard.press('ArrowDown');
+	expect(await sounded(page, () => press(page, 'x'))).toBe(1);
+	expect(await sounded(page, () => press(page, 'x'))).toBe(0);
 	expect(await sounded(page, () => press(page, 'Delete'))).toBe(0);
 	expect(await sounded(page, () => press(page, 'Control+z'))).toBe(0);
 	expect(await sounded(page, () => press(page, 'Control+Shift+z'))).toBe(0);

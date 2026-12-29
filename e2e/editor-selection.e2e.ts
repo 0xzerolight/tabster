@@ -5,6 +5,10 @@ import { readFileSync } from 'node:fs';
 // uploads its own copy of Ode to Joy; its lead guitar's first two bars are
 // 0 0 1 3 | 3 1 0 3, all on the top string but the last 3.
 
+/** How many open strings and first frets it has: all its lines are drawn once these are there. */
+const ZEROS = 9;
+const ONES = 10;
+
 let counter = 0;
 
 async function openEditor(page: Page, request: APIRequestContext) {
@@ -71,7 +75,7 @@ test('Shift+click selects notes, which change together and are undone together',
 	await selects(page, '');
 
 	// Delete takes all of them off, and one undo brings them back.
-	const ones = await fret(page, 1).count();
+	await expect(fret(page, 1)).toHaveCount(ONES);
 	await fret(page, 1).nth(1).click();
 	await fret(page, 1)
 		.first()
@@ -79,9 +83,9 @@ test('Shift+click selects notes, which change together and are undone together',
 	await selects(page, '1:3-2:2');
 	await expect(player(page)).toHaveAttribute('data-caret', '1:3:1');
 	await redraw(page, () => page.keyboard.press('Delete'));
-	await expect(fret(page, 1)).toHaveCount(ones - 2);
+	await expect(fret(page, 1)).toHaveCount(ONES - 2);
 	await redraw(page, () => page.keyboard.press('Control+z'));
-	await expect(fret(page, 1)).toHaveCount(ones);
+	await expect(fret(page, 1)).toHaveCount(ONES);
 });
 
 test('a click on the same note again leaves no selection', async ({ page, request }) => {
@@ -161,14 +165,14 @@ test('let ring goes on the whole chord, and 0 takes an open string off', async (
 	request
 }) => {
 	await openEditor(page, request);
-	const zeros = await fret(page, 0).count();
+	await expect(fret(page, 0)).toHaveCount(ZEROS);
 	await expect(player(page)).toHaveAttribute('data-caret', '1:1:1');
 	await redraw(page, () => page.keyboard.press('0'));
 	await expect(player(page)).toHaveAttribute('data-caret-fret', '');
-	await expect(fret(page, 0)).toHaveCount(zeros - 1);
+	await expect(fret(page, 0)).toHaveCount(ZEROS - 1);
 	await redraw(page, () => page.keyboard.press('0'));
 	await expect(player(page)).toHaveAttribute('data-caret-fret', '0');
-	await expect(fret(page, 0)).toHaveCount(zeros);
+	await expect(fret(page, 0)).toHaveCount(ZEROS);
 
 	// A second string, then let ring: both notes have it, whichever the caret is on.
 	await page.keyboard.press('ArrowDown');
