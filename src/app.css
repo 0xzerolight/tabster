@@ -117,11 +117,14 @@
 	/* What follows the highlight colour. */
 	--accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
 	--focus: var(--accent);
-	/* On the notation: the playback cursor, the looped bars, the editor's caret. */
+	/* On the notation: the playback cursor, the looped bars, the editor's selection and caret. */
 	--tab-cursor: var(--accent);
 	--tab-cursor-bar: color-mix(in srgb, var(--accent) 12%, transparent);
 	--tab-selection: color-mix(in srgb, var(--accent) 9%, transparent);
 	--tab-selection-edge: var(--accent);
+	/* The beats selected in the editor: a filled frame, unlike the looped bars' line below. */
+	--tab-notes: color-mix(in srgb, var(--accent) 20%, transparent);
+	--tab-notes-edge: color-mix(in srgb, var(--accent) 55%, transparent);
 	--tab-caret: var(--accent);
 	--tab-caret-beat: color-mix(in srgb, var(--accent) 12%, transparent);
 	--tab-caret-string: color-mix(in srgb, var(--accent) 26%, transparent);

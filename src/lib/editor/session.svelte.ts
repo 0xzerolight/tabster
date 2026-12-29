@@ -36,19 +36,29 @@ import {
 } from '#lib/types.js';
 import { performAction, type ActionInput, type EditorAction } from './actions';
 import { beatAt, displayString } from './caret';
+import { allTied } from './commands';
 import { fits } from './clipboard';
 import { createDraftSaver, type DraftSaver, type DraftState } from './draft';
 import { DraftFile } from './draft-file';
 import { lostInWords, lostOnSave } from './lost';
 import { hitOn, kitOf, ON_DRUMS, pieceName, pieceOf, pieceOffset } from './drums';
 import { Editor, type EditorChange } from './editor';
-import { barFill, stringCount, type BarFill, type Beat, type Duration, type Staff } from './model';
+import {
+	barFill,
+	noteOn,
+	stringCount,
+	type BarFill,
+	type Beat,
+	type Duration,
+	type Staff
+} from './model';
 import { DRUM_KEYS, EDITOR_KEYS } from './keys';
 import { chordName, lyricsOf, wordsLeft, type LyricsText } from './names';
 import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
 import type { BarsClip } from './clipboard';
-import { techniquesOf } from './techniques';
+import { sharedRhythm } from './selection';
+import { sharedTechniques, techniquesAt } from './techniques';
 import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
 
 /**
@@ -65,16 +75,24 @@ export interface CaretView {
 	hit: boolean;
 	/** The fret of the note on the caret's string; null when there is none. */
 	fret: number | null;
+	/** Whether that note is tied; with a selection, whether its notes are. */
 	tied: boolean;
-	duration: Duration;
+	/** How many beats are selected; 0 without a selection. */
+	selected: number;
+	/** The first and the last selected beat, for tests: "1:2-1:4"; '' without a selection. */
+	selection: string;
+	/** Of the caret's beat; the duration and the rest below with a selection: what all its beats share. */
+	duration: Duration | null;
 	dotted: boolean;
 	/** The number of notes of the tuplet it is part of (3 for a triplet); 0 without one. */
 	tuplet: number;
 	rest: boolean;
 	/** Whether the caret's bar adds up (Guitar Pro marks the others). */
 	fill: BarFill;
-	/** The techniques on the caret's note and beat ("hammer", "slide:shift"...; see techniques.ts). */
+	/** The techniques on the caret's note and beat, or on the whole selection ("hammer", "slide:shift"...; see techniques.ts). */
 	techniques: string[];
+	/** Whether there is a bend to take off. */
+	bent: boolean;
 	/** The name of the chord over the caret's beat; '' without one. */
 	chord: string;
 	/** The caret's bar: time signature, tempo, repeats, endings and feel. */
@@ -185,6 +203,8 @@ export class EditorSession {
 	/** How many bars are copied that can be pasted into the caret's track (0: none). */
 	clipboardBars = $state(0);
 	caretRects = $state.raw<CaretRects | null>(null);
+	/** Where the selected beats are, a rectangle per line of the notation. */
+	selectionRects = $state.raw<Rect[]>([]);
 	/** Bars that are too short or too long, where to draw them. */
 	marks = $state.raw<Rect[]>([]);
 	canUndo = $state(false);
@@ -220,6 +240,9 @@ export class EditorSession {
 	 * what the server has (`takeTheirs`).
 	 */
 	conflict = $state.raw<DraftConflict | null>(null);
+
+	/** Whether Shift was down at the last press of the mouse: alphaTab's events do not say. */
+	shift = false;
 
 	#player: TabPlayer;
 	#tabId: string;
@@ -282,8 +305,10 @@ export class EditorSession {
 				if (this.#showing === 'drawn') this.#showing = 'now';
 				this.#measure();
 			}),
-			api.beatMouseDown.on((beat) => this.#click(beat)),
-			api.noteMouseDown.on((note) => this.#click(note.beat, pieceOf(note) ?? note.string))
+			api.beatMouseDown.on((beat) => this.#click(beat, undefined, this.shift)),
+			api.noteMouseDown.on((note) =>
+				this.#click(note.beat, pieceOf(note) ?? note.string, this.shift)
+			)
 		);
 	}
 
@@ -452,6 +477,13 @@ export class EditorSession {
 		if (!this.#editor || this.#editor.caret.track === track) return;
 		this.#editor.setTrack(track);
 		this.#update();
+	}
+
+	/** Drops the selection of beats; whether there was one. */
+	clearSelection(): boolean {
+		if (!this.#editor?.clearSelection()) return false;
+		this.#update();
+		return true;
 	}
 
 	/**
@@ -896,9 +928,10 @@ export class EditorSession {
 		this.#update();
 	}
 
-	#click(beat: Beat, on?: number | string): void {
+	/** `extend`: a Shift+click, which selects. */
+	#click(beat: Beat, on?: number | string, extend = false): void {
 		if (!this.open || !this.#editor || this.busy || this.loading) return;
-		if (this.#editor.place(beat, on)) this.#update();
+		if (this.#editor.place(beat, on, extend)) this.#update();
 	}
 
 	/** Refreshes what the page shows from the editor. */
@@ -938,8 +971,11 @@ export class EditorSession {
 			const kit = staff.isPercussion ? kitOf(staff.track, caret.piece) : null;
 			const row = kit?.findIndex((piece) => piece.key === caret.piece) ?? -1;
 			const hit = kit && hitOn(beat, caret.piece);
-			const note = kit ? hit : beat.notes.find((each) => each.string === caret.string);
+			const note = (kit ? hit : noteOn(beat, caret.string)) ?? null;
 			const rhythm = editor.rhythm ?? beat;
+			const { selectedBeats } = editor;
+			const selected = selectedBeats.length > 0;
+			const notes = selected ? selectedBeats.flatMap((each) => each.notes) : note ? [note] : [];
 			this.caret = {
 				bar: caret.bar + 1,
 				beat: caret.beat + 1,
@@ -947,13 +983,21 @@ export class EditorSession {
 				piece: kit && pieceName(kit[row]),
 				hit: hit !== null,
 				fret: note && !kit ? note.fret : null,
-				tied: note?.isTieDestination ?? false,
-				duration: rhythm.duration,
-				dotted: rhythm.dots > 0,
-				tuplet: Math.max(0, rhythm.tupletNumerator),
-				rest: !beat.isEmpty && beat.notes.length === 0,
+				tied: selected ? allTied(notes) : (note?.isTieDestination ?? false),
+				selected: selectedBeats.length,
+				selection:
+					editor.selection?.map((place) => `${place.bar + 1}:${place.beat + 1}`).join('-') ?? '',
+				...(selected
+					? sharedRhythm(selectedBeats)
+					: {
+							duration: rhythm.duration,
+							dotted: rhythm.dots > 0,
+							tuplet: Math.max(0, rhythm.tupletNumerator),
+							rest: !beat.isEmpty && beat.notes.length === 0
+						}),
 				fill: barFill(staff.bars[caret.bar]),
-				techniques: techniquesOf(beat, note ?? null),
+				techniques: selected ? sharedTechniques(selectedBeats) : techniquesAt(beat, note),
+				bent: notes.some((each) => each.hasBend),
 				chord: chordName(beat),
 				barInfo: barInfo(editor.score, caret.bar)
 			};
@@ -961,13 +1005,38 @@ export class EditorSession {
 		this.#measure();
 	}
 
-	/** Where to draw the caret and the bar marks, from alphaTab's last layout. */
+	/** A beat's column, across the staff, and its bounds in alphaTab's last layout; null when it is not in it. */
+	#column(beat: Beat) {
+		const lookup = this.#player.api.boundsLookup;
+		const beats = lookup?.findBeats(beat);
+		const line = lookup?.findMasterBarByIndex(beat.voice.bar.index)?.lineAlignedBounds;
+		if (!beats?.length || !line) return null;
+		const { x, w } = beats[0].visualBounds;
+		const column: Rect = { x: x - 3, y: line.y - 8, w: Math.max(w, 10) + 6, h: line.h + 16 };
+		return { column, beats };
+	}
+
+	/** One rectangle for the selected beats on each line of the notation. */
+	#selectionRects(selected: Beat[]): Rect[] {
+		const rects: Rect[] = [];
+		for (const beat of selected) {
+			const column = this.#column(beat)?.column;
+			if (!column) continue;
+			const last = rects.at(-1);
+			if (last?.y === column.y) last.w = column.x + column.w - last.x;
+			else rects.push(column);
+		}
+		return rects;
+	}
+
+	/** Where to draw the caret, the selection and the bar marks, from alphaTab's last layout. */
 	#measure(): void {
 		const editor = this.#editor;
 		const staff = editor?.staff ?? null;
 		const lookup = this.#player.api.boundsLookup;
 		if (!this.open || !editor || !staff || !lookup) {
 			this.caretRects = null;
+			this.selectionRects = [];
 			this.marks = [];
 			return;
 		}
@@ -979,17 +1048,16 @@ export class EditorSession {
 		}
 		this.marks = marks;
 
+		this.selectionRects = this.#selectionRects(editor.selectedBeats);
+
 		const caret = editor.caret;
-		const beats = lookup.findBeats(beatAt(staff, caret));
-		const line = lookup.findMasterBarByIndex(caret.bar)?.lineAlignedBounds;
-		if (!beats?.length || !line) {
+		const found = this.#column(beatAt(staff, caret));
+		if (!found) {
 			this.caretRects = null;
 			return;
 		}
-		const beat = beats[0].visualBounds;
-		const width = Math.max(beat.w, 10) + 6;
-		const x = beat.x - 3;
-		const column = { x, y: line.y - 8, w: width, h: line.h + 16 };
+		const { column, beats } = found;
+		const { x, w: width } = column;
 		let string: Rect | null = null;
 		if (staff.isPercussion) {
 			string = { x, w: width, ...this.#pieceLine(staff, caret.piece, beats[0]) };

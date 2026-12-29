@@ -625,6 +625,7 @@
 			case 'close':
 				if (panel) return close();
 				if (chordsView) return closeChords();
+				if (session?.clearSelection()) return;
 				return clearSelection(current);
 		}
 	}
@@ -650,7 +651,11 @@
 		const edit = session?.open ? editorBindingFor(event, session.keys) : null;
 		if (edit && session) {
 			event.preventDefault();
-			session.perform(edit.action, { value: edit.value, time: event.timeStamp });
+			session.perform(edit.action, {
+				value: edit.value,
+				time: event.timeStamp,
+				extend: event.shiftKey
+			});
 			return;
 		}
 		// Keys scroll what the focus is in, or what was clicked last: not from the dock.
@@ -702,7 +707,13 @@
 	};
 </script>
 
-<svelte:window {onkeydown} onpointerdown={() => (tabbed = false)} />
+<svelte:window
+	{onkeydown}
+	onpointerdown={() => (tabbed = false)}
+	onmousedowncapture={(event: MouseEvent) => {
+		if (session) session.shift = event.shiftKey;
+	}}
+/>
 <svelte:document onfullscreenchange={readFullscreen} />
 
 <svelte:head>
@@ -745,6 +756,7 @@
 	data-caret-fret={session?.caret?.fret ?? ''}
 	data-caret-piece={session?.caret?.piece ?? ''}
 	data-caret-hit={session?.caret?.piece ? (session.caret.hit ? 'yes' : 'no') : ''}
+	data-caret-selection={session?.caret?.selection ?? ''}
 	data-caret-duration={session?.caret?.duration ?? ''}
 	data-caret-techniques={session?.caret?.techniques.join(' ') ?? ''}
 	data-caret-time-signature={session?.caret
@@ -915,6 +927,15 @@
 						{#each session.marks as rect, index (index)}
 							<div
 								class="mark"
+								style:left="{rect.x}px"
+								style:top="{rect.y}px"
+								style:width="{rect.w}px"
+								style:height="{rect.h}px"
+							></div>
+						{/each}
+						{#each session.selectionRects as rect, index (index)}
+							<div
+								class="selected-beats"
 								style:left="{rect.x}px"
 								style:top="{rect.y}px"
 								style:width="{rect.w}px"
@@ -1876,6 +1897,12 @@
 
 	.mark {
 		background: var(--tab-bar-warning);
+	}
+
+	.selected-beats {
+		border: 1px solid var(--tab-notes-edge);
+		border-radius: var(--radius-s);
+		background: var(--tab-notes);
 	}
 
 	.caret-beat {

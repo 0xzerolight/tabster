@@ -6,8 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Select notes in the editor.** Shift+click, or Shift with the left and right arrow keys, selects the beats from the caret on, over bar lines too, and Ctrl+A the whole track. Every duration, technique and Delete then works on everything selected, and one Undo takes it back. Escape or a plain click ends the selection.
+
 ### Changed
 
+- **Let ring and palm mute go on the whole chord.** They no longer have to be set on each string.
+- **0 takes an open string off again.** Pressed on an open string in the editor, it removes the note it put there.
 - **The library remembers its filters.** It opens with the instrument, tuning, difficulty, learned and favourites filters you last chose, in every browser, until you change or clear them.
 - **The tuner is a dial.** A needle swings left for flat and right for sharp around the note's name, glides instead of jumping, and turns green with the note when the string is in tune. The last reading stays for a moment, dimmed, after the sound has gone, and the cents no longer flicker between two numbers. The strings, the Start button and the settings sit in one card with it.
 - **A learned tab's tick stands out.** It is a filled circle in the highlight colour, as a favourite's star is filled.

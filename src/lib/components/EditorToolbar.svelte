@@ -524,7 +524,9 @@
 			{:else if caret}
 				<output class="caret" aria-label="Caret">
 					Bar {caret.bar} · Beat {caret.beat} ·
-					{#if caret.piece !== null}
+					{#if caret.selected > 0}
+						{caret.selected} {caret.selected === 1 ? 'beat' : 'beats'} selected
+					{:else if caret.piece !== null}
 						{caret.piece} · {caret.hit ? `Hit${caret.tied ? ' (tied)' : ''}` : 'No hit'}
 					{:else}
 						String {caret.string} · {caret.fret === null
@@ -619,6 +621,8 @@
 					<dd>Open or close the editor</dd>
 					<dt>Click</dt>
 					<dd>Put the caret on a beat or a note</dd>
+					<dt>Shift+Click</dt>
+					<dd>Select from the caret to there; Escape ends the selection</dd>
 					{#each keyRows as row (row.label)}
 						<dt>{row.keys}</dt>
 						<dd>{row.label}</dd>
@@ -784,11 +788,7 @@
 							</tbody>
 						</table>
 						<div class="menu">
-							<button
-								type="button"
-								disabled={!hasAny('bend:')}
-								onclick={() => choose('bend', null)}
-							>
+							<button type="button" disabled={!caret.bent} onclick={() => choose('bend', null)}>
 								No bend
 							</button>
 						</div>
