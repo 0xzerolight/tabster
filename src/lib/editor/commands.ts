@@ -136,11 +136,11 @@ const hasDeadFret = (note: Note) => tieChain(note)[0].isDead;
 
 const isFret = (fret: number) => Number.isInteger(fret) && fret >= 0 && fret <= MAX_FRET;
 
-/** The fret of the note's pitch on the string `by` above its own; a dead note, which has none, stays on the neck. */
+/** The fret of the note's pitch on the string `by` above its own; a dead one, which says nothing of a pitch, stays on the neck. */
 function fretBeside({ note, staff }: Target, by: number): number {
 	const openString = (string: number) => staff.tuning[stringCount(staff) - string];
 	const fret = note!.fret + openString(note!.string) - openString(note!.string + by);
-	return note!.isDead ? Math.min(Math.max(0, fret), MAX_FRET) : fret;
+	return hasDeadFret(note!) ? Math.min(Math.max(0, fret), MAX_FRET) : fret;
 }
 
 /**

@@ -269,6 +269,21 @@ describe('a dead note', () => {
 		refuse(at(editorFor(guitarTex(':4 (3.1 0.2{x}) r r r')), 0, 0, 2), 'stringUp');
 	});
 
+	it('goes there with the notes tied to it', () => {
+		for (const [tex, action, moved] of [
+			[':4 0.2{x} -.2 r r', 'stringUp', '4:0.1, 4:-0.1, 4:r, 4:r'],
+			[':4 24.2{x} -.2 r r', 'stringDown', '4:24.3, 4:-24.3, 4:r, 4:r']
+		] as const) {
+			for (const beat of [0, 1]) {
+				const editor = at(editorFor(guitarTex(tex)), 0, beat, 2);
+				expect(change(editor, action)).toBe(moved);
+				const [dead, tied] = editor.staff!.bars[0].voices[0].beats.map(({ notes }) => notes[0]);
+				expect(dead.isDead).toBe(true);
+				expect(tied.tieOrigin).toBe(dead);
+			}
+		}
+	});
+
 	it('still comes from the note there is, and goes on none by a selection', () => {
 		const editor = at(editorFor(guitarTex(':4 5.1 r 7.2 r')), 0, 0);
 		performAction(editor, 'deadNote');
