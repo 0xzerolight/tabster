@@ -1,6 +1,7 @@
 import * as alphaTab from '@coderline/alphatab';
 import { describe, expect, it } from 'vitest';
 import { fixtureText } from '#lib/server/testing.js';
+import { programAt } from '#lib/player/program.js';
 import { performAction } from './actions';
 import type { Editor } from './editor';
 import { emptyBeat, newNote, type Score } from './model';
@@ -16,6 +17,8 @@ import {
 	saved,
 	serialised
 } from './testing';
+
+const { Instrument, Volume } = alphaTab.model.AutomationType;
 
 const ode = () => editorFor(fixtureText('ode-to-joy'));
 
@@ -363,10 +366,10 @@ describe('copy and paste selected beats', () => {
 		paste(select(editor, [1, 1], [1, 2]));
 		expect(programs(editor, 1)).toEqual(['', '30', '', '']);
 		undone();
-		// The last one counts, whichever bar it was in and wherever there.
+		// Those of a later bar stay in it.
 		paste(select(editor, [1, 0], [2, 0]));
-		expect(programs(editor, 1)).toEqual(['40', '']);
-		expect(programs(editor, 2)).toEqual(['', '', '']);
+		expect(programs(editor, 1)).toEqual(['30', '']);
+		expect(programs(editor, 2)).toEqual(['40', '', '']);
 		undone();
 		paste(select(editor, [2, 0]));
 		expect(programs(editor, 2)).toEqual(['40', '', '', '', '', '']);
@@ -384,6 +387,44 @@ describe('copy and paste selected beats', () => {
 		expect(programs(editor, 2)).toEqual(['40']);
 		paste(editor);
 		expect(programs(editor, 2)).toEqual(['40', '']);
+	});
+
+	it('leaves the changes of the bars after a bar line in them', () => {
+		const tex = guitarTex(
+			':4 1.1 2.1 3.1 4.1 | 5.1{instrument 30 volume 8} 6.1 7.1{instrument 33} 8.1 | 1.1{instrument 40} 2.1 3.1 4.1'
+		);
+		const editor = select(editorFor(tex), [0, 0], [0, 1]);
+		const before = serialised(editor.score);
+		const played = (score: Score) =>
+			score.tracks[0].staves[0].bars.map((bar) => bar.voices[0].beats.map(programAt).join(' '));
+		const undone = () => {
+			editor.undo();
+			expect(serialised(editor.score)).toBe(before);
+		};
+		copy(editor);
+
+		paste(select(editor, [0, 2], [1, 0]));
+		expect(describeScore(editor.score)).toBe(
+			'4:1.1, 4:2.1, 4:1.1, 4:2.1 | 4:6.1, 4:7.1, 4:8.1 | 4:1.1, 4:2.1, 4:3.1, 4:4.1'
+		);
+		expect(played(editor.score)).toEqual(['25 25 25 25', '30 33 33', '40 40 40 40']);
+		const [{ automations }] = editor.staff!.bars[1].voices[0].beats;
+		expect(automations.map(({ type }) => type).sort()).toEqual([Volume, Instrument].sort());
+		undone();
+
+		// On the beat left there its own change counts, not the one before it.
+		paste(select(editor, [0, 2], [1, 1]));
+		expect(programs(editor, 1)[0]).toContain('33');
+		undone();
+
+		// A bar left empty has them on its placeholder, the last of each kind.
+		paste(select(editor, [0, 2], [2, 0]));
+		expect(describeScore(editor.score)).toBe(
+			'4:1.1, 4:2.1, 4:1.1, 4:2.1 | 1:e | 4:2.1, 4:3.1, 4:4.1'
+		);
+		expect(played(editor.score)).toEqual(['25 25 25 25', '33', '40 40 40']);
+		expect(played(saved(editor.score))).toEqual(played(editor.score));
+		undone();
 	});
 
 	it('takes techniques and chords into a track with other strings', () => {

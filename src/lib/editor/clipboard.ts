@@ -200,6 +200,15 @@ export function pasteStep(
 	};
 }
 
+/** Moves the changes of beats before it to a beat; of each kind the last counts, its own after theirs. */
+function takeChanges(beat: Beat, from: Beat[]): void {
+	// alphaTab works a position of 0 out again from the beat.
+	for (const change of from.flatMap((each) => each.automations)) change.ratioPosition = 0;
+	const changes = lastChanges([...from, beat]);
+	for (const each of from) each.automations = [];
+	beat.automations = changes;
+}
+
 /**
  * Pastes copied beats in place of the selected ones, all where the first of
  * those was; without a selection before the caret's beat, or in place of it when
@@ -236,21 +245,19 @@ export function pasteBeatsStep(
 			if (chords.size) staff.chords = chords;
 			const voice = staff.bars[first.bar].voices[0];
 			const old = replaced.map(({ bar, beat }) => staff.bars[bar].voices[0].beats[beat]);
+			const oldIn = (from: alphaTab.model.Voice) => old.filter((beat) => beat.voice === from);
 			// Changes go on until the next one, so they are the bar's, not its notes' (see
-			// replaceBeats): those of the old beats stay, and what changes at the start of
-			// the bar still does. Of each kind the last counts.
-			const giving = old.length > 0 ? old : first.beat === 0 ? [voice.beats[0]] : [];
-			const changes = giving.flatMap((beat) => beat.automations);
-			for (const beat of giving) beat.automations = [];
-			// alphaTab works a position of 0 out again from the beat.
-			for (const change of changes) change.ratioPosition = 0;
-			beats[0].automations = [...new Map(changes.map((each) => [each.type, each])).values()];
+			// replaceBeats): those of the old beats stay in their bars, and what changes at
+			// the start of the bar still does.
+			const giving = old.length > 0 ? oldIn(voice) : first.beat === 0 ? [voice.beats[0]] : [];
+			takeChanges(beats[0], giving);
 
 			beats.forEach((beat, index) => insertBeat(voice, first.beat + index, beat));
-			for (const beat of old) {
-				const from = beat.voice;
-				removeBeat(from, beat);
-				if (from.beats.length === 0) from.addBeat(emptyBeat());
+			for (const beat of old) removeBeat(beat.voice, beat);
+			for (const later of new Set(old.map((beat) => beat.voice))) {
+				if (later === voice) continue;
+				if (later.beats.length === 0) later.addBeat(emptyBeat());
+				takeChanges(later.beats[0], oldIn(later));
 			}
 		},
 		revert() {
