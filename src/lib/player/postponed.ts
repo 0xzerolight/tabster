@@ -13,10 +13,10 @@ export class Postponed {
 		this.#pause = pause;
 	}
 
-	/** Asks for the work, or puts it off again. */
-	ask(): void {
+	/** Asks for the work, or puts it off again: by at least `wait` milliseconds. */
+	ask(wait = 0): void {
 		this.cancel();
-		this.#timer = setTimeout(() => this.now(), this.#pause);
+		this.#timer = setTimeout(() => this.now(), Math.max(wait, this.#pause));
 	}
 
 	/** Does the work at once if it is waiting; says whether it was. */

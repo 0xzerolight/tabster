@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **Select notes in the editor.** Shift+click, or Shift with the left and right arrow keys, selects the beats from the caret on, over bar lines too, and Ctrl+A the whole track. Every duration, technique and Delete then works on everything selected, and one Undo takes it back. Escape or a plain click ends the selection.
 - **Copy, cut and paste selected notes.** With notes selected, Ctrl+C and Ctrl+X take only those, and cut leaves rests in their place. Ctrl+V puts them in at the caret, or over whatever is selected then. Without a selection they work on bars, as before.
 - **More keys in the editor.** Home and End go to the first and last beat of the bar, Ctrl+← and Ctrl+→ to the bar before and after, Ctrl+Home and Ctrl+End to the start and end of the song; with Shift they select on the way. Shift+↑ and Shift+↓ move the note, or everything selected, one fret up or down, and Ctrl+↑ and Ctrl+↓ put it on the next string at the same pitch.
+- **Hear notes as you type.** A fret or a drum hit put in with the keys sounds at once in the editor, and so does a note you click, with the track's own sound, volume and mute. Nothing sounds over a song that is playing.
 
 ### Changed
 

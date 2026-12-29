@@ -57,6 +57,7 @@ import {
 	type PaperColours
 } from './paper';
 import { pitchPlace, pitchRoom, type PitchPlace } from './pitch-place';
+import { PREVIEW_SECONDS, previewMidi, samplesOf } from './preview';
 import { openingProgram } from './program';
 import { isKit, leaveDrumChannel, type TrackSound } from './banks';
 import { ChannelMix } from './channel-mix';
@@ -103,6 +104,7 @@ import { afterRepeat, type Training } from './trainer';
 
 export type Score = alphaTab.model.Score;
 export type Beat = alphaTab.model.Beat;
+type Note = alphaTab.model.Note;
 
 /** Where alphaTab loads its music font from (copied there by its Vite plugin). */
 export const FONT_DIRECTORY = '/font/';
@@ -116,6 +118,9 @@ const NOTATION_PADDING = [20, 16];
  * longer than the time between two keys of steady typing.
  */
 const MIDI_PAUSE = 300;
+
+/** How long a note by itself (`preview`) is given to sound: its MIDI, and the time until that starts. */
+const PREVIEW_TIME = PREVIEW_SECONDS * 1000 + 250;
 
 export interface PlayerStatus {
 	/** The notation: loading (file or first render), ready, or failed. */
@@ -381,7 +386,8 @@ export class TabPlayer {
 	 * deleted track back, a draft the ones added in it.
 	 */
 	#gone: MixEntry[] = [];
-	#drag: { beat: Beat; bar: number; range: BarRange | null } | null = null;
+	/** The press on the notation; `note` sounds when it ends as a click. */
+	#drag: { beat: Beat; bar: number; range: BarRange | null; note?: Note } | null = null;
 	#audio: AudioSource[] = [];
 	/** The audio bytes the loaded file carries (Guitar Pro 8), if any. */
 	#builtinAudio: Uint8Array | null = null;
@@ -415,6 +421,12 @@ export class TabPlayer {
 	#edited = new Postponed(() => this.#reloadMidi(), MIDI_PAUSE);
 	/** and the beat the cursor goes to then: the one asked for last (the editor's caret). */
 	#waitingBeat: Beat | null = null;
+	/** When the note last sounded by itself (`preview`) is over, by `performance.now()`. */
+	#previewOver = 0;
+	/** A note that sounds once the synthesizer has its samples. */
+	#waitingNote: Note | null = null;
+	/** What the synthesizer has the samples of (preview.ts `samplesOf`). */
+	#samples: ReadonlySet<string> | null = null;
 	/** The bars, in ticks, that alphaTab was told to play since it was last handed MIDI (`#applyRange`). */
 	#toldRange: { startTick: number; endTick: number } | null = null;
 	/** The colours alphaTab draws with. */
@@ -534,6 +546,7 @@ export class TabPlayer {
 			this.#applyPlayback();
 			this.#resume();
 			this.#start();
+			if (this.#waitingNote) this.preview(this.#waitingNote);
 		});
 		// Technique sounds and ringing strings (realism.ts), before the synthesizer gets the MIDI.
 		on(api.midiLoad, (midi) => {
@@ -541,6 +554,7 @@ export class TabPlayer {
 			this.#toldRange = null;
 			if (api.score && api.tickCache)
 				rewriteMidi(midi, api.score, api.tickCache, SOUNDS, this.trackSounds);
+			this.#samples = samplesOf(midi);
 			this.#soundFiles = soundFilesFor(programsOf(midi), kitsOf(midi));
 			if (this.source === 'synth') this.#loadSounds();
 		});
@@ -701,6 +715,7 @@ export class TabPlayer {
 		// Another song: the MIDI of the edits before it is not needed any more.
 		this.#edited.cancel();
 		this.#waitingBeat = null;
+		this.#waitingNote = null;
 		this.status.midi = 'current';
 		this.#fileSync = score.exportFlatSyncPoints();
 		const builtin = score.backingTrack?.rawAudioFile ?? null;
@@ -750,6 +765,7 @@ export class TabPlayer {
 		const score = this.score;
 		if (!score) return;
 		this.#waitingBeat = null;
+		this.#waitingNote = null;
 		const shown = this.api.tracks[0] ?? null;
 		this.#readScore(score);
 		if (track !== undefined && score.tracks[track] && track !== this.state.track) {
@@ -766,9 +782,14 @@ export class TabPlayer {
 		if (track !== undefined || target !== shown) this.api.renderTracks([target]);
 		else this.api.render(hints);
 		if (this.#holdTrack && this.status.playback !== 'playing' && !this.starting) {
-			this.status.midi = 'waiting';
-			this.#edited.ask();
+			this.#postponeMidi();
 		} else this.#reloadMidi();
+	}
+
+	/** Has the song's MIDI made once typing pauses, and not before a note sounding by itself is over. */
+	#postponeMidi(): void {
+		this.status.midi = 'waiting';
+		this.#edited.ask(this.#previewOver - performance.now());
 	}
 
 	/**
@@ -835,11 +856,43 @@ export class TabPlayer {
 	seekToBeat(beat: Beat): void {
 		if (this.status.midi === 'waiting') {
 			this.#waitingBeat = beat;
-			this.#edited.ask();
+			this.#postponeMidi();
 			return;
 		}
 		const tick = this.api.tickCache?.getBeatStart(beat);
 		if (tick !== undefined) this.#seekTick(tick);
+	}
+
+	/**
+	 * Sounds one note as the song plays it (preview.ts), for the editor; nothing
+	 * while the song plays, which goes on. The synthesizer plays it in place of
+	 * the song and loses its place there when it is told to seek meanwhile: the
+	 * song's MIDI counts as waiting to be made from here on, so that whatever
+	 * plays or seeks gives it anew first.
+	 */
+	preview(note: Note): void {
+		this.#waitingNote = null;
+		const { player, settings } = this.api;
+		const { audio, playback } = this.status;
+		if (!player || !this.onSynth || audio !== 'ready') return;
+		if (playback === 'playing' || this.starting) return;
+		const midi = previewMidi(note, settings, SOUNDS, this.trackSounds, this.state.speed / 100);
+		const silent = [...samplesOf(midi)].some((sample) => !this.#samples?.has(sample));
+		// The synthesizer has the samples of the song before the edits: `playerReady` follows.
+		if (silent && this.renewMidi()) {
+			this.#waitingNote = note;
+			return;
+		}
+		// Safari lets a page sound only from within a key press or a click: this one.
+		player.output.activate();
+		player.playOneTimeMidiFile(midi);
+		this.#previewOver = performance.now() + PREVIEW_TIME;
+		this.#postponeMidi();
+	}
+
+	/** The note under a press of the mouse sounds when that ends as a click (`#dragEnd`). */
+	previewOnClick(note: Note): void {
+		if (this.#drag) this.#drag.note = note;
 	}
 
 	/** Left/Right: the cursor to the previous or next beat of the shown track, through repeats as they play, in view. */
@@ -1029,6 +1082,8 @@ export class TabPlayer {
 	setSpeed(percent: number): void {
 		// Chosen by hand; the trainer, which sets it too, puts itself back.
 		this.training = null;
+		// Told its speed, the synthesizer seeks.
+		this.renewMidi();
 		this.state.speed = this.#snapSpeed(clampWhole(percent, SPEED_LIMITS));
 		this.api.playbackSpeed = this.state.speed / 100;
 		this.#options.saveState({ speed: this.state.speed });
@@ -2114,12 +2169,14 @@ export class TabPlayer {
 		this.selectionRects = this.#rects(range);
 	}
 
-	/** A click seeks (and drops a selection it lands outside); a drag selects its bars. */
+	/**
+	 * A click seeks (and drops a selection it lands outside), and sounds the note
+	 * it is on in the editor; a drag selects its bars.
+	 */
 	#dragEnd(beat: Beat | null): void {
 		const drag = this.#drag;
 		this.#drag = null;
 		if (!drag) return;
-		this.renewMidi();
 		if (drag.range) {
 			this.select(drag.range);
 			return;
@@ -2127,6 +2184,8 @@ export class TabPlayer {
 		if (!beat) return;
 		if (this.selection && !containsBar(this.selection, beat.voice.bar.index)) this.select(null);
 		this.seekToBeat(beat);
+		// After the seek, which would make the synthesizer lose its place.
+		if (drag.note) this.preview(drag.note);
 	}
 
 	#drawSelection(): void {
