@@ -3,7 +3,7 @@
 
 import type { KeyPress } from './keys';
 
-const NAMED = ['Backspace', 'Delete', 'Insert', 'Escape', 'Enter', 'Tab'].concat(
+const NAMED = ['Backspace', 'Delete', 'Insert', 'Home', 'End', 'Escape', 'Enter', 'Tab'].concat(
 	['Left', 'Right', 'Up', 'Down'].map((direction) => `Arrow${direction}`)
 );
 

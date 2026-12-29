@@ -26,7 +26,7 @@ export interface ActionInput {
 	time?: number;
 	/** A toolbar menu's choice: a slide kind, a bend preset... (the key's default otherwise); the bars to copy or cut. */
 	variant?: unknown;
-	/** Whether Shift was held with an arrow: the caret takes the selection with it. */
+	/** Whether Shift was held with a key that moves the caret: it takes the selection with it. */
 	extend?: boolean;
 }
 
@@ -42,7 +42,10 @@ export const EDITOR_ACTIONS = {
 		run: (editor, { value = 0, time = Date.now() }) => editor.typeDigit(value, time)
 	},
 	hit: { label: 'Hit, or take the hit off', run: (editor) => editor.run('hit') },
-	deleteNote: { label: 'Delete the note', run: (editor) => editor.run('deleteNote') },
+	deleteNote: {
+		label: 'Delete the note, or the beat if it is a rest',
+		run: (editor) => editor.run('deleteNote')
+	},
 	duration: {
 		label: 'Duration',
 		run: (editor, { value }) => editor.run('setDuration', value as Duration)
@@ -178,6 +181,37 @@ export const EDITOR_ACTIONS = {
 	},
 	up: { label: 'String above', run: (editor) => editor.move('up') },
 	down: { label: 'String below', run: (editor) => editor.move('down') },
+	previousBar: {
+		label: 'Previous bar',
+		run: (editor, { extend }) => editor.move('previousBar', extend)
+	},
+	nextBar: { label: 'Next bar', run: (editor, { extend }) => editor.move('nextBar', extend) },
+	barStart: {
+		label: 'First beat of the bar',
+		run: (editor, { extend }) => editor.move('barStart', extend)
+	},
+	barEnd: {
+		label: 'Last beat of the bar',
+		run: (editor, { extend }) => editor.move('barEnd', extend)
+	},
+	firstBar: {
+		label: 'Start of the song',
+		run: (editor, { extend }) => editor.move('firstBar', extend)
+	},
+	lastBar: {
+		label: 'End of the song',
+		run: (editor, { extend }) => editor.move('lastBar', extend)
+	},
+	fretUp: { label: 'One fret higher', run: (editor) => editor.run('changeFret', 1) },
+	fretDown: { label: 'One fret lower', run: (editor) => editor.run('changeFret', -1) },
+	stringUp: {
+		label: 'Same note on the string above',
+		run: (editor) => editor.run('changeString', 1)
+	},
+	stringDown: {
+		label: 'Same note on the string below',
+		run: (editor) => editor.run('changeString', -1)
+	},
 	selectAll: { label: 'Select the whole track', run: (editor) => editor.selectAll() }
 } satisfies Record<string, EditorActionInfo>;
 

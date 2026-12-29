@@ -234,11 +234,14 @@ function setTrill(note: Note, frets: number): void {
 	note.trillSpeed = Duration.Sixteenth;
 }
 
-/** Changes a note's fret; a trill stays as many frets above it. */
-export function setFretOf(note: Note, fret: number): void {
+/** Changes a note's fret, and its string if one is given; a trill stays as many frets above it. */
+export function setFretOf(note: Note, fret: number, string = note.string): void {
 	const trill = note.isTrill ? trillFrets(note) : null;
+	note.string = string;
 	note.fret = fret;
 	if (trill !== null) setTrill(note, trill);
+	// A natural harmonic is drawn and played at its node, which follows the fret.
+	if (note.harmonicType === HarmonicType.Natural) note.harmonicValue = naturalHarmonicValue(fret);
 }
 
 /** Runs a change of the staff's tuning or capo; every trill stays at its fret. */

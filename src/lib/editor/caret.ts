@@ -114,6 +114,22 @@ export function caretDown(staff: Staff, caret: Caret): Caret {
 	return { ...caret, string: Math.max(caret.string - 1, 1) };
 }
 
+/** The caret at the start of the bar `by` further on; it stays where there is none. */
+const barBeside = (staff: Staff, caret: Caret, by: 1 | -1): Caret => {
+	const bar = Math.max(0, caret.bar + by);
+	return bar < staff.bars.length ? { ...caret, bar, beat: 0 } : caret;
+};
+
+/** The moves further than a beat. From within the first bar, `previousBar` goes to its start. */
+export const JUMPS = {
+	previousBar: (staff, caret) => barBeside(staff, caret, -1),
+	nextBar: (staff, caret) => barBeside(staff, caret, 1),
+	barStart: (_, caret) => ({ ...caret, beat: 0 }),
+	barEnd: (staff, caret) => clampCaret(staff, { ...caret, beat: Infinity }),
+	firstBar: (_, caret) => ({ ...caret, bar: 0, beat: 0 }),
+	lastBar: (staff, caret) => clampCaret(staff, { ...caret, bar: Infinity, beat: Infinity })
+} satisfies Record<string, (staff: Staff, caret: Caret) => Caret>;
+
 /** The string as a guitarist counts it: 1 is the highest (the top line of the tab). */
 export function displayString(staff: Staff, string: number): number {
 	return stringCount(staff) - string + 1;
