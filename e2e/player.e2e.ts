@@ -1073,7 +1073,7 @@ test('changes the playback speed', async ({ page, request }) => {
 	const tempo = dialog.getByRole('spinbutton', { name: 'Tempo (BPM)' });
 	await expect(tempo).toHaveValue('60');
 
-	// The preset speeds, four in a row, stand between the slider's edges.
+	// The preset speeds, one for each of the slider's steps, stand six in a row between its edges.
 	const slider = (await dialog.getByRole('slider', { name: 'Speed' }).boundingBox())!;
 	const boxes = await dialog
 		.getByRole('group', { name: 'Preset speeds' })
@@ -1085,9 +1085,9 @@ test('changes the playback speed', async ({ page, request }) => {
 			})
 		);
 	expect(boxes[0].left).toBeCloseTo(slider.x, 0);
-	expect(boxes[3].right).toBeCloseTo(slider.x + slider.width, 0);
+	expect(boxes[5].right).toBeCloseTo(slider.x + slider.width, 0);
 	expect(boxes.map(({ top }) => boxes.filter((box) => box.top === top).length)).toEqual([
-		4, 4, 4, 4, 3, 3, 3
+		6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5
 	]);
 
 	await dialog.getByRole('slider', { name: 'Speed' }).fill('200');
@@ -3110,7 +3110,7 @@ test('remembers the track, speed and preferences after a reload', async ({ page,
 	const tab = await upload(request, 'ode-to-joy');
 	await open(page, tab.id);
 	await page.getByRole('button', { name: 'Speed 100%' }).click();
-	await page.getByRole('button', { name: '75%' }).click();
+	await page.getByRole('button', { name: '75%', exact: true }).click();
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Track: Lead Guitar' }).click();
 	await page.getByRole('dialog', { name: 'Tracks' }).getByRole('button', { name: /Bass/ }).click();

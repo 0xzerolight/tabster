@@ -7,16 +7,17 @@
 		nearestSpeedStep,
 		nextSpeedStep,
 		SPEED_LIMITS,
+		SPEED_STEPS,
 		speedForTempo,
 		TRAINER_LIMITS,
 		type TrainerSettings
 	} from '#lib/player/state.js';
 
 	// Playback speed, 15% to 200%, pitch kept: by the percent, or as the tempo it
-	// makes. The slider moves in steps (`SPEED_STEPS`), but stands at any speed set
-	// another way. A YouTube video plays only its own rates, so its speeds replace
-	// the presets and the slider snaps to them. Below, the speed trainer: "Speed
-	// up while looping".
+	// makes. The slider moves in steps (`SPEED_STEPS`), each with its button, but
+	// stands at any speed set another way. A YouTube video plays only its own
+	// rates, so its speeds replace the steps and the slider snaps to them. Below,
+	// the speed trainer: "Speed up while looping".
 
 	interface Props {
 		player: TabPlayer;
@@ -27,11 +28,9 @@
 
 	let { player, open, ontoggle, onclose }: Props = $props();
 
-	const PRESETS = [25, 50, 75, 100, 125, 150, 200];
-
 	let presets = $derived(
 		player.speeds?.filter((speed) => speed >= SPEED_LIMITS.min && speed <= SPEED_LIMITS.max) ??
-			PRESETS
+			SPEED_STEPS
 	);
 	let snapped = $derived(player.speeds !== null);
 	// What the speed makes of the tempo written at the cursor; real audio has its own.
@@ -174,7 +173,7 @@
 		onkeydown={stepByKey}
 		use:focus
 	/>
-	<div class="presets" role="group" aria-label="Preset speeds">
+	<div class={['presets', { few: snapped }]} role="group" aria-label="Preset speeds">
 		{#each presets as preset (preset)}
 			<button
 				type="button"
@@ -263,11 +262,16 @@
 		margin: 0 0.25rem;
 	}
 
+	/* Six in a row: up to 42%, up to 92%, then from full speed. */
 	.presets {
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 0.25rem 0.5rem;
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+		gap: 0.25rem;
 		padding: 0 0.25rem;
+	}
+
+	.presets.few {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 	}
 
 	.presets button {
