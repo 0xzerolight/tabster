@@ -215,6 +215,9 @@ describe('editor keys', () => {
 		expect(editorBindingFor({ ...press('5'), target: { tagName: 'INPUT' } })).toBeNull();
 		expect(editorBindingFor({ ...press('5'), repeat: true })).toBeNull();
 		expect(editorBindingFor({ ...press('ArrowLeft'), repeat: true })?.action).toBe('left');
+		// Held, it would otherwise select the page's text.
+		const all = press('a', { ctrl: true });
+		expect(editorBindingFor({ ...all, repeat: true })?.action).toBe('selectAll');
 		// A held Delete stops at the rest the note leaves.
 		expect(editorBindingFor({ ...press('Delete'), repeat: true })).toBeNull();
 		expect(editorBindingFor({ ...press('Backspace'), repeat: true })).toBeNull();

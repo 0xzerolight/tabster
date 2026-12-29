@@ -112,7 +112,8 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: 'ArrowDown', shift: true, repeat: true, action: 'fretDown', label: 'Shift+↓' },
 	{ key: 'ArrowUp', ctrl: true, repeat: true, action: 'stringUp', label: 'Ctrl+↑' },
 	{ key: 'ArrowDown', ctrl: true, repeat: true, action: 'stringDown', label: 'Ctrl+↓' },
-	{ key: 'a', ctrl: true, action: 'selectAll', label: 'Ctrl+A' }
+	// Repeated only so that a held key does not reach the browser, which would select the page.
+	{ key: 'a', ctrl: true, repeat: true, action: 'selectAll', label: 'Ctrl+A' }
 ];
 
 /**
