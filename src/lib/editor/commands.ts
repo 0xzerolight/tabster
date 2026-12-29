@@ -131,6 +131,9 @@ export function tieChain(note: Note): Note[] {
 	return chain;
 }
 
+/** Whether the note's fret says nothing of a pitch: it is dead, or tied to a dead one, whose fret it takes. */
+const hasDeadFret = (note: Note) => tieChain(note)[0].isDead;
+
 const isFret = (fret: number) => Number.isInteger(fret) && fret >= 0 && fret <= MAX_FRET;
 
 /** The fret of the note's pitch on the string `by` above its own; a dead note, which has none, stays on the neck. */
@@ -277,12 +280,13 @@ export const COMMANDS = {
 		}
 	} satisfies Command,
 
-	/** Moves the notes so many frets up (or down, below 0), if every one has that fret; dead ones stay. */
+	/** Moves the notes so many frets up (or down, below 0), if every one has that fret; dead ones stay, with those tied to them. */
 	changeFret: {
 		each: 'chain',
-		can: (targets, by) => targets.every(({ note }) => note!.isDead || isFret(note!.fret + by)),
+		can: (targets, by) =>
+			targets.every(({ note }) => hasDeadFret(note!) || isFret(note!.fret + by)),
 		run({ note }, by) {
-			if (note!.isDead) return false;
+			if (hasDeadFret(note!)) return false;
 			setFretOf(note!, note!.fret + by);
 			return {};
 		}

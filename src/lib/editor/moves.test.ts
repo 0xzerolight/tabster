@@ -234,6 +234,26 @@ describe('a dead note', () => {
 		expect(change(editor, 'fretDown')).toBe('4:2.2, 4:0.2, 4:4.2, 4:r');
 	});
 
+	it('keeps the notes tied to it at its fret too', () => {
+		const tex = guitarTex(':4 0.1{x} -.1 3.2 r');
+		for (const action of ['fretUp', 'fretDown'] as const) {
+			refuse(at(editorFor(tex), 0, 0), action);
+			refuse(at(editorFor(tex), 0, 1), action);
+			refuse(selectTo(at(editorFor(tex), 0, 0), 0, 1), action);
+		}
+		const among = selectTo(at(editorFor(tex), 0, 0), 0, 2);
+		expect(change(among, 'fretDown')).toBe('4:0.1, 4:-0.1, 4:2.2, 4:r');
+
+		const editor = at(editorFor(guitarTex(':4 5.1 -.1 r r')), 0, 0);
+		performAction(editor, 'deadNote');
+		const { top } = editor.history;
+		expect(performAction(editor, 'fretUp')).toBeNull();
+		expect(performAction(selectTo(editor, 0, 1), 'fretUp')).toBeNull();
+		expect(editor.history.top).toBe(top);
+		editor.undo();
+		expect(editor.history.canUndo).toBe(false);
+	});
+
 	it('goes to the next string wherever its fret would be, alone and among others', () => {
 		const editor = at(editorFor(guitarTex(':4 7.2 r 24.2{x} r')), 0, 1, 2);
 		performAction(editor, 'deadNote');
