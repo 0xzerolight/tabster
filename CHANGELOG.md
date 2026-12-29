@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - **Select notes in the editor.** Shift+click, or Shift with the left and right arrow keys, selects the beats from the caret on, over bar lines too, and Ctrl+A the whole track. Every duration, technique and Delete then works on everything selected, and one Undo takes it back. Escape or a plain click ends the selection.
+- **Copy, cut and paste selected notes.** With notes selected, Ctrl+C and Ctrl+X take only those, and cut leaves rests in their place. Ctrl+V puts them in at the caret, or over whatever is selected then. Without a selection they work on bars, as before.
 
 ### Changed
 

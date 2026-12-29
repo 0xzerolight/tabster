@@ -145,17 +145,22 @@ export const EDITOR_ACTIONS = {
 		run: (editor, { variant }) => editor.setLyrics(variant as LyricsText[])
 	},
 	copy: {
-		label: 'Copy the selected bars (or this bar)',
+		label: 'Copy the selected notes or bars (or this bar)',
 		run: (editor, { variant }) => {
-			editor.copyBars(variant as BarRange | null);
+			if (editor.selection) editor.copyBeats();
+			else editor.copyBars(variant as BarRange | null);
 			return null;
 		}
 	},
 	cut: {
-		label: 'Cut the selected bars (or this bar)',
-		run: (editor, { variant }) => editor.cutBars(variant as BarRange | null)
+		label: 'Cut the selected notes or bars (or this bar)',
+		run: (editor, { variant }) =>
+			editor.selection ? editor.cutBeats() : editor.cutBars(variant as BarRange | null)
 	},
-	paste: { label: 'Paste bars from this bar on', run: (editor) => editor.pasteBars() },
+	paste: {
+		label: 'Paste the notes here, or the bars from this bar on',
+		run: (editor) => (editor.clipboard?.beats ? editor.pasteBeats() : editor.pasteBars())
+	},
 	addTrack: {
 		label: 'Add a track',
 		run: (editor, { variant }) => editor.addTrack(variant as TrackSpec)

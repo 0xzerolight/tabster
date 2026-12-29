@@ -56,7 +56,7 @@ import { DRUM_KEYS, EDITOR_KEYS } from './keys';
 import { chordName, lyricsOf, wordsLeft, type LyricsText } from './names';
 import { barInfo, type BarInfo } from './structure';
 import type { BarRange } from '#lib/player/loop.js';
-import type { BarsClip } from './clipboard';
+import type { Clip } from './clipboard';
 import { sharedRhythm } from './selection';
 import { sharedTechniques, techniquesAt } from './techniques';
 import { instrumentChangeAt, trackSpecOf, type TrackSpec } from './tracks';
@@ -202,6 +202,8 @@ export class EditorSession {
 	track = $state.raw<TrackView | null>(null);
 	/** How many bars are copied that can be pasted into the caret's track (0: none). */
 	clipboardBars = $state(0);
+	/** How many beats are, when beats were copied. */
+	clipboardBeats = $state(0);
 	caretRects = $state.raw<CaretRects | null>(null);
 	/** Where the selected beats are, a rectangle per line of the notation. */
 	selectionRects = $state.raw<Rect[]>([]);
@@ -247,8 +249,8 @@ export class EditorSession {
 	#player: TabPlayer;
 	#tabId: string;
 	#editor: Editor | null = null;
-	/** The copied bars, kept while the editor closes and opens again. */
-	#clipboard: BarsClip | null = null;
+	/** The copied bars or beats, kept while the editor closes and opens again. */
+	#clipboard: Clip | null = null;
 	#saver: DraftSaver;
 	/** Writes the draft's file, in a worker, */
 	#file = new DraftFile();
@@ -941,7 +943,9 @@ export class EditorSession {
 		this.editable = staff !== null;
 		if (editor) this.#clipboard = editor.clipboard;
 		const clip = this.#clipboard;
-		this.clipboardBars = clip && (!staff || fits(clip, staff)) ? clip.bars.length : 0;
+		const pasted = clip && (!staff || fits(clip, staff)) ? clip : null;
+		this.clipboardBars = pasted?.bars?.length ?? 0;
+		this.clipboardBeats = pasted?.beats?.length ?? 0;
 		this.canUndo = editor?.history.canUndo ?? false;
 		this.canRedo = editor?.history.canRedo ?? false;
 		const track = editor && this.open ? editor.score.tracks[editor.caret.track] : undefined;
