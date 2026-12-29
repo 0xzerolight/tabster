@@ -29,12 +29,13 @@ export const ON_DRUMS: ReadonlySet<CommandName | EditorAction> = new Set<
 	...(['timeSignature', 'tempo', 'repeatStart', 'repeatEnd'] as const),
 	...(['endings', 'tripletFeel', 'section'] as const),
 	...(['addTrack', 'editTrack', 'deleteTrack', 'undo', 'redo'] as const),
-	...(['left', 'right', 'up', 'down', 'selectAll'] as const)
+	...(['left', 'right', 'up', 'down', 'previousBar', 'nextBar', 'barStart', 'barEnd'] as const),
+	...(['firstBar', 'lastBar', 'selectAll'] as const)
 ]);
 
 /** What some actions are called on a drum track. */
 export const DRUM_LABELS: Partial<Record<EditorAction, string>> = {
-	deleteNote: 'Delete the hit',
+	deleteNote: 'Delete the hit, or the beat if it is a rest',
 	up: 'Piece above',
 	down: 'Piece below'
 };

@@ -14,6 +14,7 @@ import {
 	caretRight,
 	caretUp,
 	clampCaret,
+	JUMPS,
 	sameCaret,
 	startCaret,
 	type Caret
@@ -21,6 +22,7 @@ import {
 import {
 	COMMANDS,
 	target,
+	tieChain,
 	type Command,
 	type CommandArg,
 	type CommandName,
@@ -188,6 +190,7 @@ class ScoreEdit implements HistoryEntry {
  * given to the targets without it, and taken off when none of those can take it.
  */
 function runOn<A>(command: Command<A>, targets: Target[], arg: A): Outcome {
+	if (command.can && !command.can(targets, arg)) return false;
 	const having = new Set(targets.filter((each) => command.has?.(each, arg)));
 	const runOnAll = (some: Target[]) =>
 		some.map((each) => command.run(each, arg)).filter((outcome) => outcome !== false);
@@ -195,7 +198,7 @@ function runOn<A>(command: Command<A>, targets: Target[], arg: A): Outcome {
 	return (given.length > 0 ? given : runOnAll([...having]))[0] ?? false;
 }
 
-export type Direction = 'left' | 'right' | 'up' | 'down';
+export type Direction = 'left' | 'right' | 'up' | 'down' | keyof typeof JUMPS;
 
 /** A caret move or a score change: `firstBar` is null when only the caret or the selection changed. */
 export interface EditorChange {
@@ -352,14 +355,14 @@ export class Editor {
 	/**
 	 * Moves the caret; Right from the end of a bar with time left adds a rest
 	 * there, and from the end of a full last bar with notes a bar in every track.
-	 * With `extend`, Left and Right move the end of the selection instead, over
-	 * the beats there are; any other move drops it.
+	 * With `extend`, every move but Up and Down moves the end of the selection
+	 * instead, over the beats there are; without, the selection goes.
 	 */
 	move(direction: Direction, extend = false): EditorChange | null {
 		this.#forgetDigit();
 		const staff = this.staff;
 		if (!staff) return null;
-		if (extend && (direction === 'left' || direction === 'right')) {
+		if (extend && direction !== 'up' && direction !== 'down') {
 			return this.#extend(staff, direction);
 		}
 		const dropped = this.clearSelection();
@@ -377,6 +380,8 @@ export class Editor {
 			case 'down':
 				next = caretDown(staff, this.caret);
 				break;
+			default:
+				next = JUMPS[direction](staff, this.caret);
 		}
 		if (next === 'append') return this.#run('appendBeat', undefined, false);
 		if (next === 'addBar') return this.insertBar('after');
@@ -385,13 +390,14 @@ export class Editor {
 		return { caret: next, firstBar: null };
 	}
 
-	/** Moves the caret one beat and selects up to it, from where it was unless something is selected. */
-	#extend(staff: Staff, direction: 'left' | 'right'): EditorChange | null {
+	/** Moves the caret and selects up to it, from where it was unless something is selected. */
+	#extend(staff: Staff, direction: Exclude<Direction, 'up' | 'down'>): EditorChange | null {
 		const { caret } = this;
-		let next =
-			direction === 'left'
-				? caretLeft(staff, caret)
-				: caretRight(staff, caret, this.#rhythm ?? beatAt(staff, caret));
+		let next: Caret | 'append' | 'addBar';
+		if (direction === 'left') next = caretLeft(staff, caret);
+		else if (direction === 'right')
+			next = caretRight(staff, caret, this.#rhythm ?? beatAt(staff, caret));
+		else next = JUMPS[direction](staff, caret);
 		// Selecting adds nothing: a bar that is not full ends with its last beat.
 		if (typeof next === 'string') {
 			const last = caret.bar === staff.bars.length - 1;
@@ -618,7 +624,7 @@ export class Editor {
 
 	/** The targets of a command, in the order of the score (see `Command.each`). */
 	#targets(at: Target, each: Command['each']): Target[] {
-		if (!this.#anchor && each !== 'chord') return [at];
+		if (!this.#anchor && each !== 'chord' && each !== 'chain') return [at];
 		const on = (beat: Beat, note: Note | null = null): Target => {
 			const place = { ...at.caret, bar: beat.voice.bar.index, beat: beat.index };
 			if (note) place.string = note.string;
@@ -626,7 +632,11 @@ export class Editor {
 		};
 		const beats = this.#anchor ? this.selectedBeats.filter((beat) => !beat.isEmpty) : [at.beat];
 		if (each === 'beat') return beats.map((beat) => on(beat));
-		return beats.flatMap((beat) => beat.notes.map((note) => on(beat, note)));
+		if (each !== 'chain') return beats.flatMap((beat) => beat.notes.map((note) => on(beat, note)));
+		const notes = this.#anchor ? beats.flatMap((beat) => beat.notes) : at.note ? [at.note] : [];
+		return [...new Set(notes.flatMap(tieChain))]
+			.map((note) => on(note.beat, note))
+			.sort((a, b) => a.caret.bar - b.caret.bar || a.caret.beat - b.caret.beat);
 	}
 
 	#run<N extends CommandName>(name: N, arg: CommandArg<N>, merge: boolean): Change | null {
@@ -645,7 +655,9 @@ export class Editor {
 		if (!outcome) return null;
 		if (name === 'deleteBeat') this.clearSelection();
 		refinish(staff, this.#settings);
-		this.#caret = clampCaret(staff, outcome.caret ?? this.caret);
+		// The caret stays on its note, which may be on another string now.
+		const string = (!staff.isPercussion && at.note?.string) || this.caret.string;
+		this.#caret = clampCaret(staff, outcome.caret ?? { ...this.caret, string });
 		// A rest added on the way is only as long as the bar has room for.
 		if (name !== 'appendBeat') this.#useRhythm(beatAt(staff, this.caret));
 		const entry = new BarsEdit(

@@ -69,6 +69,22 @@ describe('editor keys', () => {
 			'Shift+ArrowRight': 'right',
 			ArrowUp: 'up',
 			ArrowDown: 'down',
+			'Ctrl+ArrowLeft': 'previousBar',
+			'Ctrl+Shift+ArrowLeft': 'previousBar',
+			'Ctrl+ArrowRight': 'nextBar',
+			'Ctrl+Shift+ArrowRight': 'nextBar',
+			Home: 'barStart',
+			'Shift+Home': 'barStart',
+			End: 'barEnd',
+			'Shift+End': 'barEnd',
+			'Ctrl+Home': 'firstBar',
+			'Ctrl+Shift+Home': 'firstBar',
+			'Ctrl+End': 'lastBar',
+			'Ctrl+Shift+End': 'lastBar',
+			'Shift+ArrowUp': 'fretUp',
+			'Shift+ArrowDown': 'fretDown',
+			'Ctrl+ArrowUp': 'stringUp',
+			'Ctrl+ArrowDown': 'stringDown',
 			'Ctrl+KeyA': 'selectAll'
 		});
 	});
@@ -118,7 +134,7 @@ describe('editor keys', () => {
 		// Arabic digits, and the number pad with and without Num Lock.
 		expect(typed('٣', 'Digit3')).toEqual(['fret', 3]);
 		expect(typed('7', 'Numpad7')).toEqual(['fret', 7]);
-		expect(typed('Home', 'Numpad7')).toBeNull();
+		expect(typed('Home', 'Numpad7')).toEqual(['barStart', null]);
 		expect(typed('ArrowLeft', 'Numpad4')).toEqual(['left', null]);
 	});
 
@@ -199,6 +215,9 @@ describe('editor keys', () => {
 		expect(editorBindingFor({ ...press('5'), target: { tagName: 'INPUT' } })).toBeNull();
 		expect(editorBindingFor({ ...press('5'), repeat: true })).toBeNull();
 		expect(editorBindingFor({ ...press('ArrowLeft'), repeat: true })?.action).toBe('left');
+		// A held Delete stops at the rest the note leaves.
+		expect(editorBindingFor({ ...press('Delete'), repeat: true })).toBeNull();
+		expect(editorBindingFor({ ...press('Backspace'), repeat: true })).toBeNull();
 	});
 
 	it('names the keys of an action for tooltips', () => {

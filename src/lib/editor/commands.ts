@@ -28,6 +28,7 @@ import {
 	removeBeat,
 	restBeat,
 	rhythmThatFits,
+	stringCount,
 	type Bar,
 	type Beat,
 	type Note,
@@ -37,7 +38,7 @@ import {
 	type Staff,
 	type Voice
 } from './model';
-import { naturalHarmonicValue, setFretOf, TECHNIQUE_COMMANDS } from './techniques';
+import { setFretOf, TECHNIQUE_COMMANDS } from './techniques';
 
 /** What a command works on: the caret and the parts of the score under it. */
 export interface Target {
@@ -63,9 +64,12 @@ export interface Command<A = void> {
 	/**
 	 * What it runs on: with a selection every selected note ('note', 'chord') or
 	 * beat ('beat'), otherwise the caret's; for 'chord', every note of the caret's
-	 * beat. Without it the command runs at the caret and the selection goes.
+	 * beat; for 'chain', the notes and all those tied to them, before and after.
+	 * Without it the command runs at the caret and the selection goes.
 	 */
-	each?: 'note' | 'chord' | 'beat';
+	each?: 'note' | 'chord' | 'beat' | 'chain';
+	/** For one that changes all its targets or none: whether it can. */
+	can?(targets: Target[], arg: A): boolean;
 	/**
 	 * For one that toggles: whether the target has what it gives. On several
 	 * targets it is given to those without it, and only when none can take it
@@ -116,6 +120,64 @@ export function allTied(notes: Note[]): boolean {
 		notes.some((note) => note.isTieDestination) &&
 		notes.every((note) => note.isTieDestination || !tieOriginFor(note.beat, note.string))
 	);
+}
+
+/** A note with the ones tied before and after it, first to last. */
+export function tieChain(note: Note): Note[] {
+	let first = note;
+	while (first.tieOrigin) first = first.tieOrigin;
+	const chain = [first];
+	for (let next = first.tieDestination; next; next = next.tieDestination) chain.push(next);
+	return chain;
+}
+
+const isFret = (fret: number) => Number.isInteger(fret) && fret >= 0 && fret <= MAX_FRET;
+
+/** The fret of the note's pitch on the string `by` above its own. */
+function fretBeside({ note, staff }: Target, by: number): number {
+	const openString = (string: number) => staff.tuning[stringCount(staff) - string];
+	return note!.fret + openString(note!.string) - openString(note!.string + by);
+}
+
+/**
+ * Whether the notes can all go `by` strings up: the strings are there and free,
+ * the frets too, and every tie keeps its notes, as alphaTab ties a note to the
+ * last one on its string.
+ */
+function canChangeString(targets: Target[], by: number): boolean {
+	const moving = new Set(targets.map(({ note }) => note));
+	return targets.every((each) => {
+		const { staff, beat, caret } = each;
+		const { tieDestination, string } = each.note!;
+		const to = string + by;
+		const inTheWay = (on: Beat) => on.notes.find((note) => note.string === to && !moving.has(note));
+		if (to < 1 || to > stringCount(staff) || !isFret(fretBeside(each, by)) || inTheWay(beat)) {
+			return false;
+		}
+		// Nothing between it and the note tied to it, and it comes between no two others.
+		let next = beat.nextBeat;
+		while (next && next !== tieDestination?.beat) {
+			if (next.voice.bar.index > caret.bar + TIE_REACH) break;
+			const other = inTheWay(next);
+			if (other) return !tieDestination && !other.isTieDestination;
+			next = next.nextBeat;
+		}
+		return true;
+	});
+}
+
+/** Deletes a beat; a bar left without beats is empty. */
+function deleteBeat({ voice, beat, caret }: Target): Outcome {
+	if (voice.beats.length === 1 && beat.isEmpty) return false;
+	removeBeat(voice, beat);
+	if (voice.beats.length === 0) {
+		const empty = emptyBeat();
+		voice.addBeat(empty);
+		handOverChanges(beat, empty);
+	} else {
+		handOverChanges(beat, beat.nextBeat);
+	}
+	return { caret: { ...caret, beat: Math.min(caret.beat, voice.beats.length - 1) } };
 }
 
 /**
@@ -184,15 +246,11 @@ export const COMMANDS = {
 	setFret: {
 		run(target, fret: number) {
 			const { beat, note, caret } = target;
-			if (!Number.isInteger(fret) || fret < 0 || fret > MAX_FRET) return false;
+			if (!isFret(fret)) return false;
 			if (note) {
 				if (note.fret === fret && !note.isTieDestination) return false;
 				note.isTieDestination = false;
 				setFretOf(note, fret);
-				// A natural harmonic is drawn and played at its node, which follows the fret.
-				if (note.harmonicType === alphaTab.model.HarmonicType.Natural) {
-					note.harmonicValue = naturalHarmonicValue(fret);
-				}
 			} else {
 				fillEmpty(target);
 				beat.addNote(newNote(caret.string, fret));
@@ -218,11 +276,36 @@ export const COMMANDS = {
 		}
 	} satisfies Command,
 
-	/** Removes the note on the caret's string; a beat left without notes is a rest. */
+	/** Moves the notes so many frets up (or down, below 0), if every one has that fret. */
+	changeFret: {
+		each: 'chain',
+		can: (targets, by) => targets.every(({ note }) => isFret(note!.fret + by)),
+		run({ note }, by) {
+			setFretOf(note!, note!.fret + by);
+			return {};
+		}
+	} satisfies Command<number>,
+
+	/** Moves the notes so many strings up (or down, below 0) at their pitch, if there is room for every one. */
+	changeString: {
+		each: 'chain',
+		can: canChangeString,
+		run(target, by) {
+			const { note } = target;
+			setFretOf(note!, fretBeside(target, by), note!.string + by);
+			return {};
+		}
+	} satisfies Command<number>,
+
+	/**
+	 * Removes the note on the caret's string; a beat left without notes is a
+	 * rest, which goes when it is deleted itself.
+	 */
 	deleteNote: {
 		each: 'note',
-		run({ beat, note }) {
-			if (!note) return false;
+		run(target) {
+			const { beat, note } = target;
+			if (!note) return beat.notes.length === 0 && deleteBeat(target);
 			beat.removeNote(note);
 			return {};
 		}
@@ -323,21 +406,7 @@ export const COMMANDS = {
 	} satisfies Command,
 
 	/** Deletes the caret's beat; a bar left without beats is empty. */
-	deleteBeat: {
-		each: 'beat',
-		run({ voice, beat, caret }) {
-			if (voice.beats.length === 1 && beat.isEmpty) return false;
-			removeBeat(voice, beat);
-			if (voice.beats.length === 0) {
-				const empty = emptyBeat();
-				voice.addBeat(empty);
-				handOverChanges(beat, empty);
-			} else {
-				handOverChanges(beat, beat.nextBeat);
-			}
-			return { caret: { ...caret, beat: Math.min(caret.beat, voice.beats.length - 1) } };
-		}
-	} satisfies Command,
+	deleteBeat: { each: 'beat', run: deleteBeat } satisfies Command,
 
 	/**
 	 * Adds a rest of the rhythm in use after the bar's last beat, or one that
@@ -352,7 +421,20 @@ export const COMMANDS = {
 		}
 	} satisfies Command,
 
-	...TECHNIQUE_COMMANDS
+	...TECHNIQUE_COMMANDS,
+
+	/** Makes the note a dead one, or a plain one again; on a string without a note it adds a dead one. */
+	deadNote: {
+		...TECHNIQUE_COMMANDS.deadNote,
+		run(target, arg) {
+			if (target.note) return TECHNIQUE_COMMANDS.deadNote.run(target, arg);
+			const dead = newNote(target.caret.string, 0);
+			dead.isDead = true;
+			fillEmpty(target);
+			target.beat.addNote(dead);
+			return {};
+		}
+	} satisfies Command<undefined>
 };
 
 export type CommandName = keyof typeof COMMANDS;

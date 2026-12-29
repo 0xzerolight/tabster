@@ -43,7 +43,8 @@ const ON_SELECTION = [
 	...(['tuplet', 'deleteBeat', 'hammer', 'slide', 'legatoSlide', 'bend', 'vibrato'] as const),
 	...(['palmMute', 'letRing', 'harmonic', 'tap', 'deadNote', 'ghostNote', 'accent'] as const),
 	...(['staccato', 'graceNote', 'tremolo', 'pickStroke', 'strum', 'trill'] as const),
-	...(['copy', 'copy', 'cut', 'paste', 'paste'] as const)
+	...(['copy', 'copy', 'cut', 'paste', 'paste'] as const),
+	...(['fretUp', 'fretDown', 'stringUp', 'stringDown'] as const)
 ] satisfies EditorAction[];
 
 const STRINGED = [25, 30, 33, 40, 105];

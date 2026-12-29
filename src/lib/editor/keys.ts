@@ -35,8 +35,9 @@ const digits: EditorBinding[] = Array.from({ length: 10 }, (_, digit) => ({
 
 export const EDITOR_KEYS: readonly EditorBinding[] = [
 	...digits,
-	{ key: 'Backspace', action: 'deleteNote', repeat: true, label: 'Backspace' },
-	{ key: 'Delete', action: 'deleteNote', repeat: true, label: 'Delete' },
+	// Not repeated: after the note, a held key would go on with the beats.
+	{ key: 'Backspace', action: 'deleteNote', label: 'Backspace' },
+	{ key: 'Delete', action: 'deleteNote', label: 'Delete' },
 	{ key: '+', shift: 'any', action: 'shorter', label: '+' },
 	{ key: '=', action: 'shorter', label: '+' },
 	{ key: '-', shift: 'any', action: 'longer', label: '−' },
@@ -73,6 +74,44 @@ export const EDITOR_KEYS: readonly EditorBinding[] = [
 	{ key: 'ArrowRight', shift: 'any', repeat: true, action: 'right', label: '→ (Shift selects)' },
 	{ key: 'ArrowUp', repeat: true, action: 'up', label: '↑' },
 	{ key: 'ArrowDown', repeat: true, action: 'down', label: '↓' },
+	{
+		key: 'ArrowLeft',
+		ctrl: true,
+		shift: 'any',
+		repeat: true,
+		action: 'previousBar',
+		label: 'Ctrl+← (Shift selects)'
+	},
+	{
+		key: 'ArrowRight',
+		ctrl: true,
+		shift: 'any',
+		repeat: true,
+		action: 'nextBar',
+		label: 'Ctrl+→ (Shift selects)'
+	},
+	{ key: 'Home', shift: 'any', repeat: true, action: 'barStart', label: 'Home (Shift selects)' },
+	{ key: 'End', shift: 'any', repeat: true, action: 'barEnd', label: 'End (Shift selects)' },
+	{
+		key: 'Home',
+		ctrl: true,
+		shift: 'any',
+		repeat: true,
+		action: 'firstBar',
+		label: 'Ctrl+Home (Shift selects)'
+	},
+	{
+		key: 'End',
+		ctrl: true,
+		shift: 'any',
+		repeat: true,
+		action: 'lastBar',
+		label: 'Ctrl+End (Shift selects)'
+	},
+	{ key: 'ArrowUp', shift: true, repeat: true, action: 'fretUp', label: 'Shift+↑' },
+	{ key: 'ArrowDown', shift: true, repeat: true, action: 'fretDown', label: 'Shift+↓' },
+	{ key: 'ArrowUp', ctrl: true, repeat: true, action: 'stringUp', label: 'Ctrl+↑' },
+	{ key: 'ArrowDown', ctrl: true, repeat: true, action: 'stringDown', label: 'Ctrl+↓' },
 	{ key: 'a', ctrl: true, action: 'selectAll', label: 'Ctrl+A' }
 ];
 

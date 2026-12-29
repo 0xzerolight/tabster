@@ -10,10 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 - **Select notes in the editor.** Shift+click, or Shift with the left and right arrow keys, selects the beats from the caret on, over bar lines too, and Ctrl+A the whole track. Every duration, technique and Delete then works on everything selected, and one Undo takes it back. Escape or a plain click ends the selection.
 - **Copy, cut and paste selected notes.** With notes selected, Ctrl+C and Ctrl+X take only those, and cut leaves rests in their place. Ctrl+V puts them in at the caret, or over whatever is selected then. Without a selection they work on bars, as before.
+- **More keys in the editor.** Home and End go to the first and last beat of the bar, Ctrl+← and Ctrl+→ to the bar before and after, Ctrl+Home and Ctrl+End to the start and end of the song; with Shift they select on the way. Shift+↑ and Shift+↓ move the note, or everything selected, one fret up or down, and Ctrl+↑ and Ctrl+↓ put it on the next string at the same pitch.
 
 ### Changed
 
 - **Let ring and palm mute go on the whole chord.** They no longer have to be set on each string.
+- **X on an empty string writes a dead note.** It no longer needs a fret there first.
+- **Delete on a rest removes the beat.** A held key deletes one thing only.
 - **0 takes an open string off again.** Pressed on an open string in the editor, it removes the note it put there.
 - **The library remembers its filters.** It opens with the instrument, tuning, difficulty, learned and favourites filters you last chose, in every browser, until you change or clear them.
 - **The tuner is a dial.** A needle swings left for flat and right for sharp around the note's name, glides instead of jumping, and turns green with the note when the string is in tune. The last reading stays for a moment, dimmed, after the sound has gone, and the cents no longer flicker between two numbers. The strings, the Start button and the settings sit in one card with it.

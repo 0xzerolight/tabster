@@ -311,7 +311,7 @@ describe('techniques', () => {
 	it('does nothing to a string without a note', () => {
 		const editor = at(melody(), 0, 0, 4);
 		for (const run of [
-			() => editor.run('deadNote'),
+			() => editor.run('ghostNote'),
 			() => editor.run('bend', undefined),
 			() => editor.run('vibrato', 'slight'),
 			() => editor.run('harmonic', 'natural'),
