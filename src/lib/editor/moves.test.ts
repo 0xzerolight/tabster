@@ -224,6 +224,31 @@ describe('a dead note', () => {
 		expect(dead()).toBe(true);
 	});
 
+	it('is no open string for a 0, and keeps its fret when the notes around it move', () => {
+		const editor = at(editorFor(guitarTex(':4 3.2 r 5.2 r')), 0, 1, 2);
+		performAction(editor, 'deadNote');
+		expect(performAction(editor, 'fret', { value: 0, time: 0 })).toBeNull();
+		expect(editor.target()?.note).toMatchObject({ fret: 0, isDead: true });
+		expect(performAction(editor, 'fretUp')).toBeNull();
+		selectTo(at(editor, 0, 0, 2), 0, 2);
+		expect(change(editor, 'fretDown')).toBe('4:2.2, 4:0.2, 4:4.2, 4:r');
+	});
+
+	it('goes to the next string wherever its fret would be, alone and among others', () => {
+		const editor = at(editorFor(guitarTex(':4 7.2 r 24.2{x} r')), 0, 1, 2);
+		performAction(editor, 'deadNote');
+		expect(change(editor, 'stringUp')).toBe('4:7.2, 4:0.1, 4:24.2, 4:r');
+		expect(editor.target()?.note?.isDead).toBe(true);
+		expect(editor.caret.string).toBe(6);
+		expect(change(at(editor, 0, 2, 2), 'stringDown')).toBe('4:7.2, 4:0.1, 4:24.3, 4:r');
+		editor.undo();
+		editor.undo();
+		selectTo(at(editor, 0, 0, 2), 0, 2);
+		expect(change(editor, 'stringUp')).toBe('4:2.1, 4:0.1, 4:19.1, 4:r');
+		// A string that is taken still refuses it.
+		refuse(at(editorFor(guitarTex(':4 (3.1 0.2{x}) r r r')), 0, 0, 2), 'stringUp');
+	});
+
 	it('still comes from the note there is, and goes on none by a selection', () => {
 		const editor = at(editorFor(guitarTex(':4 5.1 r 7.2 r')), 0, 0);
 		performAction(editor, 'deadNote');

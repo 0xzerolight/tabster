@@ -346,7 +346,7 @@ export class Editor {
 		const place = `${this.caret.track}:${this.caret.bar}:${this.caret.beat}:${this.caret.string}`;
 		const result = typeDigit(this.#digit, digit, place, time);
 		const note = this.target()?.note;
-		const open = note?.fret === 0 && !note.isTieDestination;
+		const open = note?.fret === 0 && !note.isTieDestination && !note.isDead;
 		const change =
 			open && result.fret === 0
 				? this.#run('deleteNote', undefined, false)
