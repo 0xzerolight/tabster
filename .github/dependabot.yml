@@ -12,6 +12,10 @@ updates:
     ignore:
       - dependency-name: typescript
         update-types: ['version-update:semver-major']
+      # alphaTab 1.10 has another synthesizer, without the internals Tabster's effects wrap
+      # (src/lib/player/effects/hook.ts); lift this once they play through the new one.
+      - dependency-name: '@coderline/alphatab'
+        versions: ['>=1.10.0']
 
   - package-ecosystem: github-actions
     directory: '/'
