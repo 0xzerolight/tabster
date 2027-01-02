@@ -241,7 +241,8 @@ test('a tab opened once opens and plays offline, and saving waits for the networ
 	// server has by now, under the same player.
 	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
 	// The browser brings the page back a moment before its service worker, so
-	// the page's first question may still fail; it asks again within 15 s.
+	// both may fail at first; the change goes out again 3 s later, and the page
+	// hears with it that the server is back.
 	await context.setOffline(false);
 	await expect(player(page)).toHaveAttribute('data-save', 'idle', { timeout: 20_000 });
 	await expect(unsaved).toHaveCount(0);
@@ -751,6 +752,8 @@ test('a tab opened within the app from old data loads itself again, so its sync 
 	await sync(5000);
 	proxy.slow = data;
 	await link.click();
+	// The copy opens once the network has had its four seconds (`PATIENCE`).
+	await expect(player(page)).toBeVisible({ timeout: 10_000 });
 	await ready(page);
 	await page.evaluate(() => (document.documentElement.dataset.first = 'yes'));
 	proxy.answer();
