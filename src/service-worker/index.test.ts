@@ -501,6 +501,20 @@ describe('behind a proxy whose Tabster is stopped', () => {
 		expect(notices.slice(3)).toEqual([{ type: 'reachable', value: true }]);
 	});
 
+	it('a save that reaches Tabster tells the pages it is back', async () => {
+		const worker = await running('1');
+		await worker.text('/tab/1');
+		const save = () =>
+			worker.text('/api/preferences/player', { method: 'PATCH', body: '{"metronome":true}' });
+		network = down;
+		await worker.text('/tab/1');
+		await save();
+		expect(notices).not.toContainEqual({ type: 'reachable', value: true });
+		network = (url) => new Response(`server: ${url.pathname}`);
+		await save();
+		expect(notices.at(-1)).toEqual({ type: 'reachable', value: true });
+	});
+
 	it('a page that opened from its stored copy hears it on asking', async () => {
 		const worker = await running('1');
 		await worker.text('/');

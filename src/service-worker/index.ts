@@ -393,6 +393,7 @@ async function media(event: FetchEvent, url: URL): Promise<Response> {
  * copy that what it removed (a tab, an attached audio, a share) made stale is
  * dropped before the page hears back, so nothing deleted opens offline and a
  * reused id never gets the old copy; the copies the change shows in are renewed.
+ * Any answer of Tabster's tells the pages that it is there.
  */
 async function save(
 	event: FetchEvent,
@@ -404,6 +405,7 @@ async function save(
 		if (removal) await forget(removal);
 		if (changed) event.waitUntil(renewChanged(changed));
 	}
+	if (!unreachable(response.status)) await notify(true);
 	return response;
 }
 

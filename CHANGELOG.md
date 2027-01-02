@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Fixed
 
 - **The cursor stays on its note after an edit during playback.** It could end up a hundredth of a second past it.
+- **Back online, a tab shows its latest version sooner.** The page could show its old copy for up to 15 seconds after a change you made had already been saved.
 
 ## [1.3.0] - 2026-12-27
 
