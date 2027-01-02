@@ -195,6 +195,8 @@ interface Player {
 	_notPlayedSamples: number;
 	/** The output has room for a buffer. */
 	onSampleRequest: (this: Player) => void;
+	/** The output has played so many frames. */
+	_onSamplesPlayed: (this: Player, frames: number) => void;
 	/** The output has played some: is the song over? */
 	checkForFinish: (this: Player) => void;
 	pause: (this: Player) => void;
@@ -671,10 +673,14 @@ function accessor(from: object, name: string): PropertyDescriptor | undefined {
  *
  * And has a seek or a new speed during the count-in reach the song
  * (`outsideCountIn`).
+ *
+ * And keeps a stopped song where a seek put it: the output's word of what it
+ * played before that can come after it, and would move the song on.
  */
 function patchPlayer(proto: Player): void {
 	for (const method of [
 		'onSampleRequest',
+		'_onSamplesPlayed',
 		'checkForFinish',
 		'pause',
 		'stop',
@@ -710,6 +716,13 @@ function patchPlayer(proto: Player): void {
 		const samples = tail.render(this.synthesizer, REQUEST);
 		this._notPlayedSamples += samples.length;
 		this.output.addSamples(samples);
+	};
+
+	const samplesPlayed = proto._onSamplesPlayed;
+	proto._onSamplesPlayed = function (this: Player, frames) {
+		// A seek drops what was yet to play: with nothing made since, this is older.
+		if (this.state !== PLAYING && this._notPlayedSamples <= 0) return;
+		samplesPlayed.call(this, frames);
 	};
 
 	const checkForFinish = proto.checkForFinish;

@@ -324,6 +324,29 @@ ${GUITAR}:1 r | 5.3{tbe (0 0 60 -12)} | :2 5.3{v} 5.3{b (0 4)} |`);
 		}
 	});
 
+	it('leave a stopped song where it was sent, whatever the output says it had played', () => {
+		const { score, settings } = song(ACOUSTIC_DUO);
+		const { midi } = songMidi(score, settings, SOUNDS);
+		const { synth, listened, heard } = livePlayer();
+		synth.loadSoundFont(soundFile(SOUNDFONT), false);
+		synth.loadMidiFile(midi);
+		// What the output played just before is reported late: 512 frames, 12 ms.
+		const late = new Float32Array(2 * 512);
+		synth.play();
+		listened(0.5);
+		synth.pause();
+		const paused = synth.timePosition;
+		heard(late);
+		expect(synth.timePosition).toBeGreaterThan(paused);
+		synth.tickPosition = 960;
+		heard(late);
+		expect(synth.timePosition).toBeCloseTo(500);
+		// Played on from there, it moves.
+		synth.play();
+		listened(0.5);
+		expect(synth.timePosition).toBeGreaterThan(900);
+	});
+
 	it('are put in once, however often they are installed', () => {
 		const before = rendered(exporterOf(DUO));
 		installEffects(alphaTab);
